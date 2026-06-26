@@ -11,6 +11,8 @@ class Config:
     debounce_seconds: int
     branch: str
     watch_extensions: list[str]
+    commit_name: str = "ansible-watcher"
+    commit_email: str = "ansible-watcher@localhost"
 
 def load_config(path: str) -> Config:
     with open(path, "rb") as f:
@@ -25,6 +27,8 @@ def load_config(path: str) -> Config:
             debounce_seconds=data["watcher"]["debounce_seconds"],
             branch=data["watcher"]["branch"],
             watch_extensions=data["watcher"]["watch_extensions"],
+            commit_name=data["watcher"].get("commit_name", "ansible-watcher"),
+            commit_email=data["watcher"].get("commit_email", "ansible-watcher@localhost"),
         )
     except KeyError as e:
         raise KeyError(f"Missing required config key: {e}") from e

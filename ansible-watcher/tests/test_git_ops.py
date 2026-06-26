@@ -4,6 +4,7 @@ from git_ops import (
     git_init, create_gitignore, build_remote_url,
     get_remote, set_remote, is_clean, stage_all,
     get_staged_filenames, build_commit_message, commit,
+    _redact_url,
 )
 
 @pytest.fixture
@@ -85,3 +86,34 @@ def test_commit_creates_commit(repo):
         ["git", "log", "--oneline"], cwd=str(repo), capture_output=True, text=True, check=True
     )
     assert "test commit" in result.stdout
+
+
+def test_set_remote_error_message_does_not_contain_token(repo):
+    original_url = "https://user:secret_token@git.example.com/user/repo.git"
+    set_remote(str(repo), original_url)
+    with pytest.raises(RuntimeError) as exc_info:
+        set_remote(str(repo), "https://user:secret_token@git.example.com/user/other.git")
+    assert "secret_token" not in str(exc_info.value)
+    assert "already set" in str(exc_info.value)
+
+
+def test_build_remote_url_strips_trailing_slash():
+    url = build_remote_url("https://git.example.com/", "user", "token123", "myrepo")
+    assert url == "https://user:token123@git.example.com/user/myrepo.git"
+    assert "//" not in url.split("@")[1]
+
+
+def test_git_init_sets_git_identity(tmp_path):
+    git_init(str(tmp_path), commit_name="mybot", commit_email="bot@example.com")
+    result = subprocess.run(
+        ["git", "config", "user.name"], cwd=str(tmp_path), capture_output=True, text=True, check=True
+    )
+    assert result.stdout.strip() == "mybot"
+
+
+def test_redact_url_strips_credentials():
+    assert _redact_url("https://user:token@git.example.com/path") == "https://git.example.com/path"
+
+
+def test_redact_url_no_credentials_unchanged():
+    assert _redact_url("https://git.example.com/path") == "https://git.example.com/path"

@@ -22,7 +22,7 @@ def main():
 
     watch_path = config.watch_path
     print(f"Initializing git in {watch_path} ...")
-    git_init(watch_path)
+    git_init(watch_path, config.commit_name, config.commit_email)
 
     remote_url = build_remote_url(
         config.forgejo_url, config.forgejo_user, config.forgejo_token, config.repo

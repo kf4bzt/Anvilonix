@@ -38,9 +38,13 @@ def main():
 
     try:
         while True:
+            if not observer.is_alive():
+                logger.error("Observer thread died unexpectedly. Exiting.")
+                sys.exit(1)
             time.sleep(1)
     except KeyboardInterrupt:
         logger.info("Shutting down.")
+    finally:
         observer.stop()
     observer.join()
 

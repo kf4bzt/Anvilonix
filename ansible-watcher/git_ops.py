@@ -1,6 +1,13 @@
 import os
 import subprocess
 from datetime import datetime
+from urllib.parse import urlparse, urlunparse
+
+
+def _redact_url(url: str) -> str:
+    parsed = urlparse(url)
+    redacted = parsed._replace(netloc=parsed.hostname if parsed.hostname else parsed.netloc)
+    return urlunparse(redacted)
 
 GITIGNORE_CONTENT = "*.vault\nvault_pass*\n*.key\n*.pem\n.retry\n"
 
@@ -10,8 +17,10 @@ def _run(args: list[str], cwd: str) -> str:
     return result.stdout.strip()
 
 
-def git_init(path: str) -> None:
+def git_init(path: str, commit_name: str = "ansible-watcher", commit_email: str = "ansible-watcher@localhost") -> None:
     subprocess.run(["git", "init", path], capture_output=True, text=True, check=True)
+    _run(["git", "config", "user.name", commit_name], path)
+    _run(["git", "config", "user.email", commit_email], path)
 
 
 def create_gitignore(path: str) -> None:
@@ -21,6 +30,7 @@ def create_gitignore(path: str) -> None:
 
 def build_remote_url(base_url: str, user: str, token: str, repo: str) -> str:
     scheme = "https" if base_url.startswith("https") else "http"
+    base_url = base_url.rstrip("/")
     host = base_url[len(scheme) + 3:]
     return f"{scheme}://{user}:{token}@{host}/{user}/{repo}.git"
 
@@ -38,7 +48,7 @@ def set_remote(path: str, remote_url: str) -> None:
         return
     if existing is not None:
         raise RuntimeError(
-            f"Remote 'origin' already set to {existing!r}. "
+            f"Remote 'origin' already set to {_redact_url(existing)!r}. "
             "Remove it manually before running setup."
         )
     _run(["git", "remote", "add", "origin", remote_url], path)
