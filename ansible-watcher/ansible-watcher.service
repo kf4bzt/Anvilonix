@@ -1,0 +1,13 @@
+[Unit]
+Description=Ansible Playbook Auto-Commit Watcher
+After=network.target
+
+[Service]
+Type=simple
+ExecStart=/usr/bin/python3 /opt/ansible-watcher/daemon.py /opt/ansible-watcher/config.toml
+WorkingDirectory=/opt/ansible-watcher
+Restart=on-failure
+RestartSec=10
+
+[Install]
+WantedBy=multi-user.target
