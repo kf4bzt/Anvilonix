@@ -34,3 +34,9 @@ def test_load_config_returns_config_object(config_file):
 def test_load_config_missing_file_raises():
     with pytest.raises(FileNotFoundError):
         load_config("/nonexistent/config.toml")
+
+def test_load_config_missing_key_raises_with_context(tmp_path):
+    f = tmp_path / "config.toml"
+    f.write_text("[forgejo]\nurl = \"https://x.com\"\n")  # missing token, user, repo + [watcher] section
+    with pytest.raises(KeyError, match="Missing required config key"):
+        load_config(str(f))
