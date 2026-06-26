@@ -1,0 +1,11 @@
+[forgejo]
+url = "https://forgejo.example.com"
+token = "your-api-token-here"
+user = "your-username"
+repo = "ansible-playbooks"
+
+[watcher]
+watch_path = "/home/youruser/homelab/ansible"
+debounce_seconds = 30
+branch = "main"
+watch_extensions = [".yml", ".yaml", ".cfg", ".ini", ".j2"]
