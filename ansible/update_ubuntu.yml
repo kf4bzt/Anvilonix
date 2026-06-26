@@ -1,0 +1,33 @@
+---
+- name: Update and Upgrade Ubuntu 26.04 Servers
+  hosts: all
+  become: true
+  gather_facts: true
+
+  tasks:
+    - name: Update apt cache and perform full system upgrade
+      ansible.builtin.apt:
+        update_cache: true
+        upgrade: dist
+        cache_valid_time: 3600
+      register: apt_upgrade_result
+
+    - name: Remove unused dependency packages (autoremove)
+      ansible.builtin.apt:
+        autoremove: true
+        purge: true
+
+    - name: Check if a reboot is required
+      ansible.builtin.stat:
+        path: /var/run/reboot-required
+      register: reboot_required_file
+
+    - name: Reboot the server if required
+      ansible.builtin.reboot:
+        msg: "Reboot initiated by Ansible due to package or kernel updates"
+        connect_timeout: 5
+        reboot_timeout: 600
+        pre_reboot_delay: 5
+        post_reboot_delay: 15
+        test_command: whoami
+      when: reboot_required_file.stat.exists

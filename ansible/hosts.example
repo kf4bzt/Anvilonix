@@ -1,0 +1,15 @@
+[ubuntu_servers]
+# Add your Ubuntu server IP addresses or hostnames below
+192.168.1.217 ansible_user=ansible
+#192.168.1.51 ansible_user=ansible
+
+[incus_containers]
+# Examples of targeting Incus system containers directly via the Incus connection plugin
+# (This allows Ansible to connect directly through the local Incus daemon, no SSH needed)
+my-dns-container ansible_connection=community.general.incus
+my-web-container ansible_connection=community.general.incus
+
+[docker_containers]
+# Examples of targeting Docker containers via the Docker connection plugin
+# (Requires community.docker collection and local Docker daemon access)
+my-app-container ansible_connection=community.docker.docker

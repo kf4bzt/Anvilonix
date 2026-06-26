@@ -1,0 +1,46 @@
+---
+- name: Inspect Container Resources and Processes
+  hosts: "{{ target_host | default('all') }}"
+  gather_facts: false
+  become: true
+
+  tasks:
+    - name: Gather Drive Space Usage (Root Filesystem)
+      ansible.builtin.command: df -h /
+      register: df_output
+      changed_when: false
+
+    - name: Gather Memory Usage and Free Space
+      ansible.builtin.command: free -h
+      register: free_output
+      changed_when: false
+
+    - name: Identify Top 10 Memory-Consuming Processes
+      ansible.builtin.shell: ps -eo pid,user,%cpu,%mem,cmd --sort=-%mem | head -n 11
+      register: top_mem_output
+      changed_when: false
+
+    - name: Identify Top 10 CPU-Consuming Processes
+      ansible.builtin.shell: ps -eo pid,user,%cpu,%mem,cmd --sort=-%cpu | head -n 11
+      register: top_cpu_output
+      changed_when: false
+
+    - name: Display Container Resource Analysis Report
+      ansible.builtin.debug:
+        msg: |
+          ======================================================================
+          CONTAINER RESOURCE ANALYSIS REPORT: {{ inventory_hostname }}
+          ======================================================================
+
+          [1] DRIVE SPACE USAGE (/):
+          {{ df_output.stdout }}
+
+          [2] MEMORY STATUS:
+          {{ free_output.stdout }}
+
+          [3] TOP 10 MEMORY-CONSUMING PROCESSES:
+          {{ top_mem_output.stdout }}
+
+          [4] TOP 10 CPU-CONSUMING PROCESSES:
+          {{ top_cpu_output.stdout }}
+          ======================================================================

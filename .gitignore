@@ -1,0 +1,10 @@
+.crush/
+.opencode/
+*.db
+*.db-shm
+*.db-wal
+*.log
+ansible-watcher/config.toml
+__pycache__/
+*.pyc
+.pytest_cache/
