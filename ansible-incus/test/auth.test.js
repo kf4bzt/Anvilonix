@@ -39,4 +39,24 @@ test('login then access protected route', async () => {
   assert.equal(ok.status, 200);
   const res = await agent.get('/api/config');
   assert.equal(res.status, 200);
+  assert.equal(res.body.passwordHash, undefined);
+  assert.equal(res.body.sessionSecret, undefined);
+});
+
+test('logout clears the session', async () => {
+  const app = await appWithPassword('hunter2');
+  const agent = request.agent(app);
+  const login = await agent.post('/login').send({ password: 'hunter2' });
+  assert.equal(login.status, 200);
+  const before = await agent.get('/api/config');
+  assert.equal(before.status, 200);
+  const logout = await agent.post('/logout');
+  assert.equal(logout.status, 200);
+  const after = await agent.get('/api/config');
+  assert.equal(after.status, 401);
+});
+
+test('verifyPassword with empty/null hash', async () => {
+  assert.equal(await verifyPassword('anything', null), false);
+  assert.equal(await verifyPassword('anything', undefined), false);
 });

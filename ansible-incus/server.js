@@ -13,7 +13,7 @@ export function createApp({ configPath }) {
   const getConfig = () => loadConfig(configPath);
   app.locals.getConfig = getConfig;
 
-  // Session — secret is read once at startup from config.
+  // Session — secret is read and cached on the first request.
   app.use(async (req, res, next) => {
     if (!app.locals._session) {
       const cfg = await getConfig();
