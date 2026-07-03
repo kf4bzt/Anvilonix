@@ -5,6 +5,7 @@ import { requireAuth } from './auth/auth.js';
 import { authRoutes } from './routes/auth.js';
 import { folderRoutes } from './routes/folders.js';
 import { playbookRoutes } from './routes/playbooks.js';
+import { configRoutes } from './routes/config.js';
 
 export function createApp({ configPath }) {
   const app = express();
@@ -35,13 +36,9 @@ export function createApp({ configPath }) {
 
   // Everything under /api requires a session.
   app.use('/api', requireAuth);
+  app.use(configRoutes(getConfig, configPath));
   app.use(folderRoutes(getConfig, configPath));
   app.use(playbookRoutes(getConfig));
-  app.get('/api/config', async (_req, res) => {
-    const cfg = await getConfig();
-    const { passwordHash, sessionSecret, ...safe } = cfg;
-    res.json(safe);
-  });
 
   return app;
 }
