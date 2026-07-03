@@ -1,16 +1,17 @@
 import { Router } from 'express';
 import { addFolder, removeFolder } from '../lib/folders.js';
 import { saveConfig } from '../lib/config.js';
+import { asyncHandler } from '../lib/asyncHandler.js';
 
 export function folderRoutes(getConfig, configPath) {
   const router = Router();
 
-  router.get('/api/folders', async (_req, res) => {
+  router.get('/api/folders', asyncHandler(async (_req, res) => {
     const cfg = await getConfig();
     res.json(cfg.playbookFolders);
-  });
+  }));
 
-  router.post('/api/folders', async (req, res) => {
+  router.post('/api/folders', asyncHandler(async (req, res) => {
     const cfg = await getConfig();
     try {
       const entry = addFolder(cfg, { label: req.body?.label, path: req.body?.path });
@@ -19,9 +20,9 @@ export function folderRoutes(getConfig, configPath) {
     } catch (err) {
       res.status(400).json({ error: err.message });
     }
-  });
+  }));
 
-  router.delete('/api/folders/:id', async (req, res) => {
+  router.delete('/api/folders/:id', asyncHandler(async (req, res) => {
     const cfg = await getConfig();
     try {
       removeFolder(cfg, req.params.id);
@@ -30,7 +31,7 @@ export function folderRoutes(getConfig, configPath) {
     } catch (err) {
       res.status(400).json({ error: err.message });
     }
-  });
+  }));
 
   return router;
 }

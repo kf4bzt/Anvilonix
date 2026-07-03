@@ -2,6 +2,7 @@ import { Router } from 'express';
 import { readdir, readFile, writeFile, unlink, access } from 'node:fs/promises';
 import { getFolder, resolveInFolder } from '../lib/folders.js';
 import { sanitizeName, isValidYaml } from '../lib/validate.js';
+import { asyncHandler } from '../lib/asyncHandler.js';
 
 export function playbookRoutes(getConfig) {
   const router = Router();
@@ -13,24 +14,24 @@ export function playbookRoutes(getConfig) {
     return folder;
   }
 
-  router.get('/api/playbooks', async (req, res) => {
+  router.get('/api/playbooks', asyncHandler(async (req, res) => {
     const folder = await folderFrom(req, res); if (!folder) return;
     try {
       const entries = await readdir(folder.path);
       res.json(entries.filter((n) => /\.ya?ml$/i.test(n)).sort().map((name) => ({ name })));
     } catch { res.json([]); }
-  });
+  }));
 
   // Define download BEFORE the generic :name route so "download" is not captured as a name.
-  router.get('/api/playbooks/:name/download', async (req, res) => {
+  router.get('/api/playbooks/:name/download', asyncHandler(async (req, res) => {
     const folder = await folderFrom(req, res); if (!folder) return;
     try {
       const full = resolveInFolder(folder, sanitizeName(req.params.name));
       res.download(full);
     } catch (err) { res.status(400).json({ error: err.message }); }
-  });
+  }));
 
-  router.get('/api/playbooks/:name', async (req, res) => {
+  router.get('/api/playbooks/:name', asyncHandler(async (req, res) => {
     const folder = await folderFrom(req, res); if (!folder) return;
     try {
       const full = resolveInFolder(folder, sanitizeName(req.params.name));
@@ -40,9 +41,9 @@ export function playbookRoutes(getConfig) {
       if (err.code === 'ENOENT') return res.status(404).json({ error: 'not found' });
       res.status(400).json({ error: err.message });
     }
-  });
+  }));
 
-  router.post('/api/playbooks', async (req, res) => {
+  router.post('/api/playbooks', asyncHandler(async (req, res) => {
     const folder = await folderFrom(req, res); if (!folder) return;
     try {
       const name = sanitizeName(req.body?.name);
@@ -54,9 +55,9 @@ export function playbookRoutes(getConfig) {
       await writeFile(full, content, 'utf8');
       res.status(201).json({ name });
     } catch (err) { res.status(400).json({ error: err.message }); }
-  });
+  }));
 
-  router.put('/api/playbooks/:name', async (req, res) => {
+  router.put('/api/playbooks/:name', asyncHandler(async (req, res) => {
     const folder = await folderFrom(req, res); if (!folder) return;
     try {
       const name = sanitizeName(req.params.name);
@@ -68,9 +69,9 @@ export function playbookRoutes(getConfig) {
       await writeFile(full, content, 'utf8');
       res.json({ name });
     } catch (err) { res.status(400).json({ error: err.message }); }
-  });
+  }));
 
-  router.delete('/api/playbooks/:name', async (req, res) => {
+  router.delete('/api/playbooks/:name', asyncHandler(async (req, res) => {
     const folder = await folderFrom(req, res); if (!folder) return;
     try {
       const full = resolveInFolder(folder, sanitizeName(req.params.name));
@@ -80,7 +81,7 @@ export function playbookRoutes(getConfig) {
       if (err.code === 'ENOENT') return res.status(404).json({ error: 'not found' });
       res.status(400).json({ error: err.message });
     }
-  });
+  }));
 
   return router;
 }

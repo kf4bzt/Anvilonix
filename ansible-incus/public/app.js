@@ -1,4 +1,5 @@
 const $ = (id) => document.getElementById(id);
+const esc = (s) => String(s).replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;').replace(/"/g, '&quot;');
 const api = async (url, opts = {}) => {
   const res = await fetch(url, { headers: { 'Content-Type': 'application/json' }, ...opts });
   if (res.status === 401) { showLogin(); throw new Error('unauthorized'); }
@@ -51,14 +52,14 @@ function validateYaml() {
 function jsyamlCheck(text) { if (/:\s*:/.test(text)) throw new Error('bad'); }
 
 $('saveIp').addEventListener('click', async () => {
-  await api('/api/config', { method: 'PUT', body: JSON.stringify({ controllerIp: $('ip').value }) });
-  $('pbMsg').textContent = 'IP saved';
+  const res = await api('/api/config', { method: 'PUT', body: JSON.stringify({ controllerIp: $('ip').value }) });
+  $('pbMsg').textContent = res.ok ? 'IP saved' : ((await res.json()).error || 'Save failed');
 });
 
 async function loadFolders() {
   folders = await (await api('/api/folders')).json();
   const sel = $('folderSel');
-  sel.innerHTML = folders.map((f) => `<option value="${f.id}">${f.label}</option>`).join('');
+  sel.innerHTML = folders.map((f) => `<option value="${f.id}">${esc(f.label)}</option>`).join('');
   if (!curFolder || !folders.find((f) => f.id === curFolder)) curFolder = folders[0]?.id || null;
   sel.value = curFolder;
   renderFoldersTable();
@@ -68,7 +69,7 @@ $('folderSel').addEventListener('change', async (e) => { curFolder = e.target.va
 
 function renderFoldersTable() {
   $('foldersTable').innerHTML = '<tr><th>Label</th><th>Path</th><th></th></tr>' +
-    folders.map((f) => `<tr><td>${f.label}</td><td>${f.path}</td><td>${
+    folders.map((f) => `<tr><td>${esc(f.label)}</td><td>${esc(f.path)}</td><td>${
       f.id === 'default' ? '<span class="hint">default</span>'
       : `<button class="btn tiny red" data-id="${f.id}">Remove</button>`}</td></tr>`).join('');
   $('foldersTable').querySelectorAll('button[data-id]').forEach((b) =>
@@ -90,7 +91,7 @@ async function loadList() {
   $('folderPath').textContent = cur ? '📁 ' + cur.path : '';
   const items = curFolder ? await (await api(`/api/playbooks?folderId=${curFolder}`)).json() : [];
   $('list').innerHTML = items.map((p) =>
-    `<div class="pb" data-name="${p.name}"><span class="name"><span class="dot">●</span>${p.name}</span>
+    `<div class="pb" data-name="${esc(p.name)}"><span class="name"><span class="dot">●</span>${esc(p.name)}</span>
      <button class="btn tiny">View</button></div>`).join('') || '<p class="hint">No playbooks yet.</p>';
   $('list').querySelectorAll('.pb').forEach((row) =>
     row.addEventListener('click', () => openFile(row.dataset.name)));
@@ -125,8 +126,9 @@ $('download').addEventListener('click', () => {
 
 $('del').addEventListener('click', async () => {
   if (!curFile) return;
-  await api(`/api/playbooks/${encodeURIComponent(curFile)}?folderId=${curFolder}`, { method: 'DELETE' });
-  curFile = null; await loadList();
+  const res = await api(`/api/playbooks/${encodeURIComponent(curFile)}?folderId=${curFolder}`, { method: 'DELETE' });
+  if (res.ok) { curFile = null; await loadList(); }
+  else $('pbMsg').textContent = (await res.json()).error;
 });
 
 boot();

@@ -47,6 +47,14 @@ export function createApp({ configPath }) {
   // Static files served AFTER API routes so /api/* and /healthz are unaffected.
   app.use(express.static(join(__dirname, 'public')));
 
+  // Terminal error handler: catches rejections forwarded by asyncHandler.
+  // Must be the last app.use (4-arg signature required by Express).
+  // eslint-disable-next-line no-unused-vars
+  app.use((err, _req, res, _next) => {
+    console.error(err);
+    res.status(500).json({ error: 'internal server error' });
+  });
+
   return app;
 }
 
