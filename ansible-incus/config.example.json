@@ -1,0 +1,13 @@
+{
+  "host": "0.0.0.0",
+  "port": 8080,
+  "controllerIp": "",
+  "passwordHash": "",
+  "sessionSecret": "",
+  "playbookFolders": [
+    { "id": "default", "label": "Managed", "path": "data/playbooks" }
+  ],
+  "inventoryPath": "data/inventory.ini",
+  "vaultPasswordFile": null,
+  "notify": { "webhookUrl": null, "on": "failure" }
+}
