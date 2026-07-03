@@ -7,10 +7,11 @@ export function getFolder(cfg, id) {
 }
 
 export function addFolder(cfg, { label, path }) {
+  const absPath = resolve(path);
   let isDir = false;
-  try { isDir = statSync(path).isDirectory(); } catch { isDir = false; }
+  try { isDir = statSync(absPath).isDirectory(); } catch { isDir = false; }
   if (!isDir) throw new Error('path is not a directory');
-  const entry = { id: randomUUID().slice(0, 8), label: String(label || path), path };
+  const entry = { id: randomUUID().slice(0, 8), label: String(label || path), path: absPath };
   cfg.playbookFolders.push(entry);
   return entry;
 }
@@ -29,6 +30,6 @@ export function resolveInFolder(folder, name) {
   }
   const base = resolve(folder.path);
   const full = resolve(base, name);
-  if (full !== base && !full.startsWith(base + sep)) throw new Error('invalid name');
+  if (full === base || !full.startsWith(base + sep)) throw new Error('invalid name');
   return full;
 }
