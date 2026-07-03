@@ -8,10 +8,14 @@ import { authRoutes } from './routes/auth.js';
 import { folderRoutes } from './routes/folders.js';
 import { playbookRoutes } from './routes/playbooks.js';
 import { configRoutes } from './routes/config.js';
+import { createRunStore } from './lib/runStore.js';
+import { createRunner } from './lib/runner.js';
+import { createTicketStore } from './lib/wsTickets.js';
+import { runRoutes } from './routes/runs.js';
 
 const __dirname = dirname(fileURLToPath(import.meta.url));
 
-export function createApp({ configPath }) {
+export function createApp({ configPath, spawn, runsDir } = {}) {
   const app = express();
   app.locals.configPath = configPath;
   app.use(express.json());
@@ -19,6 +23,14 @@ export function createApp({ configPath }) {
   // Config accessor reused by routes.
   const getConfig = () => loadConfig(configPath);
   app.locals.getConfig = getConfig;
+
+  // Execution stack (Phase 2).
+  const store = createRunStore(runsDir || join(__dirname, 'data', 'runs'));
+  const runner = createRunner({ spawn, store });   // spawn undefined → runner uses real child_process.spawn
+  const tickets = createTicketStore();
+  app.locals.runStore = store;
+  app.locals.runner = runner;
+  app.locals.tickets = tickets;
 
   // Session — secret is read and cached on the first request.
   app.use(async (req, res, next) => {
@@ -43,6 +55,7 @@ export function createApp({ configPath }) {
   app.use(configRoutes(getConfig, configPath));
   app.use(folderRoutes(getConfig, configPath));
   app.use(playbookRoutes(getConfig));
+  app.use(runRoutes({ getConfig, runner, store, tickets }));
 
   // Static files served AFTER API routes so /api/* and /healthz are unaffected.
   app.use(express.static(join(__dirname, 'public')));
