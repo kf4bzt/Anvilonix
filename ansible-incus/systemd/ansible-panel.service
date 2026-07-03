@@ -1,0 +1,14 @@
+[Unit]
+Description=Ansible Control Panel
+After=network.target
+
+[Service]
+Type=simple
+WorkingDirectory=/opt/ansible-control-panel
+ExecStart=/usr/bin/node server.js
+Environment=CONFIG_PATH=/opt/ansible-control-panel/config.json
+Restart=on-failure
+User=ansible
+
+[Install]
+WantedBy=multi-user.target
