@@ -1,16 +1,51 @@
 import express from 'express';
+import cookieSession from 'cookie-session';
+import { loadConfig } from './lib/config.js';
+import { requireAuth } from './auth/auth.js';
+import { authRoutes } from './routes/auth.js';
 
 export function createApp({ configPath }) {
   const app = express();
   app.locals.configPath = configPath;
   app.use(express.json());
+
+  // Config accessor reused by routes.
+  const getConfig = () => loadConfig(configPath);
+  app.locals.getConfig = getConfig;
+
+  // Session — secret is read once at startup from config.
+  app.use(async (req, res, next) => {
+    if (!app.locals._session) {
+      const cfg = await getConfig();
+      app.locals._session = cookieSession({
+        name: 'acp',
+        keys: [cfg.sessionSecret || 'dev-insecure-secret'],
+        httpOnly: true,
+        sameSite: 'strict',
+        maxAge: 7 * 24 * 60 * 60 * 1000,
+      });
+    }
+    return app.locals._session(req, res, next);
+  });
+
   app.get('/healthz', (_req, res) => res.json({ status: 'ok' }));
+  app.use(authRoutes(getConfig));
+
+  // Everything under /api requires a session.
+  app.use('/api', requireAuth);
+  app.get('/api/config', async (_req, res) => {
+    const cfg = await getConfig();
+    const { passwordHash, sessionSecret, ...safe } = cfg;
+    res.json(safe);
+  });
+
   return app;
 }
 
-// Started only when run directly (not under test).
 if (import.meta.url === `file://${process.argv[1]}`) {
-  const app = createApp({ configPath: process.env.CONFIG_PATH || 'config.json' });
-  const port = process.env.PORT || 8080;
-  app.listen(port, () => console.log(`ansible-control-panel listening on ${port}`));
+  const configPath = process.env.CONFIG_PATH || 'config.json';
+  const app = createApp({ configPath });
+  const cfg = await loadConfig(configPath);
+  app.listen(cfg.port, cfg.host, () =>
+    console.log(`ansible-control-panel on ${cfg.host}:${cfg.port}`));
 }
