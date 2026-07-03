@@ -3,6 +3,7 @@ import cookieSession from 'cookie-session';
 import { loadConfig } from './lib/config.js';
 import { requireAuth } from './auth/auth.js';
 import { authRoutes } from './routes/auth.js';
+import { folderRoutes } from './routes/folders.js';
 
 export function createApp({ configPath }) {
   const app = express();
@@ -33,6 +34,7 @@ export function createApp({ configPath }) {
 
   // Everything under /api requires a session.
   app.use('/api', requireAuth);
+  app.use(folderRoutes(getConfig, configPath));
   app.get('/api/config', async (_req, res) => {
     const cfg = await getConfig();
     const { passwordHash, sessionSecret, ...safe } = cfg;
