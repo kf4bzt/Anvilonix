@@ -1,11 +1,15 @@
 import express from 'express';
 import cookieSession from 'cookie-session';
+import { fileURLToPath } from 'node:url';
+import { dirname, join } from 'node:path';
 import { loadConfig } from './lib/config.js';
 import { requireAuth } from './auth/auth.js';
 import { authRoutes } from './routes/auth.js';
 import { folderRoutes } from './routes/folders.js';
 import { playbookRoutes } from './routes/playbooks.js';
 import { configRoutes } from './routes/config.js';
+
+const __dirname = dirname(fileURLToPath(import.meta.url));
 
 export function createApp({ configPath }) {
   const app = express();
@@ -39,6 +43,9 @@ export function createApp({ configPath }) {
   app.use(configRoutes(getConfig, configPath));
   app.use(folderRoutes(getConfig, configPath));
   app.use(playbookRoutes(getConfig));
+
+  // Static files served AFTER API routes so /api/* and /healthz are unaffected.
+  app.use(express.static(join(__dirname, 'public')));
 
   return app;
 }

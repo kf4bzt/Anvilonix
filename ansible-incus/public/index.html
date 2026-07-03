@@ -1,0 +1,80 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="utf-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1" />
+  <title>Ansible Control Panel</title>
+  <link rel="stylesheet" href="/vendor/codemirror/codemirror.min.css" />
+  <link rel="stylesheet" href="/vendor/codemirror/material-darker.min.css" />
+  <link rel="stylesheet" href="/styles.css" />
+</head>
+<body>
+  <div id="login" class="login-overlay">
+    <form id="loginForm" class="login-box">
+      <div class="brand"><span class="spark">◆</span> ANSIBLE CONTROL PANEL</div>
+      <input id="loginPw" type="password" placeholder="Password" autocomplete="current-password" />
+      <button class="btn magenta" type="submit">Log in</button>
+      <div id="loginErr" class="err"></div>
+    </form>
+  </div>
+
+  <div id="app" hidden>
+    <div class="topbar">
+      <div class="brand"><span class="spark">◆</span> ANSIBLE CONTROL PANEL</div>
+      <div class="ipwrap">
+        <span class="label">Controller IP</span>
+        <input id="ip" class="mono" />
+        <button id="saveIp" class="btn magenta">Save IP</button>
+        <button id="logout" class="btn">Logout</button>
+      </div>
+    </div>
+    <div class="shell">
+      <nav class="nav">
+        <a data-view="playbooks" class="active">▤ Playbooks</a>
+        <a data-view="settings">⚙ Settings</a>
+      </nav>
+      <div class="content">
+        <div class="view active" id="playbooks">
+          <div class="row">
+            <div class="panel" style="width:300px">
+              <div class="switcher"><label>Folder</label><select id="folderSel"></select></div>
+              <div class="folderpath" id="folderPath"></div>
+              <div id="list"></div>
+              <div class="foot"><button id="newPb" class="btn tiny">+ New</button></div>
+            </div>
+            <div class="panel grow">
+              <div class="editor-head">
+                <input id="pbname" class="name-input mono" placeholder="name.yml" />
+                <span id="yamlState" class="valid"></span>
+              </div>
+              <textarea id="pbbody"></textarea>
+              <div class="foot">
+                <button id="save" class="btn green">Save</button>
+                <button id="download" class="btn">Download</button>
+                <button id="del" class="btn red">Delete</button>
+                <span id="pbMsg" class="hint"></span>
+              </div>
+            </div>
+          </div>
+        </div>
+        <div class="view" id="settings">
+          <div class="panel">
+            <h2>Playbook Folders</h2>
+            <table id="foldersTable"></table>
+            <div class="formgrid" style="margin-top:14px">
+              <input id="newLabel" placeholder="Label" />
+              <input id="newPath" class="mono" placeholder="/path/to/playbooks" />
+              <button id="addFolder" class="btn magenta">+ Add folder</button>
+            </div>
+            <div id="folderMsg" class="hint"></div>
+          </div>
+        </div>
+      </div>
+    </div>
+  </div>
+
+  <script src="/vendor/codemirror/codemirror.min.js"></script>
+  <script src="/vendor/codemirror/yaml.min.js"></script>
+  <script src="/app.js"></script>
+</body>
+</html>
