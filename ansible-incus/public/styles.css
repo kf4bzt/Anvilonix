@@ -2,6 +2,7 @@
   --bg:#0d0d12;--panel:#14141c;--panel2:#1a1a24;--border:#2a2a3a;
   --cyan:#00e5ff;--magenta:#ff2fd0;--green:#39ff14;--red:#ff3b5c;
   --text:#e6e6f0;--muted:#8a8aa0;--mono:'SFMono-Regular',Consolas,Menlo,monospace;
+  --amber:#ffb020;
 }
 *{box-sizing:border-box}
 body{margin:0;background:
@@ -62,3 +63,10 @@ table{width:100%;border-collapse:collapse;font-size:13px}
 th{text-align:left;color:var(--muted);font-size:11px;text-transform:uppercase;padding:8px 10px;border-bottom:1px solid var(--border)}
 td{padding:8px 10px;border-bottom:1px solid var(--border);font-family:var(--mono);font-size:12.5px}
 .formgrid{display:grid;grid-template-columns:1fr 2fr auto;gap:12px;align-items:end}
+.console{background:#07070b;border:1px solid var(--border);border-radius:10px;padding:12px 14px;
+  font-family:var(--mono);font-size:12.5px;line-height:1.55;height:240px;overflow:auto;white-space:pre-wrap;margin:0}
+.statusbar{display:flex;align-items:center;gap:10px;margin-bottom:8px}
+.badge{font-size:11px;padding:3px 9px;border-radius:20px;border:1px solid var(--border);color:var(--muted)}
+.badge.run{color:var(--amber);border-color:var(--amber)}
+.badge.ok{color:var(--green);border-color:var(--green)}
+.badge.fail{color:var(--red);border-color:var(--red)}

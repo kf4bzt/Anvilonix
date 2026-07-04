@@ -28,3 +28,11 @@ test('GET /api/config (no session) still returns 401', async () => {
   const res = await request(app).get('/api/config');
   assert.equal(res.status, 401);
 });
+
+test('GET / includes adhoc and run controls', async () => {
+  const app = createApp({ configPath: 'config.example.json' });
+  const res = await request(app).get('/');
+  assert.match(res.text, /data-view="adhoc"/);
+  assert.match(res.text, /id="run"/);
+  assert.match(res.text, /id="console"/);
+});

@@ -32,6 +32,8 @@
       <nav class="nav">
         <a data-view="playbooks" class="active">▤ Playbooks</a>
         <a data-view="settings">⚙ Settings</a>
+        <a data-view="adhoc">›_ Adhoc</a>
+        <a data-view="history">≡ History</a>
       </nav>
       <div class="content">
         <div class="view active" id="playbooks">
@@ -49,12 +51,20 @@
               </div>
               <textarea id="pbbody"></textarea>
               <div class="foot">
+                <button id="run" class="btn green">▶ Run now</button>
+                <label class="label" style="display:flex;align-items:center;gap:6px"><input id="dryrun" type="checkbox" style="width:auto"> dry-run</label>
                 <button id="save" class="btn green">Save</button>
                 <button id="download" class="btn">Download</button>
                 <button id="del" class="btn red">Delete</button>
                 <span id="pbMsg" class="hint"></span>
               </div>
             </div>
+          </div>
+          <div class="panel">
+            <div class="statusbar"><h2 style="margin:0">Output</h2>
+              <span id="runBadge" class="badge">idle</span>
+              <button id="cancelRun" class="btn red tiny" hidden>Cancel</button></div>
+            <pre id="console" class="console"></pre>
           </div>
         </div>
         <div class="view" id="settings">
@@ -68,6 +78,22 @@
             </div>
             <div id="folderMsg" class="hint"></div>
           </div>
+        </div>
+        <div class="view" id="adhoc">
+          <div class="panel">
+            <h2>Adhoc Command</h2>
+            <div class="formgrid">
+              <input id="ahPattern" class="mono" placeholder="host pattern (e.g. all)" />
+              <input id="ahModule" class="mono" placeholder="module (e.g. shell)" value="ping" />
+              <input id="ahArgs" class="mono" placeholder="args (e.g. uptime)" />
+              <button id="ahRun" class="btn green">▶ Run</button>
+            </div>
+            <div class="statusbar" style="margin-top:12px"><span id="ahBadge" class="badge">idle</span></div>
+            <pre id="ahConsole" class="console"></pre>
+          </div>
+        </div>
+        <div class="view" id="history">
+          <div class="panel"><h2>Run History</h2><table id="historyTable"></table></div>
         </div>
       </div>
     </div>

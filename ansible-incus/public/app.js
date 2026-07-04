@@ -132,3 +132,69 @@ $('del').addEventListener('click', async () => {
 });
 
 boot();
+
+// ---- Live run streaming (Phase 2) ----
+let ws = null;
+const consoleEls = { playbook: () => $('console'), adhoc: () => $('ahConsole') };
+const badgeEls = { playbook: () => $('runBadge'), adhoc: () => $('ahBadge') };
+let activeRun = { id: null, kind: 'playbook' };
+
+async function ensureWs() {
+  if (ws && ws.readyState === 1) return;
+  const { ticket } = await (await api('/api/ws-ticket')).json();
+  const proto = location.protocol === 'https:' ? 'wss' : 'ws';
+  ws = new WebSocket(`${proto}://${location.host}/ws?ticket=${ticket}`);
+  await new Promise((res, rej) => { ws.onopen = res; ws.onerror = rej; });
+  ws.onmessage = (ev) => {
+    const m = JSON.parse(ev.data);
+    if (m.runId !== activeRun.id) return;
+    const con = consoleEls[activeRun.kind]();
+    const badge = badgeEls[activeRun.kind]();
+    if (m.type === 'line') { con.textContent += m.line + '\n'; con.scrollTop = con.scrollHeight; }
+    else if (m.type === 'status') {
+      badge.textContent = m.status + (m.exitCode != null ? ` (exit ${m.exitCode})` : '');
+      badge.className = 'badge ' + (m.status === 'success' ? 'ok' : 'fail');
+      if (activeRun.kind === 'playbook') $('cancelRun').hidden = true;
+    }
+  };
+}
+
+async function startRun(kind, url, body) {
+  await ensureWs();
+  const con = consoleEls[kind](); con.textContent = '';
+  const badge = badgeEls[kind](); badge.textContent = 'running…'; badge.className = 'badge run';
+  const res = await api(url, { method: 'POST', body: JSON.stringify(body) });
+  if (!res.ok) { badge.textContent = (await res.json()).error || 'error'; badge.className = 'badge fail'; return; }
+  const { runId } = await res.json();
+  activeRun = { id: runId, kind };
+  if (kind === 'playbook') $('cancelRun').hidden = false;
+}
+
+$('run').addEventListener('click', () => {
+  if (!curFile || !curFolder) return;
+  startRun('playbook', '/api/run/playbook', { folderId: curFolder, name: curFile, check: $('dryrun').checked });
+});
+$('ahRun').addEventListener('click', () => {
+  startRun('adhoc', '/api/run/adhoc', {
+    pattern: $('ahPattern').value, module: $('ahModule').value || 'ping', args: $('ahArgs').value,
+    check: false });
+});
+$('cancelRun').addEventListener('click', async () => {
+  if (activeRun.id) await api(`/api/run/${activeRun.id}/cancel`, { method: 'POST', body: '{}' });
+});
+
+async function loadHistory() {
+  const runs = await (await api('/api/history')).json();
+  $('historyTable').innerHTML = '<tr><th>When</th><th>Type</th><th>Target</th><th>Result</th><th></th></tr>' +
+    runs.map((r) => `<tr><td>${esc(r.startedAt || '')}</td><td>${esc(r.type)}</td><td>${esc(r.target)}</td>
+      <td>${esc(r.status)}${r.exitCode != null ? ' (' + r.exitCode + ')' : ''}</td>
+      <td><button class="btn tiny" data-log="${esc(r.id)}">View log</button></td></tr>`).join('');
+  $('historyTable').querySelectorAll('button[data-log]').forEach((b) =>
+    b.addEventListener('click', async () => {
+      const text = await (await api(`/api/history/${b.dataset.log}/log`)).text();
+      const con = $('console'); con.textContent = text;
+      document.querySelector('.nav a[data-view="playbooks"]').click();
+    }));
+}
+// refresh history whenever the History tab is opened
+document.querySelector('.nav a[data-view="history"]').addEventListener('click', loadHistory);
