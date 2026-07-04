@@ -75,3 +75,26 @@ test('ws-ticket requires auth and returns a token', async () => {
   assert.equal(res.status, 200);
   assert.match(res.body.ticket, /^[0-9a-f]{48}$/);
 });
+
+test('playbook run rejects a traversal name via sanitizeName', async () => {
+  const tmpPath = await mkdtemp(join(tmpdir(), 'folder-'));
+  const folder = { id: 'f1', label: 'T', path: tmpPath };
+  const app = await appWith({ folders: [folder] });
+  const a = await agent(app);
+  const res = await a.post('/api/run/playbook').send({ folderId: 'f1', name: '../../etc/passwd' });
+  assert.equal(res.status, 400);
+});
+
+test('cancel with a malformed run id returns 400', async () => {
+  const app = await appWith();
+  const a = await agent(app);
+  const res = await a.post('/api/run/not-a-valid-uuid/cancel').send({});
+  assert.equal(res.status, 400);
+});
+
+test('log fetch for a well-formed but nonexistent run id returns 404', async () => {
+  const app = await appWith();
+  const a = await agent(app);
+  const res = await a.get('/api/history/00000000-0000-0000-0000-000000000000/log');
+  assert.equal(res.status, 404);
+});
