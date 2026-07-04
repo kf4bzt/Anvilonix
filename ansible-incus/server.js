@@ -1,3 +1,4 @@
+import http from 'node:http';
 import express from 'express';
 import cookieSession from 'cookie-session';
 import { fileURLToPath } from 'node:url';
@@ -12,6 +13,7 @@ import { createRunStore } from './lib/runStore.js';
 import { createRunner } from './lib/runner.js';
 import { createTicketStore } from './lib/wsTickets.js';
 import { runRoutes } from './routes/runs.js';
+import { attachWebSocket } from './lib/wsHub.js';
 
 const __dirname = dirname(fileURLToPath(import.meta.url));
 
@@ -75,6 +77,8 @@ if (import.meta.url === `file://${process.argv[1]}`) {
   const configPath = process.env.CONFIG_PATH || 'config.json';
   const app = createApp({ configPath });
   const cfg = await loadConfig(configPath);
-  app.listen(cfg.port, cfg.host, () =>
-    console.log(`ansible-control-panel on ${cfg.host}:${cfg.port}`));
+  const server = http.createServer(app);
+  attachWebSocket(server, { runner: app.locals.runner, tickets: app.locals.tickets });
+  server.listen(cfg.port, cfg.host, () =>
+    console.log(`ansible-control-panel on ${cfg.host}:${cfg.port} (ws at /ws)`));
 }
