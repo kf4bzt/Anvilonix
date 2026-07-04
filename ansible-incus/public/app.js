@@ -140,7 +140,7 @@ const badgeEls = { playbook: () => $('runBadge'), adhoc: () => $('ahBadge') };
 let activeRun = { id: null, kind: 'playbook' };
 
 async function ensureWs() {
-  if (ws && ws.readyState === 1) return;
+  if (ws && ws.readyState < 2) return;
   const { ticket } = await (await api('/api/ws-ticket')).json();
   const proto = location.protocol === 'https:' ? 'wss' : 'ws';
   ws = new WebSocket(`${proto}://${location.host}/ws?ticket=${ticket}`);
@@ -160,7 +160,11 @@ async function ensureWs() {
 }
 
 async function startRun(kind, url, body) {
-  await ensureWs();
+  try { await ensureWs(); } catch {
+    const badge = badgeEls[kind]();
+    badge.textContent = 'ws error'; badge.className = 'badge fail';
+    return;
+  }
   const con = consoleEls[kind](); con.textContent = '';
   const badge = badgeEls[kind](); badge.textContent = 'running…'; badge.className = 'badge run';
   const res = await api(url, { method: 'POST', body: JSON.stringify(body) });
@@ -184,10 +188,12 @@ $('cancelRun').addEventListener('click', async () => {
 });
 
 async function loadHistory() {
-  const runs = await (await api('/api/history')).json();
+  const res = await api('/api/history');
+  if (!res.ok) { $('historyTable').innerHTML = '<tr><td>Failed to load history</td></tr>'; return; }
+  const runs = await res.json();
   $('historyTable').innerHTML = '<tr><th>When</th><th>Type</th><th>Target</th><th>Result</th><th></th></tr>' +
     runs.map((r) => `<tr><td>${esc(r.startedAt || '')}</td><td>${esc(r.type)}</td><td>${esc(r.target)}</td>
-      <td>${esc(r.status)}${r.exitCode != null ? ' (' + r.exitCode + ')' : ''}</td>
+      <td>${esc(r.status)}${r.exitCode != null ? ' (' + esc(String(r.exitCode)) + ')' : ''}</td>
       <td><button class="btn tiny" data-log="${esc(r.id)}">View log</button></td></tr>`).join('');
   $('historyTable').querySelectorAll('button[data-log]').forEach((b) =>
     b.addEventListener('click', async () => {
