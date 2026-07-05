@@ -70,3 +70,5 @@ td{padding:8px 10px;border-bottom:1px solid var(--border);font-family:var(--mono
 .badge.run{color:var(--amber);border-color:var(--amber)}
 .badge.ok{color:var(--green);border-color:var(--green)}
 .badge.fail{color:var(--red);border-color:var(--red)}
+#invHostsTable input{padding:6px 8px;width:100%}
+.pb.invgroup{cursor:pointer}

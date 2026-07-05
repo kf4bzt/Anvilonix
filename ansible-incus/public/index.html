@@ -34,6 +34,7 @@
         <a data-view="settings">⚙ Settings</a>
         <a data-view="adhoc">›_ Adhoc</a>
         <a data-view="history">≡ History</a>
+        <a data-view="inventory">⊞ Inventory</a>
       </nav>
       <div class="content">
         <div class="view active" id="playbooks">
@@ -83,7 +84,8 @@
           <div class="panel">
             <h2>Adhoc Command</h2>
             <div class="formgrid">
-              <input id="ahPattern" class="mono" placeholder="host pattern (e.g. all)" />
+              <input id="ahPattern" class="mono" list="ahPatternList" placeholder="host pattern (e.g. all)" />
+              <datalist id="ahPatternList"></datalist>
               <input id="ahModule" class="mono" placeholder="module (e.g. shell)" value="ping" />
               <input id="ahArgs" class="mono" placeholder="args (e.g. uptime)" />
               <button id="ahRun" class="btn green">▶ Run</button>
@@ -94,6 +96,26 @@
         </div>
         <div class="view" id="history">
           <div class="panel"><h2>Run History</h2><table id="historyTable"></table></div>
+        </div>
+        <div class="view" id="inventory">
+          <div class="row">
+            <div class="panel" style="width:250px">
+              <h2>Groups</h2>
+              <div id="invGroups"></div>
+              <div class="foot"><button id="invAddGroup" class="btn tiny">+ Add group</button></div>
+            </div>
+            <div class="panel grow">
+              <div class="statusbar" style="justify-content:space-between">
+                <h2 id="invHostsTitle" style="margin:0">Hosts</h2>
+                <button id="invAddHost" class="btn tiny">+ Add host</button>
+              </div>
+              <table id="invHostsTable"></table>
+              <div class="foot">
+                <button id="invSave" class="btn green tiny">Save inventory</button>
+                <span id="invMsg" class="hint"></span>
+              </div>
+            </div>
+          </div>
         </div>
       </div>
     </div>

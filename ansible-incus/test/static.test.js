@@ -36,3 +36,11 @@ test('GET / includes adhoc and run controls', async () => {
   assert.match(res.text, /id="run"/);
   assert.match(res.text, /id="console"/);
 });
+
+test('GET / includes the inventory tab and adhoc datalist', async () => {
+  const app = createApp({ configPath: 'config.example.json' });
+  const res = await request(app).get('/');
+  assert.match(res.text, /data-view="inventory"/);
+  assert.match(res.text, /id="ahPatternList"/);
+  assert.match(res.text, /id="invHostsTable"/);
+});

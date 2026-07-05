@@ -41,6 +41,7 @@ async function boot() {
     cm.on('change', validateYaml);
   }
   await loadFolders();
+  await loadInventory();
 }
 
 function validateYaml() {
@@ -204,3 +205,93 @@ async function loadHistory() {
 }
 // refresh history whenever the History tab is opened
 document.querySelector('.nav a[data-view="history"]').addEventListener('click', loadHistory);
+
+// ---- Inventory editor (Phase 3) ----
+let invModel = { sections: [] };
+let invActive = 0; // index into editable (plain) group sections
+
+function invPlainGroups() {
+  // editable groups = group sections whose name has no ':'
+  return invModel.sections.filter((s) => s.type === 'group' && !s.name.includes(':'));
+}
+
+async function loadInventory() {
+  invModel = await (await api('/api/inventory')).json();
+  if (!invModel.sections) invModel = { sections: [] };
+  renderInvGroups();
+  renderInvHosts();
+  populatePatternList();
+}
+
+function renderInvGroups() {
+  const groups = invPlainGroups();
+  if (invActive >= groups.length) invActive = 0;
+  $('invGroups').innerHTML = groups.map((g, i) =>
+    `<div class="pb invgroup${i === invActive ? ' active' : ''}" data-i="${i}">
+       <span class="name">${esc(g.name)}</span>
+       <span class="hint">${g.entries.filter((e) => e.type === 'host').length}</span>
+     </div>`).join('') || '<p class="hint">No groups yet.</p>';
+  $('invGroups').querySelectorAll('.invgroup').forEach((row) =>
+    row.addEventListener('click', () => { invActive = +row.dataset.i; renderInvGroups(); renderInvHosts(); }));
+}
+
+function renderInvHosts() {
+  const groups = invPlainGroups();
+  const group = groups[invActive];
+  $('invHostsTitle').textContent = group ? `Hosts in "${group.name}"` : 'Hosts';
+  if (!group) { $('invHostsTable').innerHTML = ''; return; }
+  const hosts = group.entries.filter((e) => e.type === 'host');
+  let html = '<tr><th>Host</th><th>Vars (key=value, space-separated)</th><th></th></tr>';
+  hosts.forEach((h, i) => {
+    const vars = Object.entries(h.vars || {}).map(([k, v]) => (v === '' ? k : `${k}=${v}`)).join(' ');
+    html += `<tr><td><input class="mono ihost" data-i="${i}" value="${esc(h.name)}"></td>
+      <td><input class="mono ivars" data-i="${i}" value="${esc(vars)}"></td>
+      <td><button class="btn tiny red irm" data-i="${i}">Remove</button></td></tr>`;
+  });
+  if (!hosts.length) html += '<tr><td colspan="3" class="hint" style="padding:14px">No hosts — click "+ Add host".</td></tr>';
+  $('invHostsTable').innerHTML = html;
+  // wire edits back into the model
+  const tbl = $('invHostsTable');
+  tbl.querySelectorAll('.ihost').forEach((el) => el.addEventListener('change', () => { hosts[+el.dataset.i].name = el.value.trim(); }));
+  tbl.querySelectorAll('.ivars').forEach((el) => el.addEventListener('change', () => {
+    const vars = {};
+    for (const p of el.value.trim().split(/\s+/).filter(Boolean)) {
+      const eq = p.indexOf('='); if (eq === -1) vars[p] = ''; else vars[p.slice(0, eq)] = p.slice(eq + 1);
+    }
+    hosts[+el.dataset.i].vars = vars;
+  }));
+  tbl.querySelectorAll('.irm').forEach((el) => el.addEventListener('click', () => {
+    const target = hosts[+el.dataset.i];
+    group.entries = group.entries.filter((e) => e !== target);
+    renderInvGroups(); renderInvHosts();
+  }));
+}
+
+$('invAddGroup').addEventListener('click', () => {
+  const name = prompt('New group name:');
+  if (!name) return;
+  invModel.sections.push({ type: 'group', name: name.trim(), entries: [] });
+  invActive = invPlainGroups().length - 1;
+  renderInvGroups(); renderInvHosts();
+});
+$('invAddHost').addEventListener('click', () => {
+  const group = invPlainGroups()[invActive];
+  if (!group) return;
+  group.entries.push({ type: 'host', name: 'newhost', vars: {} });
+  renderInvHosts();
+});
+$('invSave').addEventListener('click', async () => {
+  const res = await api('/api/inventory', { method: 'PUT', body: JSON.stringify(invModel) });
+  $('invMsg').textContent = res.ok ? 'Saved' : 'Save failed';
+  if (res.ok) populatePatternList();
+});
+
+function populatePatternList() {
+  const groups = invPlainGroups();
+  const hosts = new Set();
+  groups.forEach((g) => g.entries.forEach((e) => { if (e.type === 'host') hosts.add(e.name); }));
+  const names = ['all', ...groups.map((g) => g.name), ...hosts];
+  $('ahPatternList').innerHTML = names.map((n) => `<option value="${esc(n)}"></option>`).join('');
+}
+
+document.querySelector('.nav a[data-view="inventory"]').addEventListener('click', loadInventory);
