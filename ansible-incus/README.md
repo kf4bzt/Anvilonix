@@ -15,6 +15,11 @@ npm start           # http://<host>:8080
 
 Register additional playbook folders (e.g. the repo's `ansible/`) from **Settings**.
 
+## Requirements
+
+`ansible` and `ansible-playbook` must be installed and on the `PATH` of the account running the
+app (the app shells out to them locally on the controller). Verify with `ansible --version`.
+
 ## Security
 
 - Single shared password (bcrypt). Keep it on the LAN — never expose to the internet.
@@ -25,6 +30,16 @@ Register additional playbook folders (e.g. the repo's `ansible/`) from **Setting
 ```bash
 npm test
 ```
+
+## Running playbooks & adhoc commands
+
+- **Run now** on a saved playbook streams live output to the Output console; **dry-run** adds `--check`.
+- The **Adhoc** tab runs `ansible <pattern> -m <module> -a "<args>"` with live output.
+- Every run (manual or adhoc) is recorded under **History** with its status, exit code, and full log.
+- A run can be **cancelled** mid-flight. The app refuses to start a second run of the same target
+  while one is in progress.
+- If an inventory file exists at `config.inventoryPath` (`data/inventory.ini` by default) it is passed
+  with `-i`; otherwise ansible's defaults apply. (The in-app inventory editor arrives in Phase 3.)
 
 ## Run as a service
 
