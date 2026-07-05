@@ -1,9 +1,8 @@
 import { Router } from 'express';
 import { existsSync } from 'node:fs';
 import { asyncHandler } from '../lib/asyncHandler.js';
-import { getFolder, resolveInFolder } from '../lib/folders.js';
-import { sanitizeName } from '../lib/validate.js';
-import { playbookCommand, adhocCommand } from '../lib/command.js';
+import { adhocCommand } from '../lib/command.js';
+import { playbookRunSpec } from '../lib/playbookRunSpec.js';
 
 const RUN_ID = /^[0-9a-f-]{36}$/i;
 
@@ -16,19 +15,18 @@ export function runRoutes({ getConfig, runner, store, tickets }) {
 
   router.post('/api/run/playbook', asyncHandler(async (req, res) => {
     const cfg = await getConfig();
-    const folder = getFolder(cfg, req.body?.folderId);
-    if (!folder) return res.status(400).json({ error: 'unknown folderId' });
-    let playbookPath;
-    try { playbookPath = resolveInFolder(folder, sanitizeName(req.body?.name)); }
-    catch (err) { return res.status(400).json({ error: err.message }); }
-    const inventoryPath = cfg.inventoryPath && existsSync(cfg.inventoryPath) ? cfg.inventoryPath : null;
-    const { cmd, args } = playbookCommand({
-      playbookPath, inventoryPath, check: !!req.body?.check,
-      vaultPasswordFile: cfg.vaultPasswordFile || null });
+    let spec;
     try {
-      const run = await runner.start({ type: 'playbook', target: `${folder.id}:${req.body.name}`, cmd, args });
+      spec = playbookRunSpec(cfg, { folderId: req.body?.folderId, name: req.body?.name, check: req.body?.check });
+    } catch (err) {
+      return res.status(400).json({ error: err.message });
+    }
+    try {
+      const run = await runner.start({ type: 'playbook', ...spec });
       res.status(202).json({ runId: run.id });
-    } catch (err) { res.status(409).json({ error: err.message }); }
+    } catch (err) {
+      res.status(409).json({ error: err.message });
+    }
   }));
 
   router.post('/api/run/adhoc', asyncHandler(async (req, res) => {
