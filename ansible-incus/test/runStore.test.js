@@ -36,3 +36,15 @@ test('finish updates status, exitCode, endedAt', async () => {
   assert.ok(done.endedAt);
   assert.equal((await s.list())[0].status, 'success');
 });
+
+test('concurrent creates do not clobber the index', async () => {
+  const { store: s } = await store();
+  const [a, b] = await Promise.all([
+    s.create({ type: 'playbook', target: 'f1:a.yml' }),
+    s.create({ type: 'adhoc', target: 'adhoc:all:ping' }),
+  ]);
+  const ids = (await s.list()).map((r) => r.id);
+  assert.ok(ids.includes(a.id));
+  assert.ok(ids.includes(b.id));
+  assert.equal((await s.list()).length, 2);
+});

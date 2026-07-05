@@ -1,4 +1,4 @@
-import { WebSocketServer } from 'ws';
+import { WebSocketServer, WebSocket } from 'ws';
 
 export function attachWebSocket(server, { runner, tickets, path = '/ws' }) {
   const wss = new WebSocketServer({ noServer: true });
@@ -14,7 +14,7 @@ export function attachWebSocket(server, { runner, tickets, path = '/ws' }) {
 
   const broadcast = (obj) => {
     const data = JSON.stringify(obj);
-    for (const client of wss.clients) if (client.readyState === 1) client.send(data);
+    for (const client of wss.clients) if (client.readyState === WebSocket.OPEN) client.send(data);
   };
   const onLine = (m) => broadcast({ type: 'line', ...m });
   const onStatus = (m) => broadcast({ type: 'status', ...m });

@@ -66,3 +66,19 @@ test('cancel kills the run and records cancelled', async () => {
   assert.equal(status.status, 'cancelled');
   assert.equal((await store.list())[0].status, 'cancelled');
 });
+
+test('synchronous spawn throw releases the target', async () => {
+  const dir = await mkdtemp(join(tmpdir(), 'runner-'));
+  const store = createRunStore(dir);
+  let calls = 0;
+  const spawn = () => {
+    calls++;
+    if (calls === 1) throw new Error('boom');
+    const c = fakeChild({ code: 0 }); c._run(['ok']); return c;
+  };
+  const runner = createRunner({ spawn, store });
+  await assert.rejects(runner.start({ type: 'adhoc', target: 't', cmd: 'ansible', args: [] }), /boom/);
+  // target released -> second start of same target proceeds (does not throw 'already running')
+  const run = await runner.start({ type: 'adhoc', target: 't', cmd: 'ansible', args: [] });
+  assert.ok(run.id);
+});

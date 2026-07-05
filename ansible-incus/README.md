@@ -1,7 +1,7 @@
 # Ansible Control Panel
 
-Dark/neon web UI to manage Ansible playbooks across multiple folders. Runs **on the Ansible
-controller**. Phase 1: playbook manager (execution, inventory editor, scheduler come next).
+Dark/neon web UI to manage and RUN Ansible playbooks and adhoc commands with live output. Runs **on the Ansible
+controller**. (Inventory editor and scheduler come in later phases.)
 
 ## Setup
 

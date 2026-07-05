@@ -12,7 +12,14 @@ export function createRunner({ spawn = realSpawn, store }) {
     const run = await store.create({ type, target });
     activeTargets.add(target);
 
-    const child = spawn(cmd, args, { env: { ...process.env, ...env } });
+    let child;
+    try {
+      child = spawn(cmd, args, { env: { ...process.env, ...env } });
+    } catch (err) {
+      activeTargets.delete(target);
+      await store.finish(run.id, { status: 'failed', exitCode: null });
+      throw err;
+    }
     active.set(run.id, { child, target });
 
     const wire = (stream, src) => {
