@@ -9,6 +9,7 @@ import { authRoutes } from './routes/auth.js';
 import { folderRoutes } from './routes/folders.js';
 import { playbookRoutes } from './routes/playbooks.js';
 import { configRoutes } from './routes/config.js';
+import { inventoryRoutes } from './routes/inventory.js';
 import { createRunStore } from './lib/runStore.js';
 import { createRunner } from './lib/runner.js';
 import { createTicketStore } from './lib/wsTickets.js';
@@ -58,6 +59,7 @@ export function createApp({ configPath, spawn, runsDir } = {}) {
   app.use(folderRoutes(getConfig, configPath));
   app.use(playbookRoutes(getConfig));
   app.use(runRoutes({ getConfig, runner, store, tickets }));
+  app.use(inventoryRoutes({ getConfig }));
 
   // Static files served AFTER API routes so /api/* and /healthz are unaffected.
   app.use(express.static(join(__dirname, 'public')));
