@@ -39,7 +39,18 @@ npm test
 - A run can be **cancelled** mid-flight. The app refuses to start a second run of the same target
   while one is in progress.
 - If an inventory file exists at `config.inventoryPath` (`data/inventory.ini` by default) it is passed
-  with `-i`; otherwise ansible's defaults apply. (The in-app inventory editor arrives in Phase 3.)
+  with `-i`; otherwise ansible's defaults apply. (See **Inventory** below.)
+
+## Inventory
+
+The **Inventory** tab edits the INI inventory at `config.inventoryPath` (`data/inventory.ini` by
+default): add/remove groups and hosts and per-host vars (`key=value`). Group and host names
+autocomplete in the **Adhoc** host-pattern field. When an inventory file is present it is passed to
+runs with `-i`.
+
+Editing preserves comments and `[group:vars]`/`[group:children]` blocks; host lines are normalized
+to single-space `key=value` form on save. You can point `inventoryPath` at an existing inventory
+(e.g. the repo's `ansible/hosts`) from Settings.
 
 ## Run as a service
 
