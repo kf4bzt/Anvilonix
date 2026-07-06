@@ -70,3 +70,28 @@ Set a webhook URL (Discord-compatible) and a trigger (`failure` / `success` / `b
 **Settings → Notifications**. When a run finishes (manual, adhoc, or scheduled) matching the trigger,
 the app POSTs a short summary (type, target, exit code, duration, run id) to the webhook. Webhook
 failures are swallowed and never affect the run.
+
+## Linting
+
+The editor's **Lint** button runs `ansible-lint` on the selected playbook and shows the output
+(requires `ansible-lint` installed on the host / in the container).
+
+## Vault
+
+Set `vaultPasswordFile` in `config.json` to an `ansible-vault` password file. Opening a
+vault-encrypted playbook (starts with `$ANSIBLE_VAULT`) shows a 🔒 bar: **Decrypt to edit** loads the
+plaintext (`ansible-vault view`); saving with *save encrypted* checked re-encrypts the file
+(`ansible-vault encrypt`). Runs pass `--vault-password-file` automatically when it's configured.
+
+## Docker
+
+```bash
+cd ansible-incus
+docker build -t ansible-control-panel .
+docker run -d --name acp -p 8080:8080 \
+  -v "$PWD/config.json:/app/config.json" -v "$PWD/data:/app/data" \
+  ansible-control-panel
+```
+
+Run `npm run init` on the host first (or mount a prepared `config.json`) to set the login password.
+Mount your inventory / playbook folders as volumes as needed. Keep it on the LAN.
