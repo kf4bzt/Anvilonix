@@ -56,3 +56,17 @@ to single-space `key=value` form on save. You can point `inventoryPath` at an ex
 
 Copy `systemd/ansible-panel.service` to `/etc/systemd/system/`, adjust `WorkingDirectory`,
 `User`, and `CONFIG_PATH`, then `systemctl enable --now ansible-panel`.
+
+## Schedules
+
+The **Schedules** tab runs saved playbooks on a cron schedule (via `node-cron`, in-process). Add a
+schedule (folder + playbook + cron expression), enable/disable it, or delete it; each entry records
+its last result. Scheduling only fires **while the app is running** — pair it with the systemd unit
+(see *Run as a service*) for always-on scheduling.
+
+## Notifications
+
+Set a webhook URL (Discord-compatible) and a trigger (`failure` / `success` / `both`) under
+**Settings → Notifications**. When a run finishes (manual, adhoc, or scheduled) matching the trigger,
+the app POSTs a short summary (type, target, exit code, duration, run id) to the webhook. Webhook
+failures are swallowed and never affect the run.
