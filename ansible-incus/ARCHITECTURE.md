@@ -13,6 +13,62 @@ For setup and day-to-day usage, see [`README.md`](README.md). This document is t
 
 ---
 
+## System at a glance
+
+```mermaid
+flowchart TB
+  subgraph Browser["Browser — public/ (no build step)"]
+    UI["Neon UI + CodeMirror editor"]
+    WSC["WebSocket client"]
+  end
+
+  subgraph App["Node.js / Express — server.js"]
+    GATE["cookie-session + requireAuth<br/>(all /api/* gated)"]
+    ROUTES["routes/<br/>auth · config · folders · playbooks · runs<br/>inventory · schedules · lint · vault"]
+    RUN["runner<br/>spawn + stream + concurrency + cancel"]
+    RS["runStore<br/>history + logs"]
+    SCH["scheduler (node-cron)<br/>+ scheduleStore"]
+    NOT["notifier"]
+    HUB["wsHub"]
+    TIK["wsTickets"]
+  end
+
+  subgraph Ext["External (local CLIs / network)"]
+    ANS["ansible-playbook / ansible<br/>ansible-lint / ansible-vault"]
+    HOOK["webhook (Discord-compatible)"]
+  end
+
+  subgraph Disk["config.json + data/ (gitignored)"]
+    PB["playbooks/*.yml"]
+    LOGS["runs/*.log + index.json"]
+    SJ["schedules.json"]
+    INV["inventory.ini"]
+  end
+
+  UI -->|"HTTP + session cookie"| GATE
+  GATE --> ROUTES
+  ROUTES -->|"start run"| RUN
+  SCH -->|"cron fire"| RUN
+  RUN -->|"spawn (argv arrays)"| ANS
+  RUN -->|"append (ordered)"| LOGS
+  RUN -->|"line / status events"| HUB
+  RUN -->|"line / status events"| NOT
+  NOT -->|"POST (fetch)"| HOOK
+  HUB -->|"stream (ticket-authed)"| WSC
+  WSC -.->|"GET /api/ws-ticket"| TIK
+  ROUTES <--> PB
+  ROUTES <--> INV
+  RS <--> LOGS
+  SCH <--> SJ
+```
+
+*The browser talks to Express over a session-cookie–authed HTTP API; runs are spawned as argv arrays to
+the local Ansible CLIs; their output is appended (in order) to per-run logs and fanned out as events to
+the WebSocket hub (live browser output, ticket-authed) and the notifier (webhook). The scheduler drives
+the same runner on a cron tick. All state is plain files under `data/` + `config.json`.*
+
+---
+
 ## Design principles
 
 - **Plain Node.js + Express, no build step.** ES modules throughout; the frontend is hand-written
