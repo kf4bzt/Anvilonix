@@ -1,6 +1,7 @@
 import { Router } from 'express';
 import nodeCron from 'node-cron';
 import { asyncHandler } from '../lib/asyncHandler.js';
+import { requireRole } from '../auth/auth.js';
 
 export function scheduleRoutes({ store, scheduler, cron = nodeCron }) {
   const router = Router();
@@ -9,7 +10,7 @@ export function scheduleRoutes({ store, scheduler, cron = nodeCron }) {
     res.json(await store.list());
   }));
 
-  router.post('/api/schedules', asyncHandler(async (req, res) => {
+  router.post('/api/schedules', requireRole('operator'), asyncHandler(async (req, res) => {
     const { folderId, playbook, cron: expr, enabled } = req.body || {};
     if (!folderId || !playbook || !expr) return res.status(400).json({ error: 'folderId, playbook, cron required' });
     if (!cron.validate(expr)) return res.status(400).json({ error: 'invalid cron expression' });
@@ -18,7 +19,7 @@ export function scheduleRoutes({ store, scheduler, cron = nodeCron }) {
     res.status(201).json(entry);
   }));
 
-  router.put('/api/schedules/:id', asyncHandler(async (req, res) => {
+  router.put('/api/schedules/:id', requireRole('operator'), asyncHandler(async (req, res) => {
     const patch = {};
     for (const k of ['folderId', 'playbook', 'cron', 'enabled']) {
       if (k in (req.body || {})) patch[k] = req.body[k];
@@ -30,7 +31,7 @@ export function scheduleRoutes({ store, scheduler, cron = nodeCron }) {
     res.json(updated);
   }));
 
-  router.delete('/api/schedules/:id', asyncHandler(async (req, res) => {
+  router.delete('/api/schedules/:id', requireRole('operator'), asyncHandler(async (req, res) => {
     const ok = await store.remove(req.params.id);
     if (!ok) return res.status(404).json({ error: 'not found' });
     await scheduler.reload();

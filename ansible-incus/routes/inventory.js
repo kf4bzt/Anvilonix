@@ -3,6 +3,7 @@ import { readFile, writeFile, mkdir } from 'node:fs/promises';
 import { dirname } from 'node:path';
 import { asyncHandler } from '../lib/asyncHandler.js';
 import { parseInventory, serializeInventory } from '../lib/inventory.js';
+import { requireRole } from '../auth/auth.js';
 
 export function inventoryRoutes({ getConfig }) {
   const router = Router();
@@ -18,7 +19,7 @@ export function inventoryRoutes({ getConfig }) {
     }
   }));
 
-  router.put('/api/inventory', asyncHandler(async (req, res) => {
+  router.put('/api/inventory', requireRole('operator'), asyncHandler(async (req, res) => {
     const cfg = await getConfig();
     const model = req.body && Array.isArray(req.body.sections) ? req.body : { sections: [] };
     const text = serializeInventory(model);

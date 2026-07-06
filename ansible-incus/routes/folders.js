@@ -2,6 +2,7 @@ import { Router } from 'express';
 import { addFolder, removeFolder } from '../lib/folders.js';
 import { saveConfig } from '../lib/config.js';
 import { asyncHandler } from '../lib/asyncHandler.js';
+import { requireRole } from '../auth/auth.js';
 
 export function folderRoutes(getConfig, configPath) {
   const router = Router();
@@ -11,7 +12,7 @@ export function folderRoutes(getConfig, configPath) {
     res.json(cfg.playbookFolders);
   }));
 
-  router.post('/api/folders', asyncHandler(async (req, res) => {
+  router.post('/api/folders', requireRole('admin'), asyncHandler(async (req, res) => {
     const cfg = await getConfig();
     try {
       const entry = addFolder(cfg, { label: req.body?.label, path: req.body?.path });
@@ -22,7 +23,7 @@ export function folderRoutes(getConfig, configPath) {
     }
   }));
 
-  router.delete('/api/folders/:id', asyncHandler(async (req, res) => {
+  router.delete('/api/folders/:id', requireRole('admin'), asyncHandler(async (req, res) => {
     const cfg = await getConfig();
     try {
       removeFolder(cfg, req.params.id);

@@ -1,6 +1,7 @@
 import { Router } from 'express';
 import { saveConfig } from '../lib/config.js';
 import { asyncHandler } from '../lib/asyncHandler.js';
+import { requireRole } from '../auth/auth.js';
 
 const WRITABLE = ['controllerIp', 'notify', 'vaultPasswordFile', 'inventoryPath'];
 
@@ -16,7 +17,7 @@ export function configRoutes(getConfig, configPath) {
     res.json(safe(await getConfig()));
   }));
 
-  router.put('/api/config', asyncHandler(async (req, res) => {
+  router.put('/api/config', requireRole('admin'), asyncHandler(async (req, res) => {
     const cfg = await getConfig();
     for (const key of WRITABLE) {
       if (key in (req.body || {})) cfg[key] = req.body[key];
