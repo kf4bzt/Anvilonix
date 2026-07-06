@@ -1,7 +1,10 @@
 # Ansible Control Panel
 
-Dark/neon web UI to manage and RUN Ansible playbooks and adhoc commands with live output. Runs **on the Ansible
-controller**. (Inventory editor and scheduler come in later phases.)
+Dark/neon web UI to manage and RUN Ansible playbooks and adhoc commands with live output, edit inventory,
+schedule runs, get webhook notifications, lint, and work with Vault-encrypted files. Runs **on the Ansible
+controller**.
+
+> Design reference: see [`ARCHITECTURE.md`](ARCHITECTURE.md).
 
 ## Setup
 
