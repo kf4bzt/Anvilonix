@@ -194,6 +194,60 @@ ticket**: the client calls `GET /api/ws-ticket` (session-authed) to get a short-
 `ws://…/ws?ticket=…`. `wsHub` validates and consumes the ticket on the HTTP `upgrade`; without a valid
 ticket the socket is destroyed — no run output reaches an unauthenticated client.
 
+### Run/stream lifecycle
+
+```mermaid
+sequenceDiagram
+  autonumber
+  participant B as Browser
+  participant API as routes/runs
+  participant R as runner
+  participant P as ansible (spawned)
+  participant S as runStore
+  participant W as wsHub
+  participant N as notifier
+  participant H as webhook
+
+  Note over B,W: Authenticate the stream (browsers can't set WS headers)
+  B->>API: GET /api/ws-ticket (session cookie)
+  API-->>B: { ticket } — single-use, short TTL
+  B->>W: WS upgrade /ws?ticket=…
+  W->>W: consume(ticket) → ok, else destroy socket
+  W-->>B: connection open
+
+  Note over B,P: Start the run
+  B->>API: POST /api/run/playbook { folderId, name }
+  API->>R: start({ type, target, cmd, args })
+  R-->>API: reject if target already running (→ 409)
+  R->>S: create() → { id, status: running }
+  R->>P: spawn(cmd, args) — argv arrays
+  API-->>B: 202 { runId }
+
+  Note over P,B: Stream output, line by line
+  loop each stdout/stderr line
+    P-->>R: chunk → lineSplitter → line
+    R->>S: appendLog(id, line) — serialized (ordered)
+    R->>W: emit 'line' { runId, stream, line }
+    W-->>B: {type:'line'} — client filters by runId, appends to console
+  end
+
+  Note over P,H: Completion
+  P-->>R: close(code, signal)
+  R->>S: finish(id, { status, exitCode })
+  R->>W: emit 'status' { runId, status, exitCode }
+  W-->>B: {type:'status'} — update badge (success / failed / cancelled)
+  R->>N: emit 'status'
+  N->>H: POST summary (if config.notify.on matches)
+
+  Note over B,S: Anytime later
+  B->>API: GET /api/history · GET /api/history/{id}/log
+  API-->>B: run records · full captured log
+```
+
+*Adhoc runs follow the same path (`POST /api/run/adhoc`); scheduled runs enter at `start(...)` with
+`type:'scheduled'`, driven by the cron tick instead of the browser. The notifier is subscribed to the
+runner globally, so every completed run — manual, adhoc, or scheduled — is a candidate for a webhook.*
+
 ### Scheduler
 
 `data/schedules.json` holds `[{id,folderId,playbook,cron,enabled,lastRun,lastResult}]`. `scheduler.reload()`
