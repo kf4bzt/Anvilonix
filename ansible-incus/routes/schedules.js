@@ -14,7 +14,7 @@ export function scheduleRoutes({ store, scheduler, cron = nodeCron }) {
     const { folderId, playbook, cron: expr, enabled } = req.body || {};
     if (!folderId || !playbook || !expr) return res.status(400).json({ error: 'folderId, playbook, cron required' });
     if (!cron.validate(expr)) return res.status(400).json({ error: 'invalid cron expression' });
-    const entry = await store.add({ folderId, playbook, cron: expr, enabled: enabled !== false });
+    const entry = await store.add({ folderId, playbook, cron: expr, enabled: enabled !== false, createdBy: req.session.username });
     await scheduler.reload();
     res.status(201).json(entry);
   }));

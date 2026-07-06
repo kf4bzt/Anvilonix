@@ -29,10 +29,10 @@ export function createRunStore(runsDir) {
   }
 
   return {
-    create({ type, target }) {
+    create({ type, target, user = null }) {
       return withLock(async () => {
         const run = {
-          id: randomUUID(), type, target, status: 'running',
+          id: randomUUID(), type, target, user, status: 'running',
           exitCode: null, startedAt: new Date().toISOString(), endedAt: null,
         };
         const list = await readIndex();

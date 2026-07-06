@@ -56,7 +56,7 @@ export function createApp({ configPath, spawn, runsDir, schedulesPath, cron, fet
   async function runScheduledPlaybook({ folderId, playbook }) {
     const cfg = await getConfig();
     const spec = playbookRunSpec(cfg, { folderId, name: playbook }); // throws unknown folderId / invalid name
-    const run = await runner.start({ type: 'scheduled', ...spec });   // throws 'already running'
+    const run = await runner.start({ type: 'scheduled', ...spec, user: 'scheduler' });   // throws 'already running'
     const status = await new Promise((resolve) => {
       const onStatus = (m) => { if (m.runId === run.id) { runner.off('status', onStatus); resolve(m.status); } };
       runner.on('status', onStatus);

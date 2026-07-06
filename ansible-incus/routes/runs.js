@@ -23,7 +23,7 @@ export function runRoutes({ getConfig, runner, store, tickets }) {
       return res.status(400).json({ error: err.message });
     }
     try {
-      const run = await runner.start({ type: 'playbook', ...spec });
+      const run = await runner.start({ type: 'playbook', ...spec, user: req.session.username });
       res.status(202).json({ runId: run.id });
     } catch (err) {
       res.status(409).json({ error: err.message });
@@ -40,7 +40,7 @@ export function runRoutes({ getConfig, runner, store, tickets }) {
       pattern, module, args: req.body?.args || '', inventoryPath,
       check: !!req.body?.check, vaultPasswordFile: cfg.vaultPasswordFile || null });
     try {
-      const run = await runner.start({ type: 'adhoc', target: `adhoc:${pattern}:${module}`, cmd, args });
+      const run = await runner.start({ type: 'adhoc', target: `adhoc:${pattern}:${module}`, cmd, args, user: req.session.username });
       res.status(202).json({ runId: run.id });
     } catch (err) { res.status(409).json({ error: err.message }); }
   }));

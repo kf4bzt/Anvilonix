@@ -16,8 +16,8 @@ export function createScheduleStore(path) {
   }
   return {
     list: read,
-    async add({ folderId, playbook, cron, enabled = true }) {
-      const entry = { id: randomUUID(), folderId, playbook, cron, enabled, lastRun: null, lastResult: null };
+    async add({ folderId, playbook, cron, enabled = true, createdBy = null }) {
+      const entry = { id: randomUUID(), folderId, playbook, cron, enabled, createdBy, lastRun: null, lastResult: null };
       const list = await read();
       list.push(entry);
       await write(list);
