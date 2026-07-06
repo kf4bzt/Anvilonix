@@ -22,10 +22,13 @@ import { playbookRunSpec } from './lib/playbookRunSpec.js';
 import { scheduleRoutes } from './routes/schedules.js';
 import { lintRoutes } from './routes/lint.js';
 import { vaultRoutes } from './routes/vault.js';
+import { createUserStore } from './lib/userStore.js';
+import { meRoutes } from './routes/me.js';
+import { seedAdminFromLegacy } from './lib/migrateAdmin.js';
 
 const __dirname = dirname(fileURLToPath(import.meta.url));
 
-export function createApp({ configPath, spawn, runsDir, schedulesPath, cron, fetchFn } = {}) {
+export function createApp({ configPath, spawn, runsDir, schedulesPath, cron, fetchFn, usersPath } = {}) {
   const app = express();
   app.locals.configPath = configPath;
   app.use(express.json());
@@ -33,6 +36,11 @@ export function createApp({ configPath, spawn, runsDir, schedulesPath, cron, fet
   // Config accessor reused by routes.
   const getConfig = () => loadConfig(configPath);
   app.locals.getConfig = getConfig;
+
+  // User store.
+  const userStore = createUserStore(usersPath || join(__dirname, 'data', 'users.json'));
+  const getUserStore = () => userStore;
+  app.locals.userStore = userStore;
 
   // Execution stack (Phase 2).
   const store = createRunStore(runsDir || join(__dirname, 'data', 'runs'));
@@ -76,10 +84,11 @@ export function createApp({ configPath, spawn, runsDir, schedulesPath, cron, fet
   });
 
   app.get('/healthz', (_req, res) => res.json({ status: 'ok' }));
-  app.use(authRoutes(getConfig));
+  app.use(authRoutes({ getUserStore }));
 
   // Everything under /api requires a session.
   app.use('/api', requireAuth);
+  app.use(meRoutes({ getUserStore }));
   app.use(configRoutes(getConfig, configPath));
   app.use(folderRoutes(getConfig, configPath));
   app.use(playbookRoutes(getConfig));
@@ -105,8 +114,10 @@ export function createApp({ configPath, spawn, runsDir, schedulesPath, cron, fet
 
 if (import.meta.url === `file://${process.argv[1]}`) {
   const configPath = process.env.CONFIG_PATH || 'config.json';
-  const app = createApp({ configPath });
+  const usersPath = process.env.USERS_PATH || join(__dirname, 'data', 'users.json');
+  const app = createApp({ configPath, usersPath });
   const cfg = await loadConfig(configPath);
+  await seedAdminFromLegacy({ userStore: app.locals.userStore, cfg });
   const server = http.createServer(app);
   attachWebSocket(server, { runner: app.locals.runner, tickets: app.locals.tickets });
   await app.locals.scheduler.reload();

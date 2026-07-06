@@ -6,16 +6,19 @@ import { join } from 'node:path';
 import request from 'supertest';
 import { hashPassword, verifyPassword } from '../auth/auth.js';
 import { defaultConfig, saveConfig } from '../lib/config.js';
+import { createUserStore } from '../lib/userStore.js';
 import { createApp } from '../server.js';
 
-async function appWithPassword(pw) {
+async function appWithUser(username, pw) {
   const dir = await mkdtemp(join(tmpdir(), 'acp-'));
-  const p = join(dir, 'config.json');
+  const configPath = join(dir, 'config.json');
+  const usersPath = join(dir, 'users.json');
   const cfg = defaultConfig();
   cfg.sessionSecret = 'test-secret';
-  cfg.passwordHash = await hashPassword(pw);
-  await saveConfig(p, cfg);
-  return createApp({ configPath: p });
+  await saveConfig(configPath, cfg);
+  const store = createUserStore(usersPath);
+  await store.add({ username, passwordHash: await hashPassword(pw), role: 'admin' });
+  return createApp({ configPath, usersPath });
 }
 
 test('hash/verify round-trip', async () => {
@@ -25,17 +28,17 @@ test('hash/verify round-trip', async () => {
 });
 
 test('protected route rejects without session', async () => {
-  const app = await appWithPassword('hunter2');
+  const app = await appWithUser('admin', 'hunter2');
   const res = await request(app).get('/api/config');
   assert.equal(res.status, 401);
 });
 
 test('login then access protected route', async () => {
-  const app = await appWithPassword('hunter2');
+  const app = await appWithUser('admin', 'hunter2');
   const agent = request.agent(app);
-  const bad = await agent.post('/login').send({ password: 'nope' });
+  const bad = await agent.post('/login').send({ username: 'admin', password: 'nope' });
   assert.equal(bad.status, 401);
-  const ok = await agent.post('/login').send({ password: 'hunter2' });
+  const ok = await agent.post('/login').send({ username: 'admin', password: 'hunter2' });
   assert.equal(ok.status, 200);
   const res = await agent.get('/api/config');
   assert.equal(res.status, 200);
@@ -44,9 +47,9 @@ test('login then access protected route', async () => {
 });
 
 test('logout clears the session', async () => {
-  const app = await appWithPassword('hunter2');
+  const app = await appWithUser('admin', 'hunter2');
   const agent = request.agent(app);
-  const login = await agent.post('/login').send({ password: 'hunter2' });
+  const login = await agent.post('/login').send({ username: 'admin', password: 'hunter2' });
   assert.equal(login.status, 200);
   const before = await agent.get('/api/config');
   assert.equal(before.status, 200);

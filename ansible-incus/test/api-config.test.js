@@ -20,6 +20,6 @@ test('PUT /api/config updates controllerIp only from whitelist', async () => {
   const again = await agent.get('/api/config');
   assert.equal(again.body.controllerIp, '10.0.0.9');
   // ensure passwordHash was NOT overwritten to HACK: login with original password still works
-  const relogin = await (await import('supertest')).default.agent(app).post('/login').send({ password: 'pw' });
+  const relogin = await (await import('supertest')).default.agent(app).post('/login').send({ username: 'admin', password: 'pw' });
   assert.equal(relogin.status, 200);
 });
