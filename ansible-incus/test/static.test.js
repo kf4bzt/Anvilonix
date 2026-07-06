@@ -60,3 +60,9 @@ test('GET / includes the lint button and vault bar', async () => {
   assert.match(res.text, /id="vaultBar"/);
   assert.match(res.text, /id="vaultDecrypt"/);
 });
+
+test('GET / includes the corner brand logo', async () => {
+  const app = createApp({ configPath: 'config.example.json' });
+  const res = await request(app).get('/');
+  assert.match(res.text, /id="brandLogo"/);
+});

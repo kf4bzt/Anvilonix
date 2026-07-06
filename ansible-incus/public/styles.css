@@ -72,3 +72,10 @@ td{padding:8px 10px;border-bottom:1px solid var(--border);font-family:var(--mono
 .badge.fail{color:var(--red);border-color:var(--red)}
 #invHostsTable input{padding:6px 8px;width:100%}
 .pb.invgroup{cursor:pointer}
+
+/* Ansible brand watermark — fixed lower-right corner (app only) */
+#brandLogo{
+  position:fixed; right:18px; bottom:16px; z-index:50;
+  color:var(--cyan); opacity:.5; pointer-events:none;
+  filter:drop-shadow(0 0 6px rgba(0,229,255,.65));
+}
