@@ -41,6 +41,17 @@ test('viewer: reads ok, run/edit/vault forbidden', async () => {
   assert.equal((await v.post('/api/run/playbook').send({ folderId: 'f1', name: 'a.yml' })).status, 403);
   assert.equal((await v.post('/api/playbooks?folderId=f1').send({ name: 'b.yml', content: '---\n[]\n' })).status, 403);
   assert.equal((await v.post('/api/vault/decrypt').send({ folderId: 'f1', name: 'a.yml' })).status, 403);
+  assert.equal((await v.post('/api/run/adhoc').send({ pattern: 'all', module: 'ping' })).status, 403);
+  assert.equal((await v.post('/api/run/00000000-0000-0000-0000-000000000000/cancel').send({})).status, 403);
+  assert.equal((await v.put('/api/playbooks/a.yml?folderId=f1').send({ content: '---\n[]\n' })).status, 403);
+  assert.equal((await v.delete('/api/playbooks/a.yml?folderId=f1')).status, 403);
+  assert.equal((await v.put('/api/inventory').send({ sections: [] })).status, 403);
+  assert.equal((await v.post('/api/schedules').send({ folderId: 'f1', playbook: 'a.yml', cron: '0 2 * * *' })).status, 403);
+  assert.equal((await v.put('/api/schedules/x').send({ enabled: false })).status, 403);
+  assert.equal((await v.delete('/api/schedules/x')).status, 403);
+  assert.equal((await v.post('/api/playbooks/a.yml/lint?folderId=f1').send({})).status, 403);
+  assert.equal((await v.post('/api/vault/encrypt').send({ folderId: 'f1', name: 'a.yml', content: 'x' })).status, 403);
+  assert.equal((await v.post('/api/folders').send({ label: 'x', path: '/tmp' })).status, 403);
 });
 
 test('operator: run/edit ok, users/config/folders forbidden', async () => {
@@ -49,9 +60,12 @@ test('operator: run/edit ok, users/config/folders forbidden', async () => {
   assert.equal((await o.post('/api/playbooks?folderId=f1').send({ name: 'b.yml', content: '---\n[]\n' })).status, 201);
   assert.equal((await o.put('/api/config').send({ controllerIp: '10.0.0.1' })).status, 403);
   assert.equal((await o.post('/api/folders').send({ label: 'x', path: '/tmp' })).status, 403);
+  assert.equal((await o.put('/api/inventory').send({ sections: [] })).status, 200);
+  assert.equal((await o.post('/api/schedules').send({ folderId: 'f1', playbook: 'a.yml', cron: '0 2 * * *' })).status, 201);
 });
 
 test('admin: config + folders allowed', async () => {
   const a = await app(); const ad = await as(a, 'a');
   assert.equal((await ad.put('/api/config').send({ controllerIp: '10.0.0.2' })).status, 200);
+  assert.equal((await ad.post('/api/folders').send({ label: 'x', path: '/tmp' })).status, 201);
 });
