@@ -44,3 +44,11 @@ test('GET / includes the inventory tab and adhoc datalist', async () => {
   assert.match(res.text, /id="ahPatternList"/);
   assert.match(res.text, /id="invHostsTable"/);
 });
+
+test('GET / includes the schedules tab and notifications settings', async () => {
+  const app = createApp({ configPath: 'config.example.json' });
+  const res = await request(app).get('/');
+  assert.match(res.text, /data-view="schedules"/);
+  assert.match(res.text, /id="scTable"/);
+  assert.match(res.text, /id="ntUrl"/);
+});

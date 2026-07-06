@@ -35,6 +35,7 @@
         <a data-view="adhoc">›_ Adhoc</a>
         <a data-view="history">≡ History</a>
         <a data-view="inventory">⊞ Inventory</a>
+        <a data-view="schedules">◷ Schedules</a>
       </nav>
       <div class="content">
         <div class="view active" id="playbooks">
@@ -79,6 +80,15 @@
             </div>
             <div id="folderMsg" class="hint"></div>
           </div>
+          <div class="panel">
+            <h2>Notifications</h2>
+            <div class="formgrid" style="grid-template-columns:2fr 1fr auto">
+              <input id="ntUrl" class="mono" placeholder="Discord/webhook URL" />
+              <select id="ntOn"><option value="failure">failure</option><option value="success">success</option><option value="both">both</option></select>
+              <button id="ntSave" class="btn magenta">Save</button>
+            </div>
+            <div id="ntMsg" class="hint"></div>
+          </div>
         </div>
         <div class="view" id="adhoc">
           <div class="panel">
@@ -115,6 +125,22 @@
                 <span id="invMsg" class="hint"></span>
               </div>
             </div>
+          </div>
+        </div>
+        <div class="view" id="schedules">
+          <div class="panel">
+            <h2>New Schedule</h2>
+            <div class="formgrid" style="grid-template-columns:1.5fr 1.5fr 1.5fr auto">
+              <select id="scFolder" class="mono"></select>
+              <input id="scPlaybook" class="mono" placeholder="playbook.yml" />
+              <input id="scCron" class="mono" placeholder="cron e.g. 0 2 * * *" />
+              <button id="scAdd" class="btn magenta">+ Add</button>
+            </div>
+            <div id="scMsg" class="hint"></div>
+          </div>
+          <div class="panel">
+            <h2>Active Schedules</h2>
+            <table id="scTable"></table>
           </div>
         </div>
       </div>

@@ -36,6 +36,7 @@ async function boot() {
   showApp();
   const cfg = await res.json();
   $('ip').value = cfg.controllerIp || '';
+  if (cfg.notify) { $('ntUrl').value = cfg.notify.webhookUrl || ''; $('ntOn').value = cfg.notify.on || 'failure'; }
   if (!cm) {
     cm = CodeMirror.fromTextArea($('pbbody'), { mode: 'yaml', theme: 'material-darker', lineNumbers: true });
     cm.on('change', validateYaml);
@@ -295,3 +296,39 @@ function populatePatternList() {
 }
 
 document.querySelector('.nav a[data-view="inventory"]').addEventListener('click', loadInventory);
+
+// ---- Schedules (Phase 4) ----
+async function loadSchedules() {
+  // populate folder dropdown
+  const folders = await (await api('/api/folders')).json();
+  $('scFolder').innerHTML = folders.map((f) => `<option value="${esc(f.id)}">${esc(f.label)}</option>`).join('');
+  const rows = await (await api('/api/schedules')).json();
+  $('scTable').innerHTML = '<tr><th>Folder</th><th>Playbook</th><th>Cron</th><th>Enabled</th><th>Last</th><th></th></tr>' +
+    rows.map((s) => `<tr>
+      <td>${esc(s.folderId)}</td><td>${esc(s.playbook)}</td><td>${esc(s.cron)}</td>
+      <td>${s.enabled ? 'yes' : 'no'}</td>
+      <td>${esc(s.lastResult || '—')}</td>
+      <td><button class="btn tiny" data-toggle="${esc(s.id)}" data-en="${s.enabled ? '0' : '1'}">${s.enabled ? 'Disable' : 'Enable'}</button>
+          <button class="btn tiny red" data-del="${esc(s.id)}">Delete</button></td></tr>`).join('');
+  $('scTable').querySelectorAll('button[data-toggle]').forEach((b) => b.addEventListener('click', async () => {
+    await api(`/api/schedules/${b.dataset.toggle}`, { method: 'PUT', body: JSON.stringify({ enabled: b.dataset.en === '1' }) });
+    loadSchedules();
+  }));
+  $('scTable').querySelectorAll('button[data-del]').forEach((b) => b.addEventListener('click', async () => {
+    await api(`/api/schedules/${b.dataset.del}`, { method: 'DELETE' });
+    loadSchedules();
+  }));
+}
+$('scAdd').addEventListener('click', async () => {
+  const body = { folderId: $('scFolder').value, playbook: $('scPlaybook').value.trim(), cron: $('scCron').value.trim() };
+  const res = await api('/api/schedules', { method: 'POST', body: JSON.stringify(body) });
+  if (res.ok) { $('scPlaybook').value = ''; $('scCron').value = ''; $('scMsg').textContent = 'Added'; loadSchedules(); }
+  else $('scMsg').textContent = (await res.json()).error || 'error';
+});
+document.querySelector('.nav a[data-view="schedules"]').addEventListener('click', loadSchedules);
+
+// ---- Notifications settings (Phase 4) ----
+$('ntSave').addEventListener('click', async () => {
+  const res = await api('/api/config', { method: 'PUT', body: JSON.stringify({ notify: { webhookUrl: $('ntUrl').value.trim() || null, on: $('ntOn').value } }) });
+  $('ntMsg').textContent = res.ok ? 'Saved' : 'Save failed';
+});
