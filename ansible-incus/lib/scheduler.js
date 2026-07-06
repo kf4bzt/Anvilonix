@@ -12,21 +12,26 @@ export function createScheduler({ store, runPlaybook, cron = nodeCron }) {
     stop();
     for (const s of await store.list()) {
       if (!s.enabled || !cron.validate(s.cron)) continue;
-      tasks.set(s.id, cron.schedule(s.cron, () => fire(s.id)));
+      tasks.set(s.id, cron.schedule(s.cron, () => fire(s.id).catch(() => {})));
     }
   }
 
   async function fire(id) {
-    const schedule = (await store.list()).find((s) => s.id === id);
-    if (!schedule) return;
-    let status;
     try {
-      const result = await runPlaybook({ folderId: schedule.folderId, playbook: schedule.playbook });
-      status = result?.status || 'unknown';
+      const schedule = (await store.list()).find((s) => s.id === id);
+      if (!schedule) return;
+      let status;
+      try {
+        const result = await runPlaybook({ folderId: schedule.folderId, playbook: schedule.playbook });
+        status = result?.status || 'unknown';
+      } catch (err) {
+        status = err.message === 'already running' ? 'skipped' : 'error';
+      }
+      await store.update(id, { lastRun: new Date().toISOString(), lastResult: status });
     } catch (err) {
-      status = err.message === 'already running' ? 'skipped' : 'error';
+      // A store I/O fault must never crash the always-on scheduler.
+      console.error(`schedule ${id} fire failed:`, err.message);
     }
-    await store.update(id, { lastRun: new Date().toISOString(), lastResult: status });
   }
 
   return { reload, stop, fire };

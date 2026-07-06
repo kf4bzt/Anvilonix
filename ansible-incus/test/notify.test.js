@@ -38,6 +38,7 @@ test('sendNotification POSTs the payload on a match', async () => {
   assert.equal(calls[0].url, 'http://hook');
   assert.equal(calls[0].opts.method, 'POST');
   assert.match(calls[0].opts.body, /"content"/);
+  assert.equal(calls[0].opts.headers['content-type'], 'application/json');
 });
 
 test('sendNotification swallows fetch errors', async () => {

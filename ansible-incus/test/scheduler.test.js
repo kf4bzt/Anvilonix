@@ -60,3 +60,24 @@ test('reload stops previously registered jobs', async () => {
   await scheduler.reload();
   assert.equal(first.stopped, true);
 });
+
+test('a store failure during fire does not throw (daemon stays alive)', async () => {
+  const cron = fakeCron();
+  const store = memStore([{ id: 'a', folderId: 'f', playbook: 'a.yml', cron: '* * * * *', enabled: true }]);
+  store.update = async () => { throw new Error('disk full'); };
+  const scheduler = createScheduler({ store, runPlaybook: async () => ({ status: 'success' }), cron });
+  await scheduler.reload();
+  await assert.doesNotReject(() => scheduler.fire('a'));
+});
+
+test('reload skips schedules whose cron expression is invalid', async () => {
+  const cron = fakeCron();
+  cron.validate = (e) => e !== 'INVALID';
+  const store = memStore([
+    { id: 'a', folderId: 'f', playbook: 'a.yml', cron: '* * * * *', enabled: true },
+    { id: 'b', folderId: 'f', playbook: 'b.yml', cron: 'INVALID', enabled: true },
+  ]);
+  const scheduler = createScheduler({ store, runPlaybook: async () => ({ status: 'success' }), cron });
+  await scheduler.reload();
+  assert.equal(cron.jobs.length, 1);
+});
