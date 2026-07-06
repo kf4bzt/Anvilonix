@@ -15,10 +15,15 @@ import { createRunner } from './lib/runner.js';
 import { createTicketStore } from './lib/wsTickets.js';
 import { runRoutes } from './routes/runs.js';
 import { attachWebSocket } from './lib/wsHub.js';
+import { createScheduleStore } from './lib/scheduleStore.js';
+import { createScheduler } from './lib/scheduler.js';
+import { attachNotifier } from './lib/notify.js';
+import { playbookRunSpec } from './lib/playbookRunSpec.js';
+import { scheduleRoutes } from './routes/schedules.js';
 
 const __dirname = dirname(fileURLToPath(import.meta.url));
 
-export function createApp({ configPath, spawn, runsDir } = {}) {
+export function createApp({ configPath, spawn, runsDir, schedulesPath, cron, fetchFn } = {}) {
   const app = express();
   app.locals.configPath = configPath;
   app.use(express.json());
@@ -34,6 +39,24 @@ export function createApp({ configPath, spawn, runsDir } = {}) {
   app.locals.runStore = store;
   app.locals.runner = runner;
   app.locals.tickets = tickets;
+
+  // Scheduler + notifications (Phase 4).
+  const scheduleStore = createScheduleStore(schedulesPath || join(__dirname, 'data', 'schedules.json'));
+  // Start a scheduled playbook run and resolve to its final status.
+  async function runScheduledPlaybook({ folderId, playbook }) {
+    const cfg = await getConfig();
+    const spec = playbookRunSpec(cfg, { folderId, name: playbook }); // throws unknown folderId / invalid name
+    const run = await runner.start({ type: 'scheduled', ...spec });   // throws 'already running'
+    const status = await new Promise((resolve) => {
+      const onStatus = (m) => { if (m.runId === run.id) { runner.off('status', onStatus); resolve(m.status); } };
+      runner.on('status', onStatus);
+    });
+    return { runId: run.id, status };
+  }
+  const scheduler = createScheduler({ store: scheduleStore, runPlaybook: runScheduledPlaybook, cron });
+  app.locals.scheduleStore = scheduleStore;
+  app.locals.scheduler = scheduler;
+  attachNotifier({ runner, getConfig, store, fetchFn });
 
   // Session — secret is read and cached on the first request.
   app.use(async (req, res, next) => {
@@ -60,6 +83,7 @@ export function createApp({ configPath, spawn, runsDir } = {}) {
   app.use(playbookRoutes(getConfig));
   app.use(runRoutes({ getConfig, runner, store, tickets }));
   app.use(inventoryRoutes({ getConfig }));
+  app.use(scheduleRoutes({ store: scheduleStore, scheduler, cron }));
 
   // Static files served AFTER API routes so /api/* and /healthz are unaffected.
   app.use(express.static(join(__dirname, 'public')));
@@ -81,6 +105,7 @@ if (import.meta.url === `file://${process.argv[1]}`) {
   const cfg = await loadConfig(configPath);
   const server = http.createServer(app);
   attachWebSocket(server, { runner: app.locals.runner, tickets: app.locals.tickets });
+  await app.locals.scheduler.reload();
   server.listen(cfg.port, cfg.host, () =>
     console.log(`ansible-control-panel on ${cfg.host}:${cfg.port} (ws at /ws)`));
 }
