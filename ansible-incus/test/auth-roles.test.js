@@ -34,11 +34,14 @@ test('ROLE_RANK ordering + requireRole 403 below threshold', () => {
   assert.equal(code, 403);
   let ok = false; mw({ session: { role: 'admin' } }, res, () => { ok = true; });
   assert.equal(ok, true);
+  mw({ session: {} }, res, () => { code = 'next'; }); assert.equal(code, 403);
+  mw({ session: { role: 'nope' } }, res, () => { code = 'next'; }); assert.equal(code, 403);
 });
 
 test('login by username (case-insensitive), bad password 401 generic, /api/me', async () => {
   const { app } = await appWithUsers([{ username: 'Alice', pw: 'pw', role: 'operator' }]);
   assert.equal((await request(app).post('/login').send({ username: 'alice', password: 'nope' })).status, 401);
+  assert.equal((await request(app).post('/login').send({ username: 'nobody', password: 'pw' })).status, 401);
   const { agent, res } = await login(app, 'ALICE', 'pw');
   assert.equal(res.status, 200);
   assert.equal(res.body.role, 'operator');
@@ -50,6 +53,7 @@ test('change own password then re-login', async () => {
   const { app } = await appWithUsers([{ username: 'bob', pw: 'old', role: 'viewer' }]);
   const { agent } = await login(app, 'bob', 'old');
   assert.equal((await agent.put('/api/me/password').send({ currentPassword: 'wrong', newPassword: 'new' })).status, 400);
+  assert.equal((await agent.put('/api/me/password').send({ currentPassword: 'old' })).status, 400);
   assert.equal((await agent.put('/api/me/password').send({ currentPassword: 'old', newPassword: 'new' })).status, 200);
   assert.equal((await request(app).post('/login').send({ username: 'bob', password: 'new' })).status, 200);
 });
