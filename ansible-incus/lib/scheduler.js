@@ -1,4 +1,5 @@
 import nodeCron from 'node-cron';
+import { redactSecrets } from './redact.js';
 
 export function createScheduler({ store, runPlaybook, cron = nodeCron }) {
   const tasks = new Map(); // scheduleId -> cron task
@@ -30,7 +31,8 @@ export function createScheduler({ store, runPlaybook, cron = nodeCron }) {
       await store.update(id, { lastRun: new Date().toISOString(), lastResult: status });
     } catch (err) {
       // A store I/O fault must never crash the always-on scheduler.
-      console.error(`schedule ${id} fire failed:`, err.message);
+      // Empty secrets array: scheduler lacks access to webhook/session secrets, so this is a safety net.
+      console.error(`schedule ${id} fire failed:`, redactSecrets(err.message, []));
     }
   }
 
