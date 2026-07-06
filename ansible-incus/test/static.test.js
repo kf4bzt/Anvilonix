@@ -52,3 +52,11 @@ test('GET / includes the schedules tab and notifications settings', async () => 
   assert.match(res.text, /id="scTable"/);
   assert.match(res.text, /id="ntUrl"/);
 });
+
+test('GET / includes the lint button and vault bar', async () => {
+  const app = createApp({ configPath: 'config.example.json' });
+  const res = await request(app).get('/');
+  assert.match(res.text, /id="lint"/);
+  assert.match(res.text, /id="vaultBar"/);
+  assert.match(res.text, /id="vaultDecrypt"/);
+});

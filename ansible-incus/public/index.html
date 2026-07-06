@@ -51,15 +51,21 @@
                 <input id="pbname" class="name-input mono" placeholder="name.yml" />
                 <span id="yamlState" class="valid"></span>
               </div>
+              <div id="vaultBar" class="hint" hidden>🔒 Encrypted —
+                <button id="vaultDecrypt" class="btn tiny">Decrypt to edit</button>
+                <label style="margin-left:8px"><input id="vaultEnc" type="checkbox"> save encrypted</label>
+              </div>
               <textarea id="pbbody"></textarea>
               <div class="foot">
                 <button id="run" class="btn green">▶ Run now</button>
                 <label class="label" style="display:flex;align-items:center;gap:6px"><input id="dryrun" type="checkbox" style="width:auto"> dry-run</label>
                 <button id="save" class="btn green">Save</button>
+                <button id="lint" class="btn">Lint</button>
                 <button id="download" class="btn">Download</button>
                 <button id="del" class="btn red">Delete</button>
                 <span id="pbMsg" class="hint"></span>
               </div>
+              <pre id="lintOut" class="console" hidden></pre>
             </div>
           </div>
           <div class="panel">

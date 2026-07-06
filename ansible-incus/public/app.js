@@ -105,15 +105,22 @@ async function openFile(name) {
   const data = await (await api(`/api/playbooks/${encodeURIComponent(name)}?folderId=${curFolder}`)).json();
   $('pbname').value = name;
   cm.setValue(data.content);
+  updateVaultBar(data.content);
   document.querySelectorAll('#list .pb').forEach((r) =>
     r.classList.toggle('active', r.dataset.name === name));
 }
 
-$('newPb').addEventListener('click', () => { curFile = null; $('pbname').value = ''; cm.setValue('---\n- name: \n  hosts: all\n  tasks: []\n'); });
+$('newPb').addEventListener('click', () => { curFile = null; $('pbname').value = ''; cm.setValue('---\n- name: \n  hosts: all\n  tasks: []\n'); $('vaultBar').hidden = true; $('vaultEnc').checked = false; });
 
 $('save').addEventListener('click', async () => {
   const name = $('pbname').value.trim();
   const content = cm.getValue();
+  if ($('vaultEnc').checked) {
+    const res = await api('/api/vault/encrypt', { method: 'POST', body: JSON.stringify({ folderId: curFolder, name, content }) });
+    if (res.ok) { curFile = name; $('pbMsg').textContent = 'Saved (encrypted)'; await loadList(); }
+    else $('pbMsg').textContent = (await res.json()).error || 'error';
+    return;
+  }
   const exists = curFile === name;
   const res = exists
     ? await api(`/api/playbooks/${encodeURIComponent(name)}?folderId=${curFolder}`, { method: 'PUT', body: JSON.stringify({ content }) })
@@ -124,6 +131,28 @@ $('save').addEventListener('click', async () => {
 
 $('download').addEventListener('click', () => {
   if (curFile) window.location = `/api/playbooks/${encodeURIComponent(curFile)}/download?folderId=${curFolder}`;
+});
+
+// ---- Lint (Phase 5) ----
+$('lint').addEventListener('click', async () => {
+  if (!curFile || !curFolder) return;
+  $('lintOut').hidden = false; $('lintOut').textContent = 'Linting…';
+  const res = await api(`/api/playbooks/${encodeURIComponent(curFile)}/lint?folderId=${curFolder}`, { method: 'POST', body: '{}' });
+  const data = await res.json();
+  $('lintOut').textContent = (data.ok ? '✓ no issues\n' : '') + (data.output || (data.error ? 'error: ' + data.error : ''));
+});
+
+// ---- Vault (Phase 5) ----
+function updateVaultBar(content) {
+  const enc = typeof content === 'string' && content.startsWith('$ANSIBLE_VAULT');
+  $('vaultBar').hidden = !enc;
+  if (enc) { $('vaultDecrypt').disabled = false; $('vaultEnc').checked = true; }
+}
+$('vaultDecrypt').addEventListener('click', async () => {
+  const res = await api('/api/vault/decrypt', { method: 'POST', body: JSON.stringify({ folderId: curFolder, name: curFile }) });
+  const data = await res.json();
+  if (res.ok) { cm.setValue(data.content); $('vaultDecrypt').disabled = true; }
+  else $('pbMsg').textContent = data.error || 'decrypt failed';
 });
 
 $('del').addEventListener('click', async () => {
