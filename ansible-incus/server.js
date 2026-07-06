@@ -21,6 +21,7 @@ import { attachNotifier } from './lib/notify.js';
 import { playbookRunSpec } from './lib/playbookRunSpec.js';
 import { scheduleRoutes } from './routes/schedules.js';
 import { lintRoutes } from './routes/lint.js';
+import { vaultRoutes } from './routes/vault.js';
 
 const __dirname = dirname(fileURLToPath(import.meta.url));
 
@@ -86,6 +87,7 @@ export function createApp({ configPath, spawn, runsDir, schedulesPath, cron, fet
   app.use(inventoryRoutes({ getConfig }));
   app.use(scheduleRoutes({ store: scheduleStore, scheduler, cron }));
   app.use(lintRoutes({ getConfig, spawn }));
+  app.use(vaultRoutes({ getConfig, spawn }));
 
   // Static files served AFTER API routes so /api/* and /healthz are unaffected.
   app.use(express.static(join(__dirname, 'public')));
