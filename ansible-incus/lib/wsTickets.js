@@ -4,8 +4,11 @@ export function createTicketStore({ ttlMs = 30000 } = {}) {
   const tickets = new Map(); // token -> expiryMs
   return {
     issue() {
+      // Sweep expired tickets so the Map can't grow unbounded from unused issues.
+      const now = Date.now();
+      for (const [tok, exp] of tickets) if (exp <= now) tickets.delete(tok);
       const token = randomBytes(24).toString('hex');
-      tickets.set(token, Date.now() + ttlMs);
+      tickets.set(token, now + ttlMs);
       return token;
     },
     consume(token) {

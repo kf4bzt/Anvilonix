@@ -19,6 +19,14 @@ test('create + list returns the run as running', async () => {
   assert.equal(list[0].id, run.id);
 });
 
+test('appendLog preserves order under rapid concurrent calls', async () => {
+  const { store: s } = await store();
+  const run = await s.create({ type: 'adhoc', target: 't' });
+  const lines = Array.from({ length: 50 }, (_, i) => `line-${i}\n`);
+  await Promise.all(lines.map((l) => s.appendLog(run.id, l)));
+  assert.equal(await s.readLog(run.id), lines.join(''));
+});
+
 test('appendLog + readLog round-trips', async () => {
   const { store: s } = await store();
   const run = await s.create({ type: 'adhoc', target: 'all' });

@@ -51,8 +51,13 @@ export function playbookRoutes(getConfig) {
       const check = isValidYaml(content);
       if (!check.ok) return res.status(400).json({ error: `invalid YAML: ${check.error}` });
       const full = resolveInFolder(folder, name);
-      try { await access(full); return res.status(400).json({ error: 'already exists' }); } catch {}
-      await writeFile(full, content, 'utf8');
+      // Atomic create: 'wx' fails with EEXIST if the file already exists (no TOCTOU window).
+      try {
+        await writeFile(full, content, { encoding: 'utf8', flag: 'wx' });
+      } catch (err) {
+        if (err.code === 'EEXIST') return res.status(400).json({ error: 'already exists' });
+        throw err;
+      }
       res.status(201).json({ name });
     } catch (err) { res.status(400).json({ error: err.message }); }
   }));

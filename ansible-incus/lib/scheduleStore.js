@@ -1,4 +1,4 @@
-import { mkdir, readFile, writeFile } from 'node:fs/promises';
+import { mkdir, readFile, writeFile, rename } from 'node:fs/promises';
 import { dirname } from 'node:path';
 import { randomUUID } from 'node:crypto';
 
@@ -9,7 +9,10 @@ export function createScheduleStore(path) {
   }
   async function write(list) {
     await mkdir(dirname(path), { recursive: true });
-    await writeFile(path, JSON.stringify(list, null, 2) + '\n', 'utf8');
+    // Atomic write so a crash mid-write can't corrupt schedules.json.
+    const tmp = path + '.tmp';
+    await writeFile(tmp, JSON.stringify(list, null, 2) + '\n', 'utf8');
+    await rename(tmp, path);
   }
   return {
     list: read,
