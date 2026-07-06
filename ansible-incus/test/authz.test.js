@@ -29,7 +29,8 @@ async function app() {
   await store.add({ username: 'v', passwordHash: await hashPassword('pw'), role: 'viewer' });
   await store.add({ username: 'o', passwordHash: await hashPassword('pw'), role: 'operator' });
   await store.add({ username: 'a', passwordHash: await hashPassword('pw'), role: 'admin' });
-  return createApp({ configPath, usersPath, spawn: () => fakeChild() });
+  return createApp({ configPath, usersPath, spawn: () => fakeChild(),
+    cron: { validate: () => true, schedule: () => ({ stop() {} }) } });
 }
 async function as(a, name) { const ag = request.agent(a); await ag.post('/login').send({ username: name, password: 'pw' }); return ag; }
 
