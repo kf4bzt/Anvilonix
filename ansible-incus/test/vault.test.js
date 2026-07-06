@@ -57,6 +57,15 @@ test('encrypt writes plaintext then encrypts in place', async () => {
   assert.match(await readFile(join(pbdir, 'secret.yml'), 'utf8'), /x: 1/);
 });
 
+test('encrypt 400s with no vault password file and leaves the file untouched', async () => {
+  const { app, pbdir } = await appWith(() => fakeVault(), { vaultFile: null });
+  const a = await agent(app);
+  const before = await readFile(join(pbdir, 'secret.yml'), 'utf8');
+  const res = await a.post('/api/vault/encrypt').send({ folderId: 'f1', name: 'secret.yml', content: '---\nplain: true\n' });
+  assert.equal(res.status, 400);
+  assert.equal(await readFile(join(pbdir, 'secret.yml'), 'utf8'), before); // original (encrypted) unchanged, no plaintext written
+});
+
 test('vault endpoints require auth', async () => {
   const { app } = await appWith(() => fakeVault());
   assert.equal((await request(app).post('/api/vault/decrypt').send({ folderId: 'f1', name: 'secret.yml' })).status, 401);
