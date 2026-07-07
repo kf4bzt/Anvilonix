@@ -26,8 +26,8 @@ async function app() {
   await saveConfig(configPath, cfg);
   const store = createUserStore(usersPath);
   await store.add({ username: 'opX', passwordHash: await hashPassword('pw'), role: 'operator' });
-  return createApp({ configPath, usersPath, schedulesPath: join(dir, 'sch.json'), spawn: () => fakeChild(),
-    cron: { validate: () => true, schedule: () => ({ stop() {} }) } });
+  return createApp({ configPath, usersPath, schedulesPath: join(dir, 'sch.json'), runsDir: join(dir, 'runs'),
+    spawn: () => fakeChild(), cron: { validate: () => true, schedule: () => ({ stop() {} }) } });
 }
 
 test('a run records the launching user', async () => {

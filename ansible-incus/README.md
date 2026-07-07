@@ -34,6 +34,10 @@ Each person logs in with their own username + password. Three roles:
 Admins manage users under **Settings → Users**; everyone can change their own password there. Runs and
 schedules are attributed to the user who launched/created them.
 
+Sessions are stateless signed cookies (7-day expiry), so demoting or deleting a user does not revoke an
+already-active session immediately — the old access lasts until their cookie expires. To cut someone off
+at once, rotate `sessionSecret` (invalidates every session).
+
 Roles limit blast radius but this is still an RCE tool — keep it on the LAN / behind a VPN.
 
 ## Requirements
