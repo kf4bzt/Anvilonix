@@ -73,6 +73,11 @@ td{padding:8px 10px;border-bottom:1px solid var(--border);font-family:var(--mono
 #invHostsTable input{padding:6px 8px;width:100%}
 .pb.invgroup{cursor:pointer}
 
+/* Role-gated visibility — body carries data-role from /api/me */
+body[data-role="viewer"] [data-role="operator"],
+body[data-role="viewer"] [data-role="admin"],
+body[data-role="operator"] [data-role="admin"]{ display:none !important; }
+
 /* Ansible brand watermark — fixed lower-right corner (app only) */
 #brandLogo{
   position:fixed; right:18px; bottom:16px; z-index:50;

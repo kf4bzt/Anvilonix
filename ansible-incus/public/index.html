@@ -12,6 +12,7 @@
   <div id="login" class="login-overlay">
     <form id="loginForm" class="login-box">
       <div class="brand"><span class="spark">◆</span> ANSIBLE CONTROL PANEL</div>
+      <input id="loginUser" type="text" placeholder="Username" autocomplete="username" />
       <input id="loginPw" type="password" placeholder="Password" autocomplete="current-password" />
       <button class="btn magenta" type="submit">Log in</button>
       <div id="loginErr" class="err"></div>
@@ -23,8 +24,8 @@
       <div class="brand"><span class="spark">◆</span> ANSIBLE CONTROL PANEL</div>
       <div class="ipwrap">
         <span class="label">Controller IP</span>
-        <input id="ip" class="mono" />
-        <button id="saveIp" class="btn magenta">Save IP</button>
+        <input id="ip" class="mono" data-role="admin" />
+        <button id="saveIp" class="btn magenta" data-role="admin">Save IP</button>
         <button id="logout" class="btn">Logout</button>
       </div>
     </div>
@@ -44,7 +45,7 @@
               <div class="switcher"><label>Folder</label><select id="folderSel"></select></div>
               <div class="folderpath" id="folderPath"></div>
               <div id="list"></div>
-              <div class="foot"><button id="newPb" class="btn tiny">+ New</button></div>
+              <div class="foot"><button id="newPb" class="btn tiny" data-role="operator">+ New</button></div>
             </div>
             <div class="panel grow">
               <div class="editor-head">
@@ -57,12 +58,12 @@
               </div>
               <textarea id="pbbody"></textarea>
               <div class="foot">
-                <button id="run" class="btn green">▶ Run now</button>
+                <button id="run" class="btn green" data-role="operator">▶ Run now</button>
                 <label class="label" style="display:flex;align-items:center;gap:6px"><input id="dryrun" type="checkbox" style="width:auto"> dry-run</label>
-                <button id="save" class="btn green">Save</button>
-                <button id="lint" class="btn">Lint</button>
+                <button id="save" class="btn green" data-role="operator">Save</button>
+                <button id="lint" class="btn" data-role="operator">Lint</button>
                 <button id="download" class="btn">Download</button>
-                <button id="del" class="btn red">Delete</button>
+                <button id="del" class="btn red" data-role="operator">Delete</button>
                 <span id="pbMsg" class="hint"></span>
               </div>
               <pre id="lintOut" class="console" hidden></pre>
@@ -76,13 +77,13 @@
           </div>
         </div>
         <div class="view" id="settings">
-          <div class="panel">
+          <div class="panel" data-role="admin">
             <h2>Playbook Folders</h2>
             <table id="foldersTable"></table>
             <div class="formgrid" style="margin-top:14px">
               <input id="newLabel" placeholder="Label" />
               <input id="newPath" class="mono" placeholder="/path/to/playbooks" />
-              <button id="addFolder" class="btn magenta">+ Add folder</button>
+              <button id="addFolder" class="btn magenta" data-role="admin">+ Add folder</button>
             </div>
             <div id="folderMsg" class="hint"></div>
           </div>
@@ -94,6 +95,26 @@
               <button id="ntSave" class="btn magenta">Save</button>
             </div>
             <div id="ntMsg" class="hint"></div>
+          </div>
+          <div class="panel" data-role="admin" id="usersPanel">
+            <h2>Users</h2>
+            <table id="usersTable"></table>
+            <div class="formgrid" style="grid-template-columns:1.5fr 1.5fr 1fr auto;margin-top:12px">
+              <input id="nuName" placeholder="username" />
+              <input id="nuPass" type="password" placeholder="password" />
+              <select id="nuRole"><option value="viewer">viewer</option><option value="operator">operator</option><option value="admin">admin</option></select>
+              <button id="nuAdd" class="btn magenta">+ Add user</button>
+            </div>
+            <div id="usersMsg" class="hint"></div>
+          </div>
+          <div class="panel">
+            <h2>My account</h2>
+            <div class="formgrid" style="grid-template-columns:1.5fr 1.5fr auto">
+              <input id="cpCur" type="password" placeholder="current password" />
+              <input id="cpNew" type="password" placeholder="new password" />
+              <button id="cpSave" class="btn">Change password</button>
+            </div>
+            <div id="cpMsg" class="hint"></div>
           </div>
         </div>
         <div class="view" id="adhoc">
@@ -118,16 +139,16 @@
             <div class="panel" style="width:250px">
               <h2>Groups</h2>
               <div id="invGroups"></div>
-              <div class="foot"><button id="invAddGroup" class="btn tiny">+ Add group</button></div>
+              <div class="foot"><button id="invAddGroup" class="btn tiny" data-role="operator">+ Add group</button></div>
             </div>
             <div class="panel grow">
               <div class="statusbar" style="justify-content:space-between">
                 <h2 id="invHostsTitle" style="margin:0">Hosts</h2>
-                <button id="invAddHost" class="btn tiny">+ Add host</button>
+                <button id="invAddHost" class="btn tiny" data-role="operator">+ Add host</button>
               </div>
               <table id="invHostsTable"></table>
               <div class="foot">
-                <button id="invSave" class="btn green tiny">Save inventory</button>
+                <button id="invSave" class="btn green tiny" data-role="operator">Save inventory</button>
                 <span id="invMsg" class="hint"></span>
               </div>
             </div>
@@ -140,7 +161,7 @@
               <select id="scFolder" class="mono"></select>
               <input id="scPlaybook" class="mono" placeholder="playbook.yml" />
               <input id="scCron" class="mono" placeholder="cron e.g. 0 2 * * *" />
-              <button id="scAdd" class="btn magenta">+ Add</button>
+              <button id="scAdd" class="btn magenta" data-role="operator">+ Add</button>
             </div>
             <div id="scMsg" class="hint"></div>
           </div>

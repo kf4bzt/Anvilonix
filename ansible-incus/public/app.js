@@ -15,10 +15,10 @@ $('loginForm').addEventListener('submit', async (e) => {
   e.preventDefault();
   const res = await fetch('/login', {
     method: 'POST', headers: { 'Content-Type': 'application/json' },
-    body: JSON.stringify({ password: $('loginPw').value }),
+    body: JSON.stringify({ username: $('loginUser').value, password: $('loginPw').value }),
   });
   if (res.ok) { $('loginPw').value = ''; await boot(); }
-  else $('loginErr').textContent = 'Invalid password';
+  else $('loginErr').textContent = 'Invalid username or password';
 });
 
 $('logout').addEventListener('click', async () => { await fetch('/logout', { method: 'POST' }); showLogin(); });
@@ -34,6 +34,9 @@ async function boot() {
   const res = await fetch('/api/config');
   if (!res.ok) return showLogin();
   showApp();
+  const me = await (await api('/api/me')).json();
+  document.body.dataset.role = me.role;                 // CSS hides controls above this role
+  if (me.role === 'admin') loadUsers();
   const cfg = await res.json();
   $('ip').value = cfg.controllerIp || '';
   if (cfg.notify) { $('ntUrl').value = cfg.notify.webhookUrl || ''; $('ntOn').value = cfg.notify.on || 'failure'; }
@@ -222,9 +225,10 @@ async function loadHistory() {
   const res = await api('/api/history');
   if (!res.ok) { $('historyTable').innerHTML = '<tr><td>Failed to load history</td></tr>'; return; }
   const runs = await res.json();
-  $('historyTable').innerHTML = '<tr><th>When</th><th>Type</th><th>Target</th><th>Result</th><th></th></tr>' +
+  $('historyTable').innerHTML = '<tr><th>When</th><th>Type</th><th>Target</th><th>Result</th><th>User</th><th></th></tr>' +
     runs.map((r) => `<tr><td>${esc(r.startedAt || '')}</td><td>${esc(r.type)}</td><td>${esc(r.target)}</td>
       <td>${esc(r.status)}${r.exitCode != null ? ' (' + esc(String(r.exitCode)) + ')' : ''}</td>
+      <td>${esc(r.user || '')}</td>
       <td><button class="btn tiny" data-log="${esc(r.id)}">View log</button></td></tr>`).join('');
   $('historyTable').querySelectorAll('button[data-log]').forEach((b) =>
     b.addEventListener('click', async () => {
@@ -332,11 +336,12 @@ async function loadSchedules() {
   const folders = await (await api('/api/folders')).json();
   $('scFolder').innerHTML = folders.map((f) => `<option value="${esc(f.id)}">${esc(f.label)}</option>`).join('');
   const rows = await (await api('/api/schedules')).json();
-  $('scTable').innerHTML = '<tr><th>Folder</th><th>Playbook</th><th>Cron</th><th>Enabled</th><th>Last</th><th></th></tr>' +
+  $('scTable').innerHTML = '<tr><th>Folder</th><th>Playbook</th><th>Cron</th><th>Enabled</th><th>Last</th><th>By</th><th></th></tr>' +
     rows.map((s) => `<tr>
       <td>${esc(s.folderId)}</td><td>${esc(s.playbook)}</td><td>${esc(s.cron)}</td>
       <td>${s.enabled ? 'yes' : 'no'}</td>
       <td>${esc(s.lastResult || '—')}</td>
+      <td>${esc(s.createdBy || '')}</td>
       <td><button class="btn tiny" data-toggle="${esc(s.id)}" data-en="${s.enabled ? '0' : '1'}">${s.enabled ? 'Disable' : 'Enable'}</button>
           <button class="btn tiny red" data-del="${esc(s.id)}">Delete</button></td></tr>`).join('');
   $('scTable').querySelectorAll('button[data-toggle]').forEach((b) => b.addEventListener('click', async () => {
@@ -360,4 +365,36 @@ document.querySelector('.nav a[data-view="schedules"]').addEventListener('click'
 $('ntSave').addEventListener('click', async () => {
   const res = await api('/api/config', { method: 'PUT', body: JSON.stringify({ notify: { webhookUrl: $('ntUrl').value.trim() || null, on: $('ntOn').value } }) });
   $('ntMsg').textContent = res.ok ? 'Saved' : 'Save failed';
+});
+
+// ---- Users panel + change-password (Task 6) ----
+async function loadUsers() {
+  const rows = await (await api('/api/users')).json();
+  $('usersTable').innerHTML = '<tr><th>User</th><th>Role</th><th></th></tr>' +
+    rows.map((u) => `<tr><td>${esc(u.username)}</td>
+      <td><select data-role-for="${esc(u.id)}">${['viewer','operator','admin'].map((r) =>
+        `<option value="${r}"${r === u.role ? ' selected' : ''}>${r}</option>`).join('')}</select></td>
+      <td><button class="btn tiny red" data-del-user="${esc(u.id)}">Delete</button></td></tr>`).join('');
+  $('usersTable').querySelectorAll('select[data-role-for]').forEach((sel) =>
+    sel.addEventListener('change', async () => {
+      const res = await api(`/api/users/${sel.dataset.roleFor}`, { method: 'PUT', body: JSON.stringify({ role: sel.value }) });
+      $('usersMsg').textContent = res.ok ? 'Updated' : ((await res.json()).error || 'error'); loadUsers();
+    }));
+  $('usersTable').querySelectorAll('button[data-del-user]').forEach((b) =>
+    b.addEventListener('click', async () => {
+      const res = await api(`/api/users/${b.dataset.delUser}`, { method: 'DELETE' });
+      $('usersMsg').textContent = res.ok ? 'Deleted' : ((await res.json()).error || 'error'); loadUsers();
+    }));
+}
+$('nuAdd').addEventListener('click', async () => {
+  const res = await api('/api/users', { method: 'POST',
+    body: JSON.stringify({ username: $('nuName').value.trim(), password: $('nuPass').value, role: $('nuRole').value }) });
+  if (res.ok) { $('nuName').value = ''; $('nuPass').value = ''; $('usersMsg').textContent = ''; loadUsers(); }
+  else $('usersMsg').textContent = (await res.json()).error || 'error';
+});
+$('cpSave').addEventListener('click', async () => {
+  const res = await api('/api/me/password', { method: 'PUT',
+    body: JSON.stringify({ currentPassword: $('cpCur').value, newPassword: $('cpNew').value }) });
+  $('cpMsg').textContent = res.ok ? 'Password changed' : ((await res.json()).error || 'error');
+  if (res.ok) { $('cpCur').value = ''; $('cpNew').value = ''; }
 });
