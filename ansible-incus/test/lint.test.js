@@ -7,6 +7,7 @@ import { join } from 'node:path';
 import request from 'supertest';
 import { defaultConfig, saveConfig } from '../lib/config.js';
 import { hashPassword } from '../auth/auth.js';
+import { createUserStore } from '../lib/userStore.js';
 import { createApp } from '../server.js';
 
 function fakeLint({ code = 0, out = '' } = {}) {
@@ -19,12 +20,15 @@ async function appWith(makeChild) {
   const pbdir = await mkdtemp(join(tmpdir(), 'pb-'));
   await writeFile(join(pbdir, 'site.yml'), '---\n[]\n');
   const configPath = join(dir, 'config.json');
-  const cfg = defaultConfig(); cfg.sessionSecret = 's'; cfg.passwordHash = await hashPassword('pw');
+  const usersPath = join(dir, 'users.json');
+  const cfg = defaultConfig(); cfg.sessionSecret = 's';
   cfg.playbookFolders = [{ id: 'f1', label: 'T', path: pbdir }];
   await saveConfig(configPath, cfg);
-  return createApp({ configPath, spawn: () => makeChild() });
+  const store = createUserStore(usersPath);
+  await store.add({ username: 'admin', passwordHash: await hashPassword('pw'), role: 'admin' });
+  return createApp({ configPath, usersPath, spawn: () => makeChild() });
 }
-async function agent(app) { const a = request.agent(app); await a.post('/login').send({ password: 'pw' }); return a; }
+async function agent(app) { const a = request.agent(app); await a.post('/login').send({ username: 'admin', password: 'pw' }); return a; }
 
 test('lint returns ok + output', async () => {
   const app = await appWith(() => fakeLint({ code: 0, out: 'Passed' }));

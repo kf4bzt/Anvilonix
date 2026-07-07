@@ -7,9 +7,9 @@ export function createRunner({ spawn = realSpawn, store }) {
   const active = new Map();        // runId -> { child, target }
   const activeTargets = new Set(); // target strings currently running
 
-  async function start({ type, target, cmd, args, env = {} }) {
+  async function start({ type, target, cmd, args, env = {}, user = null }) {
     if (activeTargets.has(target)) throw new Error('already running');
-    const run = await store.create({ type, target });
+    const run = await store.create({ type, target, user });
     activeTargets.add(target);
 
     let child;

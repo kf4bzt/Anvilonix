@@ -3,6 +3,7 @@ import { readdir, readFile, writeFile, unlink, access } from 'node:fs/promises';
 import { getFolder, resolveInFolder } from '../lib/folders.js';
 import { sanitizeName, isValidYaml } from '../lib/validate.js';
 import { asyncHandler } from '../lib/asyncHandler.js';
+import { requireRole } from '../auth/auth.js';
 
 export function playbookRoutes(getConfig) {
   const router = Router();
@@ -43,7 +44,7 @@ export function playbookRoutes(getConfig) {
     }
   }));
 
-  router.post('/api/playbooks', asyncHandler(async (req, res) => {
+  router.post('/api/playbooks', requireRole('operator'), asyncHandler(async (req, res) => {
     const folder = await folderFrom(req, res); if (!folder) return;
     try {
       const name = sanitizeName(req.body?.name);
@@ -62,7 +63,7 @@ export function playbookRoutes(getConfig) {
     } catch (err) { res.status(400).json({ error: err.message }); }
   }));
 
-  router.put('/api/playbooks/:name', asyncHandler(async (req, res) => {
+  router.put('/api/playbooks/:name', requireRole('operator'), asyncHandler(async (req, res) => {
     const folder = await folderFrom(req, res); if (!folder) return;
     try {
       const name = sanitizeName(req.params.name);
@@ -76,7 +77,7 @@ export function playbookRoutes(getConfig) {
     } catch (err) { res.status(400).json({ error: err.message }); }
   }));
 
-  router.delete('/api/playbooks/:name', asyncHandler(async (req, res) => {
+  router.delete('/api/playbooks/:name', requireRole('operator'), asyncHandler(async (req, res) => {
     const folder = await folderFrom(req, res); if (!folder) return;
     try {
       const full = resolveInFolder(folder, sanitizeName(req.params.name));

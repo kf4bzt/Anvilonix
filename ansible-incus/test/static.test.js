@@ -66,3 +66,11 @@ test('GET / includes the corner brand logo', async () => {
   const res = await request(app).get('/');
   assert.match(res.text, /id="brandLogo"/);
 });
+
+test('GET / includes the username field and users panel', async () => {
+  const app = createApp({ configPath: 'config.example.json' });
+  const res = await request(app).get('/');
+  assert.match(res.text, /id="loginUser"/);
+  assert.match(res.text, /id="usersPanel"/);
+  assert.match(res.text, /id="cpSave"/);
+});

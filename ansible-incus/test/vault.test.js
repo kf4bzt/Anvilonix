@@ -8,6 +8,7 @@ import request from 'supertest';
 import { isVaultEncrypted } from '../lib/vault.js';
 import { defaultConfig, saveConfig } from '../lib/config.js';
 import { hashPassword } from '../auth/auth.js';
+import { createUserStore } from '../lib/userStore.js';
 import { createApp } from '../server.js';
 
 test('isVaultEncrypted detects the header', () => {
@@ -25,12 +26,15 @@ async function appWith(makeChild, { vaultFile = '/tmp/vp' } = {}) {
   const pbdir = await mkdtemp(join(tmpdir(), 'pb-'));
   await writeFile(join(pbdir, 'secret.yml'), '$ANSIBLE_VAULT;1.1;AES256\nabc\n');
   const configPath = join(dir, 'config.json');
-  const cfg = defaultConfig(); cfg.sessionSecret = 's'; cfg.passwordHash = await hashPassword('pw');
+  const usersPath = join(dir, 'users.json');
+  const cfg = defaultConfig(); cfg.sessionSecret = 's';
   cfg.playbookFolders = [{ id: 'f1', label: 'T', path: pbdir }]; cfg.vaultPasswordFile = vaultFile;
   await saveConfig(configPath, cfg);
-  return { app: createApp({ configPath, spawn: () => makeChild() }), pbdir };
+  const store = createUserStore(usersPath);
+  await store.add({ username: 'admin', passwordHash: await hashPassword('pw'), role: 'admin' });
+  return { app: createApp({ configPath, usersPath, spawn: () => makeChild() }), pbdir };
 }
-async function agent(app) { const a = request.agent(app); await a.post('/login').send({ password: 'pw' }); return a; }
+async function agent(app) { const a = request.agent(app); await a.post('/login').send({ username: 'admin', password: 'pw' }); return a; }
 
 test('decrypt returns plaintext via ansible-vault view', async () => {
   const { app } = await appWith(() => fakeVault({ code: 0, out: '---\nsecret: yes\n' }));

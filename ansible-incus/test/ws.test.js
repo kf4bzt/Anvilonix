@@ -9,6 +9,7 @@ import { join } from 'node:path';
 import { WebSocket } from 'ws';
 import { defaultConfig, saveConfig } from '../lib/config.js';
 import { hashPassword } from '../auth/auth.js';
+import { createUserStore } from '../lib/userStore.js';
 import { createApp } from '../server.js';
 import { attachWebSocket } from '../lib/wsHub.js';
 
@@ -23,10 +24,13 @@ function fakeChild() {
 async function server() {
   const cdir = await mkdtemp(join(tmpdir(), 'acp-'));
   const configPath = join(cdir, 'config.json');
-  const cfg = defaultConfig(); cfg.sessionSecret = 's'; cfg.passwordHash = await hashPassword('pw');
+  const usersPath = join(cdir, 'users.json');
+  const cfg = defaultConfig(); cfg.sessionSecret = 's';
   await saveConfig(configPath, cfg);
+  const store = createUserStore(usersPath);
+  await store.add({ username: 'admin', passwordHash: await hashPassword('pw'), role: 'admin' });
   const runsDir = await mkdtemp(join(tmpdir(), 'runs-'));
-  const app = createApp({ configPath, runsDir, spawn: () => fakeChild() });
+  const app = createApp({ configPath, usersPath, runsDir, spawn: () => fakeChild() });
   const srv = http.createServer(app);
   attachWebSocket(srv, { runner: app.locals.runner, tickets: app.locals.tickets });
   await new Promise((r) => srv.listen(0, '127.0.0.1', r));
@@ -39,7 +43,7 @@ async function loginAndTicket(port) {
   const base = `http://127.0.0.1:${port}`;
   const login = await fetch(`${base}/login`, {
     method: 'POST', headers: { 'content-type': 'application/json' },
-    body: JSON.stringify({ password: 'pw' }) });
+    body: JSON.stringify({ username: 'admin', password: 'pw' }) });
   const cookie = login.headers.getSetCookie().map(c => c.split(';')[0]).join('; ');
   const t = await fetch(`${base}/api/ws-ticket`, { headers: { cookie } });
   const { ticket } = await t.json();

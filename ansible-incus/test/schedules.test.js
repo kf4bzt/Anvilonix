@@ -7,6 +7,7 @@ import { join } from 'node:path';
 import request from 'supertest';
 import { defaultConfig, saveConfig } from '../lib/config.js';
 import { hashPassword } from '../auth/auth.js';
+import { createUserStore } from '../lib/userStore.js';
 import { createApp } from '../server.js';
 
 function fakeCron() {
@@ -24,13 +25,16 @@ async function appWith() {
   const pbdir = await mkdtemp(join(tmpdir(), 'pb-'));
   await writeFile(join(pbdir, 'site.yml'), '---\n[]\n');
   const configPath = join(dir, 'config.json');
+  const usersPath = join(dir, 'users.json');
   const cfg = defaultConfig();
-  cfg.sessionSecret = 's'; cfg.passwordHash = await hashPassword('pw');
+  cfg.sessionSecret = 's';
   cfg.playbookFolders = [{ id: 'f1', label: 'T', path: pbdir }];
   await saveConfig(configPath, cfg);
-  return createApp({ configPath, cron: fakeCron(), schedulesPath: join(dir, 'schedules.json'), spawn: () => fakeChild() });
+  const store = createUserStore(usersPath);
+  await store.add({ username: 'admin', passwordHash: await hashPassword('pw'), role: 'admin' });
+  return createApp({ configPath, usersPath, cron: fakeCron(), schedulesPath: join(dir, 'schedules.json'), spawn: () => fakeChild() });
 }
-async function agent(app) { const a = request.agent(app); await a.post('/login').send({ password: 'pw' }); return a; }
+async function agent(app) { const a = request.agent(app); await a.post('/login').send({ username: 'admin', password: 'pw' }); return a; }
 
 test('schedules require auth', async () => {
   const app = await appWith();

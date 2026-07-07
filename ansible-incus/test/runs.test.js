@@ -7,6 +7,7 @@ import { join } from 'node:path';
 import { setTimeout as sleep } from 'node:timers/promises';
 import { defaultConfig, saveConfig } from '../lib/config.js';
 import { hashPassword } from '../auth/auth.js';
+import { createUserStore } from '../lib/userStore.js';
 import { createApp } from '../server.js';
 import request from 'supertest';
 
@@ -22,15 +23,18 @@ function fakeChild({ code = 0, autoclose = true } = {}) {
 async function appWith({ folders = [], makeChild = () => fakeChild() } = {}) {
   const cdir = await mkdtemp(join(tmpdir(), 'acp-'));
   const configPath = join(cdir, 'config.json');
+  const usersPath = join(cdir, 'users.json');
   const cfg = defaultConfig();
-  cfg.sessionSecret = 's'; cfg.passwordHash = await hashPassword('pw'); cfg.playbookFolders = folders;
+  cfg.sessionSecret = 's'; cfg.playbookFolders = folders;
   await saveConfig(configPath, cfg);
+  const store = createUserStore(usersPath);
+  await store.add({ username: 'admin', passwordHash: await hashPassword('pw'), role: 'admin' });
   const runsDir = await mkdtemp(join(tmpdir(), 'runs-'));
-  return createApp({ configPath, runsDir, spawn: () => makeChild() });
+  return createApp({ configPath, usersPath, runsDir, spawn: () => makeChild() });
 }
 async function agent(app) {
   const a = request.agent(app);
-  await a.post('/login').send({ password: 'pw' });
+  await a.post('/login').send({ username: 'admin', password: 'pw' });
   return a;
 }
 

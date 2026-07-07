@@ -7,22 +7,25 @@ import { join } from 'node:path';
 import request from 'supertest';
 import { defaultConfig, saveConfig } from '../lib/config.js';
 import { hashPassword } from '../auth/auth.js';
+import { createUserStore } from '../lib/userStore.js';
 import { createApp } from '../server.js';
 
 async function appWithInventory() {
   const dir = await mkdtemp(join(tmpdir(), 'inv-'));
   const configPath = join(dir, 'config.json');
+  const usersPath = join(dir, 'users.json');
   const inventoryPath = join(dir, 'inventory.ini');
   const cfg = defaultConfig();
   cfg.sessionSecret = 's';
-  cfg.passwordHash = await hashPassword('pw');
   cfg.inventoryPath = inventoryPath;
   await saveConfig(configPath, cfg);
-  return { app: createApp({ configPath }), inventoryPath };
+  const store = createUserStore(usersPath);
+  await store.add({ username: 'admin', passwordHash: await hashPassword('pw'), role: 'admin' });
+  return { app: createApp({ configPath, usersPath }), inventoryPath };
 }
 async function agent(app) {
   const a = request.agent(app);
-  await a.post('/login').send({ password: 'pw' });
+  await a.post('/login').send({ username: 'admin', password: 'pw' });
   return a;
 }
 
