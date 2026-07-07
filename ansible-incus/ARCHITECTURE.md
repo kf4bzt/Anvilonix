@@ -1,13 +1,13 @@
 # Neon Ansible Control Panel — Architecture
 
-A single-user, LAN-facing web control panel for Ansible: manage playbooks, run them (and adhoc
+A multi-user, LAN-facing web control panel for Ansible: manage playbooks, run them (and adhoc
 commands) with live output, edit inventory, schedule runs, get webhook notifications, lint, and work
 with Vault-encrypted files. It runs **on the Ansible controller** and shells out to the local
 `ansible` / `ansible-playbook` / `ansible-lint` / `ansible-vault` binaries.
 
-> **Threat model:** this is a homelab tool protected by a single shared password and intended for the
-> LAN. It is remote-code-execution *by design* (it runs Ansible on your hosts). Keep it off the public
-> internet. See [Security model](#security-model).
+> **Threat model:** this is a homelab tool protected by per-user accounts with role enforcement,
+> intended for the LAN. It is remote-code-execution *by design* (it runs Ansible on your hosts). Keep
+> it off the public internet. See [Security model](#security-model).
 
 For setup and day-to-day usage, see [`README.md`](README.md). This document is the design reference.
 
@@ -23,8 +23,8 @@ flowchart TB
   end
 
   subgraph App["Node.js / Express — server.js"]
-    GATE["cookie-session + requireAuth<br/>(all /api/* gated)"]
-    ROUTES["routes/<br/>auth · config · folders · playbooks · runs<br/>inventory · schedules · lint · vault"]
+    GATE["cookie-session + requireAuth + requireRole<br/>(all /api/* gated; role enforced per handler)"]
+    ROUTES["routes/<br/>auth · me · users · config · folders · playbooks · runs<br/>inventory · schedules · lint · vault"]
     RUN["runner<br/>spawn + stream + concurrency + cancel"]
     RS["runStore<br/>history + logs"]
     SCH["scheduler (node-cron)<br/>+ scheduleStore"]
@@ -43,6 +43,7 @@ flowchart TB
     LOGS["runs/*.log + index.json"]
     SJ["schedules.json"]
     INV["inventory.ini"]
+    USR["users.json"]
   end
 
   UI -->|"HTTP + session cookie"| GATE
@@ -80,8 +81,8 @@ the same runner on a cron tick. All state is plain files under `data/` + `config
 - **Injected side-effects for testability.** Everything that touches the outside world — process spawn,
   cron, HTTP fetch, and the on-disk paths — is injected into `createApp(...)`, so the entire suite runs
   with fakes: **no real Ansible, network, or timers in tests.**
-- **Security is centralized and reused.** One password gate, one path-confinement function, one
-  argv-only command convention.
+- **Security is centralized and reused.** One auth gate (`requireAuth`/`requireRole`), one
+  path-confinement function, one argv-only command convention.
 
 ---
 
@@ -91,9 +92,10 @@ the same runner on a cron tick. All state is plain files under `data/` + `config
 ansible-incus/
   server.js              # createApp(deps) — composition root + HTTP/WS entry point
   auth/
-    auth.js              # hashPassword / verifyPassword / requireAuth middleware
+    auth.js              # requireAuth / requireRole / hashPassword / verifyPassword
   lib/                   # pure logic + side-effect seams (no Express here)
     config.js            # defaultConfig / loadConfig / saveConfig
+    userStore.js         # createUserStore — per-user accounts CRUD (data/users.json); ROLE_RANK; seedAdminFromLegacy
     folders.js           # registered playbook folders + resolveInFolder (path confinement)
     validate.js          # sanitizeName + isValidYaml
     playbookRunSpec.js   # resolvePlaybookPath + playbookRunSpec (shared run/lint/vault path logic)
@@ -113,11 +115,11 @@ ansible-incus/
     redact.js            # mask configured secrets before logging
     asyncHandler.js      # wrap async route handlers → forward rejections to the error middleware
   routes/                # one router per area; all under the /api auth guard
-    auth.js config.js folders.js playbooks.js runs.js
+    auth.js me.js users.js config.js folders.js playbooks.js runs.js
     inventory.js schedules.js lint.js vault.js
   public/                # index.html, app.js, styles.css, vendor/codemirror (no build step)
   data/                  # gitignored runtime state (created on demand)
-    playbooks/  runs/<id>.log + index.json  schedules.json  inventory.ini
+    playbooks/  runs/<id>.log + index.json  schedules.json  inventory.ini  users.json
   config.json            # gitignored runtime config (see below); config.example.json is the template
   systemd/ansible-panel.service   Dockerfile   .dockerignore
 ```
@@ -126,20 +128,21 @@ ansible-incus/
 
 ## Composition root: `createApp`
 
-`createApp({ configPath, spawn, runsDir, schedulesPath, cron, fetchFn })` builds the whole object graph
-and returns an Express `app`. Every dependency after `configPath` is optional and defaults to the real
-implementation; tests pass fakes.
+`createApp({ configPath, usersPath, spawn, runsDir, schedulesPath, cron, fetchFn })` builds the whole
+object graph and returns an Express `app`. Every dependency after `configPath` is optional and defaults
+to the real implementation; tests pass fakes.
 
 ```
 createApp(deps)
  ├─ getConfig = () => loadConfig(configPath)         # re-read each call; cheap, always fresh
+ ├─ userStore  = createUserStore(usersPath)           # per-user accounts; seeds admin from legacy hash
  ├─ runStore   = createRunStore(runsDir)
  ├─ runner     = createRunner({ spawn, store: runStore })
  ├─ tickets    = createTicketStore()
  ├─ scheduleStore = createScheduleStore(schedulesPath)
  ├─ scheduler  = createScheduler({ store: scheduleStore, runPlaybook: runScheduledPlaybook, cron })
  ├─ attachNotifier({ runner, getConfig, store: runStore, fetchFn })   # fires on every run completion
- └─ app.locals = { getConfig, runner, runStore, tickets, scheduler, scheduleStore }
+ └─ app.locals = { getConfig, userStore, runner, runStore, tickets, scheduler, scheduleStore }
 ```
 
 `createApp` deliberately does **not** start cron jobs — only the entry point calls
@@ -151,9 +154,12 @@ attached to the `http.Server` by the entry point (`attachWebSocket`), not inside
 ```
 express.json()
 cookie-session            # lazily built on first request from config.sessionSecret; httpOnly, SameSite=Strict
+                          # session carries { userId, username, role }
 GET  /healthz             # public
 POST /login, /logout      # public (authRoutes)
-app.use('/api', requireAuth)   # everything below requires a session
+app.use('/api', requireAuth)   # everything below requires a valid session
+  meRoutes                # GET /api/me, PUT /api/me/password — own-account ops
+  userRoutes              # admin-only: CRUD /api/users
   configRoutes  folderRoutes  playbookRoutes  runRoutes
   inventoryRoutes  scheduleRoutes  lintRoutes  vaultRoutes
 express.static('public')  # after the API so it can't shadow /api or /healthz
@@ -264,14 +270,18 @@ daemon. Scheduling only fires while the process runs — pair with the systemd u
 
 ```json
 { "host": "0.0.0.0", "port": 8080, "controllerIp": "",
-  "passwordHash": "<bcrypt>", "sessionSecret": "<random>",
+  "sessionSecret": "<random>",
   "playbookFolders": [{ "id": "default", "label": "Managed", "path": "data/playbooks" }],
   "inventoryPath": "data/inventory.ini", "vaultPasswordFile": null,
   "notify": { "webhookUrl": null, "on": "failure" } }
 ```
 
+User accounts (including bcrypt password hashes, usernames, and roles) live in `data/users.json`, not
+in `config.json`. The legacy `passwordHash` key in `config.json` is consumed once by `seedAdminFromLegacy`
+and can be removed afterward.
+
 `data/` (gitignored, created on demand): `playbooks/` (the default registered folder), `runs/<id>.log`
-plus `runs/index.json` (history), `schedules.json`, and `inventory.ini`.
+plus `runs/index.json` (history), `schedules.json`, `inventory.ini`, and `users.json`.
 
 **Durability:** `index.json` and `schedules.json` are written atomically (temp file → `rename`) so a crash
 mid-write can't corrupt them. Run-log appends are serialized so streamed lines persist in emission order.
@@ -286,10 +296,17 @@ inventories keep their comments.
 
 ## Security model
 
-- **Authentication** — one shared password, bcrypt-hashed in `config.json`. `POST /login` sets a signed,
-  `httpOnly`, `SameSite=Strict` session cookie (SameSite mitigates CSRF on the cookie-authed mutating
-  routes). Everything except `/healthz`, `/login`, `/logout`, and static assets is behind `requireAuth`.
-  The WebSocket uses the single-use ticket above.
+- **Authentication** — per-user accounts stored in `data/users.json`; users log in with a username +
+  password (bcrypt). `POST /login` sets a signed, `httpOnly`, `SameSite=Strict` session cookie (SameSite
+  mitigates CSRF on the cookie-authed mutating routes); the session carries `{userId, username, role}`.
+  Everything except `/healthz`, `/login`, `/logout`, and static assets is behind `requireAuth`. The
+  WebSocket uses the single-use ticket above. On first start after upgrading from the single-password
+  version, `seedAdminFromLegacy` migrates the existing bcrypt hash in `config.json` into an `admin`
+  account — no manual action required.
+- **Authorization** — `requireRole(min)` enforces the role hierarchy admin > operator > viewer on each
+  write/execute handler; viewer-only sessions are blocked from running or editing anything. See the full
+  permission matrix in
+  [`docs/superpowers/specs/2026-07-06-multi-user-accounts-design.md`](../docs/superpowers/specs/2026-07-06-multi-user-accounts-design.md).
 - **Path confinement** — playbook file access goes only through `resolvePlaybookPath` →
   `getFolder` (must be a *registered* folder) + `sanitizeName` (rejects `/`, `\`, `..`, non-`.ya?ml`) +
   `resolveInFolder` (resolved path must stay inside the folder, guarding `..`/symlink escapes). The
@@ -297,13 +314,13 @@ inventories keep their comments.
 - **Command safety** — every external command is `spawn(cmd, argvArray)`; **never** a shell string,
   never `shell: true`. User input (host patterns, module args, playbook paths, vault file) is always a
   discrete argv element, so it can't inject a command.
-- **Secret handling** — `GET /api/config` strips `passwordHash`/`sessionSecret`; `PUT /api/config`
-  writes only a whitelist (`controllerIp`, `notify`, `vaultPasswordFile`, `inventoryPath`) so a client
-  can't set the password hash or session secret. Vault: the password *file path* is passed to
-  `ansible-vault` as an argv element and never read, returned, or logged; only decrypted content goes to
-  the authed client; **encrypt is atomic** (plaintext → temp → `ansible-vault encrypt` → `rename`, guard
-  first) so it can never leave plaintext at rest on failure. `lib/redact.js` masks configured secrets
-  before logging.
+- **Secret handling** — `GET /api/config` strips `sessionSecret`; `PUT /api/config` writes only a
+  whitelist (`controllerIp`, `notify`, `vaultPasswordFile`, `inventoryPath`) so a client can't touch the
+  session secret. User passwords are bcrypt-hashed in `data/users.json` and never returned by any API
+  endpoint. Vault: the password *file path* is passed to `ansible-vault` as an argv element and never
+  read, returned, or logged; only decrypted content goes to the authed client; **encrypt is atomic**
+  (plaintext → temp → `ansible-vault encrypt` → `rename`, guard first) so it can never leave plaintext
+  at rest on failure. `lib/redact.js` masks configured secrets before logging.
 - **Secrets never committed** — `config.json`, `data/`, and vault files are gitignored; `.dockerignore`
   keeps them out of the image.
 
@@ -319,15 +336,16 @@ inventories keep their comments.
 - a **fake fetch** — asserts webhook payloads without network;
 - **temp dirs** for `runsDir`/`schedulesPath` and a temp `configPath`.
 
-The result: ~100 fast, deterministic tests covering auth gating, path-traversal rejection, concurrency,
-cancel, WebSocket ticket auth (a real listening server + `ws` client), inventory round-trip,
-scheduler firing/resilience, notifier isolation, and the lint/vault flows.
+The result: ~120 fast, deterministic tests covering auth gating, role enforcement, user management
+(CRUD, last-admin guard, migration), path-traversal rejection, concurrency, cancel, WebSocket ticket
+auth (a real listening server + `ws` client), inventory round-trip, scheduler firing/resilience,
+notifier isolation, and the lint/vault flows.
 
 ---
 
 ## Deployment
 
-- **Bare:** `npm install && npm run init` (sets the login password) `&& npm start` → `0.0.0.0:8080`.
+- **Bare:** `npm install && npm run init` (creates the first admin account) `&& npm start` → `0.0.0.0:8080`.
   Requires `ansible`/`ansible-playbook` (and `ansible-lint`/`ansible-vault` for those features) on `PATH`.
 - **systemd:** `systemd/ansible-panel.service` runs it as an always-on service (needed for scheduling).
 - **Docker:** the `Dockerfile` bundles Node + `ansible` + `ansible-lint` in one image; mount
@@ -337,9 +355,9 @@ scheduler firing/resilience, notifier isolation, and the lint/vault flows.
 
 ## Build history & extension points
 
-Built in five reviewed phases (spec + plans in [`../docs/superpowers/`](../docs/superpowers/)):
+Built in six reviewed phases (spec + plans in [`../docs/superpowers/`](../docs/superpowers/)):
 **1** manager · **2** execution engine · **3** inventory editor · **4** scheduler + notifications ·
-**5** lint + vault + Docker + hardening.
+**5** lint + vault + Docker + hardening · **6** multi-user accounts + roles.
 
 The seams make extensions natural: a new run type reuses `runner.start`; a new external tool reuses
 `captureCommand` + `resolvePlaybookPath`; a new persisted collection follows the `runStore`/`scheduleStore`

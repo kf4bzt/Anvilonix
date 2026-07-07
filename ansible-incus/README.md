@@ -11,12 +11,30 @@ controller**.
 ```bash
 cd ansible-incus
 npm install
-npm run init        # set a login password (writes config.json)
+npm run init        # create the first admin account (prompts for username + password)
 mkdir -p data/playbooks
 npm start           # http://<host>:8080
 ```
 
+`npm run init` creates the **first admin** account (prompts for a username + password). If you're
+upgrading from the single-password version, your existing password automatically becomes the `admin`
+account on first start (no action needed).
+
 Register additional playbook folders (e.g. the repo's `ansible/`) from **Settings**.
+
+## Accounts & roles
+
+Each person logs in with their own username + password. Three roles:
+
+- **admin** — everything, including managing users, playbook folders, and config.
+- **operator** — run playbooks & adhoc commands, edit playbooks/inventory, manage schedules, lint,
+  and use Vault. Cannot manage users/folders/config.
+- **viewer** — read-only: browse playbooks, watch live runs, and see history. No running or editing.
+
+Admins manage users under **Settings → Users**; everyone can change their own password there. Runs and
+schedules are attributed to the user who launched/created them.
+
+Roles limit blast radius but this is still an RCE tool — keep it on the LAN / behind a VPN.
 
 ## Requirements
 
@@ -25,7 +43,7 @@ app (the app shells out to them locally on the controller). Verify with `ansible
 
 ## Security
 
-- Single shared password (bcrypt). Keep it on the LAN — never expose to the internet.
+- Per-user accounts with bcrypt passwords (stored in `data/users.json`). Keep it on the LAN — never expose to the internet.
 - `config.json` and `data/` are gitignored; never commit secrets or real inventories.
 
 ## Tests
@@ -96,5 +114,6 @@ docker run -d --name acp -p 8080:8080 \
   ansible-control-panel
 ```
 
-Run `npm run init` on the host first (or mount a prepared `config.json`) to set the login password.
+Run `npm run init` on the host first (or mount a prepared `config.json` and `data/users.json`) to
+create the first admin account.
 Mount your inventory / playbook folders as volumes as needed. Keep it on the LAN.
