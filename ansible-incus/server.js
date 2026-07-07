@@ -24,6 +24,7 @@ import { lintRoutes } from './routes/lint.js';
 import { vaultRoutes } from './routes/vault.js';
 import { createUserStore } from './lib/userStore.js';
 import { meRoutes } from './routes/me.js';
+import { userRoutes } from './routes/users.js';
 import { seedAdminFromLegacy } from './lib/migrateAdmin.js';
 
 const __dirname = dirname(fileURLToPath(import.meta.url));
@@ -89,6 +90,7 @@ export function createApp({ configPath, spawn, runsDir, schedulesPath, cron, fet
   // Everything under /api requires a session.
   app.use('/api', requireAuth);
   app.use(meRoutes({ getUserStore }));
+  app.use(userRoutes({ getUserStore }));
   app.use(configRoutes(getConfig, configPath));
   app.use(folderRoutes(getConfig, configPath));
   app.use(playbookRoutes(getConfig));

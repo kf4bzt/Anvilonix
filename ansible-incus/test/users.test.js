@@ -1,0 +1,46 @@
+import { test } from 'node:test';
+import assert from 'node:assert/strict';
+import { mkdtemp } from 'node:fs/promises';
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
+import request from 'supertest';
+import { defaultConfig, saveConfig } from '../lib/config.js';
+import { hashPassword } from '../auth/auth.js';
+import { createUserStore } from '../lib/userStore.js';
+import { createApp } from '../server.js';
+
+async function app(extra = []) {
+  const dir = await mkdtemp(join(tmpdir(), 'usr-'));
+  const configPath = join(dir, 'config.json'); const usersPath = join(dir, 'users.json');
+  const cfg = defaultConfig(); cfg.sessionSecret = 's'; await saveConfig(configPath, cfg);
+  const store = createUserStore(usersPath);
+  await store.add({ username: 'root', passwordHash: await hashPassword('pw'), role: 'admin' });
+  for (const u of extra) await store.add({ username: u.username, passwordHash: await hashPassword('pw'), role: u.role });
+  return { app: createApp({ configPath, usersPath }), store };
+}
+async function admin(a) { const ag = request.agent(a); await ag.post('/login').send({ username: 'root', password: 'pw' }); return ag; }
+
+test('admin CRUD: create, list, dup 409, role change, delete', async () => {
+  const { app: a } = await app();
+  const ad = await admin(a);
+  const created = await ad.post('/api/users').send({ username: 'jo', password: 'pw', role: 'operator' });
+  assert.equal(created.status, 201);
+  assert.equal(created.body.passwordHash, undefined);
+  assert.equal((await ad.post('/api/users').send({ username: 'jo', password: 'pw', role: 'viewer' })).status, 409);
+  assert.equal((await ad.put(`/api/users/${created.body.id}`).send({ role: 'viewer' })).body.role, 'viewer');
+  assert.equal((await ad.delete(`/api/users/${created.body.id}`)).status, 200);
+});
+
+test('guardrails: last admin cannot be demoted/deleted; cannot delete self', async () => {
+  const { app: a, store } = await app();
+  const ad = await admin(a);
+  const root = await store.getByUsername('root');
+  assert.equal((await ad.put(`/api/users/${root.id}`).send({ role: 'operator' })).status, 400);
+  assert.equal((await ad.delete(`/api/users/${root.id}`)).status, 400); // also self
+});
+
+test('non-admin is forbidden', async () => {
+  const { app: a } = await app([{ username: 'op', role: 'operator' }]);
+  const ag = request.agent(a); await ag.post('/login').send({ username: 'op', password: 'pw' });
+  assert.equal((await ag.get('/api/users')).status, 403);
+});
