@@ -1,7 +1,6 @@
 import { Router } from 'express';
 import { asyncHandler } from '../lib/asyncHandler.js';
-import { requireRole, ROLE_RANK } from '../auth/auth.js';
-import { hashPassword } from '../auth/auth.js';
+import { requireRole, ROLE_RANK, hashPassword } from '../auth/auth.js';
 
 const USERNAME_RE = /^[A-Za-z0-9._-]+$/;
 const strip = (u) => ({ id: u.id, username: u.username, role: u.role, createdAt: u.createdAt });
@@ -44,6 +43,7 @@ export function userRoutes({ getUserStore }) {
     }
     if (req.body?.password) patch.passwordHash = await hashPassword(req.body.password);
     const u = await store.update(req.params.id, patch);
+    if (!u) return res.status(404).json({ error: 'not found' });
     res.json(strip(u));
   }));
 
