@@ -34,6 +34,8 @@ test('admin CRUD: create, list, dup 409, role change, delete', async () => {
   assert.ok(list.body.some((u) => u.id === created.body.id), 'created user appears in list');
   assert.ok(list.body.every((u) => u.passwordHash === undefined), 'no passwordHash in list');
 
+  // invalid username charset (shared USERNAME_RE) → 400
+  assert.equal((await ad.post('/api/users').send({ username: 'has space', password: 'pw', role: 'viewer' })).status, 400);
   assert.equal((await ad.post('/api/users').send({ username: 'jo', password: 'pw', role: 'viewer' })).status, 409);
   assert.equal((await ad.put(`/api/users/${created.body.id}`).send({ role: 'viewer' })).body.role, 'viewer');
   assert.equal((await ad.delete(`/api/users/${created.body.id}`)).status, 200);

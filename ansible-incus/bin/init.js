@@ -2,7 +2,7 @@ import { randomBytes } from 'node:crypto';
 import { createInterface } from 'node:readline/promises';
 import { stdin, stdout } from 'node:process';
 import { loadConfig, saveConfig } from '../lib/config.js';
-import { createUserStore } from '../lib/userStore.js';
+import { createUserStore, USERNAME_RE } from '../lib/userStore.js';
 import { hashPassword } from '../auth/auth.js';
 
 const configPath = process.env.CONFIG_PATH || 'config.json';
@@ -12,6 +12,10 @@ const username = (await rl.question('Admin username: ')).trim();
 const pw = await rl.question('Admin password: ');
 rl.close();
 if (!username || !pw) { console.error('Username and password are required.'); process.exit(1); }
+if (!USERNAME_RE.test(username)) {
+  console.error('Username may only contain letters, numbers, and . _ - characters.');
+  process.exit(1);
+}
 
 const cfg = await loadConfig(configPath);
 if (!cfg.sessionSecret) { cfg.sessionSecret = randomBytes(32).toString('hex'); await saveConfig(configPath, cfg); }

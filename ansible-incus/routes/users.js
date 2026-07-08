@@ -1,8 +1,8 @@
 import { Router } from 'express';
 import { asyncHandler } from '../lib/asyncHandler.js';
 import { requireRole, ROLE_RANK, hashPassword } from '../auth/auth.js';
+import { USERNAME_RE } from '../lib/userStore.js';
 
-const USERNAME_RE = /^[A-Za-z0-9._-]+$/;
 const strip = (u) => ({ id: u.id, username: u.username, role: u.role, createdAt: u.createdAt });
 
 export function userRoutes({ getUserStore }) {

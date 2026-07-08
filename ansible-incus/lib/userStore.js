@@ -4,6 +4,9 @@ import { randomUUID } from 'node:crypto';
 
 const norm = (u) => String(u || '').trim().toLowerCase();
 
+// Allowed username charset — shared by the API (routes/users.js) and `npm run init` (bin/init.js).
+export const USERNAME_RE = /^[A-Za-z0-9._-]+$/;
+
 export function createUserStore(path) {
   async function read() {
     try { return JSON.parse(await readFile(path, 'utf8')); }
