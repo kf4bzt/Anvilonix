@@ -1,0 +1,13 @@
+node_modules
+data
+config.json
+.env
+*.log
+.git
+.gitignore
+README.md
+.dockerignore
+Dockerfile
+test
+bin/init.js
+.DS_Store
