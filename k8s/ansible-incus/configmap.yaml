@@ -1,0 +1,11 @@
+apiVersion: v1
+kind: ConfigMap
+metadata:
+  name: ansible-incus-config
+  namespace: ansible-incus
+data:
+  config.json: |
+    {
+      "port": 8080,
+      "sessionSecret": "change-me-to-a-secure-random-string-in-production"
+    }

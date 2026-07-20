@@ -1,0 +1,76 @@
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: homepage-bookmarks
+  namespace: homepage-bookmarks
+  labels:
+    app: homepage-bookmarks
+spec:
+  replicas: 1
+  selector:
+    matchLabels:
+      app: homepage-bookmarks
+  template:
+    metadata:
+      labels:
+        app: homepage-bookmarks
+    spec:
+      containers:
+      - name: app
+        image: node:18-alpine
+        workingDir: /app
+        command: ["npm", "start"]
+        ports:
+        - containerPort: 3000
+          name: http
+        env:
+        - name: NODE_ENV
+          value: "production"
+        volumeMounts:
+        - name: data
+          mountPath: /app/data
+        - name: config
+          mountPath: /app/config.json
+          subPath: config.json
+        - name: app-code
+          mountPath: /app
+        resources:
+          requests:
+            memory: "128Mi"
+            cpu: "100m"
+          limits:
+            memory: "512Mi"
+            cpu: "500m"
+        livenessProbe:
+          httpGet:
+            path: /
+            port: 3000
+          initialDelaySeconds: 30
+          periodSeconds: 10
+        readinessProbe:
+          httpGet:
+            path: /
+            port: 3000
+          initialDelaySeconds: 10
+          periodSeconds: 5
+      volumes:
+      - name: data
+        persistentVolumeClaim:
+          claimName: homepage-bookmarks-data
+      - name: config
+        configMap:
+          name: homepage-bookmarks-config
+      - name: app-code
+        emptyDir: {}
+      initContainers:
+      - name: clone-repo
+        image: alpine/git
+        command: ["sh", "-c"]
+        args:
+        - |
+          git clone --single-branch --branch main https://gitlab.timsseclab.com/kf4bzt/homelab.git /workspace &&
+          cp -r /workspace/homepage-bookmarks/* /app &&
+          cd /app && npm ci --only=production
+        volumeMounts:
+        - name: app-code
+          mountPath: /app

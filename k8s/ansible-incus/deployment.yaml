@@ -1,0 +1,76 @@
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: ansible-incus
+  namespace: ansible-incus
+  labels:
+    app: ansible-incus
+spec:
+  replicas: 1
+  selector:
+    matchLabels:
+      app: ansible-incus
+  template:
+    metadata:
+      labels:
+        app: ansible-incus
+    spec:
+      containers:
+      - name: app
+        image: node:18-alpine
+        workingDir: /app
+        command: ["npm", "start"]
+        ports:
+        - containerPort: 8080
+          name: http
+        env:
+        - name: NODE_ENV
+          value: "production"
+        volumeMounts:
+        - name: data
+          mountPath: /app/data
+        - name: config
+          mountPath: /app/config.json
+          subPath: config.json
+        - name: app-code
+          mountPath: /app
+        resources:
+          requests:
+            memory: "256Mi"
+            cpu: "200m"
+          limits:
+            memory: "1Gi"
+            cpu: "1000m"
+        livenessProbe:
+          httpGet:
+            path: /
+            port: 8080
+          initialDelaySeconds: 30
+          periodSeconds: 10
+        readinessProbe:
+          httpGet:
+            path: /
+            port: 8080
+          initialDelaySeconds: 10
+          periodSeconds: 5
+      volumes:
+      - name: data
+        persistentVolumeClaim:
+          claimName: ansible-incus-data
+      - name: config
+        configMap:
+          name: ansible-incus-config
+      - name: app-code
+        emptyDir: {}
+      initContainers:
+      - name: clone-repo
+        image: alpine/git
+        command: ["sh", "-c"]
+        args:
+        - |
+          git clone --single-branch --branch main https://gitlab.timsseclab.com/kf4bzt/homelab.git /workspace &&
+          cp -r /workspace/ansible-incus/* /app &&
+          cd /app && npm ci --only=production
+        volumeMounts:
+        - name: app-code
+          mountPath: /app

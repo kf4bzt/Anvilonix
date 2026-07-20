@@ -1,0 +1,13 @@
+apiVersion: v1
+kind: ConfigMap
+metadata:
+  name: homepage-bookmarks-config
+  namespace: homepage-bookmarks
+data:
+  config.json: |
+    {
+      "port": 3000,
+      "sessionSecret": "change-me-to-a-secure-random-string-in-production",
+      "dataDir": "/app/data",
+      "sessionExpiry": 604800000
+    }
