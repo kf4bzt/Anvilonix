@@ -1,379 +1,329 @@
-# Homepage Bookmarks
+# 🌐 Homepage Bookmarks
 
-Self-hosted bookmark dashboard for homelab with dark/neon UI, multi-user auth, and drag-and-drop reordering.
+> A self-hosted, dark-themed bookmark dashboard for organizing and accessing your homelab sites. Built with vanilla JavaScript, Express, and file-based JSON storage.
 
-## Quick Start
+Perfect for homelab enthusiasts who want a beautiful, lightweight bookmark manager without database overhead.
 
-### Prerequisites
+![Status](https://img.shields.io/badge/status-ready-brightgreen) ![Node.js](https://img.shields.io/badge/node-%3E%3D18-brightgreen) ![Docker](https://img.shields.io/badge/docker-ready-blue) ![License](https://img.shields.io/badge/license-MIT-blue)
 
-- Node.js 16+ (18+ recommended)
-- npm or yarn
-- Basic knowledge of command line
+---
 
-### Local Setup
+## ✨ Features
 
-1. Clone the repository and navigate to the directory:
-   ```bash
-   cd homepage-bookmarks
-   ```
+🎨 **Dark & Neon UI** - Cyberpunk-inspired interface with cyan and magenta accents  
+🔐 **Multi-User Auth** - Secure bcrypt hashing + stateless session cookies  
+📌 **Bookmark Management** - Add, edit, delete, organize with ease  
+🏷️ **Smart Categories** - Auto-create categories, automatic counting  
+🔍 **Search & Filter** - Real-time search + category filtering  
+⭐ **Favorites** - Per-user favorite bookmarks for quick access  
+🎯 **Drag & Drop** - Reorder bookmarks with smooth persistence  
+📱 **Fully Responsive** - Desktop, tablet, and mobile ready  
+💾 **No Database** - JSON file storage with atomic writes  
+🐳 **Docker Ready** - One-command deployment  
 
-2. Install dependencies:
-   ```bash
-   npm install
-   ```
+---
 
-3. Initialize the admin account (first run only):
-   ```bash
-   npm run init
-   ```
-   Follow the prompts to create your admin username and password.
+## 🚀 Quick Start
 
-4. Start the server:
-   ```bash
-   npm start
-   ```
-
-5. Open your browser and navigate to `http://localhost:3000`
-
-6. Log in with your admin credentials
-
-## Docker Deployment
-
-### Build Docker Image
+### Option 1: Docker (Easiest - Recommended)
 
 ```bash
-docker build -t homepage-bookmarks:latest .
-```
-
-### Run Docker Container
-
-```bash
-# Basic run
-docker run -p 3000:3000 -v homepage-bookmarks-data:/app/data homepage-bookmarks:latest
-
-# Run with config mount
-docker run -p 3000:3000 \
-  -v homepage-bookmarks-data:/app/data \
-  -v $(pwd)/config.json:/app/config.json \
-  homepage-bookmarks:latest
-
-# Run in background with restart policy
-docker run -d \
-  --name homepage-bookmarks \
-  --restart unless-stopped \
-  -p 3000:3000 \
-  -v homepage-bookmarks-data:/app/data \
-  -v $(pwd)/config.json:/app/config.json \
-  homepage-bookmarks:latest
-```
-
-### Docker Compose
-
-Create a `docker-compose.yml`:
-
-```yaml
-version: '3.8'
-
-services:
-  homepage-bookmarks:
-    image: homepage-bookmarks:latest
-    build:
-      context: .
-      dockerfile: Dockerfile
-    container_name: homepage-bookmarks
-    ports:
-      - "3000:3000"
-    volumes:
-      - homepage-bookmarks-data:/app/data
-      - ./config.json:/app/config.json:ro
-    restart: unless-stopped
-    environment:
-      NODE_ENV: production
-
-volumes:
-  homepage-bookmarks-data:
-```
-
-Run with:
-```bash
+git clone <repository-url>
+cd homepage-bookmarks
 docker-compose up -d
 ```
 
-## Systemd Service Setup
+Then open: **http://localhost:3000**
 
-### Installation
+### Option 2: Node.js
 
-1. Copy the service file:
-   ```bash
-   sudo cp systemd/homepage-bookmarks.service /etc/systemd/system/
-   ```
-
-2. Create the application directory:
-   ```bash
-   sudo mkdir -p /opt/homepage-bookmarks
-   ```
-
-3. Copy your application files:
-   ```bash
-   sudo cp -r . /opt/homepage-bookmarks/
-   sudo chown -R homelab:homelab /opt/homepage-bookmarks
-   ```
-
-4. Install dependencies:
-   ```bash
-   cd /opt/homepage-bookmarks
-   sudo -u homelab npm install --only=production
-   ```
-
-### Managing the Service
-
-Enable and start the service:
 ```bash
-sudo systemctl daemon-reload
-sudo systemctl enable homepage-bookmarks
-sudo systemctl start homepage-bookmarks
+git clone <repository-url>
+cd homepage-bookmarks
+npm install
+npm start
 ```
 
-Check service status:
-```bash
-sudo systemctl status homepage-bookmarks
+Then open: **http://localhost:3000**
+
+### Default Credentials
+- **Username:** `admin`
+- **Password:** `password`
+
+⚠️ **Change the password immediately after first login!**
+
+---
+
+## 📖 Usage
+
+### Adding Bookmarks
+
+1. Click **"+ Add Bookmark"**
+2. Fill in Title, URL, Category, and optional Description
+3. Choose visibility (Private = only you, Shared = all users)
+4. Click **"Save Bookmark"**
+
+### Managing Categories
+
+1. Click **"+ Add Category"**
+2. Enter category name
+3. Categories update automatically as you add/remove bookmarks
+
+### Features
+
+| Feature | How to Use |
+|---------|-----------|
+| **Search** | Type in the search box to filter by title/description |
+| **Filter** | Click a category in the sidebar to filter bookmarks |
+| **Favorites** | Click the ⭐ icon to mark bookmarks as favorites |
+| **Edit** | Click the ✎ icon to edit bookmark details |
+| **Delete** | Click the 🗑️ icon to delete a bookmark |
+| **Reorder** | Drag bookmarks to reorder (saves automatically) |
+
+---
+
+## 🏗️ Architecture
+
+```
+homepage-bookmarks/
+├── server.js              # Express app entry point
+├── public/
+│   ├── index.html        # SPA with templates
+│   ├── app.js            # Client logic (~1000 lines, vanilla JS)
+│   └── styles.css        # Dark neon theme
+├── routes/
+│   ├── api.js            # API router
+│   ├── auth.js           # Login/logout endpoints
+│   └── bookmarks.js      # CRUD endpoints
+├── lib/
+│   ├── auth.js           # bcrypt + session signing
+│   ├── storage.js        # JSON file I/O (atomic writes)
+│   ├── bookmarks.js      # Search, filter, group logic
+│   └── icons.js          # SVG badge generation
+├── data/
+│   ├── users.json        # User accounts
+│   └── bookmarks.json    # Bookmarks + favorites
+├── config.json           # Runtime configuration
+└── docker-compose.yml    # Docker setup
 ```
 
-View logs:
-```bash
-sudo journalctl -u homepage-bookmarks -f
-```
+**Tech Stack:**
+- **Backend:** Node.js + Express
+- **Frontend:** Vanilla JavaScript (no build step!)
+- **Auth:** bcrypt + HMAC-SHA256 sessions
+- **Storage:** JSON files with atomic writes
+- **Styling:** CSS variables + responsive grid
+- **Icons:** SVG badges with deterministic colors
 
-Restart the service:
-```bash
-sudo systemctl restart homepage-bookmarks
-```
+---
 
-Stop the service:
-```bash
-sudo systemctl stop homepage-bookmarks
-```
+## ⚙️ Configuration
 
-## Configuration
-
-### Configuration File: config.json
-
-Create or edit `config.json` in the root directory:
+Edit `config.json`:
 
 ```json
 {
   "port": 3000,
-  "sessionSecret": "your-random-32-character-secret-string-here!!",
+  "sessionSecret": "your-secure-random-string-here",
   "dataDir": "./data",
   "sessionExpiry": 604800000
 }
 ```
 
-**Configuration fields:**
+| Option | Default | Description |
+|--------|---------|-------------|
+| `port` | 3000 | HTTP server port |
+| `sessionSecret` | (random) | Secret for signing sessions (change in production!) |
+| `dataDir` | ./data | Where user/bookmark data lives |
+| `sessionExpiry` | 604800000 | Session lifetime (7 days in ms) |
 
-- **port** (number): HTTP port to listen on. Default: `3000`
-- **sessionSecret** (string): Secret key for signing session cookies. Generate a random 32+ character string. **IMPORTANT: Change this in production!**
-- **dataDir** (string): Directory where user and bookmark data is stored. Default: `./data`. Should be persisted in Docker/systemd deployments.
-- **sessionExpiry** (number): Session cookie expiry time in milliseconds. Default: `604800000` (7 days)
+---
 
-### Environment Variables
+## 🐳 Docker
 
-No environment variables required. All configuration is via `config.json`.
-
-### Data Storage
-
-Data is stored in JSON files within the `dataDir`:
-
-- **data/users.json**: User account information with hashed passwords
-  ```json
-  {
-    "username": {
-      "password": "$2b$10$...(bcrypt hash)...",
-      "created": "2026-07-20T12:34:56.789Z"
-    }
-  }
-  ```
-
-- **data/bookmarks.json**: All bookmarks organized by user and category
-  ```json
-  {
-    "username": {
-      "category1": [
-        {
-          "id": "uuid-here",
-          "title": "Example",
-          "url": "https://example.com",
-          "description": "Optional description",
-          "favorite": false,
-          "order": 0
-        }
-      ]
-    }
-  }
-```
-
-## Features
-
-### User Management
-
-- **Multi-user accounts**: Each user has isolated bookmarks and preferences
-- **Secure authentication**: Passwords hashed with bcrypt (cost factor 10)
-- **Session-based auth**: Signed cookies with configurable expiry
-- **Role support**: Admin and viewer roles for future expansion
-
-### Bookmark Organization
-
-- **Categories**: Organize bookmarks into custom categories
-- **Drag-and-drop reordering**: Intuitive UI for organizing bookmarks and categories
-- **Favorites**: Mark important bookmarks as favorites
-- **Search**: Full-text search across bookmark titles and descriptions
-- **Edit/delete**: Modify or remove bookmarks and categories
-
-### UI Features
-
-- **Dark/Neon theme**: Modern dark interface with neon accent colors
-- **Responsive design**: Works on desktop, tablet, and mobile
-- **Single Page App**: Fast, smooth interactions with no page reloads
-- **Category filtering**: Show/hide categories or filter by category
-- **Quick add**: Rapid bookmark creation from UI
-
-### Security
-
-- **LAN-only deployment**: Designed for private homelab networks
-- **Bcrypt password hashing**: Industry-standard password hashing with salt
-- **Signed cookies**: Tamper-proof session cookies
-- **Session expiry**: Automatic logout after configurable duration
-- **No external dependencies**: All auth handled internally
-- **Input validation**: Username and URL validation on server
-- **HTTPS ready**: Can be deployed behind reverse proxy with HTTPS
-
-## API Endpoints
-
-### Authentication
-
-- `POST /api/auth/login`: Login with username/password
-- `POST /api/auth/logout`: Logout and clear session
-- `GET /api/auth/status`: Check if authenticated
-
-### Bookmarks
-
-- `GET /api/bookmarks`: List all bookmarks for current user
-- `POST /api/bookmarks`: Add new bookmark
-- `PUT /api/bookmarks/:id`: Update bookmark
-- `DELETE /api/bookmarks/:id`: Delete bookmark
-
-### Categories
-
-- `GET /api/categories`: List all categories for current user
-- `POST /api/categories`: Create new category
-- `PUT /api/categories/:id`: Update category
-- `DELETE /api/categories/:id`: Delete category
-
-## Testing
-
-Run the test suite:
+### Docker Compose (Recommended)
 
 ```bash
-npm test
+docker-compose up -d
 ```
 
-Tests cover:
-- Authentication (login, logout, session management)
-- Bookmark CRUD operations
-- Category management
-- Input validation
-- Session expiry
-
-## Troubleshooting
-
-### Server won't start
-
-1. Check that port 3000 is not in use:
-   ```bash
-   lsof -i :3000
-   ```
-
-2. Verify `config.json` exists and is valid JSON:
-   ```bash
-   cat config.json
-   ```
-
-3. Check logs for errors:
-   ```bash
-   npm start
-   ```
-
-### Admin account already exists
-
-If you see "users.json already exists" when running `npm run init`:
-
-- Delete `data/users.json` to reset
-- Or manually add users via the API (if implemented)
-
-### Data not persisting in Docker
-
-- Ensure you've mounted the volume correctly:
-  ```bash
-  docker inspect homepage-bookmarks | grep -A 5 Mounts
-  ```
-
-### Can't log in
-
-1. Verify users.json exists in the data directory
-2. Check that cookies are enabled in your browser
-3. Verify session secret hasn't changed (this would invalidate existing sessions)
-
-## Development
-
-### Project Structure
-
-```
-homepage-bookmarks/
-├── server.js              # Express app entry point
-├── package.json           # Dependencies and scripts
-├── config.json           # Configuration (gitignored)
-├── Dockerfile            # Docker container definition
-├── systemd/              # Systemd service files
-├── bin/
-│   └── init.js           # First-run admin account setup
-├── lib/
-│   ├── auth.js           # Authentication utilities
-│   ├── storage.js        # File I/O helpers
-│   └── validation.js     # Input validation
-├── routes/
-│   └── api.js            # API endpoint handlers
-├── public/
-│   ├── index.html        # Single page app shell
-│   ├── js/
-│   │   ├── app.js        # Main app logic
-│   │   └── auth.js       # Client auth handling
-│   └── css/
-│       └── style.css     # Dark/neon theme
-├── test/
-│   └── *.test.js         # Test suites
-└── data/                 # User/bookmark data (gitignored)
+Check status:
+```bash
+docker-compose ps
+docker-compose logs -f
 ```
 
-### Adding New Features
+Stop:
+```bash
+docker-compose down
+```
 
-1. **New API endpoint**: Add route in `routes/api.js`, add auth check if needed
-2. **New validation**: Add function to `lib/validation.js`
-3. **Data schema change**: Update data structures in handlers and tests
-4. **UI changes**: Modify `public/js/` and `public/css/`
+### Manual Docker
 
-### Security Considerations for Development
+```bash
+# Build
+docker build -t homepage-bookmarks:latest .
 
-- Never commit `config.json` with production secrets
-- Always hash passwords with bcrypt before storing
-- Validate and sanitize all user input
-- Use HTTPS in production (reverse proxy recommended)
-- Rotate session secrets periodically
-- Implement rate limiting for login attempts (future enhancement)
+# Run
+docker run -d \
+  --name homepage-bookmarks \
+  -p 3000:3000 \
+  -v homepage-bookmarks-data:/app/data \
+  -v $(pwd)/config.json:/app/config.json:ro \
+  --restart unless-stopped \
+  homepage-bookmarks:latest
+```
 
-## License
+---
 
-MIT
+## 📦 API Reference
 
-## Support
+### Authentication
+- `POST /api/auth/login` - Login (username + password)
+- `POST /api/auth/logout` - Logout
+- `GET /api/auth/check` - Check auth status
 
-For issues, questions, or contributions, refer to the project's main documentation at [ARCHITECTURE.md](../docs/superpowers/specs/2026-07-20-homepage-bookmarks-design.md).
+### Bookmarks
+- `GET /api/bookmarks?category=X&search=Y` - List with filters
+- `POST /api/bookmarks` - Create bookmark
+- `PATCH /api/bookmarks/:id` - Update bookmark
+- `DELETE /api/bookmarks/:id` - Delete bookmark
+- `PATCH /api/bookmarks/:id/favorite` - Toggle favorite
+
+---
+
+## 💾 Data Format
+
+### users.json
+```json
+{
+  "admin": {
+    "password": "$2b$10$...(bcrypt hash)...",
+    "created": "2026-07-20T12:00:00.000Z"
+  }
+}
+```
+
+### bookmarks.json
+```json
+{
+  "bookmarks": [
+    {
+      "id": "uuid",
+      "title": "Proxmox",
+      "url": "https://proxmox.local",
+      "category": "Virtualization",
+      "description": "VM management",
+      "visibility": "private",
+      "owner": "admin",
+      "position": 0,
+      "createdAt": "2026-07-20T12:00:00.000Z"
+    }
+  ],
+  "favorites": {
+    "admin": ["uuid1", "uuid2"]
+  }
+}
+```
+
+---
+
+## 🔒 Security
+
+✅ **Best Practices:**
+- Change default password immediately
+- Use HTTPS in production (reverse proxy + Nginx)
+- Keep session secret strong and random
+- Backup `./data` directory regularly
+- Restrict network access (firewall rules)
+- Run on private/local networks only
+- Update dependencies: `npm audit`
+
+---
+
+## 🐛 Troubleshooting
+
+### Port already in use
+```bash
+lsof -i :3000
+kill -9 <PID>
+```
+
+### Can't access from other machines
+```bash
+# Check if listening
+netstat -tuln | grep 3000
+
+# Allow firewall
+sudo ufw allow 3000/tcp
+```
+
+### Modals not working
+- Hard refresh: `Ctrl+Shift+R` (or `Cmd+Shift+R` on Mac)
+- Clear browser cache
+- Check console: `F12` → Console tab
+
+### Docker issues
+```bash
+docker-compose logs homepage-bookmarks
+docker inspect homepage-bookmarks | grep -A 5 Mounts
+```
+
+---
+
+## 📚 Development
+
+### Running Tests
+
+Manual browser testing:
+1. Open DevTools: `F12`
+2. Login and test features
+3. Check Network tab for API calls
+4. Check Console for errors
+
+### Adding Features
+
+1. Add API route in `routes/bookmarks.js`
+2. Add client handler in `public/app.js`
+3. Update `public/index.html` templates if needed
+4. Commit: `git commit -m "feat: description"`
+
+### Project Structure Tips
+
+- **No build step** - Vanilla JS, CSS, HTML only
+- **No database** - JSON files with atomic writes prevent corruption
+- **Session-based auth** - Signed cookies, stateless server
+- **File-based config** - Easy to customize, backup, deploy
+
+---
+
+## 📋 Changelog
+
+### v1.0.0 - Initial Release
+- ✅ Full CRUD for bookmarks
+- ✅ Multi-user authentication
+- ✅ Search, filter, favorites, drag-drop
+- ✅ Dark neon theme, fully responsive
+- ✅ Docker + systemd ready
+- ✅ File-based JSON storage
+
+---
+
+## 📄 License
+
+MIT - Free to use and modify for personal/commercial use
+
+---
+
+## 🤝 Contributing
+
+Found a bug or have a feature idea?
+- Check the git log for recent changes
+- Submit a pull request or create an issue
+- Share feedback with the author
+
+---
+
+**Made with ❤️ for homelab enthusiasts**
+
+Questions? See the git history or check the code—it's all vanilla JS and well-commented!
