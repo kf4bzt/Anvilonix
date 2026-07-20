@@ -508,6 +508,16 @@ async function renderCategories() {
       `;
       catBtn.addEventListener('click', () => handleCategoryClick(name));
 
+      const addBtn = document.createElement('button');
+      addBtn.className = 'category-add-btn';
+      addBtn.setAttribute('aria-label', 'Add bookmark to category');
+      addBtn.setAttribute('title', 'Add bookmark to category');
+      addBtn.innerHTML = '+';
+      addBtn.addEventListener('click', (e) => {
+        e.stopPropagation();
+        handleAddBookmark(name);
+      });
+
       const deleteBtn = document.createElement('button');
       deleteBtn.className = 'category-delete-btn';
       deleteBtn.setAttribute('aria-label', 'Delete category');
@@ -519,6 +529,7 @@ async function renderCategories() {
       });
 
       wrapper.appendChild(catBtn);
+      wrapper.appendChild(addBtn);
       wrapper.appendChild(deleteBtn);
       categoriesList.appendChild(wrapper);
     });
@@ -704,7 +715,7 @@ async function handleDeleteClick(bookmarkId, cardElement) {
 /**
  * Handle add bookmark button
  */
-function handleAddBookmark() {
+function handleAddBookmark(preselectedCategory = null) {
   state.editingBookmarkId = null;
 
   const modalTitle = document.getElementById('modal-title');
@@ -716,6 +727,12 @@ function handleAddBookmark() {
   const bookmarkForm = document.getElementById('bookmark-form');
   if (bookmarkForm) {
     bookmarkForm.reset();
+  }
+
+  // Pre-fill category if provided
+  const categoryInput = document.getElementById('bookmark-category');
+  if (categoryInput && preselectedCategory) {
+    categoryInput.value = preselectedCategory;
   }
 
   const visibilitySelect = document.getElementById('bookmark-visibility');
