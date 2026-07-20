@@ -316,4 +316,168 @@ router.patch('/:id/favorite', async (req, res) => {
   }
 });
 
+/**
+ * GET /categories
+ * Retrieve user's categories (both created and derived from bookmarks)
+ * Returns: 200 { categories: [...] }
+ */
+router.get('/categories', async (req, res) => {
+  try {
+    const bookmarksPath = getBookmarksPath();
+    let data;
+
+    try {
+      data = await readJSON(bookmarksPath);
+    } catch (err) {
+      if (err.code === 'ENOENT') {
+        return res.status(200).json({ categories: [] });
+      }
+      throw err;
+    }
+
+    // Get created categories (stored per user)
+    const userCategories = data.userCategories?.[req.user.username] || [];
+
+    // Get derived categories from bookmarks
+    const bookmarkCategories = new Set(
+      (data.bookmarks || [])
+        .filter(b => b.owner === req.user.username || b.visibility === 'shared')
+        .map(b => b.category)
+    );
+
+    // Combine: created categories + derived categories not in created list
+    const allCategories = [
+      ...userCategories,
+      ...Array.from(bookmarkCategories).filter(cat => !userCategories.includes(cat))
+    ];
+
+    res.status(200).json({ categories: allCategories });
+  } catch (err) {
+    console.error('GET /categories error:', err);
+    res.status(500).json({ error: 'Internal server error' });
+  }
+});
+
+/**
+ * POST /categories
+ * Create a new category
+ * Body: { name: "Category Name" }
+ * Returns: 201 { name: "Category Name" }
+ */
+router.post('/categories', async (req, res) => {
+  try {
+    const { name } = req.body;
+
+    if (!name || typeof name !== 'string' || name.trim().length === 0) {
+      return res.status(400).json({ error: 'Category name is required' });
+    }
+
+    const categoryName = name.trim();
+
+    if (categoryName.length > 50) {
+      return res.status(400).json({ error: 'Category name too long (max 50 chars)' });
+    }
+
+    const bookmarksPath = getBookmarksPath();
+    let data;
+
+    try {
+      data = await readJSON(bookmarksPath);
+    } catch (err) {
+      if (err.code === 'ENOENT') {
+        data = { bookmarks: [], favorites: {}, userCategories: {} };
+      } else {
+        throw err;
+      }
+    }
+
+    // Initialize user categories if needed
+    data.userCategories = data.userCategories || {};
+    if (!data.userCategories[req.user.username]) {
+      data.userCategories[req.user.username] = [];
+    }
+
+    // Check if category already exists
+    if (data.userCategories[req.user.username].includes(categoryName)) {
+      return res.status(400).json({ error: 'Category already exists' });
+    }
+
+    // Add category
+    data.userCategories[req.user.username].push(categoryName);
+
+    // Save
+    await writeJSON(bookmarksPath, data);
+
+    res.status(201).json({ name: categoryName });
+  } catch (err) {
+    console.error('POST /categories error:', err);
+    res.status(500).json({ error: 'Internal server error' });
+  }
+});
+
+/**
+ * DELETE /categories/:name
+ * Delete a category and optionally its bookmarks
+ * Query params:
+ *   - deleteBookmarks (optional): true to delete bookmarks in this category
+ * Returns: 204 (no content)
+ */
+router.delete('/categories/:name', async (req, res) => {
+  try {
+    const { name } = req.params;
+    const { deleteBookmarks } = req.query;
+
+    const bookmarksPath = getBookmarksPath();
+    let data;
+
+    try {
+      data = await readJSON(bookmarksPath);
+    } catch (err) {
+      if (err.code === 'ENOENT') {
+        return res.status(404).json({ error: 'Not found' });
+      }
+      throw err;
+    }
+
+    // Initialize user categories if needed
+    data.userCategories = data.userCategories || {};
+    if (!data.userCategories[req.user.username]) {
+      data.userCategories[req.user.username] = [];
+    }
+
+    // Check if category exists
+    if (!data.userCategories[req.user.username].includes(name)) {
+      return res.status(404).json({ error: 'Category not found' });
+    }
+
+    // Remove category from user's list
+    data.userCategories[req.user.username] = data.userCategories[req.user.username].filter(
+      cat => cat !== name
+    );
+
+    // Optionally delete bookmarks in this category
+    if (deleteBookmarks === 'true') {
+      const idsToDelete = (data.bookmarks || [])
+        .filter(b => b.category === name && b.owner === req.user.username)
+        .map(b => b.id);
+
+      data.bookmarks = (data.bookmarks || []).filter(b => b.category !== name || b.owner !== req.user.username);
+
+      // Remove from favorites
+      data.favorites = data.favorites || {};
+      Object.keys(data.favorites).forEach(username => {
+        data.favorites[username] = data.favorites[username].filter(id => !idsToDelete.includes(id));
+      });
+    }
+
+    // Save
+    await writeJSON(bookmarksPath, data);
+
+    res.status(204).end();
+  } catch (err) {
+    console.error('DELETE /categories/:name error:', err);
+    res.status(500).json({ error: 'Internal server error' });
+  }
+});
+
 export default router;

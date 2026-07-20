@@ -460,7 +460,7 @@ async function renderBookmarks(bookmarks) {
 /**
  * Render categories sidebar
  */
-function renderCategories() {
+async function renderCategories() {
   const categoriesList = document.querySelector('.categories-list');
   if (!categoriesList) return;
 
@@ -477,40 +477,54 @@ function renderCategories() {
   allBtn.addEventListener('click', () => handleCategoryClick('all'));
   categoriesList.appendChild(allBtn);
 
-  // Get categories
-  const categories = getCategories(state.bookmarks);
+  // Fetch all categories from API (including empty ones)
+  try {
+    const response = await fetch('/api/bookmarks/categories');
+    if (!response.ok) throw new Error('Failed to load categories');
+    const { categories: allCategoryNames } = await response.json();
 
-  // Render each category
-  categories.forEach(cat => {
-    const wrapper = document.createElement('div');
-    wrapper.className = 'category-item-wrapper';
-
-    const catBtn = document.createElement('button');
-    catBtn.className = 'category-item';
-    if (state.currentCategory === cat.name) {
-      catBtn.classList.add('active');
-    }
-    catBtn.dataset.category = cat.name;
-    catBtn.innerHTML = `
-      <span class="category-name">${escape(cat.name)}</span>
-      <span class="category-count">${cat.count}</span>
-    `;
-    catBtn.addEventListener('click', () => handleCategoryClick(cat.name));
-
-    const deleteBtn = document.createElement('button');
-    deleteBtn.className = 'category-delete-btn';
-    deleteBtn.setAttribute('aria-label', 'Delete category');
-    deleteBtn.setAttribute('title', 'Delete category');
-    deleteBtn.innerHTML = '✕';
-    deleteBtn.addEventListener('click', (e) => {
-      e.stopPropagation();
-      handleDeleteCategory(cat.name, cat.count);
+    // Create a map of category names to counts from bookmarks
+    const categoryMap = {};
+    state.bookmarks.forEach(b => {
+      categoryMap[b.category] = (categoryMap[b.category] || 0) + 1;
     });
 
-    wrapper.appendChild(catBtn);
-    wrapper.appendChild(deleteBtn);
-    categoriesList.appendChild(wrapper);
-  });
+    // Render each category
+    allCategoryNames.forEach(name => {
+      const count = categoryMap[name] || 0;
+
+      const wrapper = document.createElement('div');
+      wrapper.className = 'category-item-wrapper';
+
+      const catBtn = document.createElement('button');
+      catBtn.className = 'category-item';
+      if (state.currentCategory === name) {
+        catBtn.classList.add('active');
+      }
+      catBtn.dataset.category = name;
+      catBtn.innerHTML = `
+        <span class="category-name">${escape(name)}</span>
+        <span class="category-count">${count}</span>
+      `;
+      catBtn.addEventListener('click', () => handleCategoryClick(name));
+
+      const deleteBtn = document.createElement('button');
+      deleteBtn.className = 'category-delete-btn';
+      deleteBtn.setAttribute('aria-label', 'Delete category');
+      deleteBtn.setAttribute('title', 'Delete category');
+      deleteBtn.innerHTML = '✕';
+      deleteBtn.addEventListener('click', (e) => {
+        e.stopPropagation();
+        handleDeleteCategory(name, count);
+      });
+
+      wrapper.appendChild(catBtn);
+      wrapper.appendChild(deleteBtn);
+      categoriesList.appendChild(wrapper);
+    });
+  } catch (err) {
+    console.error('Error loading categories:', err);
+  }
 }
 
 // ==================== EVENT HANDLERS ====================
@@ -591,46 +605,41 @@ function handleCategoryClick(category) {
  * Handle delete category
  */
 async function handleDeleteCategory(categoryName, count) {
-  if (count === 0) {
-    // Delete empty category (just bookmarks in other categories)
-    state.bookmarks = state.bookmarks.filter(b => b.category !== categoryName);
-    renderCategories();
-    if (state.currentCategory === categoryName) {
-      handleCategoryClick('all');
+  let deleteBookmarks = false;
+
+  if (count > 0) {
+    // Confirm deletion if category has bookmarks
+    const confirmed = confirm(
+      `Delete category "${categoryName}"?\n\nThis category has ${count} bookmark(s).\n\nDelete bookmarks too?`
+    );
+    if (!confirmed) return;
+    deleteBookmarks = true;
+  } else {
+    // Empty category - just confirm deletion
+    const confirmed = confirm(`Delete empty category "${categoryName}"?`);
+    if (!confirmed) return;
+  }
+
+  try {
+    const url = `/api/bookmarks/categories/${encodeURIComponent(categoryName)}?deleteBookmarks=${deleteBookmarks}`;
+    const response = await fetch(url, { method: 'DELETE' });
+
+    if (response.ok || response.status === 204) {
+      // Reload bookmarks to sync state
+      await loadAndRender();
+      showSuccess(`Category "${categoryName}" deleted!`);
+
+      // Reset to All if current category was deleted
+      if (state.currentCategory === categoryName) {
+        handleCategoryClick('all');
+      }
     } else {
-      applyFilters();
+      const error = await response.json();
+      showError(error.error || 'Failed to delete category');
     }
-    return;
+  } catch (err) {
+    showError('Error deleting category: ' + err.message);
   }
-
-  // Confirm deletion if category has bookmarks
-  const confirmed = confirm(
-    `Delete category "${categoryName}"?\n\nThis will delete all ${count} bookmark(s) in this category.`
-  );
-
-  if (!confirmed) return;
-
-  // Delete all bookmarks in this category
-  const deletedIds = state.bookmarks
-    .filter(b => b.category === categoryName)
-    .map(b => b.id);
-
-  // Delete from server
-  for (const id of deletedIds) {
-    await deleteBookmark(id);
-  }
-
-  // Update local state
-  state.bookmarks = state.bookmarks.filter(b => b.category !== categoryName);
-  state.favorites = state.favorites.filter(id => !deletedIds.includes(id));
-
-  // Reset to All if current category was deleted
-  if (state.currentCategory === categoryName) {
-    handleCategoryClick('all');
-  }
-
-  renderCategories();
-  applyFilters();
 }
 
 /**
@@ -759,23 +768,45 @@ async function handleCategorySubmit(e) {
     return;
   }
 
-  // Check if category already exists
-  if (state.bookmarks.some(b => b.category === categoryName)) {
-    showError('This category already exists', 'category-error');
-    return;
-  }
+  try {
+    const response = await fetch('/api/bookmarks/categories', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ name: categoryName }),
+    });
 
-  // Just close the modal - category will be added when user adds a bookmark to it
-  hideModal();
-  // Show success message briefly
-  const categoryInput = document.getElementById('category-name');
-  const originalValue = categoryInput.value;
-  categoryInput.value = '✓ Category added!';
-  categoryInput.disabled = true;
-  setTimeout(() => {
-    categoryInput.value = originalValue;
-    categoryInput.disabled = false;
-  }, 2000);
+    if (response.ok) {
+      hideModal();
+      renderCategories();
+      showSuccess('Category created!');
+    } else {
+      const error = await response.json();
+      showError(error.error || 'Failed to create category', 'category-error');
+    }
+  } catch (err) {
+    showError('Error creating category: ' + err.message, 'category-error');
+  }
+}
+
+/**
+ * Show temporary success message
+ */
+function showSuccess(message) {
+  const div = document.createElement('div');
+  div.style.cssText = `
+    position: fixed;
+    top: 20px;
+    right: 20px;
+    background: #00ff00;
+    color: #000;
+    padding: 12px 20px;
+    border-radius: 4px;
+    z-index: 2000;
+    font-weight: bold;
+  `;
+  div.textContent = message;
+  document.body.appendChild(div);
+  setTimeout(() => div.remove(), 2000);
 }
 
 /**
@@ -999,7 +1030,7 @@ async function loadAndRender() {
 
   try {
     await loadBookmarks();
-    renderCategories();
+    await renderCategories();
     await renderBookmarks(getFilteredBookmarks());
   } catch (err) {
     console.error('Error loading data:', err);
