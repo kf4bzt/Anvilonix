@@ -317,6 +317,35 @@ router.patch('/:id/favorite', async (req, res) => {
 });
 
 /**
+ * GET /favorites
+ * Retrieve user's favorite bookmark IDs
+ * Returns: 200 { favorites: [ids...] }
+ */
+router.get('/favorites', async (req, res) => {
+  try {
+    const bookmarksPath = getBookmarksPath();
+    let data;
+
+    try {
+      data = await readJSON(bookmarksPath);
+    } catch (err) {
+      if (err.code === 'ENOENT') {
+        return res.status(200).json({ favorites: [] });
+      }
+      throw err;
+    }
+
+    // Get favorites for current user
+    const userFavorites = data.favorites?.[req.user.username] || [];
+
+    res.status(200).json({ favorites: userFavorites });
+  } catch (err) {
+    console.error('GET /favorites error:', err);
+    res.status(500).json({ error: 'Internal server error' });
+  }
+});
+
+/**
  * GET /categories
  * Retrieve user's categories (both created and derived from bookmarks)
  * Returns: 200 { categories: [...] }

@@ -166,12 +166,16 @@ async function loadBookmarks(category = null, search = '') {
  */
 async function loadFavorites() {
   try {
-    // Favorites are stored server-side, we get them from the bookmarks endpoint
-    // For now, we could fetch a dedicated endpoint if it existed
-    // This is handled by checking the data returned
-    state.favorites = [];
+    const response = await fetch('/api/bookmarks/favorites');
+    if (response.ok) {
+      const data = await response.json();
+      state.favorites = data.favorites || [];
+    } else {
+      state.favorites = [];
+    }
   } catch (err) {
     console.error('Load favorites error:', err);
+    state.favorites = [];
   }
 }
 
