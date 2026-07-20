@@ -23,6 +23,7 @@ const templates = {
   bookmarkCard: document.getElementById('bookmark-card'),
   categoryItem: document.getElementById('category-item'),
   bookmarkModal: document.getElementById('bookmark-modal'),
+  categoryModal: document.getElementById('category-modal'),
 };
 
 // ==================== UTILITY FUNCTIONS ====================
