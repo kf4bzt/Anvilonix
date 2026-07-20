@@ -309,6 +309,10 @@ function renderDashboard() {
   $root.innerHTML = '';
   $root.appendChild(template);
 
+  // Add modal to DOM
+  const modalTemplate = templates.bookmarkModal.content.cloneNode(true);
+  document.body.appendChild(modalTemplate);
+
   const dashboardScreen = document.querySelector('.dashboard-screen');
   dashboardScreen.classList.add('active');
 
