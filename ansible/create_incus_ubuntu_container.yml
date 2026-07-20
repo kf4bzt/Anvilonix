@@ -1,0 +1,275 @@
+---
+- name: Create and bootstrap Ubuntu Incus containers
+  hosts: localhost
+  connection: local
+  gather_facts: false
+
+  vars:
+    # Override these with -e as needed.
+    incus_container_name: ubuntu-2604
+    incus_image_alias: "26.04"
+    incus_image_remote: ubuntu
+    incus_image_name: "{{ incus_image_remote }}:{{ incus_image_alias }}"
+    incus_project: default
+    incus_profile: default
+    incus_wait_timeout: 120
+    admin_user: kf4bzt
+    ansible_user_name: ansible
+    bootstrap_packages:
+      - curl
+      - wget
+      - git
+      - net-tools
+      - vim
+      - nano
+      - tmux
+      - openssh-server
+      - sudo
+      - python3
+    # Provide one or more public keys at runtime, for example:
+    # -e '{"ansible_authorized_keys":["ssh-ed25519 AAAA... user@host"]}'
+    # If left empty, the playbook tries to use ~/.ssh/id_ed25519.pub or ~/.ssh/id_rsa.pub.
+    ansible_authorized_keys: []
+
+  tasks:
+    - name: Check that Incus CLI is installed
+      ansible.builtin.command: incus version
+      register: incus_version
+      changed_when: false
+
+    - name: Check if container already exists
+      ansible.builtin.command:
+        argv:
+          - incus
+          - info
+          - "{{ incus_container_name }}"
+          - --project
+          - "{{ incus_project }}"
+      register: incus_container_info
+      changed_when: false
+      failed_when: incus_container_info.rc not in [0, 1]
+
+    - name: Launch Ubuntu container when missing
+      ansible.builtin.command:
+        argv:
+          - incus
+          - launch
+          - "{{ incus_image_name }}"
+          - "{{ incus_container_name }}"
+          - --project
+          - "{{ incus_project }}"
+          - --profile
+          - "{{ incus_profile }}"
+      register: incus_launch
+      changed_when: incus_launch.rc == 0
+      when: incus_container_info.rc == 1
+
+    - name: Start existing container
+      ansible.builtin.command:
+        argv:
+          - incus
+          - start
+          - "{{ incus_container_name }}"
+          - --project
+          - "{{ incus_project }}"
+      register: incus_start
+      changed_when: incus_start.rc == 0
+      failed_when:
+        - incus_start.rc != 0
+        - "'The instance is already running' not in incus_start.stderr"
+      when: incus_container_info.rc == 0
+
+    - name: Wait for cloud-init to finish when present
+      ansible.builtin.command:
+        argv:
+          - incus
+          - exec
+          - "{{ incus_container_name }}"
+          - --project
+          - "{{ incus_project }}"
+          - --
+          - sh
+          - -lc
+          - "cloud-init status --wait || test ! -x /usr/bin/cloud-init"
+      register: cloud_init_wait
+      changed_when: false
+      retries: "{{ incus_wait_timeout }}"
+      delay: 2
+      until: cloud_init_wait.rc == 0
+
+    - name: Update apt cache and upgrade packages
+      ansible.builtin.command:
+        argv:
+          - incus
+          - exec
+          - "{{ incus_container_name }}"
+          - --project
+          - "{{ incus_project }}"
+          - --
+          - env
+          - DEBIAN_FRONTEND=noninteractive
+          - sh
+          - -lc
+          - apt-get update && apt-get -y dist-upgrade
+      register: apt_upgrade
+      changed_when: "'0 upgraded, 0 newly installed' not in apt_upgrade.stdout"
+
+    - name: Install bootstrap packages
+      ansible.builtin.command:
+        argv:
+          - incus
+          - exec
+          - "{{ incus_container_name }}"
+          - --project
+          - "{{ incus_project }}"
+          - --
+          - env
+          - DEBIAN_FRONTEND=noninteractive
+          - sh
+          - -lc
+          - "apt-get install -y {{ bootstrap_packages | join(' ') }}"
+      register: package_install
+      changed_when: "'0 newly installed' not in package_install.stdout"
+
+    - name: Ensure OpenSSH server is enabled and running
+      ansible.builtin.command:
+        argv:
+          - incus
+          - exec
+          - "{{ incus_container_name }}"
+          - --project
+          - "{{ incus_project }}"
+          - --
+          - systemctl
+          - enable
+          - --now
+          - ssh
+      register: ssh_service
+      changed_when: "'Created symlink' in ssh_service.stdout or 'Created symlink' in ssh_service.stderr"
+
+    - name: Create admin and ansible users with sudo group membership
+      ansible.builtin.command:
+        argv:
+          - incus
+          - exec
+          - "{{ incus_container_name }}"
+          - --project
+          - "{{ incus_project }}"
+          - --
+          - sh
+          - -lc
+          - |
+            set -eu
+            for user in {{ admin_user | quote }} {{ ansible_user_name | quote }}; do
+              if ! id "$user" >/dev/null 2>&1; then
+                adduser --disabled-password --gecos "" "$user"
+              fi
+              usermod -aG sudo "$user"
+            done
+      register: user_create
+      changed_when: "'Adding user' in user_create.stdout or 'Adding new user' in user_create.stdout"
+
+    - name: Allow admin and ansible users to sudo without password
+      ansible.builtin.command:
+        argv:
+          - incus
+          - exec
+          - "{{ incus_container_name }}"
+          - --project
+          - "{{ incus_project }}"
+          - --
+          - sh
+          - -lc
+          - |
+            set -eu
+            cat >/etc/sudoers.d/90-container-admins-nopasswd <<'EOF'
+            {{ admin_user }} ALL=(ALL) NOPASSWD:ALL
+            {{ ansible_user_name }} ALL=(ALL) NOPASSWD:ALL
+            EOF
+            chmod 0440 /etc/sudoers.d/90-container-admins-nopasswd
+            visudo -cf /etc/sudoers.d/90-container-admins-nopasswd
+      changed_when: true
+
+    - name: Discover default SSH public key when ansible_authorized_keys is empty
+      ansible.builtin.set_fact:
+        ansible_authorized_keys: "{{ lookup('ansible.builtin.file', item, errors='ignore').splitlines() }}"
+      loop:
+        - "{{ lookup('ansible.builtin.env', 'HOME') }}/.ssh/id_ed25519.pub"
+        - "{{ lookup('ansible.builtin.env', 'HOME') }}/.ssh/id_rsa.pub"
+      when:
+        - ansible_authorized_keys | length == 0
+        - lookup('ansible.builtin.file', item, errors='ignore') | length > 0
+
+    - name: Require at least one ansible SSH public key
+      ansible.builtin.assert:
+        that:
+          - ansible_authorized_keys | length > 0
+        fail_msg: >-
+          No SSH public key found. Pass one with
+          -e '{"ansible_authorized_keys":["ssh-ed25519 AAAA... user@host"]}'
+          or create ~/.ssh/id_ed25519.pub / ~/.ssh/id_rsa.pub on the Incus host.
+
+    - name: Install authorized_keys for ansible user
+      ansible.builtin.command:
+        argv:
+          - incus
+          - exec
+          - "{{ incus_container_name }}"
+          - --project
+          - "{{ incus_project }}"
+          - --
+          - sh
+          - -lc
+          - |
+            set -eu
+            install -d -m 0700 -o {{ ansible_user_name | quote }} -g {{ ansible_user_name | quote }} /home/{{ ansible_user_name }}/.ssh
+            cat >/home/{{ ansible_user_name }}/.ssh/authorized_keys <<'EOF'
+            {{ ansible_authorized_keys | join('\n') }}
+            EOF
+            chown {{ ansible_user_name | quote }}:{{ ansible_user_name | quote }} /home/{{ ansible_user_name }}/.ssh/authorized_keys
+            chmod 0600 /home/{{ ansible_user_name }}/.ssh/authorized_keys
+      changed_when: true
+
+    - name: Harden SSH for key-based ansible access
+      ansible.builtin.command:
+        argv:
+          - incus
+          - exec
+          - "{{ incus_container_name }}"
+          - --project
+          - "{{ incus_project }}"
+          - --
+          - sh
+          - -lc
+          - |
+            set -eu
+            cat >/etc/ssh/sshd_config.d/90-ansible-key-auth.conf <<'EOF'
+            PubkeyAuthentication yes
+            PasswordAuthentication no
+            KbdInteractiveAuthentication no
+            EOF
+            sshd -t
+            systemctl reload ssh
+      changed_when: true
+
+    - name: Show container addresses
+      ansible.builtin.command:
+        argv:
+          - incus
+          - list
+          - "{{ incus_container_name }}"
+          - --project
+          - "{{ incus_project }}"
+          - --format
+          - csv
+          - -c
+          - ns4
+      register: container_addresses
+      changed_when: false
+
+    - name: Display connection summary
+      ansible.builtin.debug:
+        msg: |
+          Container {{ incus_container_name }} is ready.
+          {{ container_addresses.stdout }}
+          Use the listed IPv4 address with: ssh {{ ansible_user_name }}@<container-ip>

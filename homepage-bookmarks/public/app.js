@@ -1,0 +1,870 @@
+/**
+ * Homepage Bookmarks - Frontend Application
+ * Vanilla JS SPA with real-time search, filtering, favorites, and drag-drop
+ */
+
+// ==================== STATE ====================
+const state = {
+  user: null,
+  bookmarks: [],
+  favorites: [],
+  categories: [],
+  currentCategory: 'all',
+  currentSearch: '',
+  editingBookmarkId: null,
+  draggedBookmark: null,
+};
+
+// ==================== DOM ELEMENTS ====================
+const $root = document.getElementById('root');
+const templates = {
+  login: document.getElementById('login-screen'),
+  dashboard: document.getElementById('dashboard-screen'),
+  bookmarkCard: document.getElementById('bookmark-card'),
+  categoryItem: document.getElementById('category-item'),
+  bookmarkModal: document.getElementById('bookmark-modal'),
+};
+
+// ==================== UTILITY FUNCTIONS ====================
+
+/**
+ * Escape HTML special characters to prevent XSS
+ */
+function escape(str) {
+  const div = document.createElement('div');
+  div.textContent = str;
+  return div.innerHTML;
+}
+
+/**
+ * Show/hide loading state
+ */
+function showLoading(show = true) {
+  const grid = document.getElementById('bookmarks-grid');
+  if (!grid) return;
+
+  if (show) {
+    grid.innerHTML = '<div class="empty-state">Loading...</div>';
+  }
+}
+
+/**
+ * Show error message
+ */
+function showError(message, containerId = 'login-error') {
+  const container = document.getElementById(containerId);
+  if (container) {
+    container.textContent = message;
+    container.classList.add('show');
+  }
+}
+
+/**
+ * Clear error message
+ */
+function clearError(containerId = 'login-error') {
+  const container = document.getElementById(containerId);
+  if (container) {
+    container.textContent = '';
+    container.classList.remove('show');
+  }
+}
+
+// ==================== API CALLS ====================
+
+/**
+ * Check if user is authenticated
+ */
+async function checkAuth() {
+  try {
+    const response = await fetch('/api/auth/check');
+    if (response.ok) {
+      const data = await response.json();
+      return data.username;
+    }
+    return null;
+  } catch (err) {
+    console.error('Auth check error:', err);
+    return null;
+  }
+}
+
+/**
+ * Login user
+ */
+async function login(username, password) {
+  try {
+    const response = await fetch('/api/auth/login', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ username, password }),
+    });
+
+    if (response.ok) {
+      const data = await response.json();
+      return data.username;
+    } else {
+      const error = await response.json();
+      throw new Error(error.error || 'Login failed');
+    }
+  } catch (err) {
+    console.error('Login error:', err);
+    throw err;
+  }
+}
+
+/**
+ * Logout user
+ */
+async function logout() {
+  try {
+    await fetch('/api/auth/logout', { method: 'POST' });
+    return true;
+  } catch (err) {
+    console.error('Logout error:', err);
+    return false;
+  }
+}
+
+/**
+ * Load bookmarks with optional filters
+ */
+async function loadBookmarks(category = null, search = '') {
+  try {
+    let url = '/api/bookmarks';
+    const params = new URLSearchParams();
+
+    if (category && category !== 'all') {
+      params.append('category', category);
+    }
+    if (search) {
+      params.append('search', search);
+    }
+
+    if (params.toString()) {
+      url += '?' + params.toString();
+    }
+
+    const response = await fetch(url);
+    if (response.ok) {
+      const data = await response.json();
+      state.bookmarks = data.bookmarks || [];
+      // Load favorites info if available
+      await loadFavorites();
+      return state.bookmarks;
+    }
+    return [];
+  } catch (err) {
+    console.error('Load bookmarks error:', err);
+    return [];
+  }
+}
+
+/**
+ * Get current user's favorites
+ */
+async function loadFavorites() {
+  try {
+    // Favorites are stored server-side, we get them from the bookmarks endpoint
+    // For now, we could fetch a dedicated endpoint if it existed
+    // This is handled by checking the data returned
+    state.favorites = [];
+  } catch (err) {
+    console.error('Load favorites error:', err);
+  }
+}
+
+/**
+ * Get all unique categories from bookmarks
+ */
+function getCategories(bookmarks) {
+  const categoryMap = {};
+
+  bookmarks.forEach(bookmark => {
+    if (bookmark.category) {
+      categoryMap[bookmark.category] = (categoryMap[bookmark.category] || 0) + 1;
+    }
+  });
+
+  return Object.keys(categoryMap)
+    .sort()
+    .map(name => ({
+      name,
+      count: categoryMap[name],
+    }));
+}
+
+/**
+ * Create a new bookmark
+ */
+async function createBookmark(bookmarkData) {
+  try {
+    const response = await fetch('/api/bookmarks', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify(bookmarkData),
+    });
+
+    if (response.ok) {
+      const newBookmark = await response.json();
+      return newBookmark;
+    } else {
+      const error = await response.json();
+      throw new Error(error.error || 'Failed to create bookmark');
+    }
+  } catch (err) {
+    console.error('Create bookmark error:', err);
+    throw err;
+  }
+}
+
+/**
+ * Update a bookmark
+ */
+async function updateBookmark(id, updates) {
+  try {
+    const response = await fetch(`/api/bookmarks/${id}`, {
+      method: 'PATCH',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify(updates),
+    });
+
+    if (response.ok) {
+      const updated = await response.json();
+      return updated;
+    } else {
+      const error = await response.json();
+      throw new Error(error.error || 'Failed to update bookmark');
+    }
+  } catch (err) {
+    console.error('Update bookmark error:', err);
+    throw err;
+  }
+}
+
+/**
+ * Delete a bookmark
+ */
+async function deleteBookmark(id) {
+  try {
+    const response = await fetch(`/api/bookmarks/${id}`, {
+      method: 'DELETE',
+    });
+
+    if (response.ok || response.status === 204) {
+      return true;
+    } else {
+      const error = await response.json();
+      throw new Error(error.error || 'Failed to delete bookmark');
+    }
+  } catch (err) {
+    console.error('Delete bookmark error:', err);
+    throw err;
+  }
+}
+
+/**
+ * Toggle favorite status
+ */
+async function toggleFavorite(id, isFavorite) {
+  try {
+    const response = await fetch(`/api/bookmarks/${id}/favorite`, {
+      method: 'PATCH',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ favorite: isFavorite }),
+    });
+
+    if (response.ok) {
+      return true;
+    }
+    return false;
+  } catch (err) {
+    console.error('Toggle favorite error:', err);
+    return false;
+  }
+}
+
+// ==================== SCREEN RENDERING ====================
+
+/**
+ * Render login screen
+ */
+function renderLogin() {
+  const template = templates.login.content.cloneNode(true);
+  $root.innerHTML = '';
+  $root.appendChild(template);
+
+  const loginScreen = document.querySelector('.login-screen');
+  loginScreen.classList.add('active');
+
+  const form = document.getElementById('login-form');
+  form.addEventListener('submit', handleLogin);
+}
+
+/**
+ * Render dashboard screen
+ */
+function renderDashboard() {
+  const template = templates.dashboard.content.cloneNode(true);
+  $root.innerHTML = '';
+  $root.appendChild(template);
+
+  const dashboardScreen = document.querySelector('.dashboard-screen');
+  dashboardScreen.classList.add('active');
+
+  // Update username display
+  if (state.user) {
+    const usernameDisplay = document.getElementById('username-display');
+    if (usernameDisplay) {
+      usernameDisplay.textContent = state.user;
+    }
+  }
+
+  // Wire up all event listeners
+  attachEventListeners();
+
+  // Load initial data
+  loadAndRender();
+}
+
+/**
+ * Render bookmark cards in grid
+ */
+async function renderBookmarks(bookmarks) {
+  const grid = document.getElementById('bookmarks-grid');
+  const emptyState = document.getElementById('empty-state');
+
+  if (!bookmarks || bookmarks.length === 0) {
+    grid.innerHTML = '';
+    emptyState.style.display = 'flex';
+    document.getElementById('bookmark-count').textContent = '0 bookmarks';
+    return;
+  }
+
+  emptyState.style.display = 'none';
+  grid.innerHTML = '';
+
+  // Update bookmark count
+  document.getElementById('bookmark-count').textContent = `${bookmarks.length} bookmark${bookmarks.length !== 1 ? 's' : ''}`;
+
+  for (const bookmark of bookmarks) {
+    const card = templates.bookmarkCard.content.cloneNode(true);
+
+    // Set icon
+    const iconImg = card.querySelector('.icon-img');
+    const iconUrl = `/api/icons/generate?text=${encodeURIComponent(bookmark.title)}&seed=${bookmark.id}`;
+    iconImg.src = iconUrl;
+    iconImg.alt = `${bookmark.title} icon`;
+
+    // Set card content
+    card.querySelector('.bookmark-title').textContent = bookmark.title;
+    card.querySelector('.bookmark-description').textContent = bookmark.description || '';
+    card.querySelector('.bookmark-category').textContent = bookmark.category;
+    card.querySelector('.bookmark-link').href = bookmark.url;
+
+    // Set actions
+    const favoriteBtn = card.querySelector('.btn-favorite');
+    const editBtn = card.querySelector('.btn-edit');
+    const deleteBtn = card.querySelector('.btn-delete');
+    const cardElement = card.querySelector('.bookmark-card');
+
+    // Check if user is owner
+    const isOwner = state.user === bookmark.owner;
+    if (!isOwner) {
+      editBtn.style.display = 'none';
+      deleteBtn.style.display = 'none';
+    }
+
+    // Favorite button
+    favoriteBtn.addEventListener('click', (e) => {
+      e.preventDefault();
+      handleFavoriteClick(bookmark.id, favoriteBtn);
+    });
+
+    // Edit button
+    if (isOwner) {
+      editBtn.addEventListener('click', (e) => {
+        e.preventDefault();
+        handleEditClick(bookmark);
+      });
+    }
+
+    // Delete button
+    if (isOwner) {
+      deleteBtn.addEventListener('click', (e) => {
+        e.preventDefault();
+        handleDeleteClick(bookmark.id, cardElement);
+      });
+    }
+
+    // Drag and drop
+    cardElement.addEventListener('dragstart', (e) => {
+      state.draggedBookmark = bookmark.id;
+      cardElement.classList.add('dragging');
+      e.dataTransfer.effectAllowed = 'move';
+    });
+
+    cardElement.addEventListener('dragend', () => {
+      cardElement.classList.remove('dragging', 'drag-over');
+      state.draggedBookmark = null;
+    });
+
+    cardElement.addEventListener('dragover', (e) => {
+      e.preventDefault();
+      cardElement.classList.add('drag-over');
+      e.dataTransfer.dropEffect = 'move';
+    });
+
+    cardElement.addEventListener('dragleave', () => {
+      cardElement.classList.remove('drag-over');
+    });
+
+    cardElement.addEventListener('drop', async (e) => {
+      e.preventDefault();
+      cardElement.classList.remove('drag-over');
+
+      if (state.draggedBookmark && state.draggedBookmark !== bookmark.id) {
+        // Reorder bookmarks locally and update positions
+        const draggedIndex = state.bookmarks.findIndex(b => b.id === state.draggedBookmark);
+        const targetIndex = state.bookmarks.findIndex(b => b.id === bookmark.id);
+
+        if (draggedIndex !== -1 && targetIndex !== -1) {
+          const [movedBookmark] = state.bookmarks.splice(draggedIndex, 1);
+          state.bookmarks.splice(targetIndex, 0, movedBookmark);
+
+          // Update position on server
+          await updateBookmark(movedBookmark.id, { position: targetIndex });
+          await renderBookmarks(state.bookmarks);
+        }
+      }
+    });
+
+    grid.appendChild(card);
+  }
+}
+
+/**
+ * Render categories sidebar
+ */
+function renderCategories() {
+  const categoriesList = document.querySelector('.categories-list');
+  if (!categoriesList) return;
+
+  // Clear existing (keep "All" button)
+  const allButton = categoriesList.querySelector('[data-category="all"]');
+  categoriesList.innerHTML = '';
+
+  // Add "All Bookmarks" button
+  const allBtn = document.createElement('button');
+  allBtn.className = 'category-item active';
+  allBtn.dataset.category = 'all';
+  allBtn.innerHTML = `
+    <span class="category-name">All Bookmarks</span>
+    <span class="category-count">${state.bookmarks.length}</span>
+  `;
+  allBtn.addEventListener('click', () => handleCategoryClick('all'));
+  categoriesList.appendChild(allBtn);
+
+  // Get categories
+  const categories = getCategories(state.bookmarks);
+
+  // Render each category
+  categories.forEach(cat => {
+    const catBtn = document.createElement('button');
+    catBtn.className = 'category-item';
+    if (state.currentCategory === cat.name) {
+      catBtn.classList.add('active');
+    }
+    catBtn.dataset.category = cat.name;
+    catBtn.innerHTML = `
+      <span class="category-name">${escape(cat.name)}</span>
+      <span class="category-count">${cat.count}</span>
+    `;
+    catBtn.addEventListener('click', () => handleCategoryClick(cat.name));
+    categoriesList.appendChild(catBtn);
+  });
+}
+
+// ==================== EVENT HANDLERS ====================
+
+/**
+ * Handle login form submission
+ */
+async function handleLogin(e) {
+  e.preventDefault();
+  clearError();
+
+  const usernameInput = document.getElementById('username-input');
+  const passwordInput = document.getElementById('password-input');
+  const username = usernameInput.value.trim();
+  const password = passwordInput.value;
+
+  if (!username || !password) {
+    showError('Please enter username and password');
+    return;
+  }
+
+  try {
+    const loggedInUser = await login(username, password);
+    state.user = loggedInUser;
+    renderDashboard();
+  } catch (err) {
+    showError(err.message);
+    passwordInput.value = '';
+  }
+}
+
+/**
+ * Handle logout
+ */
+async function handleLogout() {
+  await logout();
+  state.user = null;
+  state.bookmarks = [];
+  state.favorites = [];
+  state.currentCategory = 'all';
+  state.currentSearch = '';
+  renderLogin();
+}
+
+/**
+ * Handle search input
+ */
+function handleSearch(e) {
+  state.currentSearch = e.target.value.trim();
+  applyFilters();
+}
+
+/**
+ * Handle category click
+ */
+function handleCategoryClick(category) {
+  state.currentCategory = category;
+  state.currentSearch = '';
+
+  // Clear search input
+  const searchInput = document.getElementById('search-input');
+  if (searchInput) {
+    searchInput.value = '';
+  }
+
+  // Update active category button
+  document.querySelectorAll('.category-item').forEach(btn => {
+    btn.classList.remove('active');
+    if (btn.dataset.category === category) {
+      btn.classList.add('active');
+    }
+  });
+
+  applyFilters();
+}
+
+/**
+ * Handle favorite button click
+ */
+async function handleFavoriteClick(bookmarkId, button) {
+  const isFavorited = button.classList.contains('favorited');
+  const success = await toggleFavorite(bookmarkId, !isFavorited);
+
+  if (success) {
+    button.classList.toggle('favorited');
+
+    if (!isFavorited) {
+      button.textContent = '★';
+    } else {
+      button.textContent = '★';
+    }
+  }
+}
+
+/**
+ * Handle edit button click
+ */
+function handleEditClick(bookmark) {
+  state.editingBookmarkId = bookmark.id;
+
+  const modalTitle = document.getElementById('modal-title');
+  modalTitle.textContent = 'Edit Bookmark';
+
+  // Populate form
+  document.getElementById('bookmark-title').value = bookmark.title;
+  document.getElementById('bookmark-url').value = bookmark.url;
+  document.getElementById('bookmark-category').value = bookmark.category;
+  document.getElementById('bookmark-description').value = bookmark.description || '';
+  document.getElementById('bookmark-visibility').value = bookmark.visibility;
+
+  showModal();
+}
+
+/**
+ * Handle delete button click
+ */
+async function handleDeleteClick(bookmarkId, cardElement) {
+  if (!confirm('Are you sure you want to delete this bookmark?')) {
+    return;
+  }
+
+  try {
+    const success = await deleteBookmark(bookmarkId);
+    if (success) {
+      cardElement.remove();
+      state.bookmarks = state.bookmarks.filter(b => b.id !== bookmarkId);
+      renderCategories();
+      document.getElementById('bookmark-count').textContent =
+        `${state.bookmarks.length} bookmark${state.bookmarks.length !== 1 ? 's' : ''}`;
+    }
+  } catch (err) {
+    alert('Failed to delete bookmark: ' + err.message);
+  }
+}
+
+/**
+ * Handle add bookmark button
+ */
+function handleAddBookmark() {
+  state.editingBookmarkId = null;
+
+  const modalTitle = document.getElementById('modal-title');
+  modalTitle.textContent = 'Add Bookmark';
+
+  // Clear form
+  document.getElementById('bookmark-form').reset();
+  document.getElementById('bookmark-visibility').value = 'private';
+  clearError('form-error');
+
+  showModal();
+}
+
+/**
+ * Handle bookmark form submission
+ */
+async function handleBookmarkSubmit(e) {
+  e.preventDefault();
+  clearError('form-error');
+
+  const title = document.getElementById('bookmark-title').value.trim();
+  const url = document.getElementById('bookmark-url').value.trim();
+  const category = document.getElementById('bookmark-category').value.trim();
+  const description = document.getElementById('bookmark-description').value.trim();
+  const visibility = document.getElementById('bookmark-visibility').value;
+
+  if (!title || !url || !category) {
+    showError('Please fill in all required fields', 'form-error');
+    return;
+  }
+
+  try {
+    const bookmarkData = { title, url, category, description, visibility };
+
+    if (state.editingBookmarkId) {
+      // Update existing
+      const updated = await updateBookmark(state.editingBookmarkId, bookmarkData);
+
+      // Update in state
+      const index = state.bookmarks.findIndex(b => b.id === state.editingBookmarkId);
+      if (index !== -1) {
+        state.bookmarks[index] = { ...state.bookmarks[index], ...updated };
+      }
+    } else {
+      // Create new
+      const newBookmark = await createBookmark(bookmarkData);
+      state.bookmarks.push(newBookmark);
+    }
+
+    hideModal();
+    renderCategories();
+    await renderBookmarks(getFilteredBookmarks());
+  } catch (err) {
+    showError(err.message, 'form-error');
+  }
+}
+
+/**
+ * Filter bookmarks based on current search and category
+ */
+function getFilteredBookmarks() {
+  let filtered = [...state.bookmarks];
+
+  // Apply category filter
+  if (state.currentCategory !== 'all') {
+    filtered = filtered.filter(b => b.category === state.currentCategory);
+  }
+
+  // Apply search filter
+  if (state.currentSearch) {
+    const query = state.currentSearch.toLowerCase();
+    filtered = filtered.filter(b => {
+      const title = (b.title || '').toLowerCase();
+      const description = (b.description || '').toLowerCase();
+      return title.includes(query) || description.includes(query);
+    });
+  }
+
+  return filtered;
+}
+
+/**
+ * Apply filters and re-render
+ */
+async function applyFilters() {
+  const filtered = getFilteredBookmarks();
+
+  // Update content title
+  const contentTitle = document.getElementById('content-title');
+  if (state.currentCategory === 'all') {
+    contentTitle.textContent = 'All Bookmarks';
+  } else {
+    contentTitle.textContent = escape(state.currentCategory);
+  }
+
+  await renderBookmarks(filtered);
+}
+
+/**
+ * Show modal
+ */
+function showModal() {
+  const modal = document.getElementById('bookmark-modal');
+  if (modal) {
+    modal.classList.add('active');
+  }
+}
+
+/**
+ * Hide modal
+ */
+function hideModal() {
+  const modal = document.getElementById('bookmark-modal');
+  if (modal) {
+    modal.classList.remove('active');
+  }
+}
+
+// ==================== EVENT LISTENER SETUP ====================
+
+/**
+ * Attach all event listeners to dashboard
+ */
+function attachEventListeners() {
+  // Logout
+  const logoutBtn = document.getElementById('logout-btn');
+  if (logoutBtn) {
+    logoutBtn.addEventListener('click', handleLogout);
+  }
+
+  // Search
+  const searchInput = document.getElementById('search-input');
+  if (searchInput) {
+    searchInput.addEventListener('input', handleSearch);
+  }
+
+  // Add bookmark button
+  const addBookmarkBtn = document.getElementById('add-bookmark-btn');
+  if (addBookmarkBtn) {
+    addBookmarkBtn.addEventListener('click', handleAddBookmark);
+  }
+
+  // Mobile menu toggle
+  const menuToggle = document.getElementById('menu-toggle');
+  const sidebar = document.getElementById('sidebar');
+  if (menuToggle && sidebar) {
+    menuToggle.addEventListener('click', () => {
+      sidebar.classList.toggle('active');
+    });
+  }
+
+  // Close sidebar (mobile)
+  const closeSidebar = document.querySelector('.close-sidebar');
+  if (closeSidebar && sidebar) {
+    closeSidebar.addEventListener('click', () => {
+      sidebar.classList.remove('active');
+    });
+  }
+
+  // Bookmark form
+  const bookmarkForm = document.getElementById('bookmark-form');
+  if (bookmarkForm) {
+    bookmarkForm.addEventListener('submit', handleBookmarkSubmit);
+  }
+
+  // Modal close button
+  const modalClose = document.querySelector('.modal-close');
+  if (modalClose) {
+    modalClose.addEventListener('click', hideModal);
+  }
+
+  // Modal cancel button
+  const cancelBtn = document.querySelector('.cancel-btn');
+  if (cancelBtn) {
+    cancelBtn.addEventListener('click', hideModal);
+  }
+
+  // Close modal on backdrop click
+  const modal = document.getElementById('bookmark-modal');
+  if (modal) {
+    modal.addEventListener('click', (e) => {
+      if (e.target === modal) {
+        hideModal();
+      }
+    });
+  }
+
+  // Close sidebar on backdrop click (mobile)
+  if (sidebar) {
+    document.addEventListener('click', (e) => {
+      const isClickInsideSidebar = sidebar.contains(e.target);
+      const isClickOnToggle = menuToggle && menuToggle.contains(e.target);
+
+      if (!isClickInsideSidebar && !isClickOnToggle && sidebar.classList.contains('active')) {
+        sidebar.classList.remove('active');
+      }
+    });
+  }
+}
+
+/**
+ * Load and render initial data
+ */
+async function loadAndRender() {
+  showLoading();
+
+  try {
+    await loadBookmarks();
+    renderCategories();
+    await renderBookmarks(getFilteredBookmarks());
+  } catch (err) {
+    console.error('Error loading data:', err);
+    const grid = document.getElementById('bookmarks-grid');
+    if (grid) {
+      grid.innerHTML = '<div class="empty-state">Error loading bookmarks</div>';
+    }
+  }
+}
+
+// ==================== INITIALIZATION ====================
+
+/**
+ * Boot application
+ */
+async function boot() {
+  try {
+    const username = await checkAuth();
+
+    if (username) {
+      state.user = username;
+      renderDashboard();
+    } else {
+      renderLogin();
+    }
+  } catch (err) {
+    console.error('Boot error:', err);
+    renderLogin();
+  }
+}
+
+// Start application when DOM is ready
+if (document.readyState === 'loading') {
+  document.addEventListener('DOMContentLoaded', boot);
+} else {
+  boot();
+}

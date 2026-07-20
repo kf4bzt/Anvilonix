@@ -1,5 +1,5 @@
 ---
-- name: Update and Upgrade Ubuntu 26.04 Servers
+- name: Update and Upgrade Ubuntu Servers
   hosts: all
   become: true
   gather_facts: true

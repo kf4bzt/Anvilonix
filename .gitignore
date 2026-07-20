@@ -8,3 +8,4 @@ ansible-watcher/config.toml
 __pycache__/
 *.pyc
 .pytest_cache/
+.superpowers/

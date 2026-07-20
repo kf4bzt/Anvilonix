@@ -4,8 +4,201 @@
   <meta charset="UTF-8">
   <meta name="viewport" content="width=device-width, initial-scale=1.0">
   <title>Homepage Bookmarks</title>
+  <link rel="stylesheet" href="styles.css">
 </head>
 <body>
   <div id="root"></div>
+
+  <!-- ==================== SCREENS ==================== -->
+
+  <!-- LOGIN SCREEN -->
+  <template id="login-screen">
+    <div class="screen login-screen">
+      <div class="login-container">
+        <h1 class="logo">Bookmarks</h1>
+        <form id="login-form" class="login-form">
+          <div class="form-group">
+            <label for="username-input">Username</label>
+            <input type="text" id="username-input" name="username" required>
+          </div>
+          <div class="form-group">
+            <label for="password-input">Password</label>
+            <input type="password" id="password-input" name="password" required>
+          </div>
+          <button type="submit" class="btn btn-primary">Login</button>
+          <div id="login-error" class="error-message"></div>
+        </form>
+      </div>
+    </div>
+  </template>
+
+  <!-- DASHBOARD SCREEN -->
+  <template id="dashboard-screen">
+    <div class="screen dashboard-screen">
+      <!-- Header -->
+      <header class="header">
+        <div class="header-left">
+          <h1 class="logo">Bookmarks</h1>
+        </div>
+        <div class="header-middle">
+          <div class="search-container">
+            <input
+              type="text"
+              id="search-input"
+              class="search-input"
+              placeholder="Search bookmarks..."
+              aria-label="Search bookmarks"
+            >
+          </div>
+        </div>
+        <div class="header-right">
+          <button id="menu-toggle" class="menu-toggle" aria-label="Toggle menu">☰</button>
+          <div class="user-menu">
+            <span id="username-display" class="username"></span>
+            <button id="logout-btn" class="btn btn-secondary">Logout</button>
+          </div>
+        </div>
+      </header>
+
+      <div class="dashboard-container">
+        <!-- Sidebar -->
+        <aside class="sidebar" id="sidebar">
+          <div class="sidebar-header">
+            <h2>Categories</h2>
+            <button id="close-sidebar" class="close-sidebar" aria-label="Close sidebar">✕</button>
+          </div>
+          <nav class="categories-list">
+            <button class="category-item active" data-category="all">All Bookmarks</button>
+            <!-- Categories will be injected here -->
+          </nav>
+          <div class="sidebar-footer">
+            <button id="add-bookmark-btn" class="btn btn-primary full-width">+ Add Bookmark</button>
+          </div>
+        </aside>
+
+        <!-- Main Content Area -->
+        <main class="main-content">
+          <div class="content-header">
+            <h2 id="content-title">All Bookmarks</h2>
+            <span id="bookmark-count" class="bookmark-count"></span>
+          </div>
+
+          <!-- Bookmarks Grid -->
+          <div id="bookmarks-grid" class="bookmarks-grid">
+            <!-- Bookmark cards will be injected here -->
+          </div>
+
+          <div id="empty-state" class="empty-state">
+            <p>No bookmarks found</p>
+          </div>
+        </main>
+      </div>
+    </div>
+  </template>
+
+  <!-- ==================== MODALS ==================== -->
+
+  <!-- ADD/EDIT BOOKMARK MODAL -->
+  <template id="bookmark-modal">
+    <div class="modal" id="bookmark-modal">
+      <div class="modal-content">
+        <div class="modal-header">
+          <h2 id="modal-title">Add Bookmark</h2>
+          <button class="modal-close" aria-label="Close modal">✕</button>
+        </div>
+        <form id="bookmark-form" class="bookmark-form">
+          <div class="form-group">
+            <label for="bookmark-title">Title *</label>
+            <input
+              type="text"
+              id="bookmark-title"
+              name="title"
+              required
+              placeholder="Bookmark title"
+            >
+          </div>
+          <div class="form-group">
+            <label for="bookmark-url">URL *</label>
+            <input
+              type="url"
+              id="bookmark-url"
+              name="url"
+              required
+              placeholder="https://example.com"
+            >
+          </div>
+          <div class="form-row">
+            <div class="form-group">
+              <label for="bookmark-category">Category *</label>
+              <input
+                type="text"
+                id="bookmark-category"
+                name="category"
+                required
+                placeholder="e.g., Work, News"
+              >
+            </div>
+            <div class="form-group">
+              <label for="bookmark-visibility">Visibility *</label>
+              <select id="bookmark-visibility" name="visibility" required>
+                <option value="private">Private</option>
+                <option value="shared">Shared</option>
+              </select>
+            </div>
+          </div>
+          <div class="form-group">
+            <label for="bookmark-description">Description</label>
+            <textarea
+              id="bookmark-description"
+              name="description"
+              rows="3"
+              placeholder="Optional description"
+            ></textarea>
+          </div>
+          <div id="form-error" class="error-message"></div>
+          <div class="form-actions">
+            <button type="submit" class="btn btn-primary">Save Bookmark</button>
+            <button type="button" class="btn btn-secondary cancel-btn">Cancel</button>
+          </div>
+        </form>
+      </div>
+    </div>
+  </template>
+
+  <!-- ==================== CARD TEMPLATE ==================== -->
+
+  <!-- BOOKMARK CARD -->
+  <template id="bookmark-card">
+    <div class="bookmark-card" draggable="true">
+      <div class="bookmark-header">
+        <div class="bookmark-icon">
+          <img src="" alt="icon" class="icon-img">
+        </div>
+        <div class="bookmark-actions">
+          <button class="btn-favorite" aria-label="Add to favorites" title="Add to favorites">★</button>
+          <button class="btn-edit" aria-label="Edit bookmark">✎</button>
+          <button class="btn-delete" aria-label="Delete bookmark">🗑</button>
+        </div>
+      </div>
+      <div class="bookmark-body">
+        <h3 class="bookmark-title"></h3>
+        <p class="bookmark-description"></p>
+        <span class="bookmark-category"></span>
+      </div>
+      <div class="bookmark-footer">
+        <a class="bookmark-link" href="" target="_blank" rel="noopener noreferrer">Visit →</a>
+      </div>
+    </div>
+  </template>
+
+  <!-- CATEGORY ITEM -->
+  <template id="category-item">
+    <button class="category-item" data-category="">
+      <span class="category-name"></span>
+      <span class="category-count"></span>
+    </button>
+  </template>
+
+  <script src="app.js"></script>
 </body>
 </html>

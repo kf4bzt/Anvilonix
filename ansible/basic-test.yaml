@@ -1,0 +1,36 @@
+---
+- name: Basic example playbook
+  hosts: all
+  tasks:
+    - name: Update apt cache
+      apt:
+        update_cache: yes
+      become: yes
+
+    - name: Install a package
+      apt:
+        name: curl
+        state: present
+      become: yes
+
+    - name: Create a file
+      file:
+        path: /tmp/hello.txt
+        state: touch
+
+    - name: Add content to file
+      lineinfile:
+        path: /tmp/hello.txt
+        line: "Hello from Ansible"
+
+# Key components:
+
+#•  name: A description of the play (top-level) or task
+#•  hosts: Which hosts to run against (e.g., all, localhost, group name)
+#•  tasks: List of tasks to execute in order
+#•  become: Run with elevated privileges (sudo)
+#•  Modules like apt, file, lineinfile perform the actual work        
+# 
+# You can run and test this playbook with the following:
+#
+# ansible-playbook playbook.yml -i inventory.ini
