@@ -634,20 +634,33 @@ async function handleDeleteClick(bookmarkId, cardElement) {
  * Handle add bookmark button
  */
 function handleAddBookmark() {
+  console.log('handleAddBookmark called');
   state.editingBookmarkId = null;
 
   const modalTitle = document.getElementById('modal-title');
-  modalTitle.textContent = 'Add Bookmark';
+  if (modalTitle) {
+    modalTitle.textContent = 'Add Bookmark';
+  }
 
   // Clear form
-  document.getElementById('bookmark-form').reset();
-  document.getElementById('bookmark-visibility').value = 'private';
+  const bookmarkForm = document.getElementById('bookmark-form');
+  if (bookmarkForm) {
+    bookmarkForm.reset();
+  }
+
+  const visibilitySelect = document.getElementById('bookmark-visibility');
+  if (visibilitySelect) {
+    visibilitySelect.value = 'private';
+  }
+
   clearError('form-error');
 
   // Hide category modal if open and show bookmark modal
   hideModal();
   const bookmarkModal = document.getElementById('bookmark-modal');
+  console.log('bookmarkModal found:', !!bookmarkModal);
   if (bookmarkModal) {
+    console.log('Adding active class to bookmark modal');
     bookmarkModal.classList.add('active');
   }
 }
@@ -656,14 +669,22 @@ function handleAddBookmark() {
  * Handle add category button click
  */
 function handleAddCategory() {
+  console.log('handleAddCategory called');
+
   // Clear form
-  document.getElementById('category-form').reset();
+  const categoryForm = document.getElementById('category-form');
+  if (categoryForm) {
+    categoryForm.reset();
+  }
+
   clearError('category-error');
 
   // Hide bookmark modal if open and show category modal
   hideModal();
   const categoryModal = document.getElementById('category-modal');
+  console.log('categoryModal found:', !!categoryModal);
   if (categoryModal) {
+    console.log('Adding active class to category modal');
     categoryModal.classList.add('active');
   }
 }
@@ -800,9 +821,14 @@ function showModal() {
  * Hide modal
  */
 function hideModal() {
-  const modal = document.getElementById('bookmark-modal');
-  if (modal) {
-    modal.classList.remove('active');
+  const bookmarkModal = document.getElementById('bookmark-modal');
+  if (bookmarkModal) {
+    bookmarkModal.classList.remove('active');
+  }
+
+  const categoryModal = document.getElementById('category-modal');
+  if (categoryModal) {
+    categoryModal.classList.remove('active');
   }
 }
 
@@ -826,8 +852,10 @@ function attachEventListeners() {
 
   // Add bookmark button
   const addBookmarkBtn = document.getElementById('add-bookmark-btn');
+  console.log('addBookmarkBtn found:', !!addBookmarkBtn);
   if (addBookmarkBtn) {
     addBookmarkBtn.addEventListener('click', handleAddBookmark);
+    console.log('Added click listener to add-bookmark-btn');
   }
 
   // Mobile menu toggle
@@ -849,20 +877,24 @@ function attachEventListeners() {
 
   // Bookmark form
   const bookmarkForm = document.getElementById('bookmark-form');
+  console.log('bookmarkForm found:', !!bookmarkForm);
   if (bookmarkForm) {
     bookmarkForm.addEventListener('submit', handleBookmarkSubmit);
   }
 
   // Category form
   const categoryForm = document.getElementById('category-form');
+  console.log('categoryForm found:', !!categoryForm);
   if (categoryForm) {
     categoryForm.addEventListener('submit', handleCategorySubmit);
   }
 
   // Add category button
   const addCategoryBtn = document.getElementById('add-category-btn');
+  console.log('addCategoryBtn found:', !!addCategoryBtn);
   if (addCategoryBtn) {
     addCategoryBtn.addEventListener('click', handleAddCategory);
+    console.log('Added click listener to add-category-btn');
   }
 
   // Modal close buttons
@@ -878,10 +910,19 @@ function attachEventListeners() {
   });
 
   // Close modal on backdrop click
-  const modal = document.getElementById('bookmark-modal');
-  if (modal) {
-    modal.addEventListener('click', (e) => {
-      if (e.target === modal) {
+  const bookmarkModal = document.getElementById('bookmark-modal');
+  if (bookmarkModal) {
+    bookmarkModal.addEventListener('click', (e) => {
+      if (e.target === bookmarkModal) {
+        hideModal();
+      }
+    });
+  }
+
+  const categoryModal = document.getElementById('category-modal');
+  if (categoryModal) {
+    categoryModal.addEventListener('click', (e) => {
+      if (e.target === categoryModal) {
         hideModal();
       }
     });
