@@ -666,6 +666,9 @@ function handleAddBookmark() {
   if (bookmarkModal) {
     console.log('Adding active class to bookmark modal');
     bookmarkModal.classList.add('active');
+    console.log('Modal classes:', bookmarkModal.className);
+    console.log('Modal computed display:', window.getComputedStyle(bookmarkModal).display);
+    console.log('Modal in DOM parent:', bookmarkModal.parentElement?.tagName);
   }
 }
 
