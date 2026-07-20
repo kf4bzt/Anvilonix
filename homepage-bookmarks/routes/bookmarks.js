@@ -307,7 +307,9 @@ router.patch('/:id/favorite', async (req, res) => {
     // Save
     await writeJSON(bookmarksPath, data);
 
-    res.status(200).json(bookmark);
+    // Return bookmark with favorite flag set
+    res.status(200).json({ ...bookmark, favorite });
+
   } catch (err) {
     console.error('PATCH /bookmarks/:id/favorite error:', err);
     res.status(500).json({ error: 'Internal server error' });
