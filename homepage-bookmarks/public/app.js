@@ -310,6 +310,10 @@ function renderDashboard() {
   $root.innerHTML = '';
   $root.appendChild(template);
 
+  // Remove any existing modals to avoid duplicates
+  const existingModals = document.querySelectorAll('.modal');
+  existingModals.forEach(modal => modal.remove());
+
   // Add modals to DOM
   const bookmarkModalTemplate = templates.bookmarkModal.content.cloneNode(true);
   document.body.appendChild(bookmarkModalTemplate);
