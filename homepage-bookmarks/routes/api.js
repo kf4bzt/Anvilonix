@@ -1,5 +1,6 @@
 import express from 'express';
 import authRouter from './auth.js';
+import bookmarksRouter from './bookmarks.js';
 
 const router = express.Router();
 
@@ -22,24 +23,7 @@ router.use('/auth', authRouter);
 
 // ==================== Bookmark Routes ====================
 
-/**
- * GET /bookmarks
- * Retrieve all bookmarks for the authenticated user.
- * Requires authentication.
- * Returns 501 Not Implemented.
- */
-router.get('/bookmarks', requireAuth, (req, res) => {
-  res.status(501).json({ error: 'Not implemented' });
-});
-
-/**
- * POST /bookmarks
- * Create a new bookmark for the authenticated user.
- * Requires authentication.
- * Returns 501 Not Implemented.
- */
-router.post('/bookmarks', requireAuth, (req, res) => {
-  res.status(501).json({ error: 'Not implemented' });
-});
+// Mount bookmarks router with requireAuth middleware
+router.use('/bookmarks', requireAuth, bookmarksRouter);
 
 export default router;

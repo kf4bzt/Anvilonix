@@ -1,0 +1,317 @@
+import express from 'express';
+import path from 'path';
+import { fileURLToPath } from 'url';
+import fs from 'fs/promises';
+import { v4 as uuidv4 } from 'uuid';
+import { readJSON, writeJSON } from '../lib/storage.js';
+import {
+  getAllVisible,
+  search,
+  filterByCategory,
+  validateBookmark
+} from '../lib/bookmarks.js';
+
+const __dirname = path.dirname(fileURLToPath(import.meta.url));
+const router = express.Router();
+
+// Load configuration once at module load
+let config;
+try {
+  const configPath = path.join(__dirname, '..', 'config.json');
+  const configData = await fs.readFile(configPath, 'utf-8');
+  config = JSON.parse(configData);
+} catch (err) {
+  console.error('Failed to load config.json in bookmarks router:', err.message);
+  config = { dataDir: './data' };
+}
+
+const getBookmarksPath = () => path.join(__dirname, '..', config.dataDir || './data', 'bookmarks.json');
+
+/**
+ * GET /
+ * Retrieve bookmarks visible to the authenticated user.
+ * Query params:
+ *   - category (optional): filter by category
+ *   - search (optional): search in title and description
+ * Returns: 200 { bookmarks: [...] }
+ */
+router.get('/', async (req, res) => {
+  try {
+    const bookmarksPath = getBookmarksPath();
+    let data;
+
+    try {
+      data = await readJSON(bookmarksPath);
+    } catch (err) {
+      if (err.code === 'ENOENT') {
+        return res.status(200).json({ bookmarks: [] });
+      }
+      throw err;
+    }
+
+    // Get bookmarks visible to user
+    let bookmarks = getAllVisible(data.bookmarks || [], req.user.username);
+
+    // Apply search filter if provided
+    if (req.query.search) {
+      bookmarks = search(bookmarks, req.query.search);
+    }
+
+    // Apply category filter if provided
+    if (req.query.category) {
+      bookmarks = filterByCategory(bookmarks, req.query.category);
+    }
+
+    res.status(200).json({ bookmarks });
+  } catch (err) {
+    console.error('GET /bookmarks error:', err);
+    res.status(500).json({ error: 'Internal server error' });
+  }
+});
+
+/**
+ * POST /
+ * Create a new bookmark for the authenticated user.
+ * Body: { title, url, category, description, visibility }
+ * Returns: 201 { ...bookmark }
+ * Returns: 400 (validation error)
+ */
+router.post('/', async (req, res) => {
+  try {
+    const { title, url, category, description, visibility } = req.body;
+
+    // Validate bookmark
+    const validation = validateBookmark({
+      title,
+      url,
+      category,
+      description: description || '',
+      visibility
+    });
+
+    if (!validation.valid) {
+      return res.status(400).json({ error: 'Validation failed', details: validation.errors });
+    }
+
+    const bookmarksPath = getBookmarksPath();
+    let data;
+
+    try {
+      data = await readJSON(bookmarksPath);
+    } catch (err) {
+      if (err.code === 'ENOENT') {
+        data = { bookmarks: [], favorites: {} };
+      } else {
+        throw err;
+      }
+    }
+
+    // Create new bookmark
+    const newBookmark = {
+      id: uuidv4(),
+      title,
+      url,
+      category,
+      description: description || '',
+      visibility,
+      owner: req.user.username,
+      position: 0,
+      createdAt: new Date().toISOString()
+    };
+
+    // Add to bookmarks array
+    data.bookmarks = data.bookmarks || [];
+    data.bookmarks.push(newBookmark);
+
+    // Save
+    await writeJSON(bookmarksPath, data);
+
+    res.status(201).json(newBookmark);
+  } catch (err) {
+    console.error('POST /bookmarks error:', err);
+    res.status(500).json({ error: 'Internal server error' });
+  }
+});
+
+/**
+ * PATCH /:id
+ * Update an existing bookmark (owner only).
+ * Body: { title, url, category, description, visibility } (partial)
+ * Returns: 200 { ...bookmark } (updated)
+ * Returns: 403 (not owner), 404 (not found), 400 (validation error)
+ */
+router.patch('/:id', async (req, res) => {
+  try {
+    const { id } = req.params;
+    const bookmarksPath = getBookmarksPath();
+
+    let data;
+    try {
+      data = await readJSON(bookmarksPath);
+    } catch (err) {
+      if (err.code === 'ENOENT') {
+        return res.status(404).json({ error: 'Not found' });
+      }
+      throw err;
+    }
+
+    // Find bookmark
+    const bookmark = data.bookmarks.find(b => b.id === id);
+    if (!bookmark) {
+      return res.status(404).json({ error: 'Not found' });
+    }
+
+    // Check ownership
+    if (bookmark.owner !== req.user.username) {
+      return res.status(403).json({ error: 'Forbidden' });
+    }
+
+    // Update allowed fields
+    const updates = {};
+    if (req.body.title !== undefined) updates.title = req.body.title;
+    if (req.body.url !== undefined) updates.url = req.body.url;
+    if (req.body.category !== undefined) updates.category = req.body.category;
+    if (req.body.description !== undefined) updates.description = req.body.description;
+    if (req.body.visibility !== undefined) updates.visibility = req.body.visibility;
+
+    // Create updated bookmark for validation
+    const updatedBookmark = { ...bookmark, ...updates };
+
+    // Validate updated bookmark
+    const validation = validateBookmark(updatedBookmark);
+    if (!validation.valid) {
+      return res.status(400).json({ error: 'Validation failed', details: validation.errors });
+    }
+
+    // Apply updates
+    Object.assign(bookmark, updates);
+    bookmark.updatedAt = new Date().toISOString();
+
+    // Save
+    await writeJSON(bookmarksPath, data);
+
+    res.status(200).json(bookmark);
+  } catch (err) {
+    console.error('PATCH /bookmarks/:id error:', err);
+    res.status(500).json({ error: 'Internal server error' });
+  }
+});
+
+/**
+ * DELETE /:id
+ * Delete a bookmark (owner only).
+ * Returns: 204 (deleted)
+ * Returns: 403 (not owner), 404 (not found)
+ */
+router.delete('/:id', async (req, res) => {
+  try {
+    const { id } = req.params;
+    const bookmarksPath = getBookmarksPath();
+
+    let data;
+    try {
+      data = await readJSON(bookmarksPath);
+    } catch (err) {
+      if (err.code === 'ENOENT') {
+        return res.status(404).json({ error: 'Not found' });
+      }
+      throw err;
+    }
+
+    // Find bookmark
+    const bookmarkIndex = data.bookmarks.findIndex(b => b.id === id);
+    if (bookmarkIndex === -1) {
+      return res.status(404).json({ error: 'Not found' });
+    }
+
+    const bookmark = data.bookmarks[bookmarkIndex];
+
+    // Check ownership
+    if (bookmark.owner !== req.user.username) {
+      return res.status(403).json({ error: 'Forbidden' });
+    }
+
+    // Remove from bookmarks array
+    data.bookmarks.splice(bookmarkIndex, 1);
+
+    // Remove from all users' favorites if present
+    data.favorites = data.favorites || {};
+    Object.keys(data.favorites).forEach(username => {
+      const idx = data.favorites[username].indexOf(id);
+      if (idx !== -1) {
+        data.favorites[username].splice(idx, 1);
+      }
+    });
+
+    // Save
+    await writeJSON(bookmarksPath, data);
+
+    res.status(204).end();
+  } catch (err) {
+    console.error('DELETE /bookmarks/:id error:', err);
+    res.status(500).json({ error: 'Internal server error' });
+  }
+});
+
+/**
+ * PATCH /:id/favorite
+ * Toggle favorite status for the authenticated user.
+ * Body: { favorite: true/false }
+ * Returns: 200 { ...bookmark }
+ * Returns: 404 (not found)
+ */
+router.patch('/:id/favorite', async (req, res) => {
+  try {
+    const { id } = req.params;
+    const { favorite } = req.body;
+    const bookmarksPath = getBookmarksPath();
+
+    let data;
+    try {
+      data = await readJSON(bookmarksPath);
+    } catch (err) {
+      if (err.code === 'ENOENT') {
+        return res.status(404).json({ error: 'Not found' });
+      }
+      throw err;
+    }
+
+    // Find bookmark
+    const bookmark = data.bookmarks.find(b => b.id === id);
+    if (!bookmark) {
+      return res.status(404).json({ error: 'Not found' });
+    }
+
+    // Check if bookmark is visible to user
+    if (bookmark.visibility !== 'shared' && bookmark.owner !== req.user.username) {
+      return res.status(404).json({ error: 'Not found' });
+    }
+
+    // Initialize favorites for user if needed
+    data.favorites = data.favorites || {};
+    if (!data.favorites[req.user.username]) {
+      data.favorites[req.user.username] = [];
+    }
+
+    const userFavorites = data.favorites[req.user.username];
+    const isFavorited = userFavorites.includes(id);
+
+    // Toggle favorite
+    if (favorite && !isFavorited) {
+      userFavorites.push(id);
+    } else if (!favorite && isFavorited) {
+      const idx = userFavorites.indexOf(id);
+      userFavorites.splice(idx, 1);
+    }
+
+    // Save
+    await writeJSON(bookmarksPath, data);
+
+    res.status(200).json(bookmark);
+  } catch (err) {
+    console.error('PATCH /bookmarks/:id/favorite error:', err);
+    res.status(500).json({ error: 'Internal server error' });
+  }
+});
+
+export default router;
