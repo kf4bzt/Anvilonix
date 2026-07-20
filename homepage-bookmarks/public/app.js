@@ -870,7 +870,7 @@ function attachEventListeners() {
   const cancelBtns = document.querySelectorAll('.cancel-btn, .cancel-btn-category');
   cancelBtns.forEach(btn => {
     btn.addEventListener('click', hideModal);
-  }
+  });
 
   // Close modal on backdrop click
   const modal = document.getElementById('bookmark-modal');
