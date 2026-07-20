@@ -477,6 +477,21 @@ async function renderCategories() {
   allBtn.addEventListener('click', () => handleCategoryClick('all'));
   categoriesList.appendChild(allBtn);
 
+  // Add "Favorites" button
+  const favoritesCount = state.bookmarks.filter(b => state.favorites.includes(b.id)).length;
+  const favBtn = document.createElement('button');
+  favBtn.className = 'category-item';
+  if (state.currentCategory === 'favorites') {
+    favBtn.classList.add('active');
+  }
+  favBtn.dataset.category = 'favorites';
+  favBtn.innerHTML = `
+    <span class="category-name">⭐ Favorites</span>
+    <span class="category-count">${favoritesCount}</span>
+  `;
+  favBtn.addEventListener('click', () => handleCategoryClick('favorites'));
+  categoriesList.appendChild(favBtn);
+
   // Fetch all categories from API (including empty ones)
   try {
     const response = await fetch('/api/bookmarks/categories');
@@ -877,7 +892,11 @@ function getFilteredBookmarks() {
   let filtered = [...state.bookmarks];
 
   // Apply category filter
-  if (state.currentCategory !== 'all') {
+  if (state.currentCategory === 'favorites') {
+    // Show only favorited bookmarks
+    filtered = filtered.filter(b => state.favorites.includes(b.id));
+  } else if (state.currentCategory !== 'all') {
+    // Show bookmarks in specific category
     filtered = filtered.filter(b => b.category === state.currentCategory);
   }
 
@@ -904,6 +923,8 @@ async function applyFilters() {
   const contentTitle = document.getElementById('content-title');
   if (state.currentCategory === 'all') {
     contentTitle.textContent = 'All Bookmarks';
+  } else if (state.currentCategory === 'favorites') {
+    contentTitle.textContent = '⭐ Favorites';
   } else {
     contentTitle.textContent = escape(state.currentCategory);
   }
