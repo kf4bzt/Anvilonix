@@ -1,4 +1,5 @@
 import express from 'express';
+import authRouter from './auth.js';
 
 const router = express.Router();
 
@@ -16,35 +17,8 @@ export function requireAuth(req, res, next) {
 
 // ==================== Auth Routes ====================
 
-/**
- * POST /auth/login
- * Placeholder endpoint for user login.
- * Returns 501 Not Implemented.
- */
-router.post('/auth/login', (req, res) => {
-  res.status(501).json({ error: 'Not implemented' });
-});
-
-/**
- * POST /auth/logout
- * Placeholder endpoint for user logout.
- * Returns 501 Not Implemented.
- */
-router.post('/auth/logout', (req, res) => {
-  res.status(501).json({ error: 'Not implemented' });
-});
-
-/**
- * GET /auth/check
- * Check if the user is authenticated.
- * Returns 401 if not authenticated, 200 with user data if authenticated.
- */
-router.get('/auth/check', (req, res) => {
-  if (!req.user) {
-    return res.status(401).json({ error: 'Not authenticated' });
-  }
-  res.status(200).json({ user: req.user });
-});
+// Mount auth router
+router.use('/auth', authRouter);
 
 // ==================== Bookmark Routes ====================
 
