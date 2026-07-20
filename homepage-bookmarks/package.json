@@ -9,16 +9,21 @@
     "init": "node bin/init.js",
     "test": "node --test test/**/*.test.js --reporter=tap"
   },
-  "keywords": ["bookmarks", "homelab", "dashboard"],
+  "keywords": [
+    "bookmarks",
+    "homelab",
+    "dashboard"
+  ],
   "author": "homelab",
   "license": "MIT",
   "dependencies": {
-    "express": "^4.18.2",
     "bcrypt": "^5.1.1",
-    "uuid": "^9.0.1",
-    "cookie-parser": "^1.4.6"
+    "cookie-parser": "^1.4.6",
+    "express": "^4.18.2",
+    "uuid": "^9.0.1"
   },
   "devDependencies": {
+    "playwright": "^1.61.1"
   },
   "engines": {
     "node": ">=16.0.0"
