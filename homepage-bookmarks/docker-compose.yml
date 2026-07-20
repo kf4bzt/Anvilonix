@@ -1,0 +1,31 @@
+version: '3.8'
+
+services:
+  homepage-bookmarks:
+    build:
+      context: .
+      dockerfile: Dockerfile
+    container_name: homepage-bookmarks
+    ports:
+      - "3000:3000"
+    volumes:
+      - ./data:/app/data
+      - ./config.json:/app/config.json:ro
+    environment:
+      - NODE_ENV=production
+    restart: unless-stopped
+    healthcheck:
+      test: ["CMD", "curl", "-f", "http://localhost:3000/api/auth/check"]
+      interval: 30s
+      timeout: 10s
+      retries: 3
+      start_period: 10s
+    networks:
+      - homelab
+    labels:
+      - "com.example.description=Homepage Bookmarks Dashboard"
+      - "com.example.version=1.0"
+
+networks:
+  homelab:
+    driver: bridge
