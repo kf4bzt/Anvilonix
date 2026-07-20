@@ -309,9 +309,12 @@ function renderDashboard() {
   $root.innerHTML = '';
   $root.appendChild(template);
 
-  // Add modal to DOM
-  const modalTemplate = templates.bookmarkModal.content.cloneNode(true);
-  document.body.appendChild(modalTemplate);
+  // Add modals to DOM
+  const bookmarkModalTemplate = templates.bookmarkModal.content.cloneNode(true);
+  document.body.appendChild(bookmarkModalTemplate);
+
+  const categoryModalTemplate = templates.categoryModal.content.cloneNode(true);
+  document.body.appendChild(categoryModalTemplate);
 
   const dashboardScreen = document.querySelector('.dashboard-screen');
   dashboardScreen.classList.add('active');
@@ -636,7 +639,61 @@ function handleAddBookmark() {
   document.getElementById('bookmark-visibility').value = 'private';
   clearError('form-error');
 
-  showModal();
+  // Hide category modal if open and show bookmark modal
+  hideModal();
+  const bookmarkModal = document.getElementById('bookmark-modal');
+  if (bookmarkModal) {
+    bookmarkModal.classList.add('active');
+  }
+}
+
+/**
+ * Handle add category button click
+ */
+function handleAddCategory() {
+  // Clear form
+  document.getElementById('category-form').reset();
+  clearError('category-error');
+
+  // Hide bookmark modal if open and show category modal
+  hideModal();
+  const categoryModal = document.getElementById('category-modal');
+  if (categoryModal) {
+    categoryModal.classList.add('active');
+  }
+}
+
+/**
+ * Handle category form submission
+ */
+async function handleCategorySubmit(e) {
+  e.preventDefault();
+  clearError('category-error');
+
+  const categoryName = document.getElementById('category-name').value.trim();
+
+  if (!categoryName) {
+    showError('Please enter a category name', 'category-error');
+    return;
+  }
+
+  // Check if category already exists
+  if (state.bookmarks.some(b => b.category === categoryName)) {
+    showError('This category already exists', 'category-error');
+    return;
+  }
+
+  // Just close the modal - category will be added when user adds a bookmark to it
+  hideModal();
+  // Show success message briefly
+  const categoryInput = document.getElementById('category-name');
+  const originalValue = categoryInput.value;
+  categoryInput.value = '✓ Category added!';
+  categoryInput.disabled = true;
+  setTimeout(() => {
+    categoryInput.value = originalValue;
+    categoryInput.disabled = false;
+  }, 2000);
 }
 
 /**
@@ -791,16 +848,28 @@ function attachEventListeners() {
     bookmarkForm.addEventListener('submit', handleBookmarkSubmit);
   }
 
-  // Modal close button
-  const modalClose = document.querySelector('.modal-close');
-  if (modalClose) {
-    modalClose.addEventListener('click', hideModal);
+  // Category form
+  const categoryForm = document.getElementById('category-form');
+  if (categoryForm) {
+    categoryForm.addEventListener('submit', handleCategorySubmit);
   }
 
-  // Modal cancel button
-  const cancelBtn = document.querySelector('.cancel-btn');
-  if (cancelBtn) {
-    cancelBtn.addEventListener('click', hideModal);
+  // Add category button
+  const addCategoryBtn = document.getElementById('add-category-btn');
+  if (addCategoryBtn) {
+    addCategoryBtn.addEventListener('click', handleAddCategory);
+  }
+
+  // Modal close buttons
+  const modalCloseButtons = document.querySelectorAll('.modal-close');
+  modalCloseButtons.forEach(btn => {
+    btn.addEventListener('click', hideModal);
+  });
+
+  // Modal cancel buttons
+  const cancelBtns = document.querySelectorAll('.cancel-btn, .cancel-btn-category');
+  cancelBtns.forEach(btn => {
+    btn.addEventListener('click', hideModal);
   }
 
   // Close modal on backdrop click

@@ -460,6 +460,13 @@ select {
   padding: var(--spacing-lg) var(--spacing-lg);
   border-top: 1px solid var(--color-border);
   margin-top: auto;
+  display: flex;
+  flex-direction: column;
+  gap: var(--spacing-md);
+}
+
+.sidebar-footer .btn {
+  width: 100%;
 }
 
 /* Main Content */
