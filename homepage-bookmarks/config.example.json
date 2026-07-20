@@ -1,0 +1,6 @@
+{
+  "port": 3000,
+  "sessionSecret": "change-me-to-a-random-32-char-string-xxxxxxxxxxxxxxxx",
+  "dataDir": "./data",
+  "sessionExpiry": 604800000
+}

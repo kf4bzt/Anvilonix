@@ -1,0 +1,26 @@
+{
+  "name": "homepage-bookmarks",
+  "version": "1.0.0",
+  "description": "Self-hosted bookmark dashboard for homelab",
+  "main": "server.js",
+  "type": "module",
+  "scripts": {
+    "start": "node server.js",
+    "init": "node bin/init.js",
+    "test": "node --test test/**/*.test.js --reporter=tap"
+  },
+  "keywords": ["bookmarks", "homelab", "dashboard"],
+  "author": "homelab",
+  "license": "MIT",
+  "dependencies": {
+    "express": "^4.18.2",
+    "bcrypt": "^5.1.1",
+    "uuid": "^9.0.1",
+    "cookie-parser": "^1.4.6"
+  },
+  "devDependencies": {
+  },
+  "engines": {
+    "node": ">=16.0.0"
+  }
+}
