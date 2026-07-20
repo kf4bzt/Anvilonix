@@ -22,8 +22,8 @@ const templates = {
   dashboard: document.getElementById('dashboard-screen'),
   bookmarkCard: document.getElementById('bookmark-card'),
   categoryItem: document.getElementById('category-item'),
-  bookmarkModal: document.getElementById('bookmark-modal'),
-  categoryModal: document.getElementById('category-modal'),
+  bookmarkModal: document.getElementById('bookmark-modal-template'),
+  categoryModal: document.getElementById('category-modal-template'),
 };
 
 // ==================== UTILITY FUNCTIONS ====================
@@ -318,12 +318,10 @@ function renderDashboard() {
   const bookmarkModalTemplate = templates.bookmarkModal.content.cloneNode(true);
   document.body.appendChild(bookmarkModalTemplate);
   const addedBookmarkModal = document.getElementById('bookmark-modal');
-  console.log('Appended bookmark modal, now in DOM:', !!addedBookmarkModal);
 
   const categoryModalTemplate = templates.categoryModal.content.cloneNode(true);
   document.body.appendChild(categoryModalTemplate);
   const addedCategoryModal = document.getElementById('category-modal');
-  console.log('Appended category modal, now in DOM:', !!addedCategoryModal);
 
   const dashboardScreen = document.querySelector('.dashboard-screen');
   dashboardScreen.classList.add('active');
@@ -638,7 +636,6 @@ async function handleDeleteClick(bookmarkId, cardElement) {
  * Handle add bookmark button
  */
 function handleAddBookmark() {
-  console.log('handleAddBookmark called');
   state.editingBookmarkId = null;
 
   const modalTitle = document.getElementById('modal-title');
@@ -662,13 +659,8 @@ function handleAddBookmark() {
   // Hide category modal if open and show bookmark modal
   hideModal();
   const bookmarkModal = document.getElementById('bookmark-modal');
-  console.log('bookmarkModal found:', !!bookmarkModal);
   if (bookmarkModal) {
-    console.log('Adding active class to bookmark modal');
     bookmarkModal.classList.add('active');
-    console.log('Modal classes:', bookmarkModal.className);
-    console.log('Modal computed display:', window.getComputedStyle(bookmarkModal).display);
-    console.log('Modal in DOM parent:', bookmarkModal.parentElement?.tagName);
   }
 }
 
@@ -676,7 +668,6 @@ function handleAddBookmark() {
  * Handle add category button click
  */
 function handleAddCategory() {
-  console.log('handleAddCategory called');
 
   // Clear form
   const categoryForm = document.getElementById('category-form');
@@ -689,9 +680,7 @@ function handleAddCategory() {
   // Hide bookmark modal if open and show category modal
   hideModal();
   const categoryModal = document.getElementById('category-modal');
-  console.log('categoryModal found:', !!categoryModal);
   if (categoryModal) {
-    console.log('Adding active class to category modal');
     categoryModal.classList.add('active');
   }
 }
@@ -859,10 +848,8 @@ function attachEventListeners() {
 
   // Add bookmark button
   const addBookmarkBtn = document.getElementById('add-bookmark-btn');
-  console.log('addBookmarkBtn found:', !!addBookmarkBtn);
   if (addBookmarkBtn) {
     addBookmarkBtn.addEventListener('click', handleAddBookmark);
-    console.log('Added click listener to add-bookmark-btn');
   }
 
   // Mobile menu toggle
@@ -884,24 +871,20 @@ function attachEventListeners() {
 
   // Bookmark form
   const bookmarkForm = document.getElementById('bookmark-form');
-  console.log('bookmarkForm found:', !!bookmarkForm);
   if (bookmarkForm) {
     bookmarkForm.addEventListener('submit', handleBookmarkSubmit);
   }
 
   // Category form
   const categoryForm = document.getElementById('category-form');
-  console.log('categoryForm found:', !!categoryForm);
   if (categoryForm) {
     categoryForm.addEventListener('submit', handleCategorySubmit);
   }
 
   // Add category button
   const addCategoryBtn = document.getElementById('add-category-btn');
-  console.log('addCategoryBtn found:', !!addCategoryBtn);
   if (addCategoryBtn) {
     addCategoryBtn.addEventListener('click', handleAddCategory);
-    console.log('Added click listener to add-category-btn');
   }
 
   // Modal close buttons
