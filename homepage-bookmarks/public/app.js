@@ -464,8 +464,6 @@ function renderCategories() {
   const categoriesList = document.querySelector('.categories-list');
   if (!categoriesList) return;
 
-  // Clear existing (keep "All" button)
-  const allButton = categoriesList.querySelector('[data-category="all"]');
   categoriesList.innerHTML = '';
 
   // Add "All Bookmarks" button
@@ -484,6 +482,9 @@ function renderCategories() {
 
   // Render each category
   categories.forEach(cat => {
+    const wrapper = document.createElement('div');
+    wrapper.className = 'category-item-wrapper';
+
     const catBtn = document.createElement('button');
     catBtn.className = 'category-item';
     if (state.currentCategory === cat.name) {
@@ -495,7 +496,20 @@ function renderCategories() {
       <span class="category-count">${cat.count}</span>
     `;
     catBtn.addEventListener('click', () => handleCategoryClick(cat.name));
-    categoriesList.appendChild(catBtn);
+
+    const deleteBtn = document.createElement('button');
+    deleteBtn.className = 'category-delete-btn';
+    deleteBtn.setAttribute('aria-label', 'Delete category');
+    deleteBtn.setAttribute('title', 'Delete category');
+    deleteBtn.innerHTML = '✕';
+    deleteBtn.addEventListener('click', (e) => {
+      e.stopPropagation();
+      handleDeleteCategory(cat.name, cat.count);
+    });
+
+    wrapper.appendChild(catBtn);
+    wrapper.appendChild(deleteBtn);
+    categoriesList.appendChild(wrapper);
   });
 }
 
@@ -570,6 +584,52 @@ function handleCategoryClick(category) {
     }
   });
 
+  applyFilters();
+}
+
+/**
+ * Handle delete category
+ */
+async function handleDeleteCategory(categoryName, count) {
+  if (count === 0) {
+    // Delete empty category (just bookmarks in other categories)
+    state.bookmarks = state.bookmarks.filter(b => b.category !== categoryName);
+    renderCategories();
+    if (state.currentCategory === categoryName) {
+      handleCategoryClick('all');
+    } else {
+      applyFilters();
+    }
+    return;
+  }
+
+  // Confirm deletion if category has bookmarks
+  const confirmed = confirm(
+    `Delete category "${categoryName}"?\n\nThis will delete all ${count} bookmark(s) in this category.`
+  );
+
+  if (!confirmed) return;
+
+  // Delete all bookmarks in this category
+  const deletedIds = state.bookmarks
+    .filter(b => b.category === categoryName)
+    .map(b => b.id);
+
+  // Delete from server
+  for (const id of deletedIds) {
+    await deleteBookmark(id);
+  }
+
+  // Update local state
+  state.bookmarks = state.bookmarks.filter(b => b.category !== categoryName);
+  state.favorites = state.favorites.filter(id => !deletedIds.includes(id));
+
+  // Reset to All if current category was deleted
+  if (state.currentCategory === categoryName) {
+    handleCategoryClick('all');
+  }
+
+  renderCategories();
   applyFilters();
 }
 

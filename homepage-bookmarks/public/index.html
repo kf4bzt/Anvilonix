@@ -224,10 +224,13 @@
 
   <!-- CATEGORY ITEM -->
   <template id="category-item">
-    <button class="category-item" data-category="">
-      <span class="category-name"></span>
-      <span class="category-count"></span>
-    </button>
+    <div class="category-item-wrapper">
+      <button class="category-item" data-category="">
+        <span class="category-name"></span>
+        <span class="category-count"></span>
+      </button>
+      <button class="category-delete-btn" aria-label="Delete category" title="Delete category">✕</button>
+    </div>
   </template>
 
   <script src="app.js"></script>

@@ -456,6 +456,40 @@ select {
   text-align: center;
 }
 
+.category-item-wrapper {
+  display: flex;
+  align-items: center;
+  width: 100%;
+  gap: 0;
+}
+
+.category-item-wrapper .category-item {
+  flex: 1;
+  padding: var(--spacing-md) var(--spacing-lg);
+}
+
+.category-delete-btn {
+  background: none;
+  border: none;
+  color: var(--color-text-muted);
+  font-size: 1.2rem;
+  padding: 8px 8px;
+  cursor: pointer;
+  opacity: 0;
+  transition: var(--transition);
+  display: none;
+}
+
+.category-item-wrapper:hover .category-delete-btn {
+  opacity: 1;
+  color: var(--color-error);
+  display: block;
+}
+
+.category-delete-btn:hover {
+  text-shadow: 0 0 10px rgba(255, 0, 0, 0.6);
+}
+
 .sidebar-footer {
   padding: var(--spacing-lg) var(--spacing-lg);
   border-top: 1px solid var(--color-border);
