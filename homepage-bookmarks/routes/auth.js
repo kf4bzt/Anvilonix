@@ -47,14 +47,14 @@ router.post('/login', async (req, res) => {
       throw err;
     }
 
-    // Find user by username
-    const user = users.find((u) => u.username === username);
+    // Find user by username (users is object: { username: { password, created } })
+    const user = users[username];
     if (!user) {
       return res.status(401).json({ error: 'Invalid credentials' });
     }
 
     // Verify password
-    const passwordMatch = await verifyPassword(password, user.passwordHash);
+    const passwordMatch = await verifyPassword(password, user.password);
     if (!passwordMatch) {
       return res.status(401).json({ error: 'Invalid credentials' });
     }
