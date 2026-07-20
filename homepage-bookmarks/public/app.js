@@ -317,9 +317,13 @@ function renderDashboard() {
   // Add modals to DOM
   const bookmarkModalTemplate = templates.bookmarkModal.content.cloneNode(true);
   document.body.appendChild(bookmarkModalTemplate);
+  const addedBookmarkModal = document.getElementById('bookmark-modal');
+  console.log('Appended bookmark modal, now in DOM:', !!addedBookmarkModal);
 
   const categoryModalTemplate = templates.categoryModal.content.cloneNode(true);
   document.body.appendChild(categoryModalTemplate);
+  const addedCategoryModal = document.getElementById('category-modal');
+  console.log('Appended category modal, now in DOM:', !!addedCategoryModal);
 
   const dashboardScreen = document.querySelector('.dashboard-screen');
   dashboardScreen.classList.add('active');
