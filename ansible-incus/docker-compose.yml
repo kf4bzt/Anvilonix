@@ -1,0 +1,28 @@
+version: '3.8'
+
+services:
+  ansible-control-panel:
+    build:
+      context: .
+      dockerfile: Dockerfile
+    container_name: ansible-control-panel
+    ports:
+      - "8080:8080"
+    volumes:
+      - ./data:/app/data
+      - ./config.json:/app/config.json:ro
+    environment:
+      - NODE_ENV=production
+    restart: unless-stopped
+    healthcheck:
+      test: ["CMD", "curl", "-f", "http://localhost:8080/api/health"]
+      interval: 30s
+      timeout: 10s
+      retries: 3
+      start_period: 10s
+    networks:
+      - homelab
+
+networks:
+  homelab:
+    driver: bridge
