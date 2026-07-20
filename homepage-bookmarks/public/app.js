@@ -684,9 +684,18 @@ async function handleFavoriteClick(bookmarkId, button) {
 
     if (!isFavorited) {
       button.textContent = '★';
+      // Add to favorites
+      if (!state.favorites.includes(bookmarkId)) {
+        state.favorites.push(bookmarkId);
+      }
     } else {
       button.textContent = '★';
+      // Remove from favorites
+      state.favorites = state.favorites.filter(id => id !== bookmarkId);
     }
+
+    // Update favorites count in sidebar
+    await renderCategories();
   }
 }
 
