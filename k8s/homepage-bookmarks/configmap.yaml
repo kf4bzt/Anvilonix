@@ -9,6 +9,6 @@ data:
       "host": "0.0.0.0",
       "port": 3000,
       "sessionSecret": "change-me-to-a-secure-random-string-in-production",
-      "dataDir": "/app/data",
+      "dataDir": "./data",
       "sessionExpiry": 604800000
     }
