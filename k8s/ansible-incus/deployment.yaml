@@ -18,7 +18,7 @@ spec:
       containers:
       - name: app
         image: 192.168.1.156:5000/ansible-incus:latest
-        imagePullPolicy: IfNotPresent
+        imagePullPolicy: Always
         workingDir: /app
         command: ["npm", "start"]
         ports:
