@@ -17,7 +17,8 @@ spec:
     spec:
       containers:
       - name: app
-        image: node:18-alpine
+        image: 192.168.1.156:5000/ansible-incus:latest
+        imagePullPolicy: IfNotPresent
         workingDir: /app
         command: ["npm", "start"]
         ports:
@@ -32,8 +33,6 @@ spec:
         - name: config
           mountPath: /app/config.json
           subPath: config.json
-        - name: app-code
-          mountPath: /app
         resources:
           requests:
             memory: "256Mi"
@@ -60,17 +59,3 @@ spec:
       - name: config
         configMap:
           name: ansible-incus-config
-      - name: app-code
-        emptyDir: {}
-      initContainers:
-      - name: clone-repo
-        image: alpine/git
-        command: ["sh", "-c"]
-        args:
-        - |
-          git clone --single-branch --branch main https://gitlab.timsseclab.com/kf4bzt/homelab.git /workspace &&
-          cp -r /workspace/ansible-incus/* /app &&
-          cd /app && npm ci --only=production
-        volumeMounts:
-        - name: app-code
-          mountPath: /app
