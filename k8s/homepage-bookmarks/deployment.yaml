@@ -17,7 +17,7 @@ spec:
     spec:
       containers:
       - name: app
-        image: 192.168.1.156:5000/homepage-bookmarks:latest
+        image: 192.168.1.156:5000/homepage-bookmarks:v2
         imagePullPolicy: Always
         workingDir: /app
         command: ["npm", "start"]
