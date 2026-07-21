@@ -12,6 +12,7 @@ const state = {
   currentCategory: 'all',
   currentSearch: '',
   editingBookmarkId: null,
+  renamingCategory: null,
   draggedBookmark: null,
 };
 
@@ -537,6 +538,16 @@ async function renderCategories() {
         handleAddBookmark(name);
       });
 
+      const renameBtn = document.createElement('button');
+      renameBtn.className = 'category-rename-btn';
+      renameBtn.setAttribute('aria-label', 'Rename category');
+      renameBtn.setAttribute('title', 'Rename category');
+      renameBtn.innerHTML = '✎';
+      renameBtn.addEventListener('click', (e) => {
+        e.stopPropagation();
+        handleRenameCategory(name);
+      });
+
       const deleteBtn = document.createElement('button');
       deleteBtn.className = 'category-delete-btn';
       deleteBtn.setAttribute('aria-label', 'Delete category');
@@ -549,6 +560,7 @@ async function renderCategories() {
 
       wrapper.appendChild(catBtn);
       wrapper.appendChild(addBtn);
+      wrapper.appendChild(renameBtn);
       wrapper.appendChild(deleteBtn);
       categoriesList.appendChild(wrapper);
     });
@@ -782,12 +794,20 @@ function handleAddBookmark(preselectedCategory = null) {
  * Handle add category button click
  */
 function handleAddCategory() {
+  // Create mode (not renaming)
+  state.renamingCategory = null;
 
   // Clear form
   const categoryForm = document.getElementById('category-form');
   if (categoryForm) {
     categoryForm.reset();
   }
+
+  // Reset modal to create-mode labels
+  const modalTitle = document.getElementById('category-modal-title');
+  if (modalTitle) modalTitle.textContent = 'Add Category';
+  const submitBtn = document.querySelector('#category-form button[type="submit"]');
+  if (submitBtn) submitBtn.textContent = 'Create Category';
 
   clearError('category-error');
 
@@ -800,7 +820,34 @@ function handleAddCategory() {
 }
 
 /**
- * Handle category form submission
+ * Handle rename category button click — opens the category modal in rename mode.
+ */
+function handleRenameCategory(oldName) {
+  state.renamingCategory = oldName;
+
+  // Pre-fill the input with the current name
+  const nameInput = document.getElementById('category-name');
+  if (nameInput) nameInput.value = oldName;
+
+  // Switch modal to rename-mode labels
+  const modalTitle = document.getElementById('category-modal-title');
+  if (modalTitle) modalTitle.textContent = 'Rename Category';
+  const submitBtn = document.querySelector('#category-form button[type="submit"]');
+  if (submitBtn) submitBtn.textContent = 'Rename';
+
+  clearError('category-error');
+
+  // Hide bookmark modal if open and show category modal
+  hideModal();
+  const categoryModal = document.getElementById('category-modal');
+  if (categoryModal) {
+    categoryModal.classList.add('active');
+  }
+}
+
+/**
+ * Handle category form submission — creates a new category or renames an
+ * existing one depending on state.renamingCategory.
  */
 async function handleCategorySubmit(e) {
   e.preventDefault();
@@ -813,23 +860,56 @@ async function handleCategorySubmit(e) {
     return;
   }
 
+  const oldName = state.renamingCategory;
+
   try {
-    const response = await fetch('/api/bookmarks/categories', {
-      method: 'POST',
-      headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify({ name: categoryName }),
-    });
+    let response;
+    if (oldName) {
+      // Rename mode — no-op if unchanged
+      if (categoryName === oldName) {
+        hideModal();
+        state.renamingCategory = null;
+        return;
+      }
+      response = await fetch(`/api/bookmarks/categories/${encodeURIComponent(oldName)}`, {
+        method: 'PATCH',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ newName: categoryName }),
+      });
+    } else {
+      // Create mode
+      response = await fetch('/api/bookmarks/categories', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ name: categoryName }),
+      });
+    }
 
     if (response.ok) {
       hideModal();
-      renderCategories();
-      showSuccess('Category created!');
+
+      if (oldName) {
+        // Keep the current view selected if it was the renamed category
+        if (state.currentCategory === oldName) {
+          state.currentCategory = categoryName;
+        }
+        state.renamingCategory = null;
+        // Bookmarks carry the category, so refresh them too
+        await loadBookmarks();
+        applyFilters();
+      }
+
+      await renderCategories();
+      showSuccess(oldName ? 'Category renamed!' : 'Category created!');
     } else {
       const error = await response.json();
-      showError(error.error || 'Failed to create category', 'category-error');
+      showError(
+        error.error || (oldName ? 'Failed to rename category' : 'Failed to create category'),
+        'category-error'
+      );
     }
   } catch (err) {
-    showError('Error creating category: ' + err.message, 'category-error');
+    showError((oldName ? 'Error renaming category: ' : 'Error creating category: ') + err.message, 'category-error');
   }
 }
 

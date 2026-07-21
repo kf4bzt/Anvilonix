@@ -509,4 +509,79 @@ router.delete('/categories/:name', async (req, res) => {
   }
 });
 
+/**
+ * PATCH /categories/:name
+ * Rename a category. Renames it in the user's created-category list (if present)
+ * and rewrites the category field on all of the user's bookmarks from the old
+ * name to the new name so bookmarks follow the rename.
+ * Body: { newName: "New Name" }
+ * Returns: 200 { name: "New Name" }
+ * Returns: 400 (invalid/duplicate), 404 (category not found)
+ */
+router.patch('/categories/:name', async (req, res) => {
+  try {
+    const { name } = req.params;
+    const { newName } = req.body;
+
+    if (!newName || typeof newName !== 'string' || newName.trim().length === 0) {
+      return res.status(400).json({ error: 'New category name is required' });
+    }
+
+    const trimmed = newName.trim();
+
+    if (trimmed.length > 50) {
+      return res.status(400).json({ error: 'Category name too long (max 50 chars)' });
+    }
+
+    const bookmarksPath = getBookmarksPath();
+    let data;
+
+    try {
+      data = await readJSON(bookmarksPath);
+    } catch (err) {
+      if (err.code === 'ENOENT') {
+        return res.status(404).json({ error: 'Not found' });
+      }
+      throw err;
+    }
+
+    data.userCategories = data.userCategories || {};
+    const userCats = data.userCategories[req.user.username] || [];
+
+    // Categories can exist as created (userCategories) or derived from bookmarks.
+    const ownedCats = new Set(
+      (data.bookmarks || [])
+        .filter(b => b.owner === req.user.username)
+        .map(b => b.category)
+    );
+
+    // The category being renamed must exist for this user.
+    if (!userCats.includes(name) && !ownedCats.has(name)) {
+      return res.status(404).json({ error: 'Category not found' });
+    }
+
+    // Reject if the target name already exists (unless it's just a case/no-op rename to itself).
+    if (trimmed !== name && (userCats.includes(trimmed) || ownedCats.has(trimmed))) {
+      return res.status(400).json({ error: 'Category already exists' });
+    }
+
+    // Rename in the user's created-category list (if it lives there).
+    data.userCategories[req.user.username] = userCats.map(c => (c === name ? trimmed : c));
+
+    // Rewrite the category on all of this user's bookmarks.
+    (data.bookmarks || []).forEach(b => {
+      if (b.category === name && b.owner === req.user.username) {
+        b.category = trimmed;
+      }
+    });
+
+    await writeJSON(bookmarksPath, data);
+
+    res.status(200).json({ name: trimmed });
+  } catch (err) {
+    console.error('PATCH /categories/:name error:', err);
+    res.status(500).json({ error: 'Internal server error' });
+  }
+});
+
 export default router;
