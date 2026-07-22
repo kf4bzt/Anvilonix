@@ -6,9 +6,11 @@ import { dirname, join } from 'node:path';
 import { loadConfig } from './lib/config.js';
 import { requireAuth } from './auth/auth.js';
 import { createUserStore } from './lib/userStore.js';
+import { createServerStore } from './lib/serverStore.js';
 import { authRoutes } from './routes/auth.js';
 import { meRoutes } from './routes/me.js';
 import { userRoutes } from './routes/users.js';
+import { serverRoutes } from './routes/servers.js';
 
 const __dirname = dirname(fileURLToPath(import.meta.url));
 
@@ -23,6 +25,10 @@ export function createApp({ configPath, usersPath, serversPath, clientFactory } 
   const userStore = createUserStore(usersPath || join(__dirname, 'data', 'users.json'));
   const getUserStore = () => userStore;
   app.locals.userStore = userStore;
+
+  const serverStore = createServerStore(serversPath || join(__dirname, 'data', 'servers.json'));
+  const getServerStore = () => serverStore;
+  app.locals.serverStore = serverStore;
 
   app.use(async (req, res, next) => {
     if (!app.locals._session) {
@@ -44,6 +50,7 @@ export function createApp({ configPath, usersPath, serversPath, clientFactory } 
   app.use('/api', requireAuth);
   app.use(meRoutes({ getUserStore }));
   app.use(userRoutes({ getUserStore }));
+  app.use(serverRoutes({ getServerStore }));
 
   app.use(express.static(join(__dirname, 'public')));
 
