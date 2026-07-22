@@ -1,8 +1,14 @@
 import http from 'node:http';
 import express from 'express';
+import cookieSession from 'cookie-session';
 import { fileURLToPath } from 'node:url';
 import { dirname, join } from 'node:path';
 import { loadConfig } from './lib/config.js';
+import { requireAuth } from './auth/auth.js';
+import { createUserStore } from './lib/userStore.js';
+import { authRoutes } from './routes/auth.js';
+import { meRoutes } from './routes/me.js';
+import { userRoutes } from './routes/users.js';
 
 const __dirname = dirname(fileURLToPath(import.meta.url));
 
@@ -14,11 +20,30 @@ export function createApp({ configPath, usersPath, serversPath, clientFactory } 
   const getConfig = () => loadConfig(configPath);
   app.locals.getConfig = getConfig;
 
-  // --- stores + factory wired here in later tasks (userStore, serverStore, clientFactory) ---
+  const userStore = createUserStore(usersPath || join(__dirname, 'data', 'users.json'));
+  const getUserStore = () => userStore;
+  app.locals.userStore = userStore;
+
+  app.use(async (req, res, next) => {
+    if (!app.locals._session) {
+      const cfg = await getConfig();
+      app.locals._session = cookieSession({
+        name: 'icp',
+        keys: [cfg.sessionSecret || 'dev-insecure-secret'],
+        httpOnly: true,
+        sameSite: 'strict',
+        maxAge: 7 * 24 * 60 * 60 * 1000,
+      });
+    }
+    return app.locals._session(req, res, next);
+  });
 
   app.get('/healthz', (_req, res) => res.json({ status: 'ok' }));
 
-  // --- auth + API routes mounted here in later tasks ---
+  app.use(authRoutes({ getUserStore }));
+  app.use('/api', requireAuth);
+  app.use(meRoutes({ getUserStore }));
+  app.use(userRoutes({ getUserStore }));
 
   app.use(express.static(join(__dirname, 'public')));
 

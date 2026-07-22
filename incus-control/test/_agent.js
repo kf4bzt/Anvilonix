@@ -1,0 +1,30 @@
+import request from 'supertest';
+import { mkdtemp } from 'node:fs/promises';
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
+import { defaultConfig, saveConfig } from '../lib/config.js';
+import { hashPassword } from '../auth/auth.js';
+import { createUserStore } from '../lib/userStore.js';
+import { createApp } from '../server.js';
+
+// clientFactory defaults to a stub so foundation tests never touch a real Incus server.
+export async function makeApp({ users = [], clientFactory = () => ({}) } = {}) {
+  const dir = await mkdtemp(join(tmpdir(), 'icp-'));
+  const configPath = join(dir, 'config.json');
+  const usersPath = join(dir, 'users.json');
+  const serversPath = join(dir, 'servers.json');
+  const cfg = defaultConfig();
+  cfg.sessionSecret = 'test-secret';
+  await saveConfig(configPath, cfg);
+  const store = createUserStore(usersPath);
+  await store.add({ username: 'admin', passwordHash: await hashPassword('pw'), role: 'admin' });
+  for (const u of users) await store.add({ username: u.username, passwordHash: await hashPassword('pw'), role: u.role });
+  return { app: createApp({ configPath, usersPath, serversPath, clientFactory }), configPath, serversPath, dir };
+}
+
+export async function loggedInAgent(app, password = 'pw', username = 'admin') {
+  const agent = request.agent(app);
+  const res = await agent.post('/login').send({ username, password });
+  if (res.status !== 200) throw new Error('login failed in test helper');
+  return agent;
+}
