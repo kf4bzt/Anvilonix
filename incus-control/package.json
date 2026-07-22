@@ -1,0 +1,20 @@
+{
+  "name": "incus-control",
+  "version": "0.1.0",
+  "private": true,
+  "type": "module",
+  "scripts": {
+    "start": "node server.js",
+    "init": "node bin/init.js",
+    "test": "node --test"
+  },
+  "dependencies": {
+    "bcryptjs": "^2.4.3",
+    "cookie-session": "^2.1.0",
+    "express": "^4.19.2",
+    "ws": "^8.21.0"
+  },
+  "devDependencies": {
+    "supertest": "^7.0.0"
+  }
+}
