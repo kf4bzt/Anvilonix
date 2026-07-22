@@ -1,8 +1,8 @@
-# Incus Control Panel — Design Spec
+# Incus Control — Design Spec
 
 **Date:** 2026-07-22
 **Status:** Approved design → ready for implementation plan
-**App:** `incus-panel/` (new app in this homelab monorepo)
+**App:** `incus-control/` (new app in this homelab monorepo)
 **Related:** `ansible-incus/` (Ansible playbook hosting — deliberately separate), `INCUS_OVERVIEW.md`
 
 ## Context
@@ -47,7 +47,7 @@ user can do; they do not reduce the trust placed in the app's credential.
 ## Architecture
 
 - **App:** Node.js/Express, ESM, **no build step**. Neon dark UI. Runs as a single pod in namespace
-  `incus-panel`, backed by a PVC-mounted `data/` directory. Mirrors `ansible-incus/` structure
+  `incus-control`, backed by a PVC-mounted `data/` directory. Mirrors `ansible-incus/` structure
   (`server.js`, `lib/`, `routes/`, `auth/`, `public/`, `bin/init.js`, `systemd/`, `test/`).
 
 - **Incus connection — `lib/incusClient.js`:** a thin wrapper over Node's built-in `https` using an
@@ -136,10 +136,10 @@ shippable and testable.
 ## Deployment
 
 - **Repo layout (monorepo, already on GitLab `gitlab.timsseclab.com/kf4bzt/homelab.git`):**
-  - `incus-panel/` — app source.
-  - `k8s/incus-panel/` — `namespace / configmap / pvc / deployment / service / kustomization`
+  - `incus-control/` — app source.
+  - `k8s/incus-control/` — `namespace / configmap / pvc / deployment / service / kustomization`
     **plus a `Secret`** for the mTLS client cert.
-  - one `Application` block in `argocd/applications.yaml` (`path: k8s/incus-panel`,
+  - one `Application` block in `argocd/applications.yaml` (`path: k8s/incus-control`,
     `targetRevision: main`, auto-sync + prune + selfHeal, `CreateNamespace=true`).
   - one line added to root `k8s/kustomization.yaml`.
 - **Image:** thin `Dockerfile` (Node only — no ansible), pushed to the in-cluster registry; bump an
