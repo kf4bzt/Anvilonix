@@ -49,3 +49,12 @@ test('failed operation rejects', async () => {
   const client = createIncusClient({ request });
   await assert.rejects(() => client.deleteInstance('web'), /instance is running/);
 });
+
+test('listImages requests local images with recursion', async () => {
+  const { request } = fakeTransport({
+    'GET /1.0/images?recursion=1': { statusCode: 200, json: { type: 'sync', metadata: [{ fingerprint: 'abc', type: 'container' }] } },
+  });
+  const client = createIncusClient({ request });
+  const imgs = await client.listImages();
+  assert.equal(imgs[0].fingerprint, 'abc');
+});

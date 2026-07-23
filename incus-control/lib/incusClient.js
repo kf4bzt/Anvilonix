@@ -27,6 +27,7 @@ export function createIncusClient({ request }) {
   return {
     serverInfo: () => call('GET', '/1.0'),
     listInstances: () => call('GET', '/1.0/instances?recursion=1'),
+    listImages: () => call('GET', '/1.0/images?recursion=1'),
     getInstance: (name) => call('GET', `/1.0/instances/${enc(name)}`),
     instanceAction: (name, action, opts = {}) =>
       call('PUT', `/1.0/instances/${enc(name)}/state`, { action, timeout: opts.timeout ?? 30, force: opts.force ?? false }),
