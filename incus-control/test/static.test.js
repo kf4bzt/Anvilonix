@@ -8,4 +8,7 @@ test('serves the SPA shell at /', async () => {
   const res = await request(app).get('/');
   assert.equal(res.status, 200);
   assert.match(res.text, /Incus Control/);
+  // Admin server-registry controls must be present so servers can be added from the UI.
+  assert.match(res.text, /id="add-server"/);
+  assert.match(res.text, /id="server-dialog"/);
 });

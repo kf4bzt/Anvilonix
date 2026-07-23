@@ -25,3 +25,4 @@ dialog { background:var(--panel); color:var(--text); border:1px solid var(--neon
 dialog h2 { color:var(--neon2); margin-top:0; }
 menu { display:flex; gap:.6rem; justify-content:flex-end; padding:0; }
 body:not([data-role="operator"]):not([data-role="admin"]) .op-only { display:none; }
+body:not([data-role="admin"]) .admin-only { display:none; }
