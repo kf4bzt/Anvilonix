@@ -1,0 +1,27 @@
+:root { --bg:#0b0f14; --panel:#121821; --edge:#1f2a37; --neon:#39d0ff; --neon2:#b47bff; --text:#d7e2ee; --muted:#7d8ea0; --danger:#ff5c7a; }
+* { box-sizing: border-box; }
+body { margin:0; background:var(--bg); color:var(--text); font:14px/1.5 ui-monospace, "JetBrains Mono", Menlo, monospace; }
+.hidden { display:none !important; }
+.panel { max-width:360px; margin:12vh auto; padding:2rem; background:var(--panel); border:1px solid var(--edge); border-radius:12px; box-shadow:0 0 24px #39d0ff22; }
+.panel h1 { color:var(--neon); text-shadow:0 0 12px #39d0ff88; margin-top:0; }
+input, select, button { font:inherit; color:var(--text); background:#0e141c; border:1px solid var(--edge); border-radius:8px; padding:.5rem .6rem; }
+input:focus, select:focus { outline:none; border-color:var(--neon); box-shadow:0 0 8px #39d0ff55; }
+button { cursor:pointer; border-color:var(--neon); color:var(--neon); background:#0e141c; }
+button:hover { background:#10202b; box-shadow:0 0 10px #39d0ff55; }
+form { display:flex; flex-direction:column; gap:.6rem; }
+.error { color:var(--danger); min-height:1em; margin:.2rem 0 0; }
+header { display:flex; align-items:center; gap:.6rem; padding:.7rem 1rem; border-bottom:1px solid var(--edge); background:var(--panel); }
+.brand { color:var(--neon); font-weight:700; text-shadow:0 0 10px #39d0ff66; }
+.spacer { flex:1; }
+#whoami { color:var(--muted); }
+main { padding:1rem; }
+table { width:100%; border-collapse:collapse; }
+th, td { text-align:left; padding:.5rem .6rem; border-bottom:1px solid var(--edge); }
+th { color:var(--muted); font-weight:600; }
+td .act { margin-right:.35rem; padding:.25rem .5rem; }
+.status-Running { color:var(--neon); }
+.status-Stopped { color:var(--muted); }
+dialog { background:var(--panel); color:var(--text); border:1px solid var(--neon); border-radius:12px; box-shadow:0 0 30px #39d0ff33; }
+dialog h2 { color:var(--neon2); margin-top:0; }
+menu { display:flex; gap:.6rem; justify-content:flex-end; padding:0; }
+body:not([data-role="operator"]):not([data-role="admin"]) .op-only { display:none; }

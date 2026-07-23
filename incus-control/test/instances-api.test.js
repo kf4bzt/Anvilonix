@@ -1,0 +1,70 @@
+import { test } from 'node:test';
+import assert from 'node:assert/strict';
+import { makeApp, loggedInAgent } from './_agent.js';
+
+// Fake client factory: records calls and returns canned data. Server registry is seeded via the API.
+function fakeFactory() {
+  const calls = [];
+  const client = {
+    listInstances: async () => [{ name: 'web', status: 'Running', type: 'container' }],
+    getInstance: async (n) => ({ name: n, status: 'Running' }),
+    instanceAction: async (n, a) => { calls.push(['action', n, a]); return { status: 'Success' }; },
+    createInstance: async (spec) => { calls.push(['create', spec.name]); return { status: 'Success' }; },
+    deleteInstance: async (n) => { calls.push(['delete', n]); return { status: 'Success' }; },
+  };
+  const factory = async () => client;
+  factory.calls = calls;
+  return factory;
+}
+
+async function seededApp(users) {
+  const factory = fakeFactory();
+  const { app } = await makeApp({ users, clientFactory: factory });
+  const ad = await loggedInAgent(app);
+  const srv = await ad.post('/api/servers').send({ name: 'p', apiUrl: 'https://x:8443', fingerprint: 'aa' });
+  return { app, factory, serverId: srv.body.id };
+}
+
+test('viewer can list but not mutate; operator can act', async () => {
+  const { app, factory, serverId } = await seededApp([{ username: 'val', role: 'viewer' }, { username: 'op', role: 'operator' }]);
+
+  const viewer = await loggedInAgent(app, 'pw', 'val');
+  const list = await viewer.get(`/api/servers/${serverId}/instances`);
+  assert.equal(list.status, 200);
+  assert.equal(list.body[0].name, 'web');
+  assert.equal((await viewer.post(`/api/servers/${serverId}/instances/web/action`).send({ action: 'stop' })).status, 403);
+
+  const op = await loggedInAgent(app, 'pw', 'op');
+  assert.equal((await op.post(`/api/servers/${serverId}/instances/web/action`).send({ action: 'stop' })).status, 200);
+  assert.deepEqual(factory.calls.at(-1), ['action', 'web', 'stop']);
+});
+
+test('create validates name and body; unknown server 404s', async () => {
+  const { app, factory, serverId } = await seededApp([{ username: 'op', role: 'operator' }]);
+  const op = await loggedInAgent(app, 'pw', 'op');
+
+  assert.equal((await op.post(`/api/servers/${serverId}/instances`).send({ name: '1bad', image: 'debian/12' })).status, 400);
+  const ok = await op.post(`/api/servers/${serverId}/instances`).send({ name: 'db', image: 'debian/12', type: 'container' });
+  assert.equal(ok.status, 201);
+  assert.deepEqual(factory.calls.at(-1), ['create', 'db']);
+
+  assert.equal((await op.get(`/api/servers/does-not-exist/instances`)).status, 404);
+});
+
+test('unknown action is rejected', async () => {
+  const { app, serverId } = await seededApp([{ username: 'op', role: 'operator' }]);
+  const op = await loggedInAgent(app, 'pw', 'op');
+  assert.equal((await op.post(`/api/servers/${serverId}/instances/web/action`).send({ action: 'explode' })).status, 400);
+});
+
+test('incus client errors surface with their status code, not a flat 500', async () => {
+  const factory = async () => ({
+    getInstance: async () => { const e = new Error('not found'); e.statusCode = 404; throw e; },
+  });
+  const { app } = await makeApp({ clientFactory: factory });
+  const ad = await loggedInAgent(app);
+  const srv = await ad.post('/api/servers').send({ name: 'p', apiUrl: 'https://x:8443', fingerprint: 'aa' });
+  const res = await ad.get(`/api/servers/${srv.body.id}/instances/ghost`);
+  assert.equal(res.status, 404);
+  assert.equal(res.body.error, 'not found');
+});

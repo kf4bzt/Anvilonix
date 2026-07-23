@@ -1,0 +1,13 @@
+[Unit]
+Description=Incus Control
+After=network-online.target
+Wants=network-online.target
+
+[Service]
+WorkingDirectory=/opt/incus-control
+ExecStart=/usr/bin/node server.js
+Restart=on-failure
+Environment=CONFIG_PATH=/opt/incus-control/config.json
+
+[Install]
+WantedBy=multi-user.target

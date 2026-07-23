@@ -1,0 +1,89 @@
+import http from 'node:http';
+import express from 'express';
+import cookieSession from 'cookie-session';
+import { fileURLToPath } from 'node:url';
+import { dirname, join } from 'node:path';
+import { loadConfig } from './lib/config.js';
+import { requireAuth } from './auth/auth.js';
+import { createUserStore } from './lib/userStore.js';
+import { createServerStore } from './lib/serverStore.js';
+import { authRoutes } from './routes/auth.js';
+import { meRoutes } from './routes/me.js';
+import { userRoutes } from './routes/users.js';
+import { serverRoutes } from './routes/servers.js';
+import { makeClientFactory } from './lib/clientFactory.js';
+import { instanceRoutes } from './routes/instances.js';
+
+const __dirname = dirname(fileURLToPath(import.meta.url));
+
+export function createApp({ configPath, usersPath, serversPath, clientFactory } = {}) {
+  const app = express();
+  app.locals.configPath = configPath;
+  app.use(express.json());
+
+  const getConfig = () => loadConfig(configPath);
+  app.locals.getConfig = getConfig;
+
+  const userStore = createUserStore(usersPath || join(__dirname, 'data', 'users.json'));
+  const getUserStore = () => userStore;
+  app.locals.userStore = userStore;
+
+  const serverStore = createServerStore(serversPath || join(__dirname, 'data', 'servers.json'));
+  const getServerStore = () => serverStore;
+  app.locals.serverStore = serverStore;
+
+  const resolvedClientFactory = clientFactory || makeClientFactory({ getConfig });
+
+  // Liveness probe — must not depend on session/config state (used by k8s probes).
+  app.get('/healthz', (_req, res) => res.json({ status: 'ok' }));
+
+  app.use(async (req, res, next) => {
+    if (!app.locals._session) {
+      const cfg = await getConfig();
+      if (!cfg.sessionSecret) {
+        return res.status(500).json({ error: 'server misconfigured: sessionSecret is not set' });
+      }
+      app.locals._session = cookieSession({
+        name: 'icp',
+        keys: [cfg.sessionSecret],
+        httpOnly: true,
+        sameSite: 'strict',
+        maxAge: 7 * 24 * 60 * 60 * 1000,
+      });
+    }
+    return app.locals._session(req, res, next);
+  });
+
+  app.use(authRoutes({ getUserStore }));
+  app.use('/api', requireAuth);
+  app.use(meRoutes({ getUserStore }));
+  app.use(userRoutes({ getUserStore }));
+  app.use(serverRoutes({ getServerStore }));
+  app.use(instanceRoutes({ getServerStore, clientFactory: resolvedClientFactory }));
+
+  app.use(express.static(join(__dirname, 'public')));
+
+  // eslint-disable-next-line no-unused-vars
+  app.use((err, _req, res, _next) => {
+    const code = err.statusCode && err.statusCode >= 400 && err.statusCode < 600 ? err.statusCode : 500;
+    if (code >= 500) console.error(err);
+    res.status(code).json({ error: code < 500 ? err.message : 'internal server error' });
+  });
+
+  return app;
+}
+
+if (import.meta.url === `file://${process.argv[1]}`) {
+  const configPath = process.env.CONFIG_PATH || 'config.json';
+  const usersPath = process.env.USERS_PATH || join(__dirname, 'data', 'users.json');
+  const serversPath = process.env.SERVERS_PATH || join(__dirname, 'data', 'servers.json');
+  const app = createApp({ configPath, usersPath, serversPath });
+  const cfg = await loadConfig(configPath);
+  if (!cfg.sessionSecret) {
+    console.error('Refusing to start: sessionSecret is not set. Run `npm run init` or set it in config.json.');
+    process.exit(1);
+  }
+  const server = http.createServer(app);
+  server.listen(cfg.port, cfg.host, () =>
+    console.log(`incus-control on ${cfg.host}:${cfg.port}`));
+}
