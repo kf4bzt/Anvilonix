@@ -26,6 +26,8 @@
       <button id="remove-server" class="admin-only" title="Remove the selected server">Remove</button>
       <span class="spacer"></span>
       <span id="whoami"></span>
+      <button id="health-btn" title="Host health">Health</button>
+      <button id="resources-btn" title="Networks / storage / profiles">Resources</button>
       <button id="browse-images" class="op-only" title="Browse available images">Browse images</button>
       <button id="new-instance" class="op-only">New instance</button>
       <button id="logout">Sign out</button>
@@ -95,6 +97,27 @@
       <button type="button" id="console-close">Close</button>
     </div>
     <div id="term" class="term-wrap"></div>
+  </dialog>
+
+  <dialog id="health-dialog">
+    <div class="images-head"><h2>Host Health</h2><span class="spacer"></span><button type="button" id="health-close">Close</button></div>
+    <p id="health-status" class="muted"></p>
+    <div id="health-body"></div>
+  </dialog>
+
+  <dialog id="resources-dialog">
+    <div class="images-head">
+      <h2>Resources</h2>
+      <div class="tabs">
+        <button type="button" id="rtab-networks" class="tab active">Networks</button>
+        <button type="button" id="rtab-storage" class="tab">Storage</button>
+        <button type="button" id="rtab-profiles" class="tab">Profiles</button>
+      </div>
+      <span class="spacer"></span>
+      <button type="button" id="resources-close">Close</button>
+    </div>
+    <p id="resources-status" class="muted"></p>
+    <div class="images-table-wrap"><table id="resources-table"><thead></thead><tbody></tbody></table></div>
   </dialog>
 
   <dialog id="snapshots-dialog">

@@ -98,6 +98,7 @@ function tile(inst) {
     field('Host', inst.host),
     field('Created', fmtDate(inst.createdAt)),
     field('Image', inst.image),
+    field('Memory', inst.memory ? fmtBytes(inst.memory) : ''),
   );
   const actions = document.createElement('div'); actions.className = 'tile-actions op-only';
   const btn = (label, fn) => { const b = document.createElement('button'); b.className = 'act'; b.textContent = label; b.onclick = fn; actions.append(b); };
@@ -162,6 +163,74 @@ function closeConsole() {
   if (term) { try { term.dispose(); } catch { /* ignore */ } term = null; }
   fitAddon = null;
   consoleOpen = false;
+}
+
+function fmtBytes(n) {
+  n = Number(n) || 0;
+  if (n <= 0) return '0';
+  const u = ['B', 'KiB', 'MiB', 'GiB', 'TiB']; let i = 0; let v = n;
+  while (v >= 1024 && i < u.length - 1) { v /= 1024; i++; }
+  return `${v.toFixed(i === 0 ? 0 : 1)} ${u[i]}`;
+}
+
+function barEl(label, used, total) {
+  const pct = total > 0 ? Math.min(100, Math.round((used / total) * 100)) : 0;
+  const wrap = document.createElement('div'); wrap.className = 'bar-wrap';
+  const lab = document.createElement('div'); lab.className = 'bar-label';
+  const l = document.createElement('span'); l.textContent = label;
+  const r = document.createElement('span'); r.textContent = `${fmtBytes(used)} / ${fmtBytes(total)} (${pct}%)`;
+  lab.append(l, r);
+  const bar = document.createElement('div'); bar.className = 'bar';
+  const fill = document.createElement('div'); fill.className = 'bar-fill'; fill.style.width = `${pct}%`;
+  bar.append(fill);
+  wrap.append(lab, bar);
+  return wrap;
+}
+
+let healthTimer = null;
+async function openHealth() {
+  if (!currentServer) { alert('Select a server first.'); return; }
+  $('#health-dialog').showModal();
+  await refreshHealth();
+  healthTimer = setInterval(refreshHealth, 5000);
+}
+async function refreshHealth() {
+  let h;
+  try { h = await api('GET', `/api/servers/${currentServer}/health`); }
+  catch (e) { $('#health-status').textContent = `Error: ${e.message}`; return; }
+  $('#health-status').textContent = '';
+  const body = $('#health-body'); body.innerHTML = '';
+  const cpu = document.createElement('div'); cpu.className = 'health-cpu'; cpu.textContent = `CPU: ${h.cpuThreads} threads`; body.append(cpu);
+  body.append(barEl('Memory', h.memoryUsed, h.memoryTotal));
+  for (const p of h.pools) body.append(barEl(`Storage · ${p.name} (${p.driver})`, p.used, p.total));
+}
+function closeHealth() { if (healthTimer) { clearInterval(healthTimer); healthTimer = null; } }
+
+let resourcesData = { networks: [], pools: [], profiles: [] };
+let rtab = 'networks';
+async function openResources() {
+  if (!currentServer) { alert('Select a server first.'); return; }
+  rtab = 'networks'; setRtab();
+  $('#resources-dialog').showModal();
+  $('#resources-status').textContent = 'Loading…';
+  try { resourcesData = await api('GET', `/api/servers/${currentServer}/resources`); $('#resources-status').textContent = ''; }
+  catch (e) { $('#resources-status').textContent = `Error: ${e.message}`; resourcesData = { networks: [], pools: [], profiles: [] }; }
+  renderResources();
+}
+function setRtab() { for (const t of ['networks', 'storage', 'profiles']) $(`#rtab-${t}`).classList.toggle('active', rtab === t); }
+function renderResources() {
+  const thead = $('#resources-table thead'), tbody = $('#resources-table tbody');
+  tbody.innerHTML = '';
+  if (rtab === 'networks') {
+    thead.innerHTML = '<tr><th>Name</th><th>Type</th><th>Managed</th></tr>';
+    for (const n of resourcesData.networks) { const tr = document.createElement('tr'); tr.append(cell(n.name), cell(n.type), cell(n.managed ? 'yes' : '')); tbody.append(tr); }
+  } else if (rtab === 'storage') {
+    thead.innerHTML = '<tr><th>Name</th><th>Driver</th><th>Usage</th></tr>';
+    for (const p of resourcesData.pools) { const tr = document.createElement('tr'); const u = document.createElement('td'); u.append(barEl('', p.used, p.total)); tr.append(cell(p.name), cell(p.driver)); tr.append(u); tbody.append(tr); }
+  } else {
+    thead.innerHTML = '<tr><th>Name</th><th>Description</th><th>Used by</th></tr>';
+    for (const p of resourcesData.profiles) { const tr = document.createElement('tr'); tr.append(cell(p.name), cell(p.description), cell(String(p.usedBy))); tbody.append(tr); }
+  }
 }
 
 function fmtDate(iso) { if (!iso) return ''; const d = new Date(iso); return isNaN(d.getTime()) ? iso : d.toLocaleString(); }
@@ -409,6 +478,15 @@ $('#img-type-filter').addEventListener('change', renderImages);
 
 $('#console-close').addEventListener('click', () => $('#console-dialog').close());
 $('#console-dialog').addEventListener('close', closeConsole); // covers Close button + Escape key
+
+$('#health-btn').addEventListener('click', openHealth);
+$('#health-close').addEventListener('click', () => $('#health-dialog').close());
+$('#health-dialog').addEventListener('close', closeHealth);
+$('#resources-btn').addEventListener('click', openResources);
+$('#resources-close').addEventListener('click', () => $('#resources-dialog').close());
+$('#rtab-networks').addEventListener('click', () => { rtab = 'networks'; setRtab(); renderResources(); });
+$('#rtab-storage').addEventListener('click', () => { rtab = 'storage'; setRtab(); renderResources(); });
+$('#rtab-profiles').addEventListener('click', () => { rtab = 'profiles'; setRtab(); renderResources(); });
 
 $('#snap-close').addEventListener('click', () => $('#snapshots-dialog').close());
 $('#snap-create').addEventListener('submit', async (e) => {

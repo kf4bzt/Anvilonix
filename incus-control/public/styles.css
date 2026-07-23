@@ -56,3 +56,10 @@ body:not([data-role="admin"]) .admin-only { display:none; }
 .tile-field .v { color:var(--text); word-break:break-word; }
 .tile-actions { margin-top:.55rem; display:flex; flex-wrap:wrap; gap:.35rem; }
 .section-empty { color:var(--muted); font-size:.9rem; }
+#health-dialog { width: min(560px, 92vw); }
+#resources-dialog { width: min(820px, 94vw); }
+.bar-wrap { margin:.5rem 0; }
+.bar-label { display:flex; justify-content:space-between; gap:1rem; font-size:.85rem; margin-bottom:.2rem; color:var(--text); }
+.bar { height:12px; background:#0e141c; border:1px solid var(--edge); border-radius:6px; overflow:hidden; }
+.bar-fill { height:100%; background:var(--neon); box-shadow:0 0 10px var(--neon); }
+.health-cpu { color:var(--neon2); font-size:.95rem; margin:.2rem 0 .7rem; }
