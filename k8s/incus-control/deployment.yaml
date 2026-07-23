@@ -27,6 +27,11 @@ spec:
         env:
         - name: NODE_ENV
           value: "production"
+        - name: SESSION_SECRET
+          valueFrom:
+            secretKeyRef:
+              name: incus-control-session
+              key: sessionSecret
         volumeMounts:
         - name: data
           mountPath: /app/data

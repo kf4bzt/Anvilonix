@@ -56,3 +56,15 @@ test('unknown action is rejected', async () => {
   const op = await loggedInAgent(app, 'pw', 'op');
   assert.equal((await op.post(`/api/servers/${serverId}/instances/web/action`).send({ action: 'explode' })).status, 400);
 });
+
+test('incus client errors surface with their status code, not a flat 500', async () => {
+  const factory = async () => ({
+    getInstance: async () => { const e = new Error('not found'); e.statusCode = 404; throw e; },
+  });
+  const { app } = await makeApp({ clientFactory: factory });
+  const ad = await loggedInAgent(app);
+  const srv = await ad.post('/api/servers').send({ name: 'p', apiUrl: 'https://x:8443', fingerprint: 'aa' });
+  const res = await ad.get(`/api/servers/${srv.body.id}/instances/ghost`);
+  assert.equal(res.status, 404);
+  assert.equal(res.body.error, 'not found');
+});

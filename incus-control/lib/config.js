@@ -13,13 +13,18 @@ export function defaultConfig() {
   };
 }
 
+function applyEnv(cfg) {
+  if (process.env.SESSION_SECRET) cfg.sessionSecret = process.env.SESSION_SECRET;
+  return cfg;
+}
+
 export async function loadConfig(configPath) {
   try {
     const raw = await readFile(configPath, 'utf8');
     const parsed = JSON.parse(raw);
-    return { ...defaultConfig(), ...parsed, incus: { ...defaultConfig().incus, ...(parsed.incus || {}) } };
+    return applyEnv({ ...defaultConfig(), ...parsed, incus: { ...defaultConfig().incus, ...(parsed.incus || {}) } });
   } catch (err) {
-    if (err.code === 'ENOENT') return defaultConfig();
+    if (err.code === 'ENOENT') return applyEnv(defaultConfig());
     throw err;
   }
 }

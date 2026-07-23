@@ -65,8 +65,9 @@ export function createApp({ configPath, usersPath, serversPath, clientFactory } 
 
   // eslint-disable-next-line no-unused-vars
   app.use((err, _req, res, _next) => {
-    console.error(err);
-    res.status(500).json({ error: 'internal server error' });
+    const code = err.statusCode && err.statusCode >= 400 && err.statusCode < 600 ? err.statusCode : 500;
+    if (code >= 500) console.error(err);
+    res.status(code).json({ error: code < 500 ? err.message : 'internal server error' });
   });
 
   return app;

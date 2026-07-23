@@ -57,6 +57,13 @@ kubectl -n incus-control create secret generic incus-control-tls \
   --from-file=client.crt=client.crt --from-file=client.key=client.key
 ```
 
+```bash
+kubectl -n incus-control create secret generic incus-control-session \
+  --from-literal=sessionSecret=$(openssl rand -hex 32)
+```
+
+The app reads `SESSION_SECRET` from this Secret at startup; it refuses to start if unset.
+
 ## Architecture
 
 The control panel communicates with Incus servers via mTLS:
