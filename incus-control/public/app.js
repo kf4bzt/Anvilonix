@@ -52,9 +52,10 @@ async function loadServers(selectId) {
 }
 
 async function loadInstances() {
-  const tbody = $('#instances tbody');
-  tbody.innerHTML = '';
+  const grids = { container: $('#tiles-container'), vm: $('#tiles-vm'), oci: $('#tiles-oci') };
+  for (const g of Object.values(grids)) g.innerHTML = '';
   if (!currentServer) {
+    $('#sections').classList.add('hidden');
     const isAdmin = document.body.dataset.role === 'admin';
     $('#empty').textContent = servers.length === 0
       ? (isAdmin ? 'No servers yet — click “+ Server” to add one.' : 'No servers registered. Ask an admin to add one.')
@@ -64,28 +65,49 @@ async function loadInstances() {
   }
   let list = [];
   try { list = await api('GET', `/api/servers/${currentServer}/instances`); }
-  catch (e) { $('#empty').textContent = `Error: ${e.message}`; $('#empty').classList.remove('hidden'); return; }
-  $('#empty').classList.toggle('hidden', list.length > 0);
-  for (const inst of list) tbody.append(row(inst));
+  catch (e) { $('#sections').classList.add('hidden'); $('#empty').textContent = `Error: ${e.message}`; $('#empty').classList.remove('hidden'); return; }
+  $('#empty').classList.add('hidden');
+  $('#sections').classList.remove('hidden');
+  const byCat = { container: [], vm: [], oci: [] };
+  for (const inst of list) (byCat[inst.category] || byCat.container).push(inst);
+  for (const cat of ['container', 'vm', 'oci']) {
+    const g = grids[cat];
+    if (byCat[cat].length === 0) {
+      const p = document.createElement('p'); p.className = 'section-empty'; p.textContent = 'No instances.'; g.append(p);
+    } else {
+      for (const inst of byCat[cat]) g.append(tile(inst));
+    }
+  }
 }
 
-function row(inst) {
-  const tr = document.createElement('tr');
+function tile(inst) {
+  const t = document.createElement('div');
+  t.className = 'tile';
   const running = inst.status === 'Running';
-  tr.innerHTML = `
-    <td>${inst.name}</td>
-    <td>${inst.type || ''}</td>
-    <td class="status-${inst.status}">${inst.status || ''}</td>
-    <td>${inst.ipv4 || ''}</td>
-    <td class="op-only"></td>`;
-  const actions = tr.querySelector('td:last-child');
+  const nm = document.createElement('div'); nm.className = 'tile-name'; nm.textContent = inst.name; t.append(nm);
+  const field = (k, v, vClass) => {
+    const d = document.createElement('div'); d.className = 'tile-field';
+    const ks = document.createElement('span'); ks.className = 'k'; ks.textContent = k;
+    const vs = document.createElement('span'); vs.className = 'v' + (vClass ? ' ' + vClass : ''); vs.textContent = v || '';
+    d.append(ks, vs); return d;
+  };
+  t.append(
+    field('Type', inst.type),
+    field('Status', inst.status, `status-${inst.status}`),
+    field('IPv4', inst.ipv4),
+    field('Host', inst.host),
+    field('Created', fmtDate(inst.createdAt)),
+    field('Image', inst.image),
+  );
+  const actions = document.createElement('div'); actions.className = 'tile-actions op-only';
   const btn = (label, fn) => { const b = document.createElement('button'); b.className = 'act'; b.textContent = label; b.onclick = fn; actions.append(b); };
   btn(running ? 'Stop' : 'Start', () => act(inst.name, running ? 'stop' : 'start'));
   btn('Restart', () => act(inst.name, 'restart'));
   btn('Snapshots', () => openSnapshots(inst.name));
   if (running) btn('Console', () => openConsole(inst.name));
   btn('Delete', () => del(inst.name));
-  return tr;
+  t.append(actions);
+  return t;
 }
 
 async function act(name, action) {

@@ -13,7 +13,8 @@ test('serves the SPA shell at /', async () => {
   assert.match(res.text, /id="server-dialog"/);
   assert.match(res.text, /id="browse-images"/);
   assert.match(res.text, /id="images-dialog"/);
-  assert.match(res.text, /<th>IPv4<\/th>/);
+  assert.match(res.text, /id="tiles-oci"/);
+  assert.match(res.text, /Virtual Machines/);
   assert.match(res.text, /id="c-source"/);
   assert.match(res.text, /id="c-registry"/);
   assert.match(res.text, /id="console-dialog"/);

@@ -32,11 +32,21 @@
     </header>
 
     <main>
-      <table id="instances">
-        <thead><tr><th>Name</th><th>Type</th><th>Status</th><th>IPv4</th><th>Actions</th></tr></thead>
-        <tbody></tbody>
-      </table>
-      <p id="empty" class="hidden">No instances (or no server selected).</p>
+      <div id="sections">
+        <section class="inst-section" data-cat="container">
+          <h2 class="section-head">Containers</h2>
+          <div class="tiles" id="tiles-container"></div>
+        </section>
+        <section class="inst-section" data-cat="vm">
+          <h2 class="section-head">Virtual Machines</h2>
+          <div class="tiles" id="tiles-vm"></div>
+        </section>
+        <section class="inst-section" data-cat="oci">
+          <h2 class="section-head">Docker OCI</h2>
+          <div class="tiles" id="tiles-oci"></div>
+        </section>
+      </div>
+      <p id="empty" class="hidden"></p>
     </main>
   </div>
 
