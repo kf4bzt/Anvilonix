@@ -18,6 +18,9 @@ export function attachConsole(server, { tickets, getServerStore, loadCreds, path
   });
 
   wss.on('connection', async (browserWs, bound) => {
+    // Attach an 'error' listener BEFORE any await: a 'ws' error with zero listeners
+    // throws and would crash the whole process during the async setup window.
+    browserWs.on('error', () => { try { browserWs.close(); } catch { /* ignore */ } });
     try {
       const entry = await getServerStore().get(bound.serverId);
       if (!entry) { browserWs.close(1011, 'unknown server'); return; }

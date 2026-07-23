@@ -356,6 +356,10 @@ export async function bridgeConsole({ request, wsUrl, creds, fingerprint, name, 
   });
   browserWs.on('close', closeAll);
   browserWs.on('error', closeAll);
+
+  // If the browser already went away during setup, its 'close' fired before these
+  // listeners existed — tear the Incus sockets down now.
+  if (browserWs.readyState === WebSocket.CLOSING || browserWs.readyState === WebSocket.CLOSED) closeAll();
 }
 ```
 
@@ -382,6 +386,9 @@ export function attachConsole(server, { tickets, getServerStore, loadCreds, path
   });
 
   wss.on('connection', async (browserWs, bound) => {
+    // Attach an 'error' listener BEFORE any await: a 'ws' error with zero listeners
+    // throws and would crash the whole process during the async setup window.
+    browserWs.on('error', () => { try { browserWs.close(); } catch { /* ignore */ } });
     try {
       const entry = await getServerStore().get(bound.serverId);
       if (!entry) { browserWs.close(1011, 'unknown server'); return; }
@@ -496,12 +503,14 @@ Add a Console button in `row()` for running instances — after the Restart butt
 
 Add console state + functions (near the other helpers):
 ```js
-let consoleWs = null, term = null, fitAddon = null;
+let consoleWs = null, term = null, fitAddon = null, consoleOpen = false;
 
 async function openConsole(name) {
+  if (consoleOpen) return; // guard reentrancy (double-click / second instance before the modal opens)
+  consoleOpen = true;
   let ticket;
   try { ({ ticket } = await api('POST', `/api/servers/${currentServer}/instances/${name}/console`)); }
-  catch (e) { alert(e.message); return; }
+  catch (e) { consoleOpen = false; alert(e.message); return; }
   const proto = location.protocol === 'https:' ? 'wss' : 'ws';
   consoleWs = new WebSocket(`${proto}://${location.host}/console?ticket=${ticket}`);
   consoleWs.binaryType = 'arraybuffer';
@@ -535,6 +544,7 @@ function closeConsole() {
   if (consoleWs) { try { consoleWs.close(); } catch { /* ignore */ } consoleWs = null; }
   if (term) { try { term.dispose(); } catch { /* ignore */ } term = null; }
   fitAddon = null;
+  consoleOpen = false;
 }
 ```
 

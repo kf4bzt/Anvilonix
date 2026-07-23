@@ -97,12 +97,14 @@ async function del(name) {
   catch (e) { alert(e.message); }
 }
 
-let consoleWs = null, term = null, fitAddon = null;
+let consoleWs = null, term = null, fitAddon = null, consoleOpen = false;
 
 async function openConsole(name) {
+  if (consoleOpen) return; // guard reentrancy (double-click / second instance before the modal opens)
+  consoleOpen = true;
   let ticket;
   try { ({ ticket } = await api('POST', `/api/servers/${currentServer}/instances/${name}/console`)); }
-  catch (e) { alert(e.message); return; }
+  catch (e) { consoleOpen = false; alert(e.message); return; }
   const proto = location.protocol === 'https:' ? 'wss' : 'ws';
   consoleWs = new WebSocket(`${proto}://${location.host}/console?ticket=${ticket}`);
   consoleWs.binaryType = 'arraybuffer';
@@ -136,6 +138,7 @@ function closeConsole() {
   if (consoleWs) { try { consoleWs.close(); } catch { /* ignore */ } consoleWs = null; }
   if (term) { try { term.dispose(); } catch { /* ignore */ } term = null; }
   fitAddon = null;
+  consoleOpen = false;
 }
 
 async function openImages() {

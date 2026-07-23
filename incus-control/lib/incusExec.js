@@ -65,4 +65,8 @@ export async function bridgeConsole({ request, wsUrl, creds, fingerprint, name, 
   });
   browserWs.on('close', closeAll);
   browserWs.on('error', closeAll);
+
+  // If the browser already went away during setup (exec POST + WS dials), its
+  // 'close' fired before these listeners existed — tear the Incus sockets down now.
+  if (browserWs.readyState === WebSocket.CLOSING || browserWs.readyState === WebSocket.CLOSED) closeAll();
 }
