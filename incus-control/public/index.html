@@ -1,0 +1,60 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1" />
+  <title>Incus Control</title>
+  <link rel="stylesheet" href="/styles.css" />
+</head>
+<body data-role="">
+  <section id="login" class="panel hidden">
+    <h1>Incus Control</h1>
+    <form id="login-form">
+      <input id="login-user" placeholder="username" autocomplete="username" />
+      <input id="login-pass" type="password" placeholder="password" autocomplete="current-password" />
+      <button type="submit">Sign in</button>
+      <p id="login-error" class="error"></p>
+    </form>
+  </section>
+
+  <div id="app" class="hidden">
+    <header>
+      <span class="brand">Incus Control</span>
+      <select id="server-select" title="Incus server"></select>
+      <span class="spacer"></span>
+      <span id="whoami"></span>
+      <button id="new-instance" class="op-only">New instance</button>
+      <button id="logout">Sign out</button>
+    </header>
+
+    <main>
+      <table id="instances">
+        <thead><tr><th>Name</th><th>Type</th><th>Status</th><th>Actions</th></tr></thead>
+        <tbody></tbody>
+      </table>
+      <p id="empty" class="hidden">No instances (or no server selected).</p>
+    </main>
+  </div>
+
+  <dialog id="create-dialog">
+    <form id="create-form" method="dialog">
+      <h2>New instance</h2>
+      <label>Name <input id="c-name" required /></label>
+      <label>Image alias <input id="c-image" value="debian/12" required /></label>
+      <label>Type
+        <select id="c-type"><option value="container">container</option><option value="virtual-machine">VM</option></select>
+      </label>
+      <label>CPU <input id="c-cpu" placeholder="e.g. 2" /></label>
+      <label>Memory <input id="c-mem" placeholder="e.g. 1GiB" /></label>
+      <label>Disk <input id="c-disk" placeholder="e.g. 10GiB" /></label>
+      <menu>
+        <button value="cancel">Cancel</button>
+        <button id="c-submit" value="default">Create</button>
+      </menu>
+      <p id="create-error" class="error"></p>
+    </form>
+  </dialog>
+
+  <script src="/app.js" type="module"></script>
+</body>
+</html>
