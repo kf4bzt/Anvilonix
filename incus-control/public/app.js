@@ -462,6 +462,7 @@ $('#add-server').addEventListener('click', () => {
   $('#server-error').textContent = '';
   $('#server-dialog').showModal();
 });
+$('#s-cancel').addEventListener('click', () => $('#server-dialog').close());
 $('#server-form').addEventListener('submit', async (e) => {
   if (e.submitter && e.submitter.value === 'cancel') return;
   e.preventDefault();
@@ -499,6 +500,7 @@ $('#c-source').addEventListener('change', () => {
   if ($('#c-source').value === 'oci') selectedImage = null;
   applySourceMode();
 });
+$('#c-cancel').addEventListener('click', () => { selectedImage = null; $('#create-dialog').close(); });
 $('#create-form').addEventListener('submit', async (e) => {
   if (e.submitter && e.submitter.value === 'cancel') { selectedImage = null; return; }
   e.preventDefault();

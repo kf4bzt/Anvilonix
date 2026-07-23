@@ -59,7 +59,7 @@
       <label>API URL <input id="s-url" placeholder="https://10.0.0.5:8443" required /></label>
       <label>Cert fingerprint (SHA-256) <input id="s-fp" placeholder="ab:cd:ef:… (from openssl … -fingerprint -sha256)" required /></label>
       <menu>
-        <button value="cancel">Cancel</button>
+        <button type="button" id="s-cancel">Cancel</button>
         <button value="default">Add</button>
       </menu>
       <p id="server-error" class="error"></p>
@@ -179,7 +179,7 @@
       <label>Memory <input id="c-mem" placeholder="e.g. 1GiB" /></label>
       <label>Disk <input id="c-disk" placeholder="e.g. 10GiB" /></label>
       <menu>
-        <button value="cancel">Cancel</button>
+        <button type="button" id="c-cancel">Cancel</button>
         <button id="c-submit" value="default">Create</button>
       </menu>
       <p id="create-error" class="error"></p>
