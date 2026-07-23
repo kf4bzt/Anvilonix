@@ -82,6 +82,7 @@ function row(inst) {
   const btn = (label, fn) => { const b = document.createElement('button'); b.className = 'act'; b.textContent = label; b.onclick = fn; actions.append(b); };
   btn(running ? 'Stop' : 'Start', () => act(inst.name, running ? 'stop' : 'start'));
   btn('Restart', () => act(inst.name, 'restart'));
+  btn('Snapshots', () => openSnapshots(inst.name));
   if (running) btn('Console', () => openConsole(inst.name));
   btn('Delete', () => del(inst.name));
   return tr;
@@ -139,6 +140,51 @@ function closeConsole() {
   if (term) { try { term.dispose(); } catch { /* ignore */ } term = null; }
   fitAddon = null;
   consoleOpen = false;
+}
+
+function fmtDate(iso) { if (!iso) return ''; const d = new Date(iso); return isNaN(d.getTime()) ? iso : d.toLocaleString(); }
+
+async function openSnapshots(name) {
+  $('#snap-title').textContent = `Snapshots — ${name}`;
+  $('#snap-error').textContent = '';
+  $('#snap-name').value = '';
+  $('#snapshots-dialog').dataset.instance = name;
+  $('#snapshots-dialog').showModal();
+  await loadSnapshots();
+}
+
+async function loadSnapshots() {
+  const name = $('#snapshots-dialog').dataset.instance;
+  const tbody = $('#snap-table tbody');
+  tbody.innerHTML = '';
+  let data;
+  try { data = await api('GET', `/api/servers/${currentServer}/instances/${name}/snapshots`); }
+  catch (e) { $('#snap-error').textContent = e.message; return; }
+  for (const s of data.snapshots) {
+    const tr = document.createElement('tr');
+    tr.append(cell(s.name), cell(fmtDate(s.createdAt)), cell(s.stateful ? 'yes' : ''), cell(s.expiresAt ? fmtDate(s.expiresAt) : ''));
+    const act = document.createElement('td');
+    act.className = 'op-only';
+    act.append(useBtn('Restore', () => restoreSnap(name, s.name)));
+    act.append(useBtn('Delete', () => deleteSnap(name, s.name)));
+    tr.append(act);
+    tbody.append(tr);
+  }
+  $('#sch-schedule').value = data.schedule.schedule || '';
+  $('#sch-expiry').value = data.schedule.expiry || '';
+  $('#sch-pattern').value = data.schedule.pattern || '';
+}
+
+async function restoreSnap(name, snap) {
+  if (!confirm(`Restore "${name}" to snapshot "${snap}"? The instance's current state will be lost.`)) return;
+  try { await api('POST', `/api/servers/${currentServer}/instances/${name}/snapshots/${snap}/restore`); await loadSnapshots(); }
+  catch (e) { alert(e.message); }
+}
+
+async function deleteSnap(name, snap) {
+  if (!confirm(`Delete snapshot "${snap}"?`)) return;
+  try { await api('DELETE', `/api/servers/${currentServer}/instances/${name}/snapshots/${snap}`); await loadSnapshots(); }
+  catch (e) { alert(e.message); }
 }
 
 async function openImages() {
@@ -341,5 +387,26 @@ $('#img-type-filter').addEventListener('change', renderImages);
 
 $('#console-close').addEventListener('click', () => $('#console-dialog').close());
 $('#console-dialog').addEventListener('close', closeConsole); // covers Close button + Escape key
+
+$('#snap-close').addEventListener('click', () => $('#snapshots-dialog').close());
+$('#snap-create').addEventListener('submit', async (e) => {
+  e.preventDefault();
+  const name = $('#snapshots-dialog').dataset.instance;
+  try {
+    await api('POST', `/api/servers/${currentServer}/instances/${name}/snapshots`, { name: $('#snap-name').value.trim() });
+    $('#snap-name').value = '';
+    await loadSnapshots();
+  } catch (err) { $('#snap-error').textContent = err.message; }
+});
+$('#sch-save').addEventListener('click', async () => {
+  const name = $('#snapshots-dialog').dataset.instance;
+  try {
+    await api('PUT', `/api/servers/${currentServer}/instances/${name}/snapshot-schedule`, {
+      schedule: $('#sch-schedule').value.trim(), expiry: $('#sch-expiry').value.trim(), pattern: $('#sch-pattern').value.trim(),
+    });
+    $('#sch-status').textContent = 'Saved.';
+    setTimeout(() => { $('#sch-status').textContent = ''; }, 2000);
+  } catch (e) { $('#sch-status').textContent = e.message; }
+});
 
 boot();

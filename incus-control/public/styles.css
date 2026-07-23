@@ -38,3 +38,7 @@ body:not([data-role="admin"]) .admin-only { display:none; }
 .badge.on { color:var(--neon); border-color:var(--neon); }
 #console-dialog { width: min(1000px, 94vw); }
 .term-wrap { width: 100%; height: 60vh; margin-top: .4rem; }
+#snapshots-dialog { width: min(760px, 92vw); }
+.snap-row { display:flex; gap:.5rem; align-items:center; flex-wrap:wrap; margin:.4rem 0; }
+.snap-schedule { border-top:1px solid var(--edge); margin-top:.6rem; padding-top:.6rem; }
+.snap-schedule h3 { margin:.2rem 0; color:var(--neon2); }

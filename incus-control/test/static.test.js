@@ -18,4 +18,5 @@ test('serves the SPA shell at /', async () => {
   assert.match(res.text, /id="c-registry"/);
   assert.match(res.text, /id="console-dialog"/);
   assert.match(res.text, /vendor\/xterm\/xterm\.js/);
+  assert.match(res.text, /id="snapshots-dialog"/);
 });
