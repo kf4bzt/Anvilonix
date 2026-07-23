@@ -1,0 +1,63 @@
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: incus-control
+  namespace: incus-control
+  labels:
+    app: incus-control
+spec:
+  replicas: 1
+  selector:
+    matchLabels:
+      app: incus-control
+  template:
+    metadata:
+      labels:
+        app: incus-control
+    spec:
+      containers:
+      - name: app
+        image: 192.168.1.156:5000/incus-control:v1
+        imagePullPolicy: Always
+        workingDir: /app
+        command: ["node", "server.js"]
+        ports:
+        - containerPort: 8080
+          name: http
+        env:
+        - name: NODE_ENV
+          value: "production"
+        volumeMounts:
+        - name: data
+          mountPath: /app/data
+        - name: config
+          mountPath: /app/config.json
+          subPath: config.json
+        - name: tls
+          mountPath: /app/tls
+          readOnly: true
+        resources:
+          requests:
+            memory: "128Mi"
+            cpu: "100m"
+          limits:
+            memory: "512Mi"
+            cpu: "500m"
+        livenessProbe:
+          httpGet: { path: /healthz, port: 8080 }
+          initialDelaySeconds: 20
+          periodSeconds: 10
+        readinessProbe:
+          httpGet: { path: /healthz, port: 8080 }
+          initialDelaySeconds: 5
+          periodSeconds: 5
+      volumes:
+      - name: data
+        persistentVolumeClaim:
+          claimName: incus-control-data
+      - name: config
+        configMap:
+          name: incus-control-config
+      - name: tls
+        secret:
+          secretName: incus-control-tls

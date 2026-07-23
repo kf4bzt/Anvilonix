@@ -1,0 +1,16 @@
+apiVersion: v1
+kind: ConfigMap
+metadata:
+  name: incus-control-config
+  namespace: incus-control
+data:
+  config.json: |
+    {
+      "host": "0.0.0.0",
+      "port": 8080,
+      "sessionSecret": "a196fec46ee57738c90967f3a241dbe0a330b5e7d6e639da770aa6f6b988de8c",
+      "incus": {
+        "clientCertPath": "/app/tls/client.crt",
+        "clientKeyPath": "/app/tls/client.key"
+      }
+    }

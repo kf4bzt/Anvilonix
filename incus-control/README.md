@@ -1,0 +1,69 @@
+# Incus Control Panel
+
+A web-based control panel for managing Incus containers and VMs across multiple Incus servers. Provides a multi-user interface with role-based access control, mTLS authentication with server certificate pinning, and real-time instance management.
+
+## Features
+
+- Multi-user authentication with role-based access control (admin, operator, viewer)
+- Server registry with certificate pinning for secure mTLS connections
+- Instance management: list, start, stop, restart, delete
+- Create instances from container images
+- Health checks and probes for k8s deployments
+- Persistent data storage
+
+## Local Development
+
+### Setup
+
+```bash
+npm install
+npm run init
+npm start
+```
+
+This creates an `admin` user and opens the panel at `http://localhost:8080`.
+
+### Testing
+
+```bash
+npm test
+```
+
+Runs the full test suite (auth, API routes, instance operations, role gating, etc.).
+
+## Prerequisites on each Incus server
+
+```bash
+# 1. Expose the HTTPS API
+incus config set core.https_address :8443
+
+# 2. Generate a client cert/key for the panel (run wherever you keep credentials)
+openssl req -x509 -newkey rsa:4096 -nodes -days 3650 \
+  -keyout client.key -out client.crt -subj "/CN=incus-control"
+
+# 3. Trust it on the server
+incus config trust add-certificate client.crt
+
+# 4. Get the SERVER's cert fingerprint (paste into the panel's Add-Server form)
+incus config trust list           # or:
+openssl s_client -connect <host>:8443 </dev/null 2>/dev/null \
+  | openssl x509 -noout -fingerprint -sha256
+```
+
+## k8s Secret holding the client credential
+
+```bash
+kubectl -n incus-control create secret generic incus-control-tls \
+  --from-file=client.crt=client.crt --from-file=client.key=client.key
+```
+
+## Architecture
+
+The control panel communicates with Incus servers via mTLS:
+- Client certificate (`client.crt`) and key (`client.key`) are mounted from a k8s Secret at `/app/tls`
+- Each server entry pins the server's self-signed certificate fingerprint
+- Fingerprint mismatches are rejected with an error, preventing MITM attacks
+
+Session management uses an encrypted cookie store; the `sessionSecret` must be set in the config (generated during `npm run init`, or provided via ConfigMap in k8s).
+
+Data storage is in `/app/data` (a PVC in k8s).
