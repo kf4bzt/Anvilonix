@@ -8,12 +8,15 @@ const ACTIONS = new Set(['start', 'stop', 'restart', 'freeze', 'unfreeze']);
 
 // Build the create-instance spec sent to Incus from a small request body.
 function buildCreateSpec(body) {
+  const isOci = body.protocol === 'oci';
   const spec = {
     name: body.name,
-    type: body.type === 'virtual-machine' ? 'virtual-machine' : 'container',
+    type: isOci ? 'container' : (body.type === 'virtual-machine' ? 'virtual-machine' : 'container'),
   };
   if (body.imageFingerprint) {
     spec.source = { type: 'image', fingerprint: body.imageFingerprint };
+  } else if (isOci) {
+    spec.source = { type: 'image', alias: body.image, server: body.imageServer || 'https://docker.io', protocol: 'oci' };
   } else {
     spec.source = {
       type: 'image',

@@ -156,6 +156,29 @@ test('create requires an image alias or a fingerprint', async () => {
   assert.equal((await ad.post(`/api/servers/${srv.body.id}/instances`).send({ name: 'x', type: 'container' })).status, 400);
 });
 
+test('create an OCI container uses an oci source (default docker.io) and forces type container', async () => {
+  let captured = null;
+  const factory = async () => ({ createInstance: async (spec) => { captured = spec; return { status: 'Success' }; } });
+  const { app } = await makeApp({ clientFactory: factory });
+  const ad = await loggedInAgent(app);
+  const srv = await ad.post('/api/servers').send({ name: 'p', apiUrl: 'https://x:8443', fingerprint: 'aa' });
+  const res = await ad.post(`/api/servers/${srv.body.id}/instances`).send({ name: 'nginx', image: 'nginx', protocol: 'oci', type: 'virtual-machine' });
+  assert.equal(res.status, 201);
+  assert.deepEqual(captured.source, { type: 'image', alias: 'nginx', server: 'https://docker.io', protocol: 'oci' });
+  assert.equal(captured.type, 'container'); // VM request ignored for OCI
+});
+
+test('OCI create honors a custom registry', async () => {
+  let captured = null;
+  const factory = async () => ({ createInstance: async (spec) => { captured = spec; return { status: 'Success' }; } });
+  const { app } = await makeApp({ clientFactory: factory });
+  const ad = await loggedInAgent(app);
+  const srv = await ad.post('/api/servers').send({ name: 'p', apiUrl: 'https://x:8443', fingerprint: 'aa' });
+  await ad.post(`/api/servers/${srv.body.id}/instances`).send({ name: 'app', image: 'org/app:1', protocol: 'oci', imageServer: 'https://ghcr.io' });
+  assert.equal(captured.source.server, 'https://ghcr.io');
+  assert.equal(captured.source.protocol, 'oci');
+});
+
 test('instances list returns a slim shape with ipv4 from state', async () => {
   const factory = async () => ({
     listInstances: async () => [{
