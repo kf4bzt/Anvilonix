@@ -22,7 +22,7 @@ export function serverRoutes({ getServerStore }) {
   const router = Router();
   const admin = requireRole('admin');
 
-  router.get('/api/servers', admin, asyncHandler(async (_req, res) => {
+  router.get('/api/servers', asyncHandler(async (_req, res) => {
     res.json((await getServerStore().list()).map(strip));
   }));
 

@@ -34,12 +34,18 @@ export function createApp({ configPath, usersPath, serversPath, clientFactory } 
 
   const resolvedClientFactory = clientFactory || makeClientFactory({ getConfig });
 
+  // Liveness probe — must not depend on session/config state (used by k8s probes).
+  app.get('/healthz', (_req, res) => res.json({ status: 'ok' }));
+
   app.use(async (req, res, next) => {
     if (!app.locals._session) {
       const cfg = await getConfig();
+      if (!cfg.sessionSecret) {
+        return res.status(500).json({ error: 'server misconfigured: sessionSecret is not set' });
+      }
       app.locals._session = cookieSession({
         name: 'icp',
-        keys: [cfg.sessionSecret || 'dev-insecure-secret'],
+        keys: [cfg.sessionSecret],
         httpOnly: true,
         sameSite: 'strict',
         maxAge: 7 * 24 * 60 * 60 * 1000,
@@ -47,8 +53,6 @@ export function createApp({ configPath, usersPath, serversPath, clientFactory } 
     }
     return app.locals._session(req, res, next);
   });
-
-  app.get('/healthz', (_req, res) => res.json({ status: 'ok' }));
 
   app.use(authRoutes({ getUserStore }));
   app.use('/api', requireAuth);
@@ -74,6 +78,10 @@ if (import.meta.url === `file://${process.argv[1]}`) {
   const serversPath = process.env.SERVERS_PATH || join(__dirname, 'data', 'servers.json');
   const app = createApp({ configPath, usersPath, serversPath });
   const cfg = await loadConfig(configPath);
+  if (!cfg.sessionSecret) {
+    console.error('Refusing to start: sessionSecret is not set. Run `npm run init` or set it in config.json.');
+    process.exit(1);
+  }
   const server = http.createServer(app);
   server.listen(cfg.port, cfg.host, () =>
     console.log(`incus-control on ${cfg.host}:${cfg.port}`));
