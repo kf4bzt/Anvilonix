@@ -71,6 +71,6 @@ The control panel communicates with Incus servers via mTLS:
 - Each server entry pins the server's self-signed certificate fingerprint
 - Fingerprint mismatches are rejected with an error, preventing MITM attacks
 
-Session management uses an encrypted cookie store; the `sessionSecret` must be set in the config (generated during `npm run init`, or provided via ConfigMap in k8s).
+Session management uses a signed cookie store; the `sessionSecret` must be set or the app fails closed (refuses to start / returns 500). Locally it's generated during `npm run init`; in k8s it's injected via the `SESSION_SECRET` env var from the `incus-control-session` Secret (see above), never committed to the repo.
 
 Data storage is in `/app/data` (a PVC in k8s).
