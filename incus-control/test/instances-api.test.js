@@ -119,6 +119,35 @@ test('create from a REMOTE alias still uses a simplestreams source', async () =>
   assert.equal(captured.source.type, 'image');
 });
 
+test('delete stops a running instance first, then deletes', async () => {
+  const calls = [];
+  const factory = async () => ({
+    getInstance: async () => ({ name: 'web', status: 'Running' }),
+    instanceAction: async (n, a, o) => { calls.push(['action', n, a, o.force]); return { status: 'Success' }; },
+    deleteInstance: async (n) => { calls.push(['delete', n]); return { status: 'Success' }; },
+  });
+  const { app } = await makeApp({ clientFactory: factory });
+  const ad = await loggedInAgent(app);
+  const srv = await ad.post('/api/servers').send({ name: 'p', apiUrl: 'https://x:8443', fingerprint: 'aa' });
+  const res = await ad.delete(`/api/servers/${srv.body.id}/instances/web`);
+  assert.equal(res.status, 200);
+  assert.deepEqual(calls, [['action', 'web', 'stop', true], ['delete', 'web']]);
+});
+
+test('delete does not stop an already-stopped instance', async () => {
+  const calls = [];
+  const factory = async () => ({
+    getInstance: async () => ({ name: 'web', status: 'Stopped' }),
+    instanceAction: async () => { calls.push('action'); return {}; },
+    deleteInstance: async (n) => { calls.push(['delete', n]); return { status: 'Success' }; },
+  });
+  const { app } = await makeApp({ clientFactory: factory });
+  const ad = await loggedInAgent(app);
+  const srv = await ad.post('/api/servers').send({ name: 'p', apiUrl: 'https://x:8443', fingerprint: 'aa' });
+  await ad.delete(`/api/servers/${srv.body.id}/instances/web`);
+  assert.deepEqual(calls, [['delete', 'web']]);
+});
+
 test('create requires an image alias or a fingerprint', async () => {
   const factory = async () => ({ createInstance: async () => ({ status: 'Success' }) });
   const { app } = await makeApp({ clientFactory: factory });

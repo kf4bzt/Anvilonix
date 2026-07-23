@@ -69,7 +69,13 @@ export function instanceRoutes({ getServerStore, clientFactory }) {
 
   router.delete('/api/servers/:serverId/instances/:name', operator, asyncHandler(async (req, res) => {
     const c = await clientFor(req, res); if (!c) return;
-    res.json(await c.deleteInstance(req.params.name));
+    const name = req.params.name;
+    // Incus refuses to delete a running instance; stop it first so Delete works regardless of state.
+    const inst = await c.getInstance(name);
+    if (inst && inst.status === 'Running') {
+      await c.instanceAction(name, 'stop', { force: true });
+    }
+    res.json(await c.deleteInstance(name));
   }));
 
   return router;

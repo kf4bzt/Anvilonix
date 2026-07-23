@@ -90,7 +90,7 @@ async function act(name, action) {
   catch (e) { alert(e.message); }
 }
 async function del(name) {
-  if (!confirm(`Delete instance "${name}"? This cannot be undone.`)) return;
+  if (!confirm(`Delete instance "${name}"? If it's running it will be stopped first. This cannot be undone.`)) return;
   try { await api('DELETE', `/api/servers/${currentServer}/instances/${name}`); await loadInstances(); }
   catch (e) { alert(e.message); }
 }
