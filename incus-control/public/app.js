@@ -82,6 +82,7 @@ function row(inst) {
   const btn = (label, fn) => { const b = document.createElement('button'); b.className = 'act'; b.textContent = label; b.onclick = fn; actions.append(b); };
   btn(running ? 'Stop' : 'Start', () => act(inst.name, running ? 'stop' : 'start'));
   btn('Restart', () => act(inst.name, 'restart'));
+  if (running) btn('Console', () => openConsole(inst.name));
   btn('Delete', () => del(inst.name));
   return tr;
 }
@@ -94,6 +95,46 @@ async function del(name) {
   if (!confirm(`Delete instance "${name}"? If it's running it will be stopped first. This cannot be undone.`)) return;
   try { await api('DELETE', `/api/servers/${currentServer}/instances/${name}`); await loadInstances(); }
   catch (e) { alert(e.message); }
+}
+
+let consoleWs = null, term = null, fitAddon = null;
+
+async function openConsole(name) {
+  let ticket;
+  try { ({ ticket } = await api('POST', `/api/servers/${currentServer}/instances/${name}/console`)); }
+  catch (e) { alert(e.message); return; }
+  const proto = location.protocol === 'https:' ? 'wss' : 'ws';
+  consoleWs = new WebSocket(`${proto}://${location.host}/console?ticket=${ticket}`);
+  consoleWs.binaryType = 'arraybuffer';
+  term = new Terminal({ cursorBlink: true, fontFamily: 'monospace', fontSize: 13 });
+  fitAddon = new FitAddon.FitAddon();
+  term.loadAddon(fitAddon);
+  $('#console-title').textContent = `Console — ${name}`;
+  $('#console-dialog').showModal();
+  term.open($('#term'));
+  fitAddon.fit();
+  const enc = new TextEncoder();
+  term.onData((d) => { if (consoleWs && consoleWs.readyState === WebSocket.OPEN) consoleWs.send(enc.encode(d)); });
+  consoleWs.onopen = () => { fitAddon.fit(); sendConsoleResize(); term.focus(); };
+  consoleWs.onmessage = (e) => { term.write(new Uint8Array(e.data)); };
+  consoleWs.onclose = () => { if (term) term.write('\r\n[connection closed]\r\n'); };
+  window.addEventListener('resize', sendConsoleResize);
+}
+
+function sendConsoleResize() {
+  if (!fitAddon || !term) return;
+  fitAddon.fit();
+  if (consoleWs && consoleWs.readyState === WebSocket.OPEN) {
+    consoleWs.send(JSON.stringify({ resize: { cols: term.cols, rows: term.rows } }));
+  }
+}
+
+function closeConsole() {
+  window.removeEventListener('resize', sendConsoleResize);
+  if (consoleWs) { try { consoleWs.close(); } catch { /* ignore */ } consoleWs = null; }
+  if (term) { try { term.dispose(); } catch { /* ignore */ } term = null; }
+  fitAddon = null;
+  $('#console-dialog').close();
 }
 
 async function openImages() {
@@ -287,5 +328,7 @@ $('#tab-remote').addEventListener('click', () => { imagesTab = 'remote'; setTab(
 $('#tab-local').addEventListener('click', () => { imagesTab = 'local'; setTab(); loadImages(); });
 $('#img-search').addEventListener('input', renderImages);
 $('#img-type-filter').addEventListener('change', renderImages);
+
+$('#console-close').addEventListener('click', closeConsole);
 
 boot();

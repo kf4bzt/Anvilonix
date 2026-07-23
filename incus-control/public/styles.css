@@ -36,3 +36,5 @@ body:not([data-role="admin"]) .admin-only { display:none; }
 .muted { color:var(--muted); min-height:1em; }
 .badge { display:inline-block; padding:.05rem .4rem; margin-right:.25rem; border:1px solid var(--edge); border-radius:6px; font-size:.8em; color:var(--muted); }
 .badge.on { color:var(--neon); border-color:var(--neon); }
+#console-dialog { width: min(1000px, 94vw); }
+.term-wrap { width: 100%; height: 60vh; margin-top: .4rem; }

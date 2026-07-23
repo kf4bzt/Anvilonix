@@ -5,6 +5,7 @@
   <meta name="viewport" content="width=device-width, initial-scale=1" />
   <title>Incus Control</title>
   <link rel="stylesheet" href="/styles.css" />
+  <link rel="stylesheet" href="/vendor/xterm/xterm.css" />
 </head>
 <body data-role="">
   <section id="login" class="panel hidden">
@@ -77,6 +78,15 @@
     </div>
   </dialog>
 
+  <dialog id="console-dialog">
+    <div class="images-head">
+      <h2 id="console-title">Console</h2>
+      <span class="spacer"></span>
+      <button type="button" id="console-close">Close</button>
+    </div>
+    <div id="term" class="term-wrap"></div>
+  </dialog>
+
   <dialog id="create-dialog">
     <form id="create-form" method="dialog">
       <h2>New instance</h2>
@@ -103,6 +113,8 @@
     </form>
   </dialog>
 
+  <script src="/vendor/xterm/xterm.js"></script>
+  <script src="/vendor/xterm/xterm-addon-fit.js"></script>
   <script src="/app.js" type="module"></script>
 </body>
 </html>
