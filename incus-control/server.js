@@ -13,10 +13,12 @@ import { userRoutes } from './routes/users.js';
 import { serverRoutes } from './routes/servers.js';
 import { makeClientFactory } from './lib/clientFactory.js';
 import { instanceRoutes } from './routes/instances.js';
+import { createRemoteImages } from './lib/simplestreams.js';
+import { imageRoutes } from './routes/images.js';
 
 const __dirname = dirname(fileURLToPath(import.meta.url));
 
-export function createApp({ configPath, usersPath, serversPath, clientFactory } = {}) {
+export function createApp({ configPath, usersPath, serversPath, clientFactory, fetchRemoteImages } = {}) {
   const app = express();
   app.locals.configPath = configPath;
   app.use(express.json());
@@ -33,6 +35,7 @@ export function createApp({ configPath, usersPath, serversPath, clientFactory } 
   app.locals.serverStore = serverStore;
 
   const resolvedClientFactory = clientFactory || makeClientFactory({ getConfig });
+  const resolvedFetchRemoteImages = fetchRemoteImages || createRemoteImages();
 
   // Liveness probe — must not depend on session/config state (used by k8s probes).
   app.get('/healthz', (_req, res) => res.json({ status: 'ok' }));
@@ -60,6 +63,7 @@ export function createApp({ configPath, usersPath, serversPath, clientFactory } 
   app.use(userRoutes({ getUserStore }));
   app.use(serverRoutes({ getServerStore }));
   app.use(instanceRoutes({ getServerStore, clientFactory: resolvedClientFactory }));
+  app.use(imageRoutes({ getServerStore, clientFactory: resolvedClientFactory, fetchRemoteImages: resolvedFetchRemoteImages }));
 
   app.use(express.static(join(__dirname, 'public')));
 

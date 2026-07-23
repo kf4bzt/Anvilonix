@@ -8,7 +8,7 @@ import { createUserStore } from '../lib/userStore.js';
 import { createApp } from '../server.js';
 
 // clientFactory defaults to a stub so foundation tests never touch a real Incus server.
-export async function makeApp({ users = [], clientFactory = () => ({}) } = {}) {
+export async function makeApp({ users = [], clientFactory = () => ({}), fetchRemoteImages } = {}) {
   const dir = await mkdtemp(join(tmpdir(), 'icp-'));
   const configPath = join(dir, 'config.json');
   const usersPath = join(dir, 'users.json');
@@ -19,7 +19,7 @@ export async function makeApp({ users = [], clientFactory = () => ({}) } = {}) {
   const store = createUserStore(usersPath);
   await store.add({ username: 'admin', passwordHash: await hashPassword('pw'), role: 'admin' });
   for (const u of users) await store.add({ username: u.username, passwordHash: await hashPassword('pw'), role: u.role });
-  return { app: createApp({ configPath, usersPath, serversPath, clientFactory }), configPath, serversPath, dir };
+  return { app: createApp({ configPath, usersPath, serversPath, clientFactory, fetchRemoteImages }), configPath, serversPath, dir };
 }
 
 export async function loggedInAgent(app, password = 'pw', username = 'admin') {
