@@ -179,11 +179,11 @@ test('OCI create honors a custom registry', async () => {
   assert.equal(captured.source.protocol, 'oci');
 });
 
-test('instances list returns a slim shape with ipv4 from state', async () => {
+test('instances list returns the projected shape (ipv4/host/created/image/category)', async () => {
   const factory = async () => ({
     listInstances: async () => [{
-      name: 'web', type: 'container', status: 'Running',
-      config: { 'image.os': 'Debian' }, // extra field that must NOT leak
+      name: 'web', type: 'container', status: 'Running', created_at: '2026-07-23T14:00:00Z', location: 'none',
+      config: { 'image.description': 'Debian bookworm amd64', 'image.type': 'squashfs' },
       state: { network: {
         eth0: { addresses: [{ family: 'inet', scope: 'global', address: '192.168.1.50' }] },
         lo: { addresses: [{ family: 'inet', scope: 'local', address: '127.0.0.1' }] },
@@ -192,8 +192,11 @@ test('instances list returns a slim shape with ipv4 from state', async () => {
   });
   const { app } = await makeApp({ clientFactory: factory });
   const ad = await loggedInAgent(app);
-  const srv = await ad.post('/api/servers').send({ name: 'p', apiUrl: 'https://x:8443', fingerprint: 'aa' });
+  const srv = await ad.post('/api/servers').send({ name: 'tardis', apiUrl: 'https://x:8443', fingerprint: 'aa' });
   const res = await ad.get(`/api/servers/${srv.body.id}/instances`);
   assert.equal(res.status, 200);
-  assert.deepEqual(res.body[0], { name: 'web', type: 'container', status: 'Running', ipv4: '192.168.1.50' });
+  assert.deepEqual(res.body[0], {
+    name: 'web', type: 'container', status: 'Running', ipv4: '192.168.1.50',
+    host: 'tardis', createdAt: '2026-07-23T14:00:00Z', image: 'Debian bookworm amd64', category: 'container',
+  });
 });

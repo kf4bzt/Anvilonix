@@ -2,7 +2,7 @@ import { Router } from 'express';
 import { asyncHandler } from '../lib/asyncHandler.js';
 import { requireRole } from '../auth/auth.js';
 import { isValidInstanceName } from '../lib/validate.js';
-import { instanceIPv4 } from '../lib/instanceIPv4.js';
+import { projectInstance } from '../lib/instanceView.js';
 
 const ACTIONS = new Set(['start', 'stop', 'restart', 'freeze', 'unfreeze']);
 
@@ -46,11 +46,11 @@ export function instanceRoutes({ getServerStore, clientFactory }) {
   }
 
   router.get('/api/servers/:serverId/instances', asyncHandler(async (req, res) => {
-    const c = await clientFor(req, res); if (!c) return;
+    const server = await getServerStore().get(req.params.serverId);
+    if (!server) return res.status(404).json({ error: 'unknown server' });
+    const c = await clientFactory(server);
     const list = await c.listInstances();
-    res.json((Array.isArray(list) ? list : []).map((i) => ({
-      name: i.name, type: i.type, status: i.status, ipv4: instanceIPv4(i),
-    })));
+    res.json((Array.isArray(list) ? list : []).map((i) => projectInstance(i, server.name)));
   }));
 
   router.get('/api/servers/:serverId/instances/:name', asyncHandler(async (req, res) => {
