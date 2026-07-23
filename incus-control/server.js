@@ -7,6 +7,7 @@ import { loadConfig } from './lib/config.js';
 import { requireAuth } from './auth/auth.js';
 import { createUserStore } from './lib/userStore.js';
 import { createServerStore } from './lib/serverStore.js';
+import { createTicketStore } from './lib/wsTickets.js';
 import { authRoutes } from './routes/auth.js';
 import { meRoutes } from './routes/me.js';
 import { userRoutes } from './routes/users.js';
@@ -15,6 +16,7 @@ import { makeClientFactory } from './lib/clientFactory.js';
 import { instanceRoutes } from './routes/instances.js';
 import { createRemoteImages } from './lib/simplestreams.js';
 import { imageRoutes } from './routes/images.js';
+import { consoleRoutes } from './routes/console.js';
 
 const __dirname = dirname(fileURLToPath(import.meta.url));
 
@@ -33,6 +35,9 @@ export function createApp({ configPath, usersPath, serversPath, clientFactory, f
   const serverStore = createServerStore(serversPath || join(__dirname, 'data', 'servers.json'));
   const getServerStore = () => serverStore;
   app.locals.serverStore = serverStore;
+
+  const consoleTickets = createTicketStore();
+  app.locals.consoleTickets = consoleTickets;
 
   const resolvedClientFactory = clientFactory || makeClientFactory({ getConfig });
   const resolvedFetchRemoteImages = fetchRemoteImages || createRemoteImages();
@@ -64,6 +69,7 @@ export function createApp({ configPath, usersPath, serversPath, clientFactory, f
   app.use(serverRoutes({ getServerStore }));
   app.use(instanceRoutes({ getServerStore, clientFactory: resolvedClientFactory }));
   app.use(imageRoutes({ getServerStore, clientFactory: resolvedClientFactory, fetchRemoteImages: resolvedFetchRemoteImages }));
+  app.use(consoleRoutes({ getServerStore, tickets: consoleTickets }));
 
   app.use(express.static(join(__dirname, 'public')));
 
