@@ -1,0 +1,72 @@
+import { Router } from 'express';
+import { asyncHandler } from '../lib/asyncHandler.js';
+import { requireRole } from '../auth/auth.js';
+import { isValidInstanceName } from '../lib/validate.js';
+
+const ACTIONS = new Set(['start', 'stop', 'restart', 'freeze', 'unfreeze']);
+
+// Build the create-instance spec sent to Incus from a small request body.
+function buildCreateSpec(body) {
+  const spec = {
+    name: body.name,
+    type: body.type === 'virtual-machine' ? 'virtual-machine' : 'container',
+    source: {
+      type: 'image',
+      alias: body.image,
+      server: body.imageServer || 'https://images.linuxcontainers.org',
+      protocol: 'simplestreams',
+    },
+  };
+  if (Array.isArray(body.profiles) && body.profiles.length) spec.profiles = body.profiles;
+  const config = {};
+  if (body.cpu) config['limits.cpu'] = String(body.cpu);
+  if (body.memory) config['limits.memory'] = String(body.memory);
+  if (Object.keys(config).length) spec.config = config;
+  if (body.disk) spec.devices = { root: { type: 'disk', pool: body.pool || 'default', path: '/', size: String(body.disk) } };
+  return spec;
+}
+
+export function instanceRoutes({ getServerStore, clientFactory }) {
+  const router = Router();
+  const operator = requireRole('operator');
+
+  // Resolve the registry entry → live client; writes 404 and returns null if unknown.
+  async function clientFor(req, res) {
+    const server = await getServerStore().get(req.params.serverId);
+    if (!server) { res.status(404).json({ error: 'unknown server' }); return null; }
+    return clientFactory(server);
+  }
+
+  router.get('/api/servers/:serverId/instances', asyncHandler(async (req, res) => {
+    const c = await clientFor(req, res); if (!c) return;
+    res.json(await c.listInstances());
+  }));
+
+  router.get('/api/servers/:serverId/instances/:name', asyncHandler(async (req, res) => {
+    const c = await clientFor(req, res); if (!c) return;
+    res.json(await c.getInstance(req.params.name));
+  }));
+
+  router.post('/api/servers/:serverId/instances/:name/action', operator, asyncHandler(async (req, res) => {
+    const { action, force, timeout } = req.body || {};
+    if (!ACTIONS.has(action)) return res.status(400).json({ error: 'invalid action' });
+    const c = await clientFor(req, res); if (!c) return;
+    res.json(await c.instanceAction(req.params.name, action, { force, timeout }));
+  }));
+
+  router.post('/api/servers/:serverId/instances', operator, asyncHandler(async (req, res) => {
+    const body = req.body || {};
+    if (!isValidInstanceName(body.name)) return res.status(400).json({ error: 'invalid instance name' });
+    if (!body.image) return res.status(400).json({ error: 'image required' });
+    const c = await clientFor(req, res); if (!c) return;
+    await c.createInstance(buildCreateSpec(body));
+    res.status(201).json({ ok: true, name: body.name });
+  }));
+
+  router.delete('/api/servers/:serverId/instances/:name', operator, asyncHandler(async (req, res) => {
+    const c = await clientFor(req, res); if (!c) return;
+    res.json(await c.deleteInstance(req.params.name));
+  }));
+
+  return router;
+}

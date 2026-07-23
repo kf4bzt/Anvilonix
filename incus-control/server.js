@@ -11,6 +11,8 @@ import { authRoutes } from './routes/auth.js';
 import { meRoutes } from './routes/me.js';
 import { userRoutes } from './routes/users.js';
 import { serverRoutes } from './routes/servers.js';
+import { makeClientFactory } from './lib/clientFactory.js';
+import { instanceRoutes } from './routes/instances.js';
 
 const __dirname = dirname(fileURLToPath(import.meta.url));
 
@@ -29,6 +31,8 @@ export function createApp({ configPath, usersPath, serversPath, clientFactory } 
   const serverStore = createServerStore(serversPath || join(__dirname, 'data', 'servers.json'));
   const getServerStore = () => serverStore;
   app.locals.serverStore = serverStore;
+
+  const resolvedClientFactory = clientFactory || makeClientFactory({ getConfig });
 
   app.use(async (req, res, next) => {
     if (!app.locals._session) {
@@ -51,6 +55,7 @@ export function createApp({ configPath, usersPath, serversPath, clientFactory } 
   app.use(meRoutes({ getUserStore }));
   app.use(userRoutes({ getUserStore }));
   app.use(serverRoutes({ getServerStore }));
+  app.use(instanceRoutes({ getServerStore, clientFactory: resolvedClientFactory }));
 
   app.use(express.static(join(__dirname, 'public')));
 
