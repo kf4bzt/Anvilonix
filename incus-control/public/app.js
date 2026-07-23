@@ -185,7 +185,7 @@ function renderImages() {
   });
   if (imagesTab === 'remote') {
     thead.innerHTML = '<tr><th>Alias</th><th>OS</th><th>Release</th><th>Variant</th><th>Types</th><th></th></tr>';
-    for (const i of rows) tbody.append(remoteRow(i));
+    for (const i of rows) tbody.append(remoteRow(i, typeFilter));
   } else {
     thead.innerHTML = '<tr><th>Alias</th><th>OS</th><th>Release</th><th>Type</th><th></th></tr>';
     for (const i of rows) tbody.append(localRow(i));
@@ -195,15 +195,21 @@ function renderImages() {
 function cell(text) { const td = document.createElement('td'); td.textContent = text || ''; return td; }
 function useBtn(label, fn) { const b = document.createElement('button'); b.className = 'act'; b.textContent = label; b.onclick = fn; return b; }
 
-function remoteRow(i) {
+function remoteRow(i, typeFilter) {
   const tr = document.createElement('tr');
   tr.append(cell(i.alias), cell(i.os), cell(i.release), cell(i.variant));
+  // With a type filter active, show only that type's badge + Use button.
+  const showC = !typeFilter || typeFilter === 'container';
+  const showV = !typeFilter || typeFilter === 'vm';
   const types = document.createElement('td');
-  types.innerHTML = `<span class="badge ${i.container ? 'on' : ''}">Container</span><span class="badge ${i.vm ? 'on' : ''}">VM</span>`;
+  let badges = '';
+  if (showC) badges += `<span class="badge ${i.container ? 'on' : ''}">Container</span>`;
+  if (showV) badges += `<span class="badge ${i.vm ? 'on' : ''}">VM</span>`;
+  types.innerHTML = badges;
   tr.append(types);
   const act = document.createElement('td');
-  if (i.container) act.append(useBtn('Use · Container', () => pickRemote(i.alias, 'container')));
-  if (i.vm) act.append(useBtn('Use · VM', () => pickRemote(i.alias, 'virtual-machine')));
+  if (showC && i.container) act.append(useBtn('Use · Container', () => pickRemote(i.alias, 'container')));
+  if (showV && i.vm) act.append(useBtn('Use · VM', () => pickRemote(i.alias, 'virtual-machine')));
   tr.append(act);
   return tr;
 }
