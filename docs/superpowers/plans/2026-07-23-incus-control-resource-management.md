@@ -184,7 +184,7 @@ export function resourceMgmtRoutes({ getServerStore, clientFactory }) {
   }
 
   for (const [type, ops] of Object.entries(TYPES)) {
-    router.get(`/api/servers/:serverId/${type}/:name`, asyncHandler(async (req, res) => {
+    router.get(`/api/servers/:serverId/${type}/:name`, admin, asyncHandler(async (req, res) => {
       const c = await clientFor(req, res); if (!c) return;
       res.json(await ops.get(c, req.params.name));
     }));

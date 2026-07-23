@@ -20,7 +20,7 @@ async function seeded(users) {
   return { app, factory, serverId: srv.body.id };
 }
 
-test('admin CRUD profiles; name required; get is any-authed', async () => {
+test('admin CRUD profiles; name required; get-one is admin-only', async () => {
   const { app, factory, serverId } = await seeded([{ username: 'val', role: 'viewer' }]);
   const ad = await loggedInAgent(app);
   assert.equal((await ad.post(`/api/servers/${serverId}/profiles`).send({ config: {} })).status, 400);
@@ -29,8 +29,9 @@ test('admin CRUD profiles; name required; get is any-authed', async () => {
   assert.equal((await ad.put(`/api/servers/${serverId}/profiles/p1`).send({ description: 'x' })).status, 200);
   assert.deepEqual(factory.calls.at(-1), ['updateProfile', 'p1', { description: 'x' }]);
   assert.equal((await ad.delete(`/api/servers/${serverId}/profiles/p1`)).status, 200);
+  assert.equal((await ad.get(`/api/servers/${serverId}/profiles/default`)).status, 200); // admin can read the raw object
   const val = await loggedInAgent(app, 'pw', 'val');
-  assert.equal((await val.get(`/api/servers/${serverId}/profiles/default`)).status, 200);
+  assert.equal((await val.get(`/api/servers/${serverId}/profiles/default`)).status, 403); // viewer cannot (config may hold secrets)
 });
 
 test('viewer AND operator cannot mutate (admin only); unknown server 404', async () => {
