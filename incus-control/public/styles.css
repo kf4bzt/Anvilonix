@@ -63,3 +63,6 @@ body:not([data-role="admin"]) .admin-only { display:none; }
 .bar { height:12px; background:#0e141c; border:1px solid var(--edge); border-radius:6px; overflow:hidden; }
 .bar-fill { height:100%; background:var(--neon); box-shadow:0 0 10px var(--neon); }
 .health-cpu { color:var(--neon2); font-size:.95rem; margin:.2rem 0 .7rem; }
+#resource-editor-dialog { width: min(680px, 94vw); }
+.reditor-json { width:100%; height:52vh; box-sizing:border-box; font-family:ui-monospace, Menlo, monospace; font-size:.82rem; background:#0e141c; color:var(--text); border:1px solid var(--edge); border-radius:8px; padding:.6rem; resize:vertical; }
+.reditor-json:focus { outline:none; border-color:var(--neon); box-shadow:0 0 8px #39d0ff55; }

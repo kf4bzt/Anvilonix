@@ -220,18 +220,74 @@ async function openResources() {
   renderResources();
 }
 function setRtab() { for (const t of ['networks', 'storage', 'profiles']) $(`#rtab-${t}`).classList.toggle('active', rtab === t); }
+
+function typeForTab(t) { return t === 'storage' ? 'storage-pools' : t; }
+const TYPE_LABEL = { profiles: 'profile', networks: 'network', 'storage-pools': 'pool' };
+const RESOURCE_TEMPLATES = {
+  profiles: { name: '', description: '', config: {}, devices: {} },
+  networks: { name: '', type: 'bridge', description: '', config: { 'ipv4.address': 'auto', 'ipv4.nat': 'true' } },
+  'storage-pools': { name: '', driver: 'dir', description: '', config: {} },
+};
+
+let editorState = null; // { type, mode:'new'|'edit', name }
+function openResourceEditor(type, mode, name, obj) {
+  editorState = { type, mode, name };
+  $('#reditor-title').textContent = `${mode === 'new' ? 'New' : 'Edit'} ${TYPE_LABEL[type]}`;
+  $('#reditor-json').value = JSON.stringify(obj, null, 2);
+  $('#reditor-error').textContent = '';
+  $('#resource-editor-dialog').showModal();
+}
+function newResource() { const type = typeForTab(rtab); openResourceEditor(type, 'new', null, RESOURCE_TEMPLATES[type]); }
+async function editResource(type, name) {
+  let obj;
+  try { obj = await api('GET', `/api/servers/${currentServer}/${type}/${encodeURIComponent(name)}`); }
+  catch (e) { alert(e.message); return; }
+  const edit = { description: obj.description || '', config: obj.config || {} };
+  if (type === 'profiles') edit.devices = obj.devices || {};
+  openResourceEditor(type, 'edit', name, edit);
+}
+async function saveResource() {
+  let body;
+  try { body = JSON.parse($('#reditor-json').value); }
+  catch (e) { $('#reditor-error').textContent = `Invalid JSON: ${e.message}`; return; }
+  const { type, mode, name } = editorState;
+  try {
+    if (mode === 'new') await api('POST', `/api/servers/${currentServer}/${type}`, body);
+    else await api('PUT', `/api/servers/${currentServer}/${type}/${encodeURIComponent(name)}`, body);
+    $('#resource-editor-dialog').close();
+    await reloadResources();
+  } catch (e) { $('#reditor-error').textContent = e.message; }
+}
+async function deleteResource(type, name) {
+  if (!confirm(`Delete ${TYPE_LABEL[type]} "${name}"? This cannot be undone.`)) return;
+  try { await api('DELETE', `/api/servers/${currentServer}/${type}/${encodeURIComponent(name)}`); await reloadResources(); }
+  catch (e) { alert(e.message); }
+}
+async function reloadResources() {
+  try { resourcesData = await api('GET', `/api/servers/${currentServer}/resources`); }
+  catch (e) { $('#resources-status').textContent = e.message; }
+  renderResources();
+}
+
 function renderResources() {
+  const type = typeForTab(rtab);
+  $('#resources-new').textContent = `New ${TYPE_LABEL[type]}`;
   const thead = $('#resources-table thead'), tbody = $('#resources-table tbody');
   tbody.innerHTML = '';
+  const actionCell = (canEdit, name) => {
+    const td = document.createElement('td'); td.className = 'admin-only';
+    if (canEdit) { td.append(useBtn('Edit', () => editResource(type, name))); td.append(useBtn('Delete', () => deleteResource(type, name))); }
+    return td;
+  };
   if (rtab === 'networks') {
-    thead.innerHTML = '<tr><th>Name</th><th>Type</th><th>Managed</th></tr>';
-    for (const n of resourcesData.networks) { const tr = document.createElement('tr'); tr.append(cell(n.name), cell(n.type), cell(n.managed ? 'yes' : '')); tbody.append(tr); }
+    thead.innerHTML = '<tr><th>Name</th><th>Type</th><th>Managed</th><th class="admin-only"></th></tr>';
+    for (const n of resourcesData.networks) { const tr = document.createElement('tr'); tr.append(cell(n.name), cell(n.type), cell(n.managed ? 'yes' : '')); tr.append(actionCell(n.managed, n.name)); tbody.append(tr); }
   } else if (rtab === 'storage') {
-    thead.innerHTML = '<tr><th>Name</th><th>Driver</th><th>Usage</th></tr>';
-    for (const p of resourcesData.pools) { const tr = document.createElement('tr'); const u = document.createElement('td'); u.append(barEl('', p.used, p.total)); tr.append(cell(p.name), cell(p.driver)); tr.append(u); tbody.append(tr); }
+    thead.innerHTML = '<tr><th>Name</th><th>Driver</th><th>Usage</th><th class="admin-only"></th></tr>';
+    for (const p of resourcesData.pools) { const tr = document.createElement('tr'); const u = document.createElement('td'); u.append(barEl('', p.used, p.total)); tr.append(cell(p.name), cell(p.driver)); tr.append(u); tr.append(actionCell(true, p.name)); tbody.append(tr); }
   } else {
-    thead.innerHTML = '<tr><th>Name</th><th>Description</th><th>Used by</th></tr>';
-    for (const p of resourcesData.profiles) { const tr = document.createElement('tr'); tr.append(cell(p.name), cell(p.description), cell(String(p.usedBy))); tbody.append(tr); }
+    thead.innerHTML = '<tr><th>Name</th><th>Description</th><th>Used by</th><th class="admin-only"></th></tr>';
+    for (const p of resourcesData.profiles) { const tr = document.createElement('tr'); tr.append(cell(p.name), cell(p.description), cell(String(p.usedBy))); tr.append(actionCell(true, p.name)); tbody.append(tr); }
   }
 }
 
@@ -489,6 +545,9 @@ $('#resources-close').addEventListener('click', () => $('#resources-dialog').clo
 $('#rtab-networks').addEventListener('click', () => { rtab = 'networks'; setRtab(); renderResources(); });
 $('#rtab-storage').addEventListener('click', () => { rtab = 'storage'; setRtab(); renderResources(); });
 $('#rtab-profiles').addEventListener('click', () => { rtab = 'profiles'; setRtab(); renderResources(); });
+$('#resources-new').addEventListener('click', newResource);
+$('#reditor-cancel').addEventListener('click', () => $('#resource-editor-dialog').close());
+$('#reditor-save').addEventListener('click', saveResource);
 
 $('#snap-close').addEventListener('click', () => $('#snapshots-dialog').close());
 $('#snap-create').addEventListener('submit', async (e) => {

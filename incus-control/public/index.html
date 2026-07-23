@@ -114,10 +114,21 @@
         <button type="button" id="rtab-profiles" class="tab">Profiles</button>
       </div>
       <span class="spacer"></span>
+      <button type="button" id="resources-new" class="admin-only">New</button>
       <button type="button" id="resources-close">Close</button>
     </div>
     <p id="resources-status" class="muted"></p>
     <div class="images-table-wrap"><table id="resources-table"><thead></thead><tbody></tbody></table></div>
+  </dialog>
+
+  <dialog id="resource-editor-dialog">
+    <div class="images-head"><h2 id="reditor-title">Edit</h2><span class="spacer"></span></div>
+    <textarea id="reditor-json" class="reditor-json" spellcheck="false"></textarea>
+    <p id="reditor-error" class="error"></p>
+    <menu>
+      <button type="button" id="reditor-cancel">Cancel</button>
+      <button type="button" id="reditor-save">Save</button>
+    </menu>
   </dialog>
 
   <dialog id="snapshots-dialog">

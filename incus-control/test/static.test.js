@@ -22,4 +22,5 @@ test('serves the SPA shell at /', async () => {
   assert.match(res.text, /id="snapshots-dialog"/);
   assert.match(res.text, /id="health-dialog"/);
   assert.match(res.text, /id="resources-dialog"/);
+  assert.match(res.text, /id="resource-editor-dialog"/);
 });
