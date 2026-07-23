@@ -23,6 +23,10 @@ export function createHttpsTransport({ apiUrl, fingerprint, clientCert, clientKe
         cert: clientCert,
         key: clientKey,
         rejectUnauthorized: false, // self-signed; pinned below
+        // Fresh connection per request: on a reused keep-alive socket Node's
+        // getPeerCertificate() returns an empty object, which would break the
+        // fingerprint pin below. Low request volume makes no-pooling a non-issue.
+        agent: false,
         headers: {
           'content-type': 'application/json',
           ...(data ? { 'content-length': Buffer.byteLength(data) } : {}),
