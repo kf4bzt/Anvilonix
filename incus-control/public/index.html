@@ -32,7 +32,7 @@
 
     <main>
       <table id="instances">
-        <thead><tr><th>Name</th><th>Type</th><th>Status</th><th>Actions</th></tr></thead>
+        <thead><tr><th>Name</th><th>Type</th><th>Status</th><th>IPv4</th><th>Actions</th></tr></thead>
         <tbody></tbody>
       </table>
       <p id="empty" class="hidden">No instances (or no server selected).</p>
@@ -81,7 +81,14 @@
     <form id="create-form" method="dialog">
       <h2>New instance</h2>
       <label>Name <input id="c-name" required /></label>
-      <label>Image alias <input id="c-image" value="debian/12" required /></label>
+      <label>Source
+        <select id="c-source">
+          <option value="linux">Linux image (LXC)</option>
+          <option value="oci">Docker / OCI</option>
+        </select>
+      </label>
+      <label>Image <input id="c-image" value="debian/12" required /></label>
+      <label id="c-registry-row" class="hidden">Registry <input id="c-registry" value="https://docker.io" /></label>
       <label>Type
         <select id="c-type"><option value="container">container</option><option value="virtual-machine">VM</option></select>
       </label>

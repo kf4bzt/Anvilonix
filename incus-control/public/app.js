@@ -76,6 +76,7 @@ function row(inst) {
     <td>${inst.name}</td>
     <td>${inst.type || ''}</td>
     <td class="status-${inst.status}">${inst.status || ''}</td>
+    <td>${inst.ipv4 || ''}</td>
     <td class="op-only"></td>`;
   const actions = tr.querySelector('td:last-child');
   const btn = (label, fn) => { const b = document.createElement('button'); b.className = 'act'; b.textContent = label; b.onclick = fn; actions.append(b); };
@@ -171,12 +172,22 @@ function localRow(i) {
   return tr;
 }
 
+function applySourceMode() {
+  const oci = $('#c-source').value === 'oci';
+  $('#c-registry-row').classList.toggle('hidden', !oci);
+  $('#c-image').placeholder = oci ? 'e.g. nginx or nginx:alpine' : 'e.g. debian/12';
+  const type = $('#c-type');
+  if (oci) { type.value = 'container'; type.disabled = true; } else { type.disabled = false; }
+}
+
 function pickRemote(alias, type) {
   selectedImage = { kind: 'remote' }; // alias is read live from #c-image at submit (editable)
   $('#c-image').value = alias;
   $('#c-type').value = type;
   $('#images-dialog').close();
   $('#create-error').textContent = '';
+  $('#c-source').value = 'linux';
+  applySourceMode();
   $('#create-dialog').showModal();
 }
 
@@ -186,6 +197,8 @@ function pickLocal(fingerprint, type) {
   $('#c-type').value = type;
   $('#images-dialog').close();
   $('#create-error').textContent = '';
+  $('#c-source').value = 'linux';
+  applySourceMode();
   $('#create-dialog').showModal();
 }
 
@@ -229,7 +242,17 @@ $('#remove-server').addEventListener('click', async () => {
   } catch (e) { alert(e.message); }
 });
 
-$('#new-instance').addEventListener('click', () => { selectedImage = null; $('#c-image').value = 'debian/12'; $('#create-dialog').showModal(); });
+$('#new-instance').addEventListener('click', () => {
+  selectedImage = null;
+  $('#c-source').value = 'linux';
+  $('#c-image').value = 'debian/12';
+  applySourceMode();
+  $('#create-dialog').showModal();
+});
+$('#c-source').addEventListener('change', () => {
+  if ($('#c-source').value === 'oci') selectedImage = null;
+  applySourceMode();
+});
 $('#create-form').addEventListener('submit', async (e) => {
   if (e.submitter && e.submitter.value === 'cancel') { selectedImage = null; return; }
   e.preventDefault();
@@ -242,8 +265,12 @@ $('#create-form').addEventListener('submit', async (e) => {
   };
   if (selectedImage && selectedImage.kind === 'local') {
     body.imageFingerprint = selectedImage.fingerprint;
+  } else if ($('#c-source').value === 'oci') {
+    body.protocol = 'oci';
+    body.image = $('#c-image').value.trim();
+    body.imageServer = $('#c-registry').value.trim() || undefined;
+    body.type = 'container';
   } else {
-    // Remote pick and manual entry both read the live field, so edits after a pick are honored.
     body.image = $('#c-image').value.trim();
   }
   try {
