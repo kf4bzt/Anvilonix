@@ -96,3 +96,20 @@ test('health/resource methods hit the right paths', async () => {
   assert.equal((await c.storagePoolResources('default')).space.used, 1);
   assert.equal((await c.listProfiles())[0].name, 'default');
 });
+
+test('resource CRUD methods hit the right method/path/body', async () => {
+  const { request, calls } = fakeTransport({
+    'POST /1.0/profiles': { statusCode: 201, json: { type: 'sync', metadata: {} } },
+    'GET /1.0/networks/br0': { statusCode: 200, json: { type: 'sync', metadata: { name: 'br0' } } },
+    'PUT /1.0/storage-pools/default': { statusCode: 200, json: { type: 'sync', metadata: {} } },
+    'DELETE /1.0/profiles/p1': { statusCode: 200, json: { type: 'sync', metadata: {} } },
+  });
+  const c = createIncusClient({ request });
+  await c.createProfile({ name: 'p1', config: {} });
+  assert.deepEqual(calls.find((x) => x.method === 'POST' && x.path === '/1.0/profiles').body, { name: 'p1', config: {} });
+  assert.equal((await c.getNetwork('br0')).name, 'br0');
+  await c.updateStoragePool('default', { description: 'x' });
+  assert.deepEqual(calls.find((x) => x.method === 'PUT').body, { description: 'x' });
+  await c.deleteProfile('p1');
+  assert.ok(calls.find((x) => x.method === 'DELETE' && x.path === '/1.0/profiles/p1'));
+});

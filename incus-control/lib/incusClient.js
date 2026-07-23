@@ -43,5 +43,17 @@ export function createIncusClient({ request }) {
     listStoragePools: () => call('GET', '/1.0/storage-pools?recursion=1'),
     storagePoolResources: (pool) => call('GET', `/1.0/storage-pools/${enc(pool)}/resources`),
     listProfiles: () => call('GET', '/1.0/profiles?recursion=1'),
+    createProfile: (body) => call('POST', '/1.0/profiles', body),
+    getProfile: (name) => call('GET', `/1.0/profiles/${enc(name)}`),
+    updateProfile: (name, body) => call('PUT', `/1.0/profiles/${enc(name)}`, body),
+    deleteProfile: (name) => call('DELETE', `/1.0/profiles/${enc(name)}`),
+    createNetwork: (body) => call('POST', '/1.0/networks', body),
+    getNetwork: (name) => call('GET', `/1.0/networks/${enc(name)}`),
+    updateNetwork: (name, body) => call('PUT', `/1.0/networks/${enc(name)}`, body),
+    deleteNetwork: (name) => call('DELETE', `/1.0/networks/${enc(name)}`),
+    createStoragePool: (body) => call('POST', '/1.0/storage-pools', body),
+    getStoragePool: (name) => call('GET', `/1.0/storage-pools/${enc(name)}`),
+    updateStoragePool: (name, body) => call('PUT', `/1.0/storage-pools/${enc(name)}`, body),
+    deleteStoragePool: (name) => call('DELETE', `/1.0/storage-pools/${enc(name)}`),
   };
 }
