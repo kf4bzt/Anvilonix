@@ -15,6 +15,7 @@ import { serverRoutes } from './routes/servers.js';
 import { makeClientFactory } from './lib/clientFactory.js';
 import { instanceRoutes } from './routes/instances.js';
 import { snapshotRoutes } from './routes/snapshots.js';
+import { healthRoutes } from './routes/health.js';
 import { createRemoteImages } from './lib/simplestreams.js';
 import { imageRoutes } from './routes/images.js';
 import { consoleRoutes } from './routes/console.js';
@@ -72,6 +73,7 @@ export function createApp({ configPath, usersPath, serversPath, clientFactory, f
   app.use(serverRoutes({ getServerStore }));
   app.use(instanceRoutes({ getServerStore, clientFactory: resolvedClientFactory }));
   app.use(snapshotRoutes({ getServerStore, clientFactory: resolvedClientFactory }));
+  app.use(healthRoutes({ getServerStore, clientFactory: resolvedClientFactory }));
   app.use(imageRoutes({ getServerStore, clientFactory: resolvedClientFactory, fetchRemoteImages: resolvedFetchRemoteImages }));
   app.use(consoleRoutes({ getServerStore, tickets: consoleTickets }));
 
