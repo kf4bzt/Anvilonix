@@ -28,6 +28,7 @@
       <span id="whoami"></span>
       <button id="health-btn" title="Host health">Health</button>
       <button id="resources-btn" title="Networks / storage / profiles">Resources</button>
+      <button id="users-btn" class="admin-only" title="Manage users">Users</button>
       <button id="browse-images" class="op-only" title="Browse available images">Browse images</button>
       <button id="new-instance" class="op-only">New instance</button>
       <button id="logout">Sign out</button>
@@ -119,6 +120,32 @@
     </div>
     <p id="resources-status" class="muted"></p>
     <div class="images-table-wrap"><table id="resources-table"><thead></thead><tbody></tbody></table></div>
+  </dialog>
+
+  <dialog id="users-dialog">
+    <div class="images-head">
+      <h2>Users</h2>
+      <span class="spacer"></span>
+      <button type="button" id="users-close">Close</button>
+    </div>
+    <form id="new-user-form" class="snap-row">
+      <input id="nu-name" placeholder="username" autocomplete="off" />
+      <input id="nu-pass" type="password" placeholder="password" autocomplete="new-password" />
+      <select id="nu-role">
+        <option value="admin">Admin</option>
+        <option value="operator" selected>Lab</option>
+        <option value="viewer">View only</option>
+      </select>
+      <button type="submit">Create user</button>
+      <span id="users-error" class="error"></span>
+    </form>
+    <p class="muted">Admin = full control · Lab = create/run/delete instances · View only = read-only.</p>
+    <div class="images-table-wrap">
+      <table id="users-table">
+        <thead><tr><th>Username</th><th>Group</th><th></th></tr></thead>
+        <tbody></tbody>
+      </table>
+    </div>
   </dialog>
 
   <dialog id="resource-editor-dialog">

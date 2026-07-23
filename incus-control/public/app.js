@@ -448,6 +448,98 @@ function pickLocal(fingerprint, type) {
   $('#create-dialog').showModal();
 }
 
+// --- Users management (admin only) ---------------------------------------
+const ROLE_OPTIONS = [['admin', 'Admin'], ['operator', 'Lab'], ['viewer', 'View only']];
+
+function roleSelect(current) {
+  const sel = document.createElement('select');
+  for (const [value, label] of ROLE_OPTIONS) {
+    const o = document.createElement('option');
+    o.value = value; o.textContent = label;
+    if (value === current) o.selected = true;
+    sel.append(o);
+  }
+  return sel;
+}
+
+async function openUsers() {
+  $('#users-error').textContent = '';
+  $('#nu-name').value = '';
+  $('#nu-pass').value = '';
+  $('#nu-role').value = 'operator';
+  $('#users-dialog').showModal();
+  await loadUsers();
+}
+
+async function loadUsers() {
+  const tbody = $('#users-table tbody');
+  tbody.replaceChildren();
+  let users;
+  try { users = await api('GET', '/api/users'); }
+  catch (e) { $('#users-error').textContent = e.message; return; }
+  for (const u of users) {
+    const tr = document.createElement('tr');
+
+    const nameTd = document.createElement('td');
+    nameTd.textContent = u.username;
+    tr.append(nameTd);
+
+    const roleTd = document.createElement('td');
+    const sel = roleSelect(u.role);
+    sel.addEventListener('change', () => changeUserRole(u.id, sel.value));
+    roleTd.append(sel);
+    tr.append(roleTd);
+
+    const actTd = document.createElement('td');
+    const reset = document.createElement('button');
+    reset.type = 'button'; reset.textContent = 'Reset password';
+    reset.addEventListener('click', () => resetUserPassword(u.id, u.username));
+    const delBtn = document.createElement('button');
+    delBtn.type = 'button'; delBtn.textContent = 'Delete';
+    delBtn.addEventListener('click', () => deleteUser(u.id, u.username));
+    actTd.append(reset, delBtn);
+    tr.append(actTd);
+
+    tbody.append(tr);
+  }
+}
+
+async function createUser(e) {
+  e.preventDefault();
+  const body = {
+    username: $('#nu-name').value.trim(),
+    password: $('#nu-pass').value,
+    role: $('#nu-role').value,
+  };
+  try {
+    await api('POST', '/api/users', body);
+    $('#nu-name').value = ''; $('#nu-pass').value = ''; $('#nu-role').value = 'operator';
+    $('#users-error').textContent = '';
+    await loadUsers();
+  } catch (err) {
+    $('#users-error').textContent = err.message;
+  }
+}
+
+async function changeUserRole(id, role) {
+  try { await api('PUT', `/api/users/${id}`, { role }); }
+  catch (e) { alert(e.message); }
+  await loadUsers(); // reflect truth (snaps select back on failure)
+}
+
+async function resetUserPassword(id, username) {
+  const pw = prompt(`New password for "${username}":`);
+  if (!pw) return;
+  try { await api('PUT', `/api/users/${id}`, { password: pw }); alert('Password reset.'); }
+  catch (e) { alert(e.message); }
+}
+
+async function deleteUser(id, username) {
+  if (!confirm(`Delete user "${username}"? This cannot be undone.`)) return;
+  try { await api('DELETE', `/api/users/${id}`); await loadUsers(); }
+  catch (e) { alert(e.message); }
+}
+
 $('#login-form').addEventListener('submit', async (e) => {
   e.preventDefault();
   try {
@@ -550,6 +642,10 @@ $('#rtab-profiles').addEventListener('click', () => { rtab = 'profiles'; setRtab
 $('#resources-new').addEventListener('click', newResource);
 $('#reditor-cancel').addEventListener('click', () => $('#resource-editor-dialog').close());
 $('#reditor-save').addEventListener('click', saveResource);
+
+$('#users-btn').addEventListener('click', openUsers);
+$('#users-close').addEventListener('click', () => $('#users-dialog').close());
+$('#new-user-form').addEventListener('submit', createUser);
 
 $('#snap-close').addEventListener('click', () => $('#snapshots-dialog').close());
 $('#snap-create').addEventListener('submit', async (e) => {
