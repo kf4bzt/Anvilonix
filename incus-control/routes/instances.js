@@ -10,13 +10,17 @@ function buildCreateSpec(body) {
   const spec = {
     name: body.name,
     type: body.type === 'virtual-machine' ? 'virtual-machine' : 'container',
-    source: {
+  };
+  if (body.imageFingerprint) {
+    spec.source = { type: 'image', fingerprint: body.imageFingerprint };
+  } else {
+    spec.source = {
       type: 'image',
       alias: body.image,
       server: body.imageServer || 'https://images.linuxcontainers.org',
       protocol: 'simplestreams',
-    },
-  };
+    };
+  }
   if (Array.isArray(body.profiles) && body.profiles.length) spec.profiles = body.profiles;
   const config = {};
   if (body.cpu) config['limits.cpu'] = String(body.cpu);
@@ -57,7 +61,7 @@ export function instanceRoutes({ getServerStore, clientFactory }) {
   router.post('/api/servers/:serverId/instances', operator, asyncHandler(async (req, res) => {
     const body = req.body || {};
     if (!isValidInstanceName(body.name)) return res.status(400).json({ error: 'invalid instance name' });
-    if (!body.image) return res.status(400).json({ error: 'image required' });
+    if (!body.image && !body.imageFingerprint) return res.status(400).json({ error: 'image or imageFingerprint required' });
     const c = await clientFor(req, res); if (!c) return;
     await c.createInstance(buildCreateSpec(body));
     res.status(201).json({ ok: true, name: body.name });

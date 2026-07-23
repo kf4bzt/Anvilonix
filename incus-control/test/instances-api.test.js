@@ -95,3 +95,34 @@ test('genuine internal 5xx errors stay generic (no message leak)', async () => {
   assert.equal(res.status, 500);
   assert.equal(res.body.error, 'internal server error');
 });
+
+test('create from a LOCAL image uses a fingerprint source (no remote server)', async () => {
+  let captured = null;
+  const factory = async () => ({ createInstance: async (spec) => { captured = spec; return { status: 'Success' }; } });
+  const { app } = await makeApp({ clientFactory: factory });
+  const ad = await loggedInAgent(app);
+  const srv = await ad.post('/api/servers').send({ name: 'p', apiUrl: 'https://x:8443', fingerprint: 'aa' });
+  const res = await ad.post(`/api/servers/${srv.body.id}/instances`).send({ name: 'db', imageFingerprint: 'deadbeef', type: 'container' });
+  assert.equal(res.status, 201);
+  assert.deepEqual(captured.source, { type: 'image', fingerprint: 'deadbeef' });
+});
+
+test('create from a REMOTE alias still uses a simplestreams source', async () => {
+  let captured = null;
+  const factory = async () => ({ createInstance: async (spec) => { captured = spec; return { status: 'Success' }; } });
+  const { app } = await makeApp({ clientFactory: factory });
+  const ad = await loggedInAgent(app);
+  const srv = await ad.post('/api/servers').send({ name: 'p', apiUrl: 'https://x:8443', fingerprint: 'aa' });
+  await ad.post(`/api/servers/${srv.body.id}/instances`).send({ name: 'web', image: 'debian/12', type: 'container' });
+  assert.equal(captured.source.alias, 'debian/12');
+  assert.equal(captured.source.server, 'https://images.linuxcontainers.org');
+  assert.equal(captured.source.type, 'image');
+});
+
+test('create requires an image alias or a fingerprint', async () => {
+  const factory = async () => ({ createInstance: async () => ({ status: 'Success' }) });
+  const { app } = await makeApp({ clientFactory: factory });
+  const ad = await loggedInAgent(app);
+  const srv = await ad.post('/api/servers').send({ name: 'p', apiUrl: 'https://x:8443', fingerprint: 'aa' });
+  assert.equal((await ad.post(`/api/servers/${srv.body.id}/instances`).send({ name: 'x', type: 'container' })).status, 400);
+});
