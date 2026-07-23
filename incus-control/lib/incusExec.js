@@ -51,6 +51,10 @@ export async function bridgeConsole({ request, wsUrl, creds, fingerprint, name, 
   dataWs.on('close', closeAll);
   dataWs.on('error', closeAll);
 
+  // The control socket MUST have an 'error' listener: a 'ws' error with zero
+  // listeners throws and would crash the whole process (not just this session).
+  if (ctrlWs) { ctrlWs.on('close', closeAll); ctrlWs.on('error', closeAll); }
+
   browserWs.on('message', (data, isBinary) => {
     if (isBinary) { if (dataWs.readyState === WebSocket.OPEN) dataWs.send(data); return; }
     let msg;
