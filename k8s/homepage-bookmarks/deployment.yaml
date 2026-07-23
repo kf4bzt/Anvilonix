@@ -7,6 +7,10 @@ metadata:
     app: homepage-bookmarks
 spec:
   replicas: 1
+  # RWO PVC: terminate the old pod (releasing the volume) before starting the new
+  # one, or a cross-node rollout deadlocks on a Longhorn Multi-Attach error.
+  strategy:
+    type: Recreate
   selector:
     matchLabels:
       app: homepage-bookmarks
