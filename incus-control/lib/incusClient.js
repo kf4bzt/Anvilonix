@@ -1,0 +1,34 @@
+// Interprets the Incus REST envelope over an injected transport.
+// Envelope: { type: 'sync'|'async'|'error', metadata, operation, error, error_code, status_code }.
+export function createIncusClient({ request }) {
+  async function call(method, path, body) {
+    const { statusCode, json } = await request({ method, path, body });
+    if (json.type === 'error') {
+      const e = new Error(json.error || `incus error ${statusCode}`);
+      e.statusCode = json.error_code || statusCode || 500;
+      throw e;
+    }
+    if (json.type === 'async' && json.operation) {
+      const wait = await request({ method: 'GET', path: `${json.operation}/wait` });
+      const op = (wait.json && wait.json.metadata) || {};
+      if (op.err || (op.status_code && op.status_code >= 400)) {
+        const e = new Error(op.err || `operation failed (${op.status_code})`);
+        e.statusCode = 502;
+        throw e;
+      }
+      return op;
+    }
+    return json.metadata;
+  }
+
+  const enc = encodeURIComponent;
+  return {
+    serverInfo: () => call('GET', '/1.0'),
+    listInstances: () => call('GET', '/1.0/instances?recursion=1'),
+    getInstance: (name) => call('GET', `/1.0/instances/${enc(name)}`),
+    instanceAction: (name, action, opts = {}) =>
+      call('PUT', `/1.0/instances/${enc(name)}/state`, { action, timeout: opts.timeout ?? 30, force: opts.force ?? false }),
+    createInstance: (spec) => call('POST', '/1.0/instances', spec),
+    deleteInstance: (name) => call('DELETE', `/1.0/instances/${enc(name)}`),
+  };
+}
