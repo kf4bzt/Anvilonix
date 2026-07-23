@@ -68,3 +68,30 @@ test('incus client errors surface with their status code, not a flat 500', async
   assert.equal(res.status, 404);
   assert.equal(res.body.error, 'not found');
 });
+
+test('exposed upstream (Incus) 5xx errors surface their message, not a flat 500', async () => {
+  const factory = async () => ({
+    listInstances: async () => {
+      const e = new Error('server certificate fingerprint mismatch — check the pinned fingerprint for this server');
+      e.statusCode = 502; e.expose = true; throw e;
+    },
+  });
+  const { app } = await makeApp({ clientFactory: factory });
+  const ad = await loggedInAgent(app);
+  const srv = await ad.post('/api/servers').send({ name: 'p', apiUrl: 'https://x:8443', fingerprint: 'aa' });
+  const res = await ad.get(`/api/servers/${srv.body.id}/instances`);
+  assert.equal(res.status, 502);
+  assert.match(res.body.error, /fingerprint mismatch/);
+});
+
+test('genuine internal 5xx errors stay generic (no message leak)', async () => {
+  const factory = async () => ({
+    listInstances: async () => { throw new Error('secret internal detail'); },
+  });
+  const { app } = await makeApp({ clientFactory: factory });
+  const ad = await loggedInAgent(app);
+  const srv = await ad.post('/api/servers').send({ name: 'p', apiUrl: 'https://x:8443', fingerprint: 'aa' });
+  const res = await ad.get(`/api/servers/${srv.body.id}/instances`);
+  assert.equal(res.status, 500);
+  assert.equal(res.body.error, 'internal server error');
+});

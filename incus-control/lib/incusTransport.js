@@ -32,7 +32,9 @@ export function createHttpsTransport({ apiUrl, fingerprint, clientCert, clientKe
         const got = normalizeFingerprint(peer && peer.fingerprint256);
         if (!want || got !== want) {
           res.destroy();
-          return reject(new Error('server certificate fingerprint mismatch'));
+          const e = new Error('server certificate fingerprint mismatch — check the pinned fingerprint for this server');
+          e.statusCode = 502; e.expose = true;
+          return reject(e);
         }
         let raw = '';
         res.setEncoding('utf8');
@@ -43,7 +45,11 @@ export function createHttpsTransport({ apiUrl, fingerprint, clientCert, clientKe
           resolve({ statusCode: res.statusCode, json });
         });
       });
-      req.on('error', reject);
+      req.on('error', (err) => {
+        err.statusCode = 502; err.expose = true;
+        err.message = `cannot reach Incus server: ${err.message}`;
+        reject(err);
+      });
       if (data) req.write(data);
       req.end();
     });

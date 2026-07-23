@@ -6,6 +6,7 @@ export function createIncusClient({ request }) {
     if (json.type === 'error') {
       const e = new Error(json.error || `incus error ${statusCode}`);
       e.statusCode = json.error_code || statusCode || 500;
+      e.expose = true; // Incus's own error text is safe and useful to surface
       throw e;
     }
     if (json.type === 'async' && json.operation) {
@@ -14,6 +15,7 @@ export function createIncusClient({ request }) {
       if (op.err || (op.status_code && op.status_code >= 400)) {
         const e = new Error(op.err || `operation failed (${op.status_code})`);
         e.statusCode = 502;
+        e.expose = true; // Incus operation-failure text is safe and useful to surface
         throw e;
       }
       return op;
