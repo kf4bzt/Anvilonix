@@ -7,6 +7,10 @@ metadata:
     app: incus-control
 spec:
   replicas: 1
+  # RWO Longhorn PVC: terminate the old pod (releasing the volume) before starting
+  # the new one, or a cross-node rollout deadlocks on a Multi-Attach error.
+  strategy:
+    type: Recreate
   selector:
     matchLabels:
       app: incus-control
