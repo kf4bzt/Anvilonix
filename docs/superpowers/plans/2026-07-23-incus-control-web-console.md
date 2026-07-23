@@ -528,18 +528,20 @@ function sendConsoleResize() {
   }
 }
 
+// Single cleanup path — fires on the dialog's 'close' event, so Escape-key
+// dismissal cleans up too (not just the Close button). Idempotent.
 function closeConsole() {
   window.removeEventListener('resize', sendConsoleResize);
   if (consoleWs) { try { consoleWs.close(); } catch { /* ignore */ } consoleWs = null; }
   if (term) { try { term.dispose(); } catch { /* ignore */ } term = null; }
   fitAddon = null;
-  $('#console-dialog').close();
 }
 ```
 
-Wire the close button near the other listeners:
+Wire the close button + the dialog close event (so Escape also cleans up):
 ```js
-$('#console-close').addEventListener('click', closeConsole);
+$('#console-close').addEventListener('click', () => $('#console-dialog').close());
+$('#console-dialog').addEventListener('close', closeConsole);
 ```
 
 - [ ] **Step 6: Run the static test + full suite**
