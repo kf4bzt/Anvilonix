@@ -109,12 +109,18 @@ function setTab() {
 }
 
 async function loadImages() {
+  const tab = imagesTab; // capture: a later tab switch must not store results under the wrong slot
   const status = $('#images-status');
   status.textContent = 'Loading…';
   try {
-    imagesCache[imagesTab] = await api('GET', `/api/servers/${currentServer}/images/${imagesTab}`);
-    status.textContent = `${imagesCache[imagesTab].length} images`;
-  } catch (e) { status.textContent = `Error: ${e.message}`; imagesCache[imagesTab] = []; }
+    const data = await api('GET', `/api/servers/${currentServer}/images/${tab}`);
+    if (tab !== imagesTab) return; // superseded by a newer tab switch
+    imagesCache[tab] = data;
+    status.textContent = `${data.length} images`;
+  } catch (e) {
+    if (tab !== imagesTab) return;
+    status.textContent = `Error: ${e.message}`; imagesCache[tab] = [];
+  }
   renderImages();
 }
 
@@ -166,7 +172,7 @@ function localRow(i) {
 }
 
 function pickRemote(alias, type) {
-  selectedImage = { kind: 'remote', alias, server: undefined, type };
+  selectedImage = { kind: 'remote' }; // alias is read live from #c-image at submit (editable)
   $('#c-image').value = alias;
   $('#c-type').value = type;
   $('#images-dialog').close();
@@ -237,7 +243,8 @@ $('#create-form').addEventListener('submit', async (e) => {
   if (selectedImage && selectedImage.kind === 'local') {
     body.imageFingerprint = selectedImage.fingerprint;
   } else {
-    body.image = selectedImage && selectedImage.kind === 'remote' ? selectedImage.alias : $('#c-image').value.trim();
+    // Remote pick and manual entry both read the live field, so edits after a pick are honored.
+    body.image = $('#c-image').value.trim();
   }
   try {
     await api('POST', `/api/servers/${currentServer}/instances`, body);
