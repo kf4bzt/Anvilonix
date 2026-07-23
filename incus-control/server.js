@@ -17,6 +17,8 @@ import { instanceRoutes } from './routes/instances.js';
 import { createRemoteImages } from './lib/simplestreams.js';
 import { imageRoutes } from './routes/images.js';
 import { consoleRoutes } from './routes/console.js';
+import { attachConsole } from './lib/consoleWs.js';
+import { makeCredsLoader } from './lib/incusCreds.js';
 
 const __dirname = dirname(fileURLToPath(import.meta.url));
 
@@ -95,6 +97,11 @@ if (import.meta.url === `file://${process.argv[1]}`) {
     process.exit(1);
   }
   const server = http.createServer(app);
+  attachConsole(server, {
+    tickets: app.locals.consoleTickets,
+    getServerStore: () => app.locals.serverStore,
+    loadCreds: makeCredsLoader({ getConfig: app.locals.getConfig }),
+  });
   server.listen(cfg.port, cfg.host, () =>
     console.log(`incus-control on ${cfg.host}:${cfg.port}`));
 }

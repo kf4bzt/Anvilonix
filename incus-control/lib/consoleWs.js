@@ -1,0 +1,35 @@
+import { WebSocketServer, WebSocket } from 'ws';
+import { URL } from 'node:url';
+import { createHttpsTransport } from './incusTransport.js';
+import { bridgeConsole } from './incusExec.js';
+
+const CONSOLE_COMMAND = ['sh', '-c', 'exec bash || exec sh'];
+
+export function attachConsole(server, { tickets, getServerStore, loadCreds, path = '/console' }) {
+  const wss = new WebSocketServer({ noServer: true });
+
+  server.on('upgrade', (req, socket, head) => {
+    let url;
+    try { url = new URL(req.url, 'http://localhost'); } catch { socket.destroy(); return; }
+    if (url.pathname !== path) return; // not ours — leave for other listeners
+    const bound = tickets.consume(url.searchParams.get('ticket'));
+    if (!bound) { socket.destroy(); return; }
+    wss.handleUpgrade(req, socket, head, (ws) => wss.emit('connection', ws, bound));
+  });
+
+  wss.on('connection', async (browserWs, bound) => {
+    try {
+      const entry = await getServerStore().get(bound.serverId);
+      if (!entry) { browserWs.close(1011, 'unknown server'); return; }
+      const creds = await loadCreds();
+      const base = new URL(entry.apiUrl);
+      const request = createHttpsTransport({ apiUrl: entry.apiUrl, fingerprint: entry.fingerprint, clientCert: creds.cert, clientKey: creds.key });
+      const wsUrl = (operation, secret) => `wss://${base.hostname}:${base.port || 8443}${operation}/websocket?secret=${secret}`;
+      await bridgeConsole({ request, wsUrl, creds, fingerprint: entry.fingerprint, name: bound.name, command: CONSOLE_COMMAND, browserWs });
+    } catch (e) {
+      if (browserWs.readyState === WebSocket.OPEN) browserWs.close(1011, (e && e.message) || 'console error');
+    }
+  });
+
+  return wss;
+}
