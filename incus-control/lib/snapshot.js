@@ -25,6 +25,9 @@ export function buildScheduleConfig({ schedule, expiry, pattern } = {}) {
   };
 }
 
+// URL-safe allow-list (start alphanumeric, then alnum / . _ -) — keeps names safe
+// in both the browser→app URL path and the app→Incus call.
+const SNAPSHOT_NAME_RE = /^[A-Za-z0-9][A-Za-z0-9._-]*$/;
 export function isValidSnapshotName(name) {
-  return typeof name === 'string' && name.length > 0 && !/[\s/\\]/.test(name) && !name.includes('..');
+  return typeof name === 'string' && SNAPSHOT_NAME_RE.test(name);
 }

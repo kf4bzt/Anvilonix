@@ -168,8 +168,11 @@ export function buildScheduleConfig({ schedule, expiry, pattern } = {}) {
   };
 }
 
+// URL-safe allow-list (start alphanumeric, then alnum / . _ -) — safe in the
+// browser→app URL path and the app→Incus call.
+const SNAPSHOT_NAME_RE = /^[A-Za-z0-9][A-Za-z0-9._-]*$/;
 export function isValidSnapshotName(name) {
-  return typeof name === 'string' && name.length > 0 && !/[\s/\\]/.test(name) && !name.includes('..');
+  return typeof name === 'string' && SNAPSHOT_NAME_RE.test(name);
 }
 ```
 
@@ -453,13 +456,13 @@ async function loadSnapshots() {
 
 async function restoreSnap(name, snap) {
   if (!confirm(`Restore "${name}" to snapshot "${snap}"? The instance's current state will be lost.`)) return;
-  try { await api('POST', `/api/servers/${currentServer}/instances/${name}/snapshots/${snap}/restore`); await loadSnapshots(); }
+  try { await api('POST', `/api/servers/${currentServer}/instances/${name}/snapshots/${encodeURIComponent(snap)}/restore`); await loadSnapshots(); }
   catch (e) { alert(e.message); }
 }
 
 async function deleteSnap(name, snap) {
   if (!confirm(`Delete snapshot "${snap}"?`)) return;
-  try { await api('DELETE', `/api/servers/${currentServer}/instances/${name}/snapshots/${snap}`); await loadSnapshots(); }
+  try { await api('DELETE', `/api/servers/${currentServer}/instances/${name}/snapshots/${encodeURIComponent(snap)}`); await loadSnapshots(); }
   catch (e) { alert(e.message); }
 }
 ```

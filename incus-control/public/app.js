@@ -177,13 +177,13 @@ async function loadSnapshots() {
 
 async function restoreSnap(name, snap) {
   if (!confirm(`Restore "${name}" to snapshot "${snap}"? The instance's current state will be lost.`)) return;
-  try { await api('POST', `/api/servers/${currentServer}/instances/${name}/snapshots/${snap}/restore`); await loadSnapshots(); }
+  try { await api('POST', `/api/servers/${currentServer}/instances/${name}/snapshots/${encodeURIComponent(snap)}/restore`); await loadSnapshots(); }
   catch (e) { alert(e.message); }
 }
 
 async function deleteSnap(name, snap) {
   if (!confirm(`Delete snapshot "${snap}"?`)) return;
-  try { await api('DELETE', `/api/servers/${currentServer}/instances/${name}/snapshots/${snap}`); await loadSnapshots(); }
+  try { await api('DELETE', `/api/servers/${currentServer}/instances/${name}/snapshots/${encodeURIComponent(snap)}`); await loadSnapshots(); }
   catch (e) { alert(e.message); }
 }
 

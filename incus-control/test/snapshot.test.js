@@ -28,5 +28,7 @@ test('isValidSnapshotName rejects empty, whitespace, slashes, dot-dot', () => {
   assert.equal(isValidSnapshotName('a b'), false);
   assert.equal(isValidSnapshotName('a/b'), false);
   assert.equal(isValidSnapshotName('..'), false);
+  assert.equal(isValidSnapshotName('v1#2'), false); // reserved URL chars rejected
+  assert.equal(isValidSnapshotName('run?2'), false);
   assert.equal(isValidSnapshotName(5), false);
 });
