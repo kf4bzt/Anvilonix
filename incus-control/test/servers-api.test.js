@@ -13,6 +13,8 @@ test('admin can CRUD servers; validation rejects bad input', async () => {
   assert.equal(created.body.createdBy, 'admin');
   const id = created.body.id;
   assert.equal((await ad.put(`/api/servers/${id}`).send({ name: 'renamed' })).body.name, 'renamed');
+  assert.equal((await ad.put(`/api/servers/${id}`).send({ apiUrl: 'http://x' })).status, 400);
+  assert.equal((await ad.put(`/api/servers/${id}`).send({ name: '' })).status, 400);
   assert.equal((await ad.delete(`/api/servers/${id}`)).status, 200);
   assert.equal((await ad.put(`/api/servers/${id}`).send({ name: 'x' })).status, 404);
 });
@@ -22,4 +24,6 @@ test('non-admin cannot manage servers', async () => {
   const op = await loggedInAgent(app, 'pw', 'op');
   assert.equal((await op.get('/api/servers')).status, 403);
   assert.equal((await op.post('/api/servers').send({ name: 'x', apiUrl: 'https://y:8443', fingerprint: 'z' })).status, 403);
+  assert.equal((await op.put('/api/servers/any').send({ name: 'x' })).status, 403);
+  assert.equal((await op.delete('/api/servers/any')).status, 403);
 });

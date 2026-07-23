@@ -11,6 +11,13 @@ function validate({ name, apiUrl, fingerprint }) {
   return null;
 }
 
+function validatePatch(body) {
+  if ('name' in body && !String(body.name).trim()) return 'name required';
+  if ('apiUrl' in body && !/^https:\/\/.+/.test(body.apiUrl || '')) return 'apiUrl must be an https URL';
+  if ('fingerprint' in body && !String(body.fingerprint).trim()) return 'fingerprint required';
+  return null;
+}
+
 export function serverRoutes({ getServerStore }) {
   const router = Router();
   const admin = requireRole('admin');
@@ -27,6 +34,8 @@ export function serverRoutes({ getServerStore }) {
   }));
 
   router.put('/api/servers/:id', admin, asyncHandler(async (req, res) => {
+    const err = validatePatch(req.body || {});
+    if (err) return res.status(400).json({ error: err });
     const s = await getServerStore().update(req.params.id, req.body || {});
     if (!s) return res.status(404).json({ error: 'not found' });
     res.json(strip(s));
