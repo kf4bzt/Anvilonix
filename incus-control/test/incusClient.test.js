@@ -80,3 +80,19 @@ test('snapshot + patch methods hit the right method/path/body', async () => {
   assert.deepEqual(calls.find((x) => x.method === 'PATCH').body, { config: { 'snapshots.schedule': '@daily' } });
   await c.deleteSnapshot('web', 'snap0');
 });
+
+test('health/resource methods hit the right paths', async () => {
+  const { request } = fakeTransport({
+    'GET /1.0/resources': { statusCode: 200, json: { type: 'sync', metadata: { cpu: { total: 12 } } } },
+    'GET /1.0/networks?recursion=1': { statusCode: 200, json: { type: 'sync', metadata: [{ name: 'br0' }] } },
+    'GET /1.0/storage-pools?recursion=1': { statusCode: 200, json: { type: 'sync', metadata: [{ name: 'default', driver: 'btrfs' }] } },
+    'GET /1.0/storage-pools/default/resources': { statusCode: 200, json: { type: 'sync', metadata: { space: { used: 1, total: 2 } } } },
+    'GET /1.0/profiles?recursion=1': { statusCode: 200, json: { type: 'sync', metadata: [{ name: 'default' }] } },
+  });
+  const c = createIncusClient({ request });
+  assert.equal((await c.getResources()).cpu.total, 12);
+  assert.equal((await c.listNetworks())[0].name, 'br0');
+  assert.equal((await c.listStoragePools())[0].driver, 'btrfs');
+  assert.equal((await c.storagePoolResources('default')).space.used, 1);
+  assert.equal((await c.listProfiles())[0].name, 'default');
+});

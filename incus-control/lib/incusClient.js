@@ -38,5 +38,10 @@ export function createIncusClient({ request }) {
     deleteSnapshot: (name, snap) => call('DELETE', `/1.0/instances/${enc(name)}/snapshots/${enc(snap)}`),
     restoreSnapshot: (name, snap) => call('PUT', `/1.0/instances/${enc(name)}`, { restore: snap }),
     patchInstance: (name, patch) => call('PATCH', `/1.0/instances/${enc(name)}`, patch),
+    getResources: () => call('GET', '/1.0/resources'),
+    listNetworks: () => call('GET', '/1.0/networks?recursion=1'),
+    listStoragePools: () => call('GET', '/1.0/storage-pools?recursion=1'),
+    storagePoolResources: (pool) => call('GET', `/1.0/storage-pools/${enc(pool)}/resources`),
+    listProfiles: () => call('GET', '/1.0/profiles?recursion=1'),
   };
 }
