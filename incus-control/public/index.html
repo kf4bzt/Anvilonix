@@ -25,6 +25,7 @@
       <button id="remove-server" class="admin-only" title="Remove the selected server">Remove</button>
       <span class="spacer"></span>
       <span id="whoami"></span>
+      <button id="browse-images" class="op-only" title="Browse available images">Browse images</button>
       <button id="new-instance" class="op-only">New instance</button>
       <button id="logout">Sign out</button>
     </header>
@@ -50,6 +51,30 @@
       </menu>
       <p id="server-error" class="error"></p>
     </form>
+  </dialog>
+
+  <dialog id="images-dialog">
+    <div class="images-head">
+      <h2>Images</h2>
+      <div class="tabs">
+        <button type="button" id="tab-remote" class="tab active">Remote</button>
+        <button type="button" id="tab-local" class="tab">Local</button>
+      </div>
+      <input id="img-search" placeholder="search os / release / alias" />
+      <select id="img-type-filter">
+        <option value="">All types</option>
+        <option value="container">Container</option>
+        <option value="vm">VM</option>
+      </select>
+      <button type="button" id="images-close">Close</button>
+    </div>
+    <p id="images-status" class="muted"></p>
+    <div class="images-table-wrap">
+      <table id="images-table">
+        <thead></thead>
+        <tbody></tbody>
+      </table>
+    </div>
   </dialog>
 
   <dialog id="create-dialog">

@@ -12,6 +12,9 @@ const api = async (method, path, body) => {
 
 let servers = [];
 let currentServer = null;
+let imagesTab = 'remote';
+let imagesCache = { remote: [], local: [] };
+let selectedImage = null; // { kind:'remote', alias, server, type } | { kind:'local', fingerprint, type }
 
 async function boot() {
   try {
@@ -92,6 +95,94 @@ async function del(name) {
   catch (e) { alert(e.message); }
 }
 
+async function openImages() {
+  if (!currentServer) { alert('Select a server first.'); return; }
+  imagesTab = 'remote';
+  setTab();
+  $('#images-dialog').showModal();
+  await loadImages();
+}
+
+function setTab() {
+  $('#tab-remote').classList.toggle('active', imagesTab === 'remote');
+  $('#tab-local').classList.toggle('active', imagesTab === 'local');
+}
+
+async function loadImages() {
+  const status = $('#images-status');
+  status.textContent = 'Loading…';
+  try {
+    imagesCache[imagesTab] = await api('GET', `/api/servers/${currentServer}/images/${imagesTab}`);
+    status.textContent = `${imagesCache[imagesTab].length} images`;
+  } catch (e) { status.textContent = `Error: ${e.message}`; imagesCache[imagesTab] = []; }
+  renderImages();
+}
+
+function renderImages() {
+  const q = $('#img-search').value.trim().toLowerCase();
+  const typeFilter = $('#img-type-filter').value;
+  const thead = $('#images-table thead');
+  const tbody = $('#images-table tbody');
+  tbody.innerHTML = '';
+  const rows = imagesCache[imagesTab].filter((i) => {
+    const hay = `${i.alias} ${i.os} ${i.release} ${i.variant || ''}`.toLowerCase();
+    if (q && !hay.includes(q)) return false;
+    if (!typeFilter) return true;
+    if (imagesTab === 'remote') return typeFilter === 'container' ? i.container : i.vm;
+    return typeFilter === 'container' ? i.type === 'container' : i.type === 'virtual-machine';
+  });
+  if (imagesTab === 'remote') {
+    thead.innerHTML = '<tr><th>Alias</th><th>OS</th><th>Release</th><th>Variant</th><th>Types</th><th></th></tr>';
+    for (const i of rows) tbody.append(remoteRow(i));
+  } else {
+    thead.innerHTML = '<tr><th>Alias</th><th>OS</th><th>Release</th><th>Type</th><th></th></tr>';
+    for (const i of rows) tbody.append(localRow(i));
+  }
+}
+
+function cell(text) { const td = document.createElement('td'); td.textContent = text || ''; return td; }
+function useBtn(label, fn) { const b = document.createElement('button'); b.className = 'act'; b.textContent = label; b.onclick = fn; return b; }
+
+function remoteRow(i) {
+  const tr = document.createElement('tr');
+  tr.append(cell(i.alias), cell(i.os), cell(i.release), cell(i.variant));
+  const types = document.createElement('td');
+  types.innerHTML = `<span class="badge ${i.container ? 'on' : ''}">Container</span><span class="badge ${i.vm ? 'on' : ''}">VM</span>`;
+  tr.append(types);
+  const act = document.createElement('td');
+  if (i.container) act.append(useBtn('Use · Container', () => pickRemote(i.alias, 'container')));
+  if (i.vm) act.append(useBtn('Use · VM', () => pickRemote(i.alias, 'virtual-machine')));
+  tr.append(act);
+  return tr;
+}
+
+function localRow(i) {
+  const tr = document.createElement('tr');
+  tr.append(cell(i.alias), cell(i.os), cell(i.release), cell(i.type));
+  const act = document.createElement('td');
+  act.append(useBtn('Use', () => pickLocal(i.fingerprint, i.type)));
+  tr.append(act);
+  return tr;
+}
+
+function pickRemote(alias, type) {
+  selectedImage = { kind: 'remote', alias, server: undefined, type };
+  $('#c-image').value = alias;
+  $('#c-type').value = type;
+  $('#images-dialog').close();
+  $('#create-error').textContent = '';
+  $('#create-dialog').showModal();
+}
+
+function pickLocal(fingerprint, type) {
+  selectedImage = { kind: 'local', fingerprint, type };
+  $('#c-image').value = `(local) ${fingerprint.slice(0, 12)}`;
+  $('#c-type').value = type;
+  $('#images-dialog').close();
+  $('#create-error').textContent = '';
+  $('#create-dialog').showModal();
+}
+
 $('#login-form').addEventListener('submit', async (e) => {
   e.preventDefault();
   try {
@@ -132,23 +223,35 @@ $('#remove-server').addEventListener('click', async () => {
   } catch (e) { alert(e.message); }
 });
 
-$('#new-instance').addEventListener('click', () => $('#create-dialog').showModal());
+$('#new-instance').addEventListener('click', () => { selectedImage = null; $('#c-image').value = 'debian/12'; $('#create-dialog').showModal(); });
 $('#create-form').addEventListener('submit', async (e) => {
-  if (e.submitter && e.submitter.value === 'cancel') return;
+  if (e.submitter && e.submitter.value === 'cancel') { selectedImage = null; return; }
   e.preventDefault();
   const body = {
     name: $('#c-name').value.trim(),
-    image: $('#c-image').value.trim(),
     type: $('#c-type').value,
     cpu: $('#c-cpu').value.trim() || undefined,
     memory: $('#c-mem').value.trim() || undefined,
     disk: $('#c-disk').value.trim() || undefined,
   };
+  if (selectedImage && selectedImage.kind === 'local') {
+    body.imageFingerprint = selectedImage.fingerprint;
+  } else {
+    body.image = selectedImage && selectedImage.kind === 'remote' ? selectedImage.alias : $('#c-image').value.trim();
+  }
   try {
     await api('POST', `/api/servers/${currentServer}/instances`, body);
     $('#create-dialog').close();
+    selectedImage = null;
     await loadInstances();
   } catch (err) { $('#create-error').textContent = err.message; }
 });
+
+$('#browse-images').addEventListener('click', openImages);
+$('#images-close').addEventListener('click', () => $('#images-dialog').close());
+$('#tab-remote').addEventListener('click', () => { imagesTab = 'remote'; setTab(); loadImages(); });
+$('#tab-local').addEventListener('click', () => { imagesTab = 'local'; setTab(); loadImages(); });
+$('#img-search').addEventListener('input', renderImages);
+$('#img-type-filter').addEventListener('change', renderImages);
 
 boot();
