@@ -187,7 +187,7 @@ test('instances list returns the projected shape (ipv4/host/created/image/catego
       state: { network: {
         eth0: { addresses: [{ family: 'inet', scope: 'global', address: '192.168.1.50' }] },
         lo: { addresses: [{ family: 'inet', scope: 'local', address: '127.0.0.1' }] },
-      } },
+      }, memory: { usage: 12345 } },
     }],
   });
   const { app } = await makeApp({ clientFactory: factory });
@@ -197,6 +197,6 @@ test('instances list returns the projected shape (ipv4/host/created/image/catego
   assert.equal(res.status, 200);
   assert.deepEqual(res.body[0], {
     name: 'web', type: 'container', status: 'Running', ipv4: '192.168.1.50',
-    host: 'tardis', createdAt: '2026-07-23T14:00:00Z', image: 'Debian bookworm amd64', category: 'container',
+    host: 'tardis', createdAt: '2026-07-23T14:00:00Z', image: 'Debian bookworm amd64', category: 'container', memory: 12345,
   });
 });

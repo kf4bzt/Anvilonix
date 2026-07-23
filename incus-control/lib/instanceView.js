@@ -16,5 +16,6 @@ export function projectInstance(inst, serverName) {
     createdAt: inst.created_at || '',
     image: config['image.description'] || '',
     category,
+    memory: (inst.state && inst.state.memory && inst.state.memory.usage) || 0,
   };
 }

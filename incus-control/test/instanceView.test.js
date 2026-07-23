@@ -19,10 +19,14 @@ test('host falls back to server name when location is none/empty; keeps a real l
 test('maps image, created, ipv4, and core fields', () => {
   const out = projectInstance(base({
     config: { 'image.description': 'Debian bookworm amd64', 'image.type': 'squashfs' },
-    state: { network: { eth0: { addresses: [{ family: 'inet', scope: 'global', address: '192.168.1.50' }] } } },
+    state: { network: { eth0: { addresses: [{ family: 'inet', scope: 'global', address: '192.168.1.50' }] } }, memory: { usage: 52428800 } },
   }), 'srv');
   assert.deepEqual(out, {
     name: 'web', type: 'container', status: 'Running', ipv4: '192.168.1.50',
-    host: 'srv', createdAt: '2026-07-23T14:00:00Z', image: 'Debian bookworm amd64', category: 'container',
+    host: 'srv', createdAt: '2026-07-23T14:00:00Z', image: 'Debian bookworm amd64', category: 'container', memory: 52428800,
   });
+});
+
+test('memory defaults to 0 when no state', () => {
+  assert.equal(projectInstance({ name: 'x', type: 'container', config: {} }, 's').memory, 0);
 });
