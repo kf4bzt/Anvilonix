@@ -155,3 +155,22 @@ test('create requires an image alias or a fingerprint', async () => {
   const srv = await ad.post('/api/servers').send({ name: 'p', apiUrl: 'https://x:8443', fingerprint: 'aa' });
   assert.equal((await ad.post(`/api/servers/${srv.body.id}/instances`).send({ name: 'x', type: 'container' })).status, 400);
 });
+
+test('instances list returns a slim shape with ipv4 from state', async () => {
+  const factory = async () => ({
+    listInstances: async () => [{
+      name: 'web', type: 'container', status: 'Running',
+      config: { 'image.os': 'Debian' }, // extra field that must NOT leak
+      state: { network: {
+        eth0: { addresses: [{ family: 'inet', scope: 'global', address: '192.168.1.50' }] },
+        lo: { addresses: [{ family: 'inet', scope: 'local', address: '127.0.0.1' }] },
+      } },
+    }],
+  });
+  const { app } = await makeApp({ clientFactory: factory });
+  const ad = await loggedInAgent(app);
+  const srv = await ad.post('/api/servers').send({ name: 'p', apiUrl: 'https://x:8443', fingerprint: 'aa' });
+  const res = await ad.get(`/api/servers/${srv.body.id}/instances`);
+  assert.equal(res.status, 200);
+  assert.deepEqual(res.body[0], { name: 'web', type: 'container', status: 'Running', ipv4: '192.168.1.50' });
+});

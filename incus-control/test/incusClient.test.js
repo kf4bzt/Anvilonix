@@ -16,7 +16,7 @@ function fakeTransport(routes) {
 
 test('sync response returns metadata', async () => {
   const { request } = fakeTransport({
-    'GET /1.0/instances?recursion=1': { statusCode: 200, json: { type: 'sync', metadata: [{ name: 'web' }] } },
+    'GET /1.0/instances?recursion=2': { statusCode: 200, json: { type: 'sync', metadata: [{ name: 'web' }] } },
   });
   const client = createIncusClient({ request });
   assert.deepEqual(await client.listInstances(), [{ name: 'web' }]);
