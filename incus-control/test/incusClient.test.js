@@ -58,3 +58,25 @@ test('listImages requests local images with recursion', async () => {
   const imgs = await client.listImages();
   assert.equal(imgs[0].fingerprint, 'abc');
 });
+
+test('snapshot + patch methods hit the right method/path/body', async () => {
+  const { request, calls } = fakeTransport({
+    'GET /1.0/instances/web/snapshots?recursion=1': { statusCode: 200, json: { type: 'sync', metadata: [{ name: 'snap0' }] } },
+    'POST /1.0/instances/web/snapshots': { statusCode: 202, json: { type: 'async', operation: '/1.0/operations/o1' } },
+    'GET /1.0/operations/o1/wait': { statusCode: 200, json: { type: 'sync', metadata: { status: 'Success' } } },
+    'PUT /1.0/instances/web': { statusCode: 202, json: { type: 'async', operation: '/1.0/operations/o2' } },
+    'GET /1.0/operations/o2/wait': { statusCode: 200, json: { type: 'sync', metadata: { status: 'Success' } } },
+    'PATCH /1.0/instances/web': { statusCode: 200, json: { type: 'sync', metadata: {} } },
+    'DELETE /1.0/instances/web/snapshots/snap0': { statusCode: 202, json: { type: 'async', operation: '/1.0/operations/o3' } },
+    'GET /1.0/operations/o3/wait': { statusCode: 200, json: { type: 'sync', metadata: { status: 'Success' } } },
+  });
+  const c = createIncusClient({ request });
+  assert.equal((await c.listSnapshots('web'))[0].name, 'snap0');
+  await c.createSnapshot('web', 'snap0', false);
+  assert.deepEqual(calls.find((x) => x.method === 'POST' && x.path === '/1.0/instances/web/snapshots').body, { name: 'snap0', stateful: false });
+  await c.restoreSnapshot('web', 'snap0');
+  assert.deepEqual(calls.find((x) => x.method === 'PUT' && x.path === '/1.0/instances/web').body, { restore: 'snap0' });
+  await c.patchInstance('web', { config: { 'snapshots.schedule': '@daily' } });
+  assert.deepEqual(calls.find((x) => x.method === 'PATCH').body, { config: { 'snapshots.schedule': '@daily' } });
+  await c.deleteSnapshot('web', 'snap0');
+});
