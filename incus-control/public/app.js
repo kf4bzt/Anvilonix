@@ -192,7 +192,9 @@ async function openHealth() {
   if (!currentServer) { alert('Select a server first.'); return; }
   $('#health-dialog').showModal();
   await refreshHealth();
-  healthTimer = setInterval(refreshHealth, 5000);
+  // Only arm the poll if the dialog is still open — it may have been closed
+  // (Escape/Close) during the await, in which case no 'close' event will clear a timer.
+  if ($('#health-dialog').open) healthTimer = setInterval(refreshHealth, 5000);
 }
 async function refreshHealth() {
   let h;
