@@ -14,12 +14,14 @@ export function buildExecRequest({ command, width = 80, height = 24 }) {
 
 // Bridge a browser WebSocket to an Incus interactive exec session.
 // wsUrl(operation, secret) -> full wss URL; creds = { cert, key }; request = the fingerprint-pinning transport.
-export async function bridgeConsole({ request, wsUrl, creds, fingerprint, name, command, browserWs }) {
+export async function bridgeConsole({ request, wsUrl, creds, fingerprint, name, command, browserWs, startPath, startBody }) {
   const failed = (msg) => { if (browserWs.readyState === WebSocket.OPEN) browserWs.close(1011, msg); };
 
   let start;
   try {
-    start = await request({ method: 'POST', path: `/1.0/instances/${encodeURIComponent(name)}/exec`, body: buildExecRequest({ command }) });
+    const path = startPath || `/1.0/instances/${encodeURIComponent(name)}/exec`;
+    const body = startBody || buildExecRequest({ command });
+    start = await request({ method: 'POST', path, body });
   } catch (e) { failed((e && e.message) || 'exec failed'); return; }
 
   const json = start.json || {};

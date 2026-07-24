@@ -21,6 +21,7 @@ import { createRemoteImages } from './lib/simplestreams.js';
 import { imageRoutes } from './routes/images.js';
 import { consoleRoutes } from './routes/console.js';
 import { attachConsole } from './lib/consoleWs.js';
+import { attachLogFollow } from './lib/logFollowWs.js';
 import { makeCredsLoader } from './lib/incusCreds.js';
 
 const __dirname = dirname(fileURLToPath(import.meta.url));
@@ -112,6 +113,11 @@ if (import.meta.url === `file://${process.argv[1]}`) {
   }
   const server = http.createServer(app);
   attachConsole(server, {
+    tickets: app.locals.consoleTickets,
+    getServerStore: () => app.locals.serverStore,
+    loadCreds: makeCredsLoader({ getConfig: app.locals.getConfig }),
+  });
+  attachLogFollow(server, {
     tickets: app.locals.consoleTickets,
     getServerStore: () => app.locals.serverStore,
     loadCreds: makeCredsLoader({ getConfig: app.locals.getConfig }),
