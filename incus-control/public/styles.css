@@ -40,6 +40,11 @@ body:not([data-role="admin"]) .admin-only { display:none; }
 .term-wrap { width: 100%; height: 60vh; margin-top: .4rem; }
 #snapshots-dialog { width: min(760px, 92vw); }
 .snap-row { display:flex; gap:.5rem; align-items:center; flex-wrap:wrap; margin:.4rem 0; }
+#c-ports-section { margin:.4rem 0; }
+.ports-label { display:block; font-size:.85rem; color:var(--neon2); margin-bottom:.3rem; }
+.port-row { display:flex; gap:.4rem; align-items:center; margin:.25rem 0; }
+.port-row .port-host, .port-row .port-container { width:6rem; }
+.port-row .port-proto { width:5rem; }
 .snap-schedule { border-top:1px solid var(--edge); margin-top:.6rem; padding-top:.6rem; }
 .snap-schedule h3 { margin:.2rem 0; color:var(--neon2); }
 
