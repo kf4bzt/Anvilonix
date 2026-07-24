@@ -418,9 +418,53 @@ function localRow(i) {
   return tr;
 }
 
+// --- OCI port mappings (create dialog) -----------------------------------
+function portRow() {
+  const row = document.createElement('div');
+  row.className = 'port-row';
+
+  const host = document.createElement('input');
+  host.type = 'number'; host.min = '1'; host.max = '65535'; host.placeholder = 'host';
+  host.className = 'port-host';
+
+  const container = document.createElement('input');
+  container.type = 'number'; container.min = '1'; container.max = '65535'; container.placeholder = 'container';
+  container.className = 'port-container';
+  // Convenience: filling container auto-fills an empty host port.
+  container.addEventListener('input', () => { if (!host.value) host.value = container.value; });
+
+  const proto = document.createElement('select');
+  proto.className = 'port-proto';
+  for (const p of ['tcp', 'udp']) {
+    const o = document.createElement('option');
+    o.value = p; o.textContent = p.toUpperCase();
+    proto.append(o);
+  }
+
+  const remove = document.createElement('button');
+  remove.type = 'button'; remove.textContent = '×'; remove.title = 'Remove';
+  remove.addEventListener('click', () => row.remove());
+
+  row.append(host, container, proto, remove);
+  return row;
+}
+
+function collectPorts() {
+  const rows = [];
+  for (const row of document.querySelectorAll('#c-ports .port-row')) {
+    const host = row.querySelector('.port-host').value.trim();
+    const container = row.querySelector('.port-container').value.trim();
+    if (host === '' && container === '') continue; // skip empty rows
+    rows.push({ host, container, protocol: row.querySelector('.port-proto').value });
+  }
+  return rows;
+}
+
 function applySourceMode() {
   const oci = $('#c-source').value === 'oci';
   $('#c-registry-row').classList.toggle('hidden', !oci);
+  $('#c-ports-section').classList.toggle('hidden', !oci);
+  if (!oci) $('#c-ports').replaceChildren(); // don't submit hidden rows
   $('#c-image').placeholder = oci ? 'e.g. nginx or nginx:alpine' : 'e.g. debian/12';
   const type = $('#c-type');
   if (oci) { type.value = 'container'; type.disabled = true; } else { type.disabled = false; }
@@ -592,6 +636,7 @@ $('#c-source').addEventListener('change', () => {
   if ($('#c-source').value === 'oci') selectedImage = null;
   applySourceMode();
 });
+$('#c-add-port').addEventListener('click', () => $('#c-ports').append(portRow()));
 $('#c-cancel').addEventListener('click', () => { selectedImage = null; $('#create-dialog').close(); });
 $('#create-form').addEventListener('submit', async (e) => {
   if (e.submitter && e.submitter.value === 'cancel') { selectedImage = null; return; }
@@ -610,6 +655,7 @@ $('#create-form').addEventListener('submit', async (e) => {
     body.image = $('#c-image').value.trim();
     body.imageServer = $('#c-registry').value.trim() || undefined;
     body.type = 'container';
+    body.ports = collectPorts();
   } else {
     body.image = $('#c-image').value.trim();
   }

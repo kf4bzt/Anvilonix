@@ -199,6 +199,11 @@
       </label>
       <label>Image <input id="c-image" value="debian/12" required /></label>
       <label id="c-registry-row" class="hidden">Registry <input id="c-registry" value="https://docker.io" /></label>
+      <div id="c-ports-section" class="hidden">
+        <span class="ports-label">Ports (host → container)</span>
+        <div id="c-ports"></div>
+        <button type="button" id="c-add-port">+ Add port</button>
+      </div>
       <label>Type
         <select id="c-type"><option value="container">container</option><option value="virtual-machine">VM</option></select>
       </label>
