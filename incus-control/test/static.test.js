@@ -24,6 +24,7 @@ test('serves the SPA shell at /', async () => {
   assert.match(res.text, /id="resources-dialog"/);
   assert.match(res.text, /id="resource-editor-dialog"/);
   assert.match(res.text, /id="users-dialog"/);
+  assert.match(res.text, /id="ports-dialog"/);
   assert.match(res.text, /id="users-btn"/);
   assert.match(res.text, /id="c-ports-section"/);
   assert.match(res.text, /id="c-add-port"/);

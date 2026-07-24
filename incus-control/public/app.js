@@ -107,6 +107,7 @@ function tile(inst) {
   btn(running ? 'Stop' : 'Start', () => act(inst.name, running ? 'stop' : 'start'));
   btn('Restart', () => act(inst.name, 'restart'));
   btn('Snapshots', () => openSnapshots(inst.name));
+  if (inst.category === 'oci') btn('Ports', () => openPorts(inst.name));
   if (running) btn('Console', () => openConsole(inst.name));
   btn('Delete', () => del(inst.name));
   t.append(actions);
@@ -586,6 +587,63 @@ async function deleteUser(id, username) {
   catch (e) { alert(e.message); }
 }
 
+// --- Port mappings manager (operator) ------------------------------------
+let portsInstance = null;
+
+async function openPorts(name) {
+  portsInstance = name;
+  $('#ports-title').textContent = `Ports — ${name}`;
+  $('#ports-error').textContent = '';
+  $('#pm-host').value = ''; $('#pm-container').value = ''; $('#pm-proto').value = 'tcp';
+  $('#ports-dialog').showModal();
+  await loadPorts();
+}
+
+async function loadPorts() {
+  const tbody = $('#ports-table tbody');
+  tbody.replaceChildren();
+  let ports;
+  try { ports = await api('GET', `/api/servers/${currentServer}/instances/${encodeURIComponent(portsInstance)}/ports`); }
+  catch (e) { $('#ports-error').textContent = e.message; return; }
+  if (!ports.length) {
+    const tr = document.createElement('tr'); const td = document.createElement('td');
+    td.colSpan = 4; td.className = 'muted'; td.textContent = 'No port mappings.';
+    tr.append(td); tbody.append(tr); return;
+  }
+  for (const p of ports) {
+    const tr = document.createElement('tr');
+    for (const v of [p.host, p.container, (p.protocol || '').toUpperCase()]) {
+      const td = document.createElement('td'); td.textContent = v; tr.append(td);
+    }
+    const atd = document.createElement('td');
+    const rm = document.createElement('button');
+    rm.type = 'button'; rm.className = 'act'; rm.textContent = 'Remove';
+    rm.addEventListener('click', () => removePort(p.key));
+    atd.append(rm); tr.append(atd);
+    tbody.append(tr);
+  }
+}
+
+async function addPort(e) {
+  e.preventDefault();
+  const body = { host: $('#pm-host').value.trim(), container: $('#pm-container').value.trim(), protocol: $('#pm-proto').value };
+  try {
+    await api('POST', `/api/servers/${currentServer}/instances/${encodeURIComponent(portsInstance)}/ports`, body);
+    $('#pm-host').value = ''; $('#pm-container').value = ''; $('#pm-proto').value = 'tcp'; $('#ports-error').textContent = '';
+    await loadPorts();
+    await loadInstances();
+  } catch (err) { $('#ports-error').textContent = err.message; }
+}
+
+async function removePort(key) {
+  if (!confirm(`Remove port mapping "${key}"?`)) return;
+  try {
+    await api('DELETE', `/api/servers/${currentServer}/instances/${encodeURIComponent(portsInstance)}/ports/${encodeURIComponent(key)}`);
+    await loadPorts();
+    await loadInstances();
+  } catch (e) { alert(e.message); }
+}
+
 $('#login-form').addEventListener('submit', async (e) => {
   e.preventDefault();
   try {
@@ -696,6 +754,8 @@ $('#users-close').addEventListener('click', () => $('#users-dialog').close());
 $('#new-user-form').addEventListener('submit', createUser);
 
 $('#snap-close').addEventListener('click', () => $('#snapshots-dialog').close());
+$('#ports-close').addEventListener('click', () => $('#ports-dialog').close());
+$('#ports-add').addEventListener('submit', addPort);
 $('#snap-create').addEventListener('submit', async (e) => {
   e.preventDefault();
   const name = $('#snapshots-dialog').dataset.instance;

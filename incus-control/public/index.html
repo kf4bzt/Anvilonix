@@ -187,6 +187,27 @@
     </div>
   </dialog>
 
+  <dialog id="ports-dialog">
+    <div class="images-head">
+      <h2 id="ports-title">Ports</h2>
+      <span class="spacer"></span>
+      <button type="button" id="ports-close">Close</button>
+    </div>
+    <form id="ports-add" class="op-only snap-row">
+      <input id="pm-host" type="number" min="1" max="65535" placeholder="host" />
+      <input id="pm-container" type="number" min="1" max="65535" placeholder="container" />
+      <select id="pm-proto"><option value="tcp">TCP</option><option value="udp">UDP</option></select>
+      <button type="submit">Add port</button>
+      <span id="ports-error" class="error"></span>
+    </form>
+    <div class="images-table-wrap">
+      <table id="ports-table">
+        <thead><tr><th>Host</th><th>Container</th><th>Protocol</th><th></th></tr></thead>
+        <tbody></tbody>
+      </table>
+    </div>
+  </dialog>
+
   <dialog id="create-dialog">
     <form id="create-form" method="dialog">
       <h2>New instance</h2>
