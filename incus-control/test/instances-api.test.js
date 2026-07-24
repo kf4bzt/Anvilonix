@@ -328,3 +328,43 @@ test('viewer cannot add or remove ports (operator only)', async () => {
   assert.equal((await val.post(base).send({ host: 80, container: 80 })).status, 403);
   assert.equal((await val.delete(`${base}/port-tcp-80`)).status, 403);
 });
+
+test('GET logs lists console + log-file basenames', async () => {
+  const factory = async () => ({ listLogs: async () => ['/1.0/instances/k/logs/lxc.log', '/1.0/instances/k/logs/qemu.log'] });
+  const { app } = await makeApp({ clientFactory: factory });
+  const ad = await loggedInAgent(app);
+  const srv = await ad.post('/api/servers').send({ name: 'p', apiUrl: 'https://x:8443', fingerprint: 'aa' });
+  const res = await ad.get(`/api/servers/${srv.body.id}/instances/k/logs`);
+  assert.equal(res.status, 200);
+  assert.deepEqual(res.body.sources, ['console', 'lxc.log', 'qemu.log']);
+});
+
+test('GET logs/:source returns console + file content; invalid source 400', async () => {
+  const factory = async () => ({ getConsoleLog: async () => 'CONSOLE OUT', getLogFile: async (n, f) => `FILE ${f}` });
+  const { app } = await makeApp({ clientFactory: factory });
+  const ad = await loggedInAgent(app);
+  const srv = await ad.post('/api/servers').send({ name: 'p', apiUrl: 'https://x:8443', fingerprint: 'aa' });
+  const base = `/api/servers/${srv.body.id}/instances/k/logs`;
+  assert.equal((await ad.get(`${base}/console`)).body.content, 'CONSOLE OUT');
+  assert.equal((await ad.get(`${base}/lxc.log`)).body.content, 'FILE lxc.log');
+  assert.equal((await ad.get(`${base}/bad!source`)).status, 400);
+});
+
+test('logs list degrades to console-only when listLogs fails', async () => {
+  const factory = async () => ({ listLogs: async () => { throw new Error('boom'); } });
+  const { app } = await makeApp({ clientFactory: factory });
+  const ad = await loggedInAgent(app);
+  const srv = await ad.post('/api/servers').send({ name: 'p', apiUrl: 'https://x:8443', fingerprint: 'aa' });
+  assert.deepEqual((await ad.get(`/api/servers/${srv.body.id}/instances/k/logs`)).body.sources, ['console']);
+});
+
+test('viewer cannot read logs (operator only)', async () => {
+  const factory = async () => ({ listLogs: async () => [], getConsoleLog: async () => 'x' });
+  const { app } = await makeApp({ users: [{ username: 'val', role: 'viewer' }], clientFactory: factory });
+  const ad = await loggedInAgent(app);
+  const srv = await ad.post('/api/servers').send({ name: 'p', apiUrl: 'https://x:8443', fingerprint: 'aa' });
+  const val = await loggedInAgent(app, 'pw', 'val');
+  const base = `/api/servers/${srv.body.id}/instances/k/logs`;
+  assert.equal((await val.get(base)).status, 403);
+  assert.equal((await val.get(`${base}/console`)).status, 403);
+});

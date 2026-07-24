@@ -6,6 +6,7 @@ import { projectInstance, instancePorts } from '../lib/instanceView.js';
 import { proxyDevicesFromPorts, proxyDeviceEntry } from '../lib/ports.js';
 
 const ACTIONS = new Set(['start', 'stop', 'restart', 'freeze', 'unfreeze']);
+const LOG_SOURCE_RE = /^[A-Za-z0-9._-]+$/;
 
 // Build the create-instance spec sent to Incus from a small request body.
 function buildCreateSpec(body) {
@@ -138,6 +139,24 @@ export function instanceRoutes({ getServerStore, clientFactory }) {
       description: inst.description,
     });
     res.json({ ok: true });
+  }));
+
+  router.get('/api/servers/:serverId/instances/:name/logs', operator, asyncHandler(async (req, res) => {
+    const c = await clientFor(req, res); if (!c) return;
+    let files = [];
+    try { files = await c.listLogs(req.params.name); } catch { files = []; }
+    const names = (Array.isArray(files) ? files : []).map((p) => String(p).split('/').pop()).filter(Boolean);
+    res.json({ sources: ['console', ...names] });
+  }));
+
+  router.get('/api/servers/:serverId/instances/:name/logs/:source', operator, asyncHandler(async (req, res) => {
+    const { name, source } = req.params;
+    if (source !== 'console' && (!LOG_SOURCE_RE.test(source) || source.includes('..'))) {
+      return res.status(400).json({ error: 'invalid log source' });
+    }
+    const c = await clientFor(req, res); if (!c) return;
+    const content = source === 'console' ? await c.getConsoleLog(name) : await c.getLogFile(name, source);
+    res.json({ content: content || '' });
   }));
 
   return router;
