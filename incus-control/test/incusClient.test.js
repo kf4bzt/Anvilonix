@@ -113,3 +113,36 @@ test('resource CRUD methods hit the right method/path/body', async () => {
   await c.deleteProfile('p1');
   assert.ok(calls.find((x) => x.method === 'DELETE' && x.path === '/1.0/profiles/p1'));
 });
+
+test('getConsoleLog returns the raw response body', async () => {
+  const { request } = fakeTransport({
+    'GET /1.0/instances/web/console': { statusCode: 200, json: {}, raw: 'boot line\r\nready' },
+  });
+  const client = createIncusClient({ request });
+  assert.equal(await client.getConsoleLog('web'), 'boot line\r\nready');
+});
+
+test('listLogs returns the log-file path list', async () => {
+  const { request } = fakeTransport({
+    'GET /1.0/instances/web/logs': { statusCode: 200, json: { type: 'sync', metadata: ['/1.0/instances/web/logs/lxc.log'] } },
+  });
+  const client = createIncusClient({ request });
+  assert.deepEqual(await client.listLogs('web'), ['/1.0/instances/web/logs/lxc.log']);
+});
+
+test('getLogFile returns raw file content', async () => {
+  const { request, calls } = fakeTransport({
+    'GET /1.0/instances/web/logs/lxc.log': { statusCode: 200, json: {}, raw: 'lxc log content' },
+  });
+  const client = createIncusClient({ request });
+  assert.equal(await client.getLogFile('web', 'lxc.log'), 'lxc log content');
+  assert.equal(calls[0].path, '/1.0/instances/web/logs/lxc.log');
+});
+
+test('a raw request surfaces an Incus error envelope', async () => {
+  const { request } = fakeTransport({
+    'GET /1.0/instances/web/console': { statusCode: 404, json: { type: 'error', error: 'not found', error_code: 404 } },
+  });
+  const client = createIncusClient({ request });
+  await assert.rejects(() => client.getConsoleLog('web'), /not found/);
+});

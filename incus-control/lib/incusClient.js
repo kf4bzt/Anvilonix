@@ -23,6 +23,16 @@ export function createIncusClient({ request }) {
     return json.metadata;
   }
 
+  async function callRaw(method, path) {
+    const { statusCode, json, raw } = await request({ method, path });
+    if (json && json.type === 'error') {
+      const e = new Error(json.error || `incus error ${statusCode}`);
+      e.statusCode = json.error_code || statusCode || 500; e.expose = true; throw e;
+    }
+    if (statusCode >= 400) { const e = new Error(`incus error ${statusCode}`); e.statusCode = statusCode; throw e; }
+    return raw || '';
+  }
+
   const enc = encodeURIComponent;
   return {
     serverInfo: () => call('GET', '/1.0'),
@@ -56,5 +66,8 @@ export function createIncusClient({ request }) {
     getStoragePool: (name) => call('GET', `/1.0/storage-pools/${enc(name)}`),
     updateStoragePool: (name, body) => call('PUT', `/1.0/storage-pools/${enc(name)}`, body),
     deleteStoragePool: (name) => call('DELETE', `/1.0/storage-pools/${enc(name)}`),
+    listLogs: (name) => call('GET', `/1.0/instances/${enc(name)}/logs`),
+    getConsoleLog: (name) => callRaw('GET', `/1.0/instances/${enc(name)}/console`),
+    getLogFile: (name, file) => callRaw('GET', `/1.0/instances/${enc(name)}/logs/${enc(file)}`),
   };
 }
