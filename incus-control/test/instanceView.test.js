@@ -42,8 +42,8 @@ test('parses proxy devices into ports, sorted by host port; ignores non-proxy de
     },
   }), 's');
   assert.deepEqual(out.ports, [
-    { host: '5353', container: '53', protocol: 'udp' },
-    { host: '8080', container: '80', protocol: 'tcp' },
+    { key: 'port-udp-5353', host: '5353', container: '53', protocol: 'udp' },
+    { key: 'port-tcp-8080', host: '8080', container: '80', protocol: 'tcp' },
   ]);
 });
 
@@ -51,7 +51,7 @@ test('reads proxy devices from expanded_devices when present', () => {
   const out = projectInstance(base({
     expanded_devices: { 'port-tcp-443': { type: 'proxy', listen: 'tcp:0.0.0.0:443', connect: 'tcp:127.0.0.1:8443' } },
   }), 's');
-  assert.deepEqual(out.ports, [{ host: '443', container: '8443', protocol: 'tcp' }]);
+  assert.deepEqual(out.ports, [{ key: 'port-tcp-443', host: '443', container: '8443', protocol: 'tcp' }]);
 });
 
 test('no proxy devices yields an empty ports array; malformed proxy is skipped', () => {

@@ -32,3 +32,11 @@ export function proxyDevicesFromPorts(ports) {
   }
   return devices;
 }
+
+// Build one proxy device (with its key) from a single mapping; throws on invalid input.
+export function proxyDeviceEntry({ host, container, protocol } = {}) {
+  const devices = proxyDevicesFromPorts([{ host, container, protocol }]);
+  const keys = Object.keys(devices);
+  if (keys.length === 0) throw new Error('host and container ports are required');
+  return { key: keys[0], device: devices[keys[0]] };
+}

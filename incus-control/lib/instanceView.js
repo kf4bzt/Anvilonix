@@ -6,15 +6,15 @@ function endpointPort(str) {
   return { proto: parts[0] || '', port: parts[parts.length - 1] || '' };
 }
 
-// Extract host<->container port mappings from an instance's proxy devices.
-function instancePorts(inst) {
+// Extract host<->container port mappings (with device key) from an instance's proxy devices.
+export function instancePorts(inst) {
   const devices = (inst && (inst.expanded_devices || inst.devices)) || {};
   const ports = [];
-  for (const dev of Object.values(devices)) {
+  for (const [key, dev] of Object.entries(devices)) {
     if (!dev || dev.type !== 'proxy' || !dev.listen || !dev.connect) continue;
     const listen = endpointPort(dev.listen);
     const connect = endpointPort(dev.connect);
-    ports.push({ host: listen.port, container: connect.port, protocol: listen.proto });
+    ports.push({ key, host: listen.port, container: connect.port, protocol: listen.proto });
   }
   ports.sort((a, b) => Number(a.host) - Number(b.host));
   return ports;

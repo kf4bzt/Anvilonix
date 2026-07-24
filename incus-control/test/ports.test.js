@@ -1,6 +1,6 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { proxyDevicesFromPorts } from '../lib/ports.js';
+import { proxyDevicesFromPorts, proxyDeviceEntry } from '../lib/ports.js';
 
 test('single tcp mapping builds the expected proxy device', () => {
   assert.deepEqual(proxyDevicesFromPorts([{ host: 8080, container: 80, protocol: 'tcp' }]), {
@@ -54,4 +54,19 @@ test('duplicate host+protocol throws', () => {
     { host: 8080, container: 80 },
     { host: 8080, container: 81 },
   ]), /duplicate host port/);
+});
+
+test('proxyDeviceEntry builds a single {key, device} for a valid mapping', () => {
+  assert.deepEqual(proxyDeviceEntry({ host: 8080, container: 80, protocol: 'tcp' }), {
+    key: 'port-tcp-8080',
+    device: { type: 'proxy', listen: 'tcp:0.0.0.0:8080', connect: 'tcp:127.0.0.1:80' },
+  });
+  assert.equal(proxyDeviceEntry({ host: 53, container: 53, protocol: 'udp' }).key, 'port-udp-53');
+});
+
+test('proxyDeviceEntry throws on missing pair and on invalid ports', () => {
+  assert.throws(() => proxyDeviceEntry({ host: '', container: '' }), /required/);
+  assert.throws(() => proxyDeviceEntry({}), /required/);
+  assert.throws(() => proxyDeviceEntry({ host: 70000, container: 80 }), /invalid host port/);
+  assert.throws(() => proxyDeviceEntry({ host: 8080, container: 'x' }), /invalid container port/);
 });
