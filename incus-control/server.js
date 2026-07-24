@@ -50,6 +50,14 @@ export function createApp({ configPath, usersPath, serversPath, clientFactory, f
   // Liveness probe — must not depend on session/config state (used by k8s probes).
   app.get('/healthz', (_req, res) => res.json({ status: 'ok' }));
 
+  // Lightweight access log (skips the k8s liveness probe) — records method, path, and status.
+  app.use((req, res, next) => {
+    if (req.path === '/healthz') return next();
+    const t0 = Date.now();
+    res.on('finish', () => console.log(`[req] ${req.method} ${req.originalUrl} -> ${res.statusCode} (${Date.now() - t0}ms)`));
+    next();
+  });
+
   app.use(async (req, res, next) => {
     if (!app.locals._session) {
       const cfg = await getConfig();
