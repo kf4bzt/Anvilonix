@@ -3,6 +3,7 @@ import { asyncHandler } from '../lib/asyncHandler.js';
 import { requireRole } from '../auth/auth.js';
 import { isValidInstanceName } from '../lib/validate.js';
 import { projectInstance } from '../lib/instanceView.js';
+import { proxyDevicesFromPorts } from '../lib/ports.js';
 
 const ACTIONS = new Set(['start', 'stop', 'restart', 'freeze', 'unfreeze']);
 
@@ -30,7 +31,10 @@ function buildCreateSpec(body) {
   if (body.cpu) config['limits.cpu'] = String(body.cpu);
   if (body.memory) config['limits.memory'] = String(body.memory);
   if (Object.keys(config).length) spec.config = config;
-  if (body.disk) spec.devices = { root: { type: 'disk', pool: body.pool || 'default', path: '/', size: String(body.disk) } };
+  const devices = {};
+  if (body.disk) devices.root = { type: 'disk', pool: body.pool || 'default', path: '/', size: String(body.disk) };
+  Object.assign(devices, proxyDevicesFromPorts(body.ports));
+  if (Object.keys(devices).length) spec.devices = devices;
   return spec;
 }
 
@@ -69,8 +73,11 @@ export function instanceRoutes({ getServerStore, clientFactory }) {
     const body = req.body || {};
     if (!isValidInstanceName(body.name)) return res.status(400).json({ error: 'invalid instance name' });
     if (!body.image && !body.imageFingerprint) return res.status(400).json({ error: 'image or imageFingerprint required' });
+    let spec;
+    try { spec = buildCreateSpec(body); }
+    catch (e) { return res.status(400).json({ error: e.message }); }
     const c = await clientFor(req, res); if (!c) return;
-    await c.createInstance(buildCreateSpec(body));
+    await c.createInstance(spec);
     res.status(201).json({ ok: true, name: body.name });
   }));
 

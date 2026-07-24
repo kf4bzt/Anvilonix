@@ -200,3 +200,33 @@ test('instances list returns the projected shape (ipv4/host/created/image/catego
     host: 'tardis', createdAt: '2026-07-23T14:00:00Z', image: 'Debian bookworm amd64', category: 'container', memory: 12345,
   });
 });
+
+test('create with ports adds proxy devices merged with the root disk', async () => {
+  let captured = null;
+  const factory = async () => ({ createInstance: async (spec) => { captured = spec; return { status: 'Success' }; } });
+  const { app } = await makeApp({ clientFactory: factory });
+  const ad = await loggedInAgent(app);
+  const srv = await ad.post('/api/servers').send({ name: 'p', apiUrl: 'https://x:8443', fingerprint: 'aa' });
+  const res = await ad.post(`/api/servers/${srv.body.id}/instances`).send({
+    name: 'web', image: 'nginx', protocol: 'oci', disk: '10GiB',
+    ports: [{ host: 8080, container: 80, protocol: 'tcp' }, { host: 5353, container: 53, protocol: 'udp' }],
+  });
+  assert.equal(res.status, 201);
+  assert.deepEqual(captured.devices['port-tcp-8080'], { type: 'proxy', listen: 'tcp:0.0.0.0:8080', connect: 'tcp:127.0.0.1:80' });
+  assert.deepEqual(captured.devices['port-udp-5353'], { type: 'proxy', listen: 'udp:0.0.0.0:5353', connect: 'udp:127.0.0.1:53' });
+  assert.equal(captured.devices.root.type, 'disk'); // root disk still present
+});
+
+test('create with an invalid port returns 400 and never calls Incus', async () => {
+  let called = false;
+  const factory = async () => ({ createInstance: async () => { called = true; return { status: 'Success' }; } });
+  const { app } = await makeApp({ clientFactory: factory });
+  const ad = await loggedInAgent(app);
+  const srv = await ad.post('/api/servers').send({ name: 'p', apiUrl: 'https://x:8443', fingerprint: 'aa' });
+  const res = await ad.post(`/api/servers/${srv.body.id}/instances`).send({
+    name: 'web', image: 'nginx', protocol: 'oci', ports: [{ host: 70000, container: 80 }],
+  });
+  assert.equal(res.status, 400);
+  assert.match(res.body.error, /invalid host port/);
+  assert.equal(called, false);
+});
