@@ -109,6 +109,7 @@ function tile(inst) {
   btn('Snapshots', () => openSnapshots(inst.name));
   if (inst.category === 'oci') btn('Ports', () => openPorts(inst.name));
   if (running) btn('Console', () => openConsole(inst.name));
+  btn('Logs', () => openLogs(inst.name));
   btn('Delete', () => del(inst.name));
   t.append(actions);
   return t;
@@ -644,6 +645,38 @@ async function removePort(key) {
   } catch (e) { alert(e.message); }
 }
 
+// --- Logs viewer (operator) ----------------------------------------------
+let logsInstance = null;
+const cleanLog = (s) => String(s).replace(/\x1b\[[0-9;]*[A-Za-z]/g, '').replace(/\r\n?/g, '\n');
+
+async function openLogs(name) {
+  logsInstance = name;
+  $('#logs-title').textContent = `Logs — ${name}`;
+  $('#logs-content').textContent = 'Loading…';
+  $('#logs-dialog').showModal();
+  const sel = $('#logs-source');
+  sel.replaceChildren();
+  let sources = ['console'];
+  try {
+    const r = await api('GET', `/api/servers/${currentServer}/instances/${encodeURIComponent(name)}/logs`);
+    if (Array.isArray(r.sources) && r.sources.length) sources = r.sources;
+  } catch { /* fall back to console */ }
+  for (const s of sources) { const o = document.createElement('option'); o.value = s; o.textContent = s; sel.append(o); }
+  sel.value = 'console';
+  await loadLogs();
+}
+
+async function loadLogs() {
+  const source = $('#logs-source').value || 'console';
+  $('#logs-content').textContent = 'Loading…';
+  try {
+    const r = await api('GET', `/api/servers/${currentServer}/instances/${encodeURIComponent(logsInstance)}/logs/${encodeURIComponent(source)}`);
+    const text = cleanLog(r.content || '');
+    $('#logs-content').textContent = text.trim() ? text : '(empty)';
+    $('#logs-content').scrollTop = $('#logs-content').scrollHeight;
+  } catch (e) { $('#logs-content').textContent = `Error: ${e.message}`; }
+}
+
 $('#login-form').addEventListener('submit', async (e) => {
   e.preventDefault();
   try {
@@ -736,6 +769,9 @@ $('#img-type-filter').addEventListener('change', renderImages);
 
 $('#console-close').addEventListener('click', () => $('#console-dialog').close());
 $('#console-dialog').addEventListener('close', closeConsole); // covers Close button + Escape key
+$('#logs-close').addEventListener('click', () => $('#logs-dialog').close());
+$('#logs-refresh').addEventListener('click', loadLogs);
+$('#logs-source').addEventListener('change', loadLogs);
 
 $('#health-btn').addEventListener('click', openHealth);
 $('#health-close').addEventListener('click', () => $('#health-dialog').close());
