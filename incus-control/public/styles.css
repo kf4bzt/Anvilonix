@@ -73,3 +73,7 @@ body:not([data-role="admin"]) .admin-only { display:none; }
 .reditor-json:focus { outline:none; border-color:var(--neon); box-shadow:0 0 8px #39d0ff55; }
 #logs-dialog { width: min(900px, 94vw); }
 .logs-content { max-height: 65vh; overflow: auto; white-space: pre-wrap; word-break: break-word; font-family: monospace; font-size: .8rem; background: #0b0f14; padding: .6rem; margin-top: .4rem; }
+.c-profiles { display:flex; flex-wrap:wrap; gap:.6rem; margin:.2rem 0 .4rem; }
+.c-prof { display:inline-flex; align-items:center; gap:.25rem; }
+#config-dialog { width: min(680px, 94vw); }
+#config-dialog h3 { color:var(--neon2); margin:.7rem 0 .3rem; }

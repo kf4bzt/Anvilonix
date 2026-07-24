@@ -482,6 +482,7 @@ function pickRemote(alias, type) {
   $('#create-error').textContent = '';
   $('#c-source').value = 'linux';
   applySourceMode();
+  populateCreateOptions();
   $('#create-dialog').showModal();
 }
 
@@ -493,6 +494,7 @@ function pickLocal(fingerprint, type) {
   $('#create-error').textContent = '';
   $('#c-source').value = 'linux';
   applySourceMode();
+  populateCreateOptions();
   $('#create-dialog').showModal();
 }
 
@@ -771,6 +773,7 @@ $('#new-instance').addEventListener('click', () => {
   $('#c-source').value = 'linux';
   $('#c-image').value = 'debian/12';
   applySourceMode();
+  populateCreateOptions();
   $('#create-dialog').showModal();
 });
 $('#c-source').addEventListener('change', () => {
@@ -779,6 +782,22 @@ $('#c-source').addEventListener('change', () => {
 });
 $('#c-add-port').addEventListener('click', () => $('#c-ports').append(portRow()));
 $('#c-cancel').addEventListener('click', () => { selectedImage = null; $('#create-dialog').close(); });
+async function populateCreateOptions() {
+  const profBox = $('#c-profiles'); const netSel = $('#c-network');
+  profBox.replaceChildren(); netSel.replaceChildren();
+  const blank = document.createElement('option'); blank.value = ''; blank.textContent = '(from profile)'; netSel.append(blank);
+  let res;
+  try { res = await api('GET', `/api/servers/${currentServer}/resources`); } catch { return; }
+  for (const p of (res.profiles || [])) {
+    const label = document.createElement('label'); label.className = 'c-prof';
+    const cb = document.createElement('input'); cb.type = 'checkbox'; cb.value = p.name; if (p.name === 'default') cb.checked = true;
+    label.append(cb, document.createTextNode(' ' + p.name)); profBox.append(label);
+  }
+  for (const n of (res.networks || [])) {
+    if (!(n.managed || n.type === 'bridge')) continue;
+    const o = document.createElement('option'); o.value = n.name; o.textContent = n.name; netSel.append(o);
+  }
+}
 $('#create-form').addEventListener('submit', async (e) => {
   if (e.submitter && e.submitter.value === 'cancel') { selectedImage = null; return; }
   e.preventDefault();
@@ -800,6 +819,9 @@ $('#create-form').addEventListener('submit', async (e) => {
   } else {
     body.image = $('#c-image').value.trim();
   }
+  const profiles = [...document.querySelectorAll('#c-profiles input:checked')].map((c) => c.value);
+  if (profiles.length) body.profiles = profiles;
+  if ($('#c-network').value) body.network = $('#c-network').value;
   try {
     await api('POST', `/api/servers/${currentServer}/instances`, body);
     $('#create-dialog').close();
