@@ -263,3 +263,68 @@ test('create with an invalid port returns 400 and never calls Incus', async () =
   assert.match(res.body.error, /invalid host port/);
   assert.equal(called, false);
 });
+
+test('GET ports returns the instance proxy mappings', async () => {
+  const factory = async () => ({
+    getInstance: async () => ({ name: 'k', devices: { 'port-tcp-8080': { type: 'proxy', listen: 'tcp:0.0.0.0:8080', connect: 'tcp:127.0.0.1:80' } } }),
+  });
+  const { app } = await makeApp({ clientFactory: factory });
+  const ad = await loggedInAgent(app);
+  const srv = await ad.post('/api/servers').send({ name: 'p', apiUrl: 'https://x:8443', fingerprint: 'aa' });
+  const res = await ad.get(`/api/servers/${srv.body.id}/instances/k/ports`);
+  assert.equal(res.status, 200);
+  assert.deepEqual(res.body, [{ key: 'port-tcp-8080', host: '8080', container: '80', protocol: 'tcp' }]);
+});
+
+test('POST ports adds a proxy device via PATCH; duplicate 409; invalid 400', async () => {
+  const calls = [];
+  const factory = async () => ({
+    getInstance: async () => ({ name: 'k', devices: { 'port-tcp-8080': { type: 'proxy', listen: 'tcp:0.0.0.0:8080', connect: 'tcp:127.0.0.1:80' } } }),
+    patchInstance: async (n, body) => { calls.push(['patch', n, body]); return {}; },
+  });
+  const { app } = await makeApp({ clientFactory: factory });
+  const ad = await loggedInAgent(app);
+  const srv = await ad.post('/api/servers').send({ name: 'p', apiUrl: 'https://x:8443', fingerprint: 'aa' });
+  const base = `/api/servers/${srv.body.id}/instances/k/ports`;
+
+  const ok = await ad.post(base).send({ host: 9090, container: 90, protocol: 'tcp' });
+  assert.equal(ok.status, 201);
+  assert.deepEqual(calls.at(-1), ['patch', 'k', { devices: { 'port-tcp-9090': { type: 'proxy', listen: 'tcp:0.0.0.0:9090', connect: 'tcp:127.0.0.1:90' } } }]);
+
+  assert.equal((await ad.post(base).send({ host: 8080, container: 80, protocol: 'tcp' })).status, 409); // dup key exists
+  assert.equal((await ad.post(base).send({ host: 70000, container: 80 })).status, 400); // invalid
+});
+
+test('DELETE ports removes the device via full-config PUT; unknown key 404', async () => {
+  let put = null;
+  const inst = { name: 'k', architecture: 'x86_64', config: { 'limits.cpu': '2' }, ephemeral: false, profiles: ['default'], description: 'd',
+    devices: { 'port-tcp-8080': { type: 'proxy', listen: 'tcp:0.0.0.0:8080', connect: 'tcp:127.0.0.1:80' }, root: { type: 'disk' } } };
+  const factory = async () => ({
+    getInstance: async () => inst,
+    putInstance: async (n, body) => { put = body; return {}; },
+  });
+  const { app } = await makeApp({ clientFactory: factory });
+  const ad = await loggedInAgent(app);
+  const srv = await ad.post('/api/servers').send({ name: 'p', apiUrl: 'https://x:8443', fingerprint: 'aa' });
+  const base = `/api/servers/${srv.body.id}/instances/k/ports`;
+
+  const ok = await ad.delete(`${base}/port-tcp-8080`);
+  assert.equal(ok.status, 200);
+  assert.equal('port-tcp-8080' in put.devices, false); // removed
+  assert.equal(put.devices.root.type, 'disk');         // other device preserved
+  assert.deepEqual(put.config, { 'limits.cpu': '2' });  // config preserved
+  assert.equal(put.profiles[0], 'default');
+
+  assert.equal((await ad.delete(`${base}/port-tcp-9999`)).status, 404); // unknown key
+});
+
+test('viewer cannot add or remove ports (operator only)', async () => {
+  const factory = async () => ({ getInstance: async () => ({ name: 'k', devices: {} }), patchInstance: async () => ({}), putInstance: async () => ({}) });
+  const { app } = await makeApp({ users: [{ username: 'val', role: 'viewer' }], clientFactory: factory });
+  const ad = await loggedInAgent(app);
+  const srv = await ad.post('/api/servers').send({ name: 'p', apiUrl: 'https://x:8443', fingerprint: 'aa' });
+  const val = await loggedInAgent(app, 'pw', 'val');
+  const base = `/api/servers/${srv.body.id}/instances/k/ports`;
+  assert.equal((await val.post(base).send({ host: 80, container: 80 })).status, 403);
+  assert.equal((await val.delete(`${base}/port-tcp-80`)).status, 403);
+});

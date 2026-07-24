@@ -2,8 +2,8 @@ import { Router } from 'express';
 import { asyncHandler } from '../lib/asyncHandler.js';
 import { requireRole } from '../auth/auth.js';
 import { isValidInstanceName } from '../lib/validate.js';
-import { projectInstance } from '../lib/instanceView.js';
-import { proxyDevicesFromPorts } from '../lib/ports.js';
+import { projectInstance, instancePorts } from '../lib/instanceView.js';
+import { proxyDevicesFromPorts, proxyDeviceEntry } from '../lib/ports.js';
 
 const ACTIONS = new Set(['start', 'stop', 'restart', 'freeze', 'unfreeze']);
 
@@ -98,6 +98,46 @@ export function instanceRoutes({ getServerStore, clientFactory }) {
       }
     }
     res.json(await c.deleteInstance(name));
+  }));
+
+  router.get('/api/servers/:serverId/instances/:name/ports', asyncHandler(async (req, res) => {
+    const c = await clientFor(req, res); if (!c) return;
+    const inst = await c.getInstance(req.params.name);
+    res.json(instancePorts(inst));
+  }));
+
+  router.post('/api/servers/:serverId/instances/:name/ports', operator, asyncHandler(async (req, res) => {
+    let entry;
+    try { entry = proxyDeviceEntry(req.body || {}); }
+    catch (e) { return res.status(400).json({ error: e.message }); }
+    const c = await clientFor(req, res); if (!c) return;
+    const inst = await c.getInstance(req.params.name);
+    if (inst && inst.devices && entry.key in inst.devices) {
+      return res.status(409).json({ error: 'port mapping already exists' });
+    }
+    await c.patchInstance(req.params.name, { devices: { [entry.key]: entry.device } });
+    res.status(201).json({ ok: true, key: entry.key });
+  }));
+
+  router.delete('/api/servers/:serverId/instances/:name/ports/:key', operator, asyncHandler(async (req, res) => {
+    const c = await clientFor(req, res); if (!c) return;
+    const inst = await c.getInstance(req.params.name);
+    const devices = (inst && inst.devices) || {};
+    const { key } = req.params;
+    if (!devices[key] || devices[key].type !== 'proxy') {
+      return res.status(404).json({ error: 'port mapping not found' });
+    }
+    const newDevices = { ...devices };
+    delete newDevices[key];
+    await c.putInstance(req.params.name, {
+      architecture: inst.architecture,
+      config: inst.config,
+      devices: newDevices,
+      ephemeral: inst.ephemeral,
+      profiles: inst.profiles,
+      description: inst.description,
+    });
+    res.json({ ok: true });
   }));
 
   return router;
