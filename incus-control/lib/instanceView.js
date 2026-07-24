@@ -1,5 +1,25 @@
 import { instanceIPv4 } from './instanceIPv4.js';
 
+// 'tcp:0.0.0.0:8080' -> { proto:'tcp', port:'8080' }
+function endpointPort(str) {
+  const parts = String(str).split(':');
+  return { proto: parts[0] || '', port: parts[parts.length - 1] || '' };
+}
+
+// Extract host<->container port mappings from an instance's proxy devices.
+function instancePorts(inst) {
+  const devices = (inst && (inst.expanded_devices || inst.devices)) || {};
+  const ports = [];
+  for (const dev of Object.values(devices)) {
+    if (!dev || dev.type !== 'proxy' || !dev.listen || !dev.connect) continue;
+    const listen = endpointPort(dev.listen);
+    const connect = endpointPort(dev.connect);
+    ports.push({ host: listen.port, container: connect.port, protocol: listen.proto });
+  }
+  ports.sort((a, b) => Number(a.host) - Number(b.host));
+  return ports;
+}
+
 // Project a (recursion=2) Incus instance into the tile view model.
 export function projectInstance(inst, serverName) {
   const config = (inst && inst.config) || {};
@@ -17,5 +37,6 @@ export function projectInstance(inst, serverName) {
     image: config['image.description'] || '',
     category,
     memory: (inst.state && inst.state.memory && inst.state.memory.usage) || 0,
+    ports: instancePorts(inst),
   };
 }
