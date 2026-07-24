@@ -87,7 +87,15 @@ export function instanceRoutes({ getServerStore, clientFactory }) {
     // Incus refuses to delete a running instance; stop it first so Delete works regardless of state.
     const inst = await c.getInstance(name);
     if (inst && inst.status === 'Running') {
-      await c.instanceAction(name, 'stop', { force: true });
+      // An OCI/app container whose process has exited can still report status "Running"
+      // while Incus already considers it stopped, so force-stop throws "already stopped".
+      // That's fine — it IS stopped — so swallow that and proceed to delete. Re-throw
+      // anything else (e.g. a genuinely un-stoppable instance).
+      try {
+        await c.instanceAction(name, 'stop', { force: true });
+      } catch (err) {
+        if (!/already stopped/i.test((err && err.message) || '')) throw err;
+      }
     }
     res.json(await c.deleteInstance(name));
   }));

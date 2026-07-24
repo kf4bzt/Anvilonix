@@ -148,6 +148,38 @@ test('delete does not stop an already-stopped instance', async () => {
   assert.deepEqual(calls, [['delete', 'web']]);
 });
 
+test('delete tolerates a stale Running status: stop reports already-stopped, delete still runs', async () => {
+  // OCI/app containers whose process has exited can report status "Running" while Incus
+  // considers them already stopped; the pre-delete force-stop then errors. Delete must proceed.
+  let deleted = false;
+  const factory = async () => ({
+    getInstance: async () => ({ name: 'k', status: 'Running' }),
+    instanceAction: async () => { const e = new Error('The instance is already stopped'); e.statusCode = 502; e.expose = true; throw e; },
+    deleteInstance: async () => { deleted = true; return { status: 'Success' }; },
+  });
+  const { app } = await makeApp({ clientFactory: factory });
+  const ad = await loggedInAgent(app);
+  const srv = await ad.post('/api/servers').send({ name: 'p', apiUrl: 'https://x:8443', fingerprint: 'aa' });
+  const res = await ad.delete(`/api/servers/${srv.body.id}/instances/k`);
+  assert.equal(res.status, 200);
+  assert.equal(deleted, true);
+});
+
+test('delete still surfaces a stop failure that is NOT already-stopped', async () => {
+  let deleted = false;
+  const factory = async () => ({
+    getInstance: async () => ({ name: 'k', status: 'Running' }),
+    instanceAction: async () => { const e = new Error('permission denied'); e.statusCode = 502; e.expose = true; throw e; },
+    deleteInstance: async () => { deleted = true; return { status: 'Success' }; },
+  });
+  const { app } = await makeApp({ clientFactory: factory });
+  const ad = await loggedInAgent(app);
+  const srv = await ad.post('/api/servers').send({ name: 'p', apiUrl: 'https://x:8443', fingerprint: 'aa' });
+  const res = await ad.delete(`/api/servers/${srv.body.id}/instances/k`);
+  assert.equal(res.status, 502);
+  assert.equal(deleted, false);
+});
+
 test('create requires an image alias or a fingerprint', async () => {
   const factory = async () => ({ createInstance: async () => ({ status: 'Success' }) });
   const { app } = await makeApp({ clientFactory: factory });
