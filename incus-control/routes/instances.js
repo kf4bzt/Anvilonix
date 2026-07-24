@@ -4,6 +4,7 @@ import { requireRole } from '../auth/auth.js';
 import { isValidInstanceName } from '../lib/validate.js';
 import { projectInstance, instancePorts } from '../lib/instanceView.js';
 import { proxyDevicesFromPorts, proxyDeviceEntry } from '../lib/ports.js';
+import { nicDeviceFor, instanceNics } from '../lib/nic.js';
 
 const ACTIONS = new Set(['start', 'stop', 'restart', 'freeze', 'unfreeze']);
 const LOG_SOURCE_RE = /^[A-Za-z0-9._-]+$/;
@@ -78,6 +79,12 @@ export function instanceRoutes({ getServerStore, clientFactory }) {
     try { spec = buildCreateSpec(body); }
     catch (e) { return res.status(400).json({ error: e.message }); }
     const c = await clientFor(req, res); if (!c) return;
+    if (body.network) {
+      let net;
+      try { net = await c.getNetwork(body.network); } catch { return res.status(400).json({ error: 'unknown network' }); }
+      try { spec.devices = { ...(spec.devices || {}), eth0: nicDeviceFor(net, 'eth0') }; }
+      catch (e) { return res.status(400).json({ error: e.message }); }
+    }
     await c.createInstance(spec);
     res.status(201).json({ ok: true, name: body.name });
   }));
@@ -157,6 +164,52 @@ export function instanceRoutes({ getServerStore, clientFactory }) {
     const c = await clientFor(req, res); if (!c) return;
     const content = source === 'console' ? await c.getConsoleLog(name) : await c.getLogFile(name, source);
     res.json({ content: content || '' });
+  }));
+
+  router.get('/api/servers/:serverId/instances/:name/net-config', operator, asyncHandler(async (req, res) => {
+    const c = await clientFor(req, res); if (!c) return;
+    const inst = await c.getInstance(req.params.name);
+    res.json({ profiles: (inst && inst.profiles) || [], nics: instanceNics(inst) });
+  }));
+
+  router.put('/api/servers/:serverId/instances/:name/profiles', operator, asyncHandler(async (req, res) => {
+    const { profiles } = req.body || {};
+    if (!Array.isArray(profiles) || !profiles.length || !profiles.every((p) => typeof p === 'string' && p)) {
+      return res.status(400).json({ error: 'profiles must be a non-empty array of names' });
+    }
+    const c = await clientFor(req, res); if (!c) return;
+    await c.patchInstance(req.params.name, { profiles });
+    res.json({ ok: true });
+  }));
+
+  router.post('/api/servers/:serverId/instances/:name/nics', operator, asyncHandler(async (req, res) => {
+    const { network } = req.body || {};
+    const name = (req.body && req.body.name) || 'eth0';
+    if (!network || !LOG_SOURCE_RE.test(name)) return res.status(400).json({ error: 'invalid interface or network' });
+    const c = await clientFor(req, res); if (!c) return;
+    const inst = await c.getInstance(req.params.name);
+    if (inst && inst.devices && name in inst.devices) return res.status(409).json({ error: 'interface already exists' });
+    let net;
+    try { net = await c.getNetwork(network); } catch { return res.status(400).json({ error: 'unknown network' }); }
+    let device;
+    try { device = nicDeviceFor(net, name); } catch (e) { return res.status(400).json({ error: e.message }); }
+    await c.patchInstance(req.params.name, { devices: { [name]: device } });
+    res.status(201).json({ ok: true, key: name });
+  }));
+
+  router.delete('/api/servers/:serverId/instances/:name/nics/:key', operator, asyncHandler(async (req, res) => {
+    const c = await clientFor(req, res); if (!c) return;
+    const inst = await c.getInstance(req.params.name);
+    const devices = (inst && inst.devices) || {};
+    const { key } = req.params;
+    if (!devices[key] || devices[key].type !== 'nic') return res.status(404).json({ error: 'interface not found' });
+    const newDevices = { ...devices };
+    delete newDevices[key];
+    await c.putInstance(req.params.name, {
+      architecture: inst.architecture, config: inst.config, devices: newDevices,
+      ephemeral: inst.ephemeral, profiles: inst.profiles, description: inst.description,
+    });
+    res.json({ ok: true });
   }));
 
   return router;

@@ -368,3 +368,90 @@ test('viewer cannot read logs (operator only)', async () => {
   assert.equal((await val.get(base)).status, 403);
   assert.equal((await val.get(`${base}/console`)).status, 403);
 });
+
+test('GET net-config returns profiles + parsed nics', async () => {
+  const factory = async () => ({ getInstance: async () => ({ name: 'k', profiles: ['default'], devices: { eth1: { type: 'nic', name: 'eth1', nictype: 'bridged', parent: 'br0' } }, expanded_devices: { eth0: { type: 'nic', name: 'eth0', nictype: 'bridged', parent: 'br0' }, eth1: { type: 'nic', name: 'eth1', nictype: 'bridged', parent: 'br0' } } }) });
+  const { app } = await makeApp({ clientFactory: factory });
+  const ad = await loggedInAgent(app);
+  const srv = await ad.post('/api/servers').send({ name: 'p', apiUrl: 'https://x:8443', fingerprint: 'aa' });
+  const res = await ad.get(`/api/servers/${srv.body.id}/instances/k/net-config`);
+  assert.equal(res.status, 200);
+  assert.deepEqual(res.body.profiles, ['default']);
+  assert.equal(res.body.nics.length, 2);
+  assert.equal(res.body.nics.find((n) => n.key === 'eth0').inherited, true);
+});
+
+test('PUT profiles patches the instance; invalid 400', async () => {
+  const calls = [];
+  const factory = async () => ({ patchInstance: async (n, b) => { calls.push(b); return {}; } });
+  const { app } = await makeApp({ clientFactory: factory });
+  const ad = await loggedInAgent(app);
+  const srv = await ad.post('/api/servers').send({ name: 'p', apiUrl: 'https://x:8443', fingerprint: 'aa' });
+  const base = `/api/servers/${srv.body.id}/instances/k/profiles`;
+  assert.equal((await ad.put(base).send({ profiles: ['default', 'bridgeprofile'] })).status, 200);
+  assert.deepEqual(calls.at(-1), { profiles: ['default', 'bridgeprofile'] });
+  assert.equal((await ad.put(base).send({ profiles: [] })).status, 400);
+  assert.equal((await ad.put(base).send({ profiles: 'x' })).status, 400);
+});
+
+test('POST nics adds a nic; dup 409; bad network 400; bad name 400', async () => {
+  const calls = [];
+  const factory = async () => ({
+    getInstance: async () => ({ name: 'k', devices: { eth0: { type: 'nic', name: 'eth0' } } }),
+    getNetwork: async (n) => (n === 'br0' ? { name: 'br0', type: 'bridge', managed: false } : (() => { const e = new Error('not found'); e.statusCode = 404; throw e; })()),
+    patchInstance: async (nm, b) => { calls.push(b); return {}; },
+  });
+  const { app } = await makeApp({ clientFactory: factory });
+  const ad = await loggedInAgent(app);
+  const srv = await ad.post('/api/servers').send({ name: 'p', apiUrl: 'https://x:8443', fingerprint: 'aa' });
+  const base = `/api/servers/${srv.body.id}/instances/k/nics`;
+  const ok = await ad.post(base).send({ network: 'br0', name: 'eth1' });
+  assert.equal(ok.status, 201);
+  assert.deepEqual(calls.at(-1), { devices: { eth1: { type: 'nic', name: 'eth1', nictype: 'bridged', parent: 'br0' } } });
+  assert.equal((await ad.post(base).send({ network: 'br0', name: 'eth0' })).status, 409); // dup interface
+  assert.equal((await ad.post(base).send({ network: 'nope', name: 'eth2' })).status, 400); // unknown network
+  assert.equal((await ad.post(base).send({ network: 'br0', name: 'bad name' })).status, 400); // bad iface
+});
+
+test('DELETE nics removes via full-config PUT; unknown 404', async () => {
+  let put = null;
+  const inst = { name: 'k', architecture: 'x86_64', config: { 'limits.cpu': '2' }, ephemeral: false, profiles: ['default'], description: 'd',
+    devices: { eth1: { type: 'nic', name: 'eth1', nictype: 'bridged', parent: 'br0' }, root: { type: 'disk' } } };
+  const factory = async () => ({ getInstance: async () => inst, putInstance: async (n, b) => { put = b; return {}; } });
+  const { app } = await makeApp({ clientFactory: factory });
+  const ad = await loggedInAgent(app);
+  const srv = await ad.post('/api/servers').send({ name: 'p', apiUrl: 'https://x:8443', fingerprint: 'aa' });
+  const base = `/api/servers/${srv.body.id}/instances/k/nics`;
+  assert.equal((await ad.delete(`${base}/eth1`)).status, 200);
+  assert.equal('eth1' in put.devices, false);
+  assert.equal(put.devices.root.type, 'disk');
+  assert.deepEqual(put.profiles, ['default']);
+  assert.equal((await ad.delete(`${base}/eth9`)).status, 404);
+});
+
+test('create honors profiles + network (adds eth0 nic)', async () => {
+  let captured = null;
+  const factory = async () => ({
+    getNetwork: async () => ({ name: 'br0', type: 'bridge', managed: false }),
+    createInstance: async (spec) => { captured = spec; return { status: 'Success' }; },
+  });
+  const { app } = await makeApp({ clientFactory: factory });
+  const ad = await loggedInAgent(app);
+  const srv = await ad.post('/api/servers').send({ name: 'p', apiUrl: 'https://x:8443', fingerprint: 'aa' });
+  const res = await ad.post(`/api/servers/${srv.body.id}/instances`).send({ name: 'web', image: 'debian/12', type: 'container', profiles: ['default', 'bridgeprofile'], network: 'br0' });
+  assert.equal(res.status, 201);
+  assert.deepEqual(captured.profiles, ['default', 'bridgeprofile']);
+  assert.deepEqual(captured.devices.eth0, { type: 'nic', name: 'eth0', nictype: 'bridged', parent: 'br0' });
+});
+
+test('viewer cannot change profiles or nics (operator only)', async () => {
+  const factory = async () => ({ getInstance: async () => ({ name: 'k', devices: {} }), patchInstance: async () => ({}), putInstance: async () => ({}), getNetwork: async () => ({ name: 'br0', type: 'bridge' }) });
+  const { app } = await makeApp({ users: [{ username: 'val', role: 'viewer' }], clientFactory: factory });
+  const ad = await loggedInAgent(app);
+  const srv = await ad.post('/api/servers').send({ name: 'p', apiUrl: 'https://x:8443', fingerprint: 'aa' });
+  const val = await loggedInAgent(app, 'pw', 'val');
+  const b = `/api/servers/${srv.body.id}/instances/k`;
+  assert.equal((await val.put(`${b}/profiles`).send({ profiles: ['default'] })).status, 403);
+  assert.equal((await val.post(`${b}/nics`).send({ network: 'br0' })).status, 403);
+  assert.equal((await val.delete(`${b}/nics/eth1`)).status, 403);
+});
