@@ -647,10 +647,12 @@ async function removePort(key) {
 
 // --- Logs viewer (operator) ----------------------------------------------
 let logsInstance = null;
+let logsAccum = ''; // Incus drains the console ring buffer on each read, so we accumulate reads for the console source
 const cleanLog = (s) => String(s).replace(/\x1b\[[0-9;]*[A-Za-z]/g, '').replace(/\r\n?/g, '\n');
 
 async function openLogs(name) {
   logsInstance = name;
+  logsAccum = '';
   $('#logs-title').textContent = `Logs — ${name}`;
   $('#logs-content').textContent = 'Loading…';
   $('#logs-dialog').showModal();
@@ -666,15 +668,26 @@ async function openLogs(name) {
   await loadLogs();
 }
 
+// Switching source starts a fresh view (console accumulation resets).
+function changeLogSource() { logsAccum = ''; return loadLogs(); }
+
 async function loadLogs() {
   const source = $('#logs-source').value || 'console';
-  $('#logs-content').textContent = 'Loading…';
+  const el = $('#logs-content');
   try {
     const r = await api('GET', `/api/servers/${currentServer}/instances/${encodeURIComponent(logsInstance)}/logs/${encodeURIComponent(source)}`);
     const text = cleanLog(r.content || '');
-    $('#logs-content').textContent = text.trim() ? text : '(empty)';
-    $('#logs-content').scrollTop = $('#logs-content').scrollHeight;
-  } catch (e) { $('#logs-content').textContent = `Error: ${e.message}`; }
+    if (source === 'console') {
+      // The console read drains Incus's ring buffer; accumulate so Refresh appends new output instead of blanking.
+      if (text.trim()) logsAccum += text;
+      el.textContent = logsAccum.trim()
+        ? logsAccum
+        : '(no buffered console output — new output from a running instance appears here; click Refresh. Stopped instances keep no console buffer.)';
+    } else {
+      el.textContent = text.trim() ? text : '(empty)';
+    }
+    el.scrollTop = el.scrollHeight;
+  } catch (e) { el.textContent = `Error: ${e.message}`; }
 }
 
 $('#login-form').addEventListener('submit', async (e) => {
@@ -771,7 +784,7 @@ $('#console-close').addEventListener('click', () => $('#console-dialog').close()
 $('#console-dialog').addEventListener('close', closeConsole); // covers Close button + Escape key
 $('#logs-close').addEventListener('click', () => $('#logs-dialog').close());
 $('#logs-refresh').addEventListener('click', loadLogs);
-$('#logs-source').addEventListener('change', loadLogs);
+$('#logs-source').addEventListener('change', changeLogSource);
 
 $('#health-btn').addEventListener('click', openHealth);
 $('#health-close').addEventListener('click', () => $('#health-dialog').close());
