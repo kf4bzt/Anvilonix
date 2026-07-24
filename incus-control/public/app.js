@@ -84,6 +84,7 @@ function tile(inst) {
   const t = document.createElement('div');
   t.className = 'tile';
   const running = inst.status === 'Running';
+  const fmtPorts = (ports) => (ports || []).map((p) => `${p.host}→${p.container}/${p.protocol}`).join(', ');
   const nm = document.createElement('div'); nm.className = 'tile-name'; nm.textContent = inst.name; t.append(nm);
   const field = (k, v, vClass) => {
     const d = document.createElement('div'); d.className = 'tile-field';
@@ -100,6 +101,7 @@ function tile(inst) {
     field('Image', inst.image),
     field('Memory', inst.memory ? fmtBytes(inst.memory) : ''),
   );
+  if (inst.ports && inst.ports.length) t.append(field('Ports', fmtPorts(inst.ports)));
   const actions = document.createElement('div'); actions.className = 'tile-actions op-only';
   const btn = (label, fn) => { const b = document.createElement('button'); b.className = 'act'; b.textContent = label; b.onclick = fn; actions.append(b); };
   btn(running ? 'Stop' : 'Start', () => act(inst.name, running ? 'stop' : 'start'));
