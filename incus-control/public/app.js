@@ -110,6 +110,7 @@ function tile(inst) {
   if (inst.category === 'oci') btn('Ports', () => openPorts(inst.name));
   if (running) btn('Console', () => openConsole(inst.name));
   btn('Logs', () => openLogs(inst.name));
+  btn('Config', () => openConfig(inst.name));
   btn('Delete', () => del(inst.name));
   t.append(actions);
   return t;
@@ -727,6 +728,74 @@ async function toggleFollow() {
   ws.onerror = () => { /* onclose fires next */ };
 }
 
+// --- Instance config: profiles + network interfaces (operator) ------------
+let configInstance = null;
+
+async function openConfig(name) {
+  configInstance = name;
+  $('#config-title').textContent = `Config — ${name}`;
+  $('#cfg-prof-error').textContent = ''; $('#cfg-nic-error').textContent = '';
+  $('#config-dialog').showModal();
+  await loadConfig();
+}
+
+function attachableNets(networks) { return (networks || []).filter((n) => n.managed || n.type === 'bridge'); }
+
+async function loadConfig() {
+  const [resources, cfg] = await Promise.all([
+    api('GET', `/api/servers/${currentServer}/resources`).catch(() => ({ profiles: [], networks: [] })),
+    api('GET', `/api/servers/${currentServer}/instances/${encodeURIComponent(configInstance)}/net-config`).catch((e) => { $('#cfg-prof-error').textContent = e.message; return { profiles: [], nics: [] }; }),
+  ]);
+  const current = new Set(cfg.profiles || []);
+  const pb = $('#cfg-profiles'); pb.replaceChildren();
+  for (const p of (resources.profiles || [])) {
+    const label = document.createElement('label'); label.className = 'c-prof';
+    const cb = document.createElement('input'); cb.type = 'checkbox'; cb.value = p.name; if (current.has(p.name)) cb.checked = true;
+    label.append(cb, document.createTextNode(' ' + p.name)); pb.append(label);
+  }
+  const ns = $('#cfg-nic-net'); ns.replaceChildren();
+  for (const n of attachableNets(resources.networks)) { const o = document.createElement('option'); o.value = n.name; o.textContent = n.name; ns.append(o); }
+  const tb = $('#cfg-nics tbody'); tb.replaceChildren();
+  if (!(cfg.nics || []).length) {
+    const tr = document.createElement('tr'); const td = document.createElement('td'); td.colSpan = 3; td.className = 'muted'; td.textContent = 'No network interfaces.'; tr.append(td); tb.append(tr);
+  }
+  for (const nic of (cfg.nics || [])) {
+    const tr = document.createElement('tr');
+    for (const v of [nic.name, nic.network]) { const td = document.createElement('td'); td.textContent = v; tr.append(td); }
+    const atd = document.createElement('td');
+    if (nic.inherited) { atd.className = 'muted'; atd.textContent = '(profile)'; }
+    else { const rm = document.createElement('button'); rm.type = 'button'; rm.className = 'act'; rm.textContent = 'Remove'; rm.addEventListener('click', () => removeNic(nic.key)); atd.append(rm); }
+    tr.append(atd); tb.append(tr);
+  }
+}
+
+async function saveProfiles() {
+  const profiles = [...document.querySelectorAll('#cfg-profiles input:checked')].map((c) => c.value);
+  try {
+    await api('PUT', `/api/servers/${currentServer}/instances/${encodeURIComponent(configInstance)}/profiles`, { profiles });
+    $('#cfg-prof-error').textContent = '';
+    await loadConfig(); await loadInstances();
+  } catch (e) { $('#cfg-prof-error').textContent = e.message; }
+}
+
+async function addNic(e) {
+  e.preventDefault();
+  const body = { network: $('#cfg-nic-net').value, name: $('#cfg-nic-name').value.trim() || undefined };
+  try {
+    await api('POST', `/api/servers/${currentServer}/instances/${encodeURIComponent(configInstance)}/nics`, body);
+    $('#cfg-nic-name').value = ''; $('#cfg-nic-error').textContent = '';
+    await loadConfig(); await loadInstances();
+  } catch (e2) { $('#cfg-nic-error').textContent = e2.message; }
+}
+
+async function removeNic(key) {
+  if (!confirm(`Remove interface "${key}"?`)) return;
+  try {
+    await api('DELETE', `/api/servers/${currentServer}/instances/${encodeURIComponent(configInstance)}/nics/${encodeURIComponent(key)}`);
+    await loadConfig(); await loadInstances();
+  } catch (e) { alert(e.message); }
+}
+
 $('#login-form').addEventListener('submit', async (e) => {
   e.preventDefault();
   try {
@@ -844,6 +913,10 @@ $('#logs-refresh').addEventListener('click', loadLogs);
 $('#logs-source').addEventListener('change', changeLogSource);
 $('#logs-follow-btn').addEventListener('click', toggleFollow);
 $('#logs-dialog').addEventListener('close', stopFollow); // Close button + Escape tear down the socket
+
+$('#config-close').addEventListener('click', () => $('#config-dialog').close());
+$('#cfg-save-profiles').addEventListener('click', saveProfiles);
+$('#cfg-nic-add').addEventListener('submit', addNic);
 
 $('#health-btn').addEventListener('click', openHealth);
 $('#health-close').addEventListener('click', () => $('#health-dialog').close());

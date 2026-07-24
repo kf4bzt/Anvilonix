@@ -220,6 +220,30 @@
     <pre id="logs-content" class="logs-content"></pre>
   </dialog>
 
+  <dialog id="config-dialog">
+    <div class="images-head">
+      <h2 id="config-title">Config</h2>
+      <span class="spacer"></span>
+      <button type="button" id="config-close">Close</button>
+    </div>
+    <h3>Profiles</h3>
+    <div id="cfg-profiles" class="c-profiles"></div>
+    <div class="snap-row">
+      <button type="button" id="cfg-save-profiles">Save profiles</button>
+      <span id="cfg-prof-error" class="error"></span>
+    </div>
+    <h3>Networks</h3>
+    <div class="images-table-wrap">
+      <table id="cfg-nics"><thead><tr><th>Interface</th><th>Network</th><th></th></tr></thead><tbody></tbody></table>
+    </div>
+    <form id="cfg-nic-add" class="snap-row">
+      <select id="cfg-nic-net"></select>
+      <input id="cfg-nic-name" placeholder="eth1" />
+      <button type="submit">Add NIC</button>
+      <span id="cfg-nic-error" class="error"></span>
+    </form>
+  </dialog>
+
   <dialog id="create-dialog">
     <form id="create-form" method="dialog">
       <h2>New instance</h2>
