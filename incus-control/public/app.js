@@ -648,6 +648,8 @@ async function removePort(key) {
 // --- Logs viewer (operator) ----------------------------------------------
 let logsInstance = null;
 let logsAccum = ''; // Incus drains the console ring buffer on each read, so we accumulate reads for the console source
+let logsWs = null;
+let followConnecting = false;
 const cleanLog = (s) => String(s).replace(/\x1b\[[0-9;]*[A-Za-z]/g, '').replace(/\r\n?/g, '\n');
 
 async function openLogs(name) {
@@ -669,7 +671,7 @@ async function openLogs(name) {
 }
 
 // Switching source starts a fresh view (console accumulation resets).
-function changeLogSource() { logsAccum = ''; return loadLogs(); }
+function changeLogSource() { stopFollow(); logsAccum = ''; return loadLogs(); }
 
 async function loadLogs() {
   const source = $('#logs-source').value || 'console';
@@ -688,6 +690,39 @@ async function loadLogs() {
     }
     el.scrollTop = el.scrollHeight;
   } catch (e) { el.textContent = `Error: ${e.message}`; }
+  $('#logs-follow-btn').classList.toggle('hidden', source !== 'console');
+}
+
+function stopFollow() {
+  if (logsWs) { try { logsWs.close(); } catch { /* ignore */ } logsWs = null; }
+  const btn = $('#logs-follow-btn');
+  if (btn) btn.textContent = 'Follow (live)';
+}
+
+async function toggleFollow() {
+  if (logsWs) { stopFollow(); return; }
+  if (followConnecting) return;
+  followConnecting = true;
+  let ticket;
+  try { ({ ticket } = await api('POST', `/api/servers/${currentServer}/instances/${encodeURIComponent(logsInstance)}/logs/follow`)); }
+  catch (e) { followConnecting = false; alert(e.message); return; }
+  if (!$('#logs-dialog').open) { followConnecting = false; return; } // dialog closed during the await
+  const proto = location.protocol === 'https:' ? 'wss' : 'ws';
+  const ws = new WebSocket(`${proto}://${location.host}/logs-follow?ticket=${ticket}`);
+  ws.binaryType = 'arraybuffer';
+  logsWs = ws;
+  followConnecting = false;
+  $('#logs-follow-btn').textContent = 'Stop';
+  const dec = new TextDecoder();
+  ws.onmessage = (e) => {
+    if (logsWs !== ws) return; // stale socket
+    logsAccum += cleanLog(dec.decode(new Uint8Array(e.data)));
+    const el = $('#logs-content');
+    el.textContent = logsAccum;
+    el.scrollTop = el.scrollHeight;
+  };
+  ws.onclose = () => { if (logsWs === ws) { logsWs = null; $('#logs-follow-btn').textContent = 'Follow (live)'; } };
+  ws.onerror = () => { /* onclose fires next */ };
 }
 
 $('#login-form').addEventListener('submit', async (e) => {
@@ -785,6 +820,8 @@ $('#console-dialog').addEventListener('close', closeConsole); // covers Close bu
 $('#logs-close').addEventListener('click', () => $('#logs-dialog').close());
 $('#logs-refresh').addEventListener('click', loadLogs);
 $('#logs-source').addEventListener('change', changeLogSource);
+$('#logs-follow-btn').addEventListener('click', toggleFollow);
+$('#logs-dialog').addEventListener('close', stopFollow); // Close button + Escape tear down the socket
 
 $('#health-btn').addEventListener('click', openHealth);
 $('#health-close').addEventListener('click', () => $('#health-dialog').close());
