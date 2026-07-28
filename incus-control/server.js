@@ -22,6 +22,7 @@ import { createRemoteImages } from './lib/simplestreams.js';
 import { imageRoutes } from './routes/images.js';
 import { consoleRoutes } from './routes/console.js';
 import { confidenceRoutes } from './routes/confidence.js';
+import { overviewRoutes } from './routes/overview.js';
 import { attachConsole } from './lib/consoleWs.js';
 import { attachLogFollow } from './lib/logFollowWs.js';
 import { makeCredsLoader } from './lib/incusCreds.js';
@@ -126,6 +127,7 @@ export function createApp({ configPath, usersPath, serversPath, recoveryMetadata
   app.use(imageRoutes({ getServerStore, clientFactory: resolvedClientFactory, fetchRemoteImages: resolvedFetchRemoteImages }));
   app.use(consoleRoutes({ getServerStore, tickets: consoleTickets }));
   app.use(confidenceRoutes({ getServerStore, clientFactory: resolvedClientFactory }));
+  app.use(overviewRoutes({ getServerStore, clientFactory: resolvedClientFactory }));
   app.use(operationsRoutes({ getOperationalStore: () => operationalStore }));
 
   app.use(express.static(join(__dirname, 'public')));
