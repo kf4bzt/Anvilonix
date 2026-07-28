@@ -40,4 +40,6 @@ test('serves the SPA shell at /', async () => {
   assert.match(res.text, /id="nav-audit"/);
   assert.match(res.text, /id="nav-fleet"/);
   assert.match(res.text, /id="fleet-view"/);
+  assert.match(res.text, /id="bulk-bar"/);
+  assert.match(res.text, /id="select-all-instances"/);
 });

@@ -220,6 +220,15 @@
           <span id="instance-result-count">0 shown</span>
           <span id="last-refreshed" class="last-refreshed" aria-live="polite"></span>
         </div>
+        <div id="bulk-bar" class="bulk-bar op-only hidden" role="toolbar" aria-label="Bulk actions">
+          <span id="bulk-count">0 selected</span>
+          <button type="button" data-bulk="start">▶ Start</button>
+          <button type="button" data-bulk="stop">■ Stop</button>
+          <button type="button" data-bulk="restart">↻ Restart</button>
+          <button type="button" data-bulk="snapshot">◆ Snapshot</button>
+          <button type="button" class="danger" data-bulk="delete">🗑 Delete</button>
+          <button type="button" id="bulk-clear" class="ghost">Clear</button>
+        </div>
 
         <div id="dashboard-loading" class="dashboard-loading hidden" aria-hidden="true">
           <div class="skeleton-row"></div><div class="skeleton-row"></div><div class="skeleton-row"></div>
@@ -229,7 +238,7 @@
           <table id="instances-table">
             <thead>
               <tr>
-                <th>Name</th><th>Type</th><th>Status</th><th>Recovery</th><th>Confidence</th><th>IP Address</th><th>Image</th><th>Created</th><th>CPU</th><th>Memory</th><th></th>
+                <th class="check-col"><input type="checkbox" id="select-all-instances" aria-label="Select all instances" /></th><th>Name</th><th>Type</th><th>Status</th><th>Recovery</th><th>Confidence</th><th>IP Address</th><th>Image</th><th>Created</th><th>CPU</th><th>Memory</th><th></th>
               </tr>
             </thead>
             <tbody id="instances-tbody"></tbody>

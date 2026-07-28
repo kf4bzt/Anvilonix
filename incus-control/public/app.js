@@ -13,6 +13,13 @@ const api = async (method, path, body) => {
 let servers = [];
 let currentServer = null;
 let currentInstances = [];
+const selectedInstances = new Set();
+function updateBulkBar() {
+  const bar = $('#bulk-bar'); if (!bar) return;
+  const n = selectedInstances.size;
+  bar.classList.toggle('hidden', n === 0);
+  const count = $('#bulk-count'); if (count) count.textContent = `${n} selected`;
+}
 let serverOnline = false;
 let categoryFilter = 'all';
 let imagesTab = 'remote';
@@ -304,7 +311,7 @@ function renderInstances() {
     tbody.replaceChildren();
     const tr = document.createElement('tr');
     const td = document.createElement('td');
-    td.colSpan = 11; td.className = 'muted'; td.style.textAlign = 'center'; td.style.padding = '28px';
+    td.colSpan = 12; td.className = 'muted'; td.style.textAlign = 'center'; td.style.padding = '28px';
     td.textContent = currentInstances.length === 0 ? 'No instances on this server yet.' : 'No matching instances.';
     tr.append(td); tbody.append(tr);
     return;
@@ -335,14 +342,15 @@ function renderInstances() {
 // confidence, IP, image, CPU, memory, host). Name/type/created are immutable.
 function updateInstanceRow(tr, inst) {
   const tds = tr.children;
-  const hostEl = tds[0].querySelector('.inst-host'); if (hostEl) hostEl.textContent = inst.host || '';
-  const pill = tds[2].firstElementChild; if (pill) applyStatusPill(pill, inst);
-  const shield = tds[3].firstElementChild; if (shield) applyRecoveryShield(shield, inst);
-  const confidencePill = tds[4].firstElementChild; if (confidencePill) applyConfidencePill(confidencePill, inst);
-  tds[5].textContent = inst.ipv4 || '—';
-  tds[6].textContent = inst.image || '—'; tds[6].title = inst.image || '';
-  tds[8].replaceChildren(cpuMetricEl(inst));
-  tds[9].replaceChildren(memMetricEl(inst));
+  const cb = tds[0].querySelector('input'); if (cb) cb.checked = selectedInstances.has(inst.name);
+  const hostEl = tds[1].querySelector('.inst-host'); if (hostEl) hostEl.textContent = inst.host || '';
+  const pill = tds[3].firstElementChild; if (pill) applyStatusPill(pill, inst);
+  const shield = tds[4].firstElementChild; if (shield) applyRecoveryShield(shield, inst);
+  const confidencePill = tds[5].firstElementChild; if (confidencePill) applyConfidencePill(confidencePill, inst);
+  tds[6].textContent = inst.ipv4 || '—';
+  tds[7].textContent = inst.image || '—'; tds[7].title = inst.image || '';
+  tds[9].replaceChildren(cpuMetricEl(inst));
+  tds[10].replaceChildren(memMetricEl(inst));
 }
 
 function applyStatusPill(pill, inst) {
@@ -554,6 +562,16 @@ function instanceRow(inst) {
   // so a closed-over snapshot would go stale (wrong status/IP when a menu/drawer opens).
   const current = () => currentInstances.find((i) => i.name === inst.name) || inst;
 
+  const checkTd = document.createElement('td');
+  checkTd.className = 'check-col';
+  const cb = document.createElement('input');
+  cb.type = 'checkbox'; cb.className = 'row-check';
+  cb.checked = selectedInstances.has(inst.name);
+  cb.setAttribute('aria-label', `Select ${inst.name}`);
+  cb.addEventListener('click', (e) => e.stopPropagation());
+  cb.addEventListener('change', () => { if (cb.checked) selectedInstances.add(inst.name); else selectedInstances.delete(inst.name); updateBulkBar(); });
+  checkTd.append(cb);
+
   const nameTd = document.createElement('td');
   const wrap = document.createElement('div'); wrap.className = 'inst-name-cell';
   const icon = document.createElement('div'); icon.className = `inst-icon cat-${inst.category}`;
@@ -596,7 +614,7 @@ function instanceRow(inst) {
   menuBtn.addEventListener('click', (e) => { e.stopPropagation(); toggleRowMenu(current(), menuBtn); });
   actTd.append(menuBtn);
 
-  tr.append(nameTd, typeTd, statusTd, recoveryTd, confidenceTd, ipTd, imgTd, createdTd, cpuTd, memTd, actTd);
+  tr.append(checkTd, nameTd, typeTd, statusTd, recoveryTd, confidenceTd, ipTd, imgTd, createdTd, cpuTd, memTd, actTd);
   tr.tabIndex = 0;
   tr.setAttribute('role', 'button');
   tr.setAttribute('aria-label', `Open details for ${inst.name}`);
@@ -2279,6 +2297,21 @@ $('#instance-search').addEventListener('input', () => { $('#global-search').valu
 $('#global-search').addEventListener('input', () => { $('#instance-search').value = $('#global-search').value; renderInstances(); });
 $('#instance-status-filter').addEventListener('change', renderInstances);
 $('#instance-sort').addEventListener('change', renderInstances);
+$('#select-all-instances')?.addEventListener('change', (e) => {
+  const on = e.target.checked;
+  document.querySelectorAll('#instances-tbody tr[data-instance-name]').forEach((tr) => {
+    const name = tr.dataset.instanceName; const box = tr.querySelector('.row-check');
+    if (box) box.checked = on;
+    if (on) selectedInstances.add(name); else selectedInstances.delete(name);
+  });
+  updateBulkBar();
+});
+$('#bulk-clear')?.addEventListener('click', () => {
+  selectedInstances.clear();
+  document.querySelectorAll('#instances-tbody .row-check').forEach((box) => { box.checked = false; });
+  const sa = $('#select-all-instances'); if (sa) sa.checked = false;
+  updateBulkBar();
+});
 $('#refresh-instances').addEventListener('click', refreshDashboard);
 $('#today-focus-refresh')?.addEventListener('click', refreshDashboard);
 document.querySelectorAll('#cat-tabs .tab').forEach((b) => b.addEventListener('click', () => setCategoryFilter(b.dataset.cat)));
