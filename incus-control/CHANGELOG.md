@@ -1,3 +1,9 @@
+## v0.2.0-alpha.27 — Multi-Server (Fleet) Overview
+
+- Added a top-level Fleet Overview showing every registered server's health and confidence side by side, with aggregate totals; clicking a server switches to it.
+- Added `GET /api/overview`, which fans out over the registry with per-server failure isolation (one unreachable server never blocks the others).
+- Extracted the shared per-server confidence evaluation used by the overview and the confidence endpoint. Third Milestone 3 (Infrastructure Management) sub-project.
+
 ## v0.2.0-alpha.26 — Image Lifecycle & Cleanup
 
 - Added admin delete for individual local images, and a one-click "Clean up cached images" that removes cached, not-in-use images (reporting removed / freed / skipped).

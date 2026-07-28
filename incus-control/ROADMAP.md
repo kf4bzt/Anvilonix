@@ -33,7 +33,7 @@
 - Network management
 - Profile management
 - Image lifecycle and cleanup — ✅ Delivered (v0.2.0-alpha.26)
-- Multi-server overview and health
+- Multi-server overview and health — ✅ Delivered (v0.2.0-alpha.27)
 - Bulk actions
 - Audit/event history — ✅ Delivered (v0.2.0-alpha.25)
 
