@@ -2,7 +2,8 @@
 
 ## Completed
 
-- Recovery Center foundation: health score, meaningful recovery points, milestones, timeline, restore preview, protected workflows.
+- Milestone 1 — Modern Foundation (v0.2).
+- Milestone 2 — Instance Workspace (v0.3): dedicated instance workspace, console/terminal, logs with follow/search/download, snapshots & restore, configuration editor with validation, network/storage device views, and instance-level metrics.
 
 # Incus Control Roadmap
 
@@ -16,7 +17,7 @@
 - Consistent design tokens, dialogs, empty states, and notifications
 - Existing authentication, permissions, API routes, and deployment preserved
 
-## Milestone 2 — Instance Workspace (v0.3)
+## Milestone 2 — Instance Workspace (v0.3) — ✅ Delivered
 
 - Dedicated instance overview page
 - Console and terminal workspace

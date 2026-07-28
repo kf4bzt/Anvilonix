@@ -1,3 +1,10 @@
+## v0.2.0-alpha.24 — Instance Configuration Editor
+
+- Added an instance configuration editor to the Config dialog: CPU and memory limits, description, and an advanced config key/value table.
+- Added `PUT /api/servers/:serverId/instances/:name/config` (operator) with validation; preserves Incus-managed `volatile.*`/`image.*` keys.
+- Shows a save-and-inform restart notice when a running virtual machine's limits change.
+- Completes Roadmap Milestone 2 (Instance Workspace).
+
 ## v0.2.0-alpha.23.5
 
 - Fixed Recovery Center displaying the generic empty Center workspace.
