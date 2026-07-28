@@ -32,7 +32,7 @@
 - Storage pool management
 - Network management
 - Profile management
-- Image lifecycle and cleanup
+- Image lifecycle and cleanup — ✅ Delivered (v0.2.0-alpha.26)
 - Multi-server overview and health
 - Bulk actions
 - Audit/event history — ✅ Delivered (v0.2.0-alpha.25)

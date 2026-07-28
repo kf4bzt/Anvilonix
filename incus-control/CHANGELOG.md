@@ -1,3 +1,9 @@
+## v0.2.0-alpha.26 — Image Lifecycle & Cleanup
+
+- Added admin delete for individual local images, and a one-click "Clean up cached images" that removes cached, not-in-use images (reporting removed / freed / skipped).
+- The Image Center's local view now shows image size and last-used.
+- Second Milestone 3 (Infrastructure Management) sub-project.
+
 ## v0.2.0-alpha.25 — Audit / Event History
 
 - Added a generic audit middleware recording every mutation (and login/logout, including failures) with who/action/resource/outcome — request bodies are never logged.
