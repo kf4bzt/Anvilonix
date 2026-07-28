@@ -38,6 +38,7 @@
       <nav class="side-nav" aria-label="Primary navigation">
         <button id="nav-dashboard" class="nav-item active" type="button"><span>▦</span>Dashboard</button>
         <button id="nav-fleet" class="nav-item" type="button"><span>🗺</span>Fleet Overview</button>
+        <button id="nav-cluster" class="nav-item" type="button"><span>◧</span>Cluster</button>
 
         <section class="nav-group" data-nav-group="infrastructure" data-open="true">
           <button class="nav-group-toggle" type="button" aria-expanded="true">
@@ -119,6 +120,7 @@
 
       <main>
         <section id="fleet-view" class="fleet-view hidden" aria-label="Fleet overview"></section>
+        <section id="cluster-view" class="cluster-view hidden" aria-label="Cluster"></section>
         <section class="summary-grid dashboard-only" aria-label="Instance summary">
           <article class="summary-card"><span>Total instances</span><strong id="summary-total">0</strong><small id="summary-total-note">0 running</small></article>
           <article class="summary-card summary-container"><span>Containers</span><strong id="summary-container">0</strong><small id="summary-container-note">0 running</small></article>
@@ -757,6 +759,13 @@
     </form>
   </dialog>
 
+  <dialog id="move-dialog">
+    <h2>Move instance</h2>
+    <p id="move-msg" class="muted"></p>
+    <label>Target member <select id="move-target"></select></label>
+    <div class="snap-row"><button type="button" id="move-cancel">Cancel</button><button type="button" id="move-go" class="primary">Move</button></div>
+  </dialog>
+
   <dialog id="create-dialog">
     <form id="create-form" method="dialog">
       <div class="create-dialog-head"><div><span class="eyebrow">Image launch workflow</span><h2 id="create-title">New instance</h2><p id="create-image-summary" class="muted">Choose an image and configure the workload.</p></div></div>
@@ -787,6 +796,7 @@
       <label>Profiles</label>
       <div id="c-profiles" class="c-profiles"></div>
       <label>Network <select id="c-network"></select></label>
+      <label id="c-target-row" class="hidden">Target member <select id="c-target"></select></label>
       <label class="create-start-option"><input id="c-start" type="checkbox" checked /> Start after creation</label>
       <section id="create-review" class="create-review"><h3>Review</h3><dl><div><dt>Workload</dt><dd id="review-workload">Container</dd></div><div><dt>Image</dt><dd id="review-image">debian/12</dd></div><div><dt>Name</dt><dd id="review-name">Not named yet</dd></div></dl></section>
       <menu>

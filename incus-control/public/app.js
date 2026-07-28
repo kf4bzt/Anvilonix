@@ -592,10 +592,11 @@ function showWorkloadCenter(cat = 'all') {
   const main = document.querySelector('.workspace main');
   main.classList.remove('center-mode', 'recovery-mode');
   main.classList.add('workload-mode');
-  [...main.children].forEach((el) => el.classList.toggle('hidden', el.id === 'operations-center' || el.id === 'dashboard-loading' || el.id === 'fleet-view'));
+  [...main.children].forEach((el) => el.classList.toggle('hidden', el.id === 'operations-center' || el.id === 'dashboard-loading' || el.id === 'fleet-view' || el.id === 'cluster-view'));
   $('#operations-center').classList.add('hidden');
   $('#recovery-center')?.classList.add('hidden');
   $('#fleet-view')?.classList.add('hidden');
+  $('#cluster-view')?.classList.add('hidden');
   $('#workload-hero').classList.remove('hidden');
   $('#workload-center-insights')?.classList.remove('hidden');
   const meta = workloadMeta[cat] || workloadMeta.all;
@@ -1201,6 +1202,7 @@ function toggleRowMenu(inst, anchorBtn) {
   if (inst.category === 'oci') item('Ports', () => openPorts(inst.name));
   item('Logs', () => openLogs(inst.name));
   item('Configure', () => openConfig(inst.name));
+  if (clusterMembers.length) item('Move…', () => openMove(inst.name));
   item('Delete', () => openProtectedAction(inst.name, 'delete'), 'danger');
   anchorBtn.closest('td').append(menu);
   openMenuFor = inst.name; openMenuEl = menu;
@@ -2417,16 +2419,82 @@ function showDashboard() {
   activeCenter = null;
   const main = document.querySelector('.workspace main');
   main.classList.remove('center-mode', 'workload-mode', 'recovery-mode');
-  [...main.children].forEach((el) => el.classList.toggle('hidden', el.id === 'operations-center' || el.id === 'dashboard-loading' || el.id === 'fleet-view'));
+  [...main.children].forEach((el) => el.classList.toggle('hidden', el.id === 'operations-center' || el.id === 'dashboard-loading' || el.id === 'fleet-view' || el.id === 'cluster-view'));
   $('#workload-hero').classList.add('hidden');
   $('#workload-center-insights')?.classList.add('hidden');
   $('#operations-center').classList.add('hidden');
   $('#recovery-center')?.classList.add('hidden');
   $('#fleet-view')?.classList.add('hidden');
+  $('#cluster-view')?.classList.add('hidden');
   $('.topbar .eyebrow').textContent = 'Infrastructure overview';
   $('.topbar h1').textContent = 'Dashboard';
   setActiveNav('nav-dashboard');
   window.scrollTo({ top: 0, behavior: 'smooth' });
+}
+
+let clusterMembers = [];
+function showCluster() {
+  if (!currentServer) { alert('Select a server first.'); return; }
+  activeCenter = null;
+  const main = document.querySelector('.workspace main');
+  main.classList.remove('center-mode', 'workload-mode', 'recovery-mode');
+  [...main.children].forEach((el) => el.classList.add('hidden'));
+  $('#cluster-view').classList.remove('hidden');
+  $('.topbar .eyebrow').textContent = 'Infrastructure workspace';
+  $('.topbar h1').textContent = 'Cluster';
+  setActiveNav('nav-cluster');
+  window.scrollTo({ top: 0, behavior: 'smooth' });
+  loadCluster();
+}
+
+async function loadCluster() {
+  const view = $('#cluster-view');
+  view.innerHTML = '<p class="muted">Loading cluster…</p>';
+  let data;
+  try { data = await api('GET', `/api/servers/${currentServer}/cluster`); }
+  catch (e) { view.innerHTML = `<p class="error">${escapeHtml(e.message)}</p>`; return; }
+  if (!data.enabled) {
+    clusterMembers = [];
+    view.innerHTML = '<div class="cluster-head"><h2>Cluster</h2></div><p class="muted">This server is a standalone Incus host (clustering is not enabled). Forming a cluster is coming in Phase B.</p>';
+    return;
+  }
+  clusterMembers = data.members || [];
+  const isAdmin = document.body.dataset.role === 'admin';
+  const counts = {};
+  for (const inst of currentInstances) { const h = inst.host || ''; counts[h] = (counts[h] || 0) + 1; }
+  const cards = clusterMembers.map((m) => {
+    const memPct = m.memoryTotal ? Math.round((m.memoryUsed / m.memoryTotal) * 100) : 0;
+    const online = m.status === 'Online';
+    const actions = isAdmin
+      ? `<div class="cluster-actions"><button class="ghost compact" data-evac="${escapeHtml(m.name)}">Evacuate</button><button class="ghost compact" data-restore="${escapeHtml(m.name)}">Restore</button></div>`
+      : '';
+    return `<article class="cluster-card"><header><h3>${escapeHtml(m.name)}</h3><span class="fleet-dot ${online ? 'good' : 'risk'}"></span></header><div class="fleet-metrics"><div><span>Status</span><strong>${escapeHtml(m.status)}</strong></div><div><span>Roles</span><strong>${escapeHtml(m.roles.join(', ') || '—')}</strong></div><div><span>Instances</span><strong>${Number(counts[m.name] || 0)}</strong></div><div><span>CPU threads</span><strong>${Number(m.cpuThreads)}</strong></div><div><span>Memory</span><strong>${memPct}%</strong></div></div>${actions}</article>`;
+  }).join('');
+  view.innerHTML = `<div class="cluster-head"><div><p class="eyebrow">Infrastructure workspace</p><h2>Cluster · ${clusterMembers.length} members</h2></div><button class="ghost" id="cluster-refresh" type="button">↻ Refresh</button></div><div class="fleet-grid">${cards}</div>`;
+  $('#cluster-refresh')?.addEventListener('click', loadCluster);
+  document.querySelectorAll('[data-evac]').forEach((b) => b.addEventListener('click', () => memberAction(b.dataset.evac, 'evacuate')));
+  document.querySelectorAll('[data-restore]').forEach((b) => b.addEventListener('click', () => memberAction(b.dataset.restore, 'restore')));
+}
+
+async function memberAction(member, action) {
+  if (!confirm(`${action === 'evacuate' ? 'Evacuate' : 'Restore'} member ${member}?`)) return;
+  try { await api('POST', `/api/servers/${currentServer}/cluster/members/${encodeURIComponent(member)}/${action}`); toast(`${member} ${action} requested.`, 'success'); await loadCluster(); }
+  catch (e) { toast(e.message, 'error'); }
+}
+
+function openMove(name) {
+  const sel = $('#move-target'); sel.innerHTML = '';
+  for (const m of clusterMembers) { const o = document.createElement('option'); o.value = m.name; o.textContent = m.name; sel.append(o); }
+  $('#move-msg').textContent = `Move ${name} to another member (stopped instances relocate; running attempt live migration).`;
+  $('#move-go').onclick = () => doMove(name);
+  $('#move-cancel').onclick = () => $('#move-dialog').close();
+  $('#move-dialog').showModal();
+}
+async function doMove(name) {
+  const target = $('#move-target').value;
+  $('#move-dialog').close();
+  try { await api('POST', `/api/servers/${currentServer}/instances/${encodeURIComponent(name)}/move`, { target }); toast(`${name} move to ${target} requested.`, 'success'); await loadInstances(); }
+  catch (e) { toast(e.message, 'error'); }
 }
 
 function showFleet() {
@@ -2780,6 +2848,7 @@ $('#operations-center')?.addEventListener('click', (event) => {
 
 $('#nav-dashboard').addEventListener('click', () => { setCategoryFilter('all'); showDashboard(); });
 $('#nav-fleet').addEventListener('click', () => showFleet());
+$('#nav-cluster').addEventListener('click', () => showCluster());
 $('#nav-recovery')?.addEventListener('click', openGlobalRecoveryCenter);
 $('#global-recovery-refresh')?.addEventListener('click', loadGlobalRecoveryCenter);
 $('#global-recovery-search')?.addEventListener('input', renderGlobalRecoveryRows);
@@ -2875,6 +2944,11 @@ async function populateCreateOptions() {
     if (!(n.managed || n.type === 'bridge')) continue;
     const o = document.createElement('option'); o.value = n.name; o.textContent = n.name; netSel.append(o);
   }
+  const targetRow = $('#c-target-row'); const targetSel = $('#c-target');
+  if (clusterMembers.length) {
+    targetSel.innerHTML = '<option value="auto">Auto (let Incus place it)</option>' + clusterMembers.map((m) => `<option value="${escapeHtml(m.name)}">${escapeHtml(m.name)}</option>`).join('');
+    targetRow.classList.remove('hidden');
+  } else { targetRow.classList.add('hidden'); }
 }
 $('#create-form').addEventListener('submit', async (e) => {
   if (e.submitter && e.submitter.value === 'cancel') { selectedImage = null; return; }
@@ -2885,6 +2959,7 @@ $('#create-form').addEventListener('submit', async (e) => {
     cpu: $('#c-cpu').value.trim() || undefined,
     memory: $('#c-mem').value.trim() || undefined,
     disk: $('#c-disk').value.trim() || undefined,
+    target: ($('#c-target-row').classList.contains('hidden') ? undefined : $('#c-target').value),
   };
   if (selectedImage && selectedImage.kind === 'local') {
     body.imageFingerprint = selectedImage.fingerprint;
