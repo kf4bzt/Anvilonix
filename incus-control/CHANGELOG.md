@@ -1,3 +1,9 @@
+## v0.2.0-alpha.25 — Audit / Event History
+
+- Added a generic audit middleware recording every mutation (and login/logout, including failures) with who/action/resource/outcome — request bodies are never logged.
+- Added an admin-only Audit center with type, user, and outcome filters.
+- Extended the audit API with an `outcome` filter. First of the Milestone 3 (Infrastructure Management) sub-projects.
+
 ## v0.2.0-alpha.24 — Instance Configuration Editor
 
 - Added an instance configuration editor to the Config dialog: CPU and memory limits, description, and an advanced config key/value table.

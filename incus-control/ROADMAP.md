@@ -35,7 +35,7 @@
 - Image lifecycle and cleanup
 - Multi-server overview and health
 - Bulk actions
-- Audit/event history
+- Audit/event history — ✅ Delivered (v0.2.0-alpha.25)
 
 ## Milestone 4 — Operations (v0.5)
 
