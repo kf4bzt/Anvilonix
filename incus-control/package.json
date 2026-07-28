@@ -1,12 +1,13 @@
 {
   "name": "incus-control",
-  "version": "0.1.0",
+  "version": "0.2.0-alpha.23.5",
   "private": true,
   "type": "module",
   "scripts": {
     "start": "node server.js",
     "init": "node bin/init.js",
-    "test": "node --test"
+    "test": "node --test",
+    "test:ci": "node --test"
   },
   "dependencies": {
     "bcryptjs": "^2.4.3",

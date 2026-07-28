@@ -18,40 +18,487 @@
     </form>
   </section>
 
-  <div id="app" class="hidden">
-    <header>
-      <span class="brand">Incus Control</span>
-      <select id="server-select" title="Incus server"></select>
-      <button id="add-server" class="admin-only" title="Add an Incus server">+ Server</button>
-      <button id="remove-server" class="admin-only" title="Remove the selected server">Remove</button>
-      <span class="spacer"></span>
-      <span id="whoami"></span>
-      <button id="health-btn" title="Host health">Health</button>
-      <button id="resources-btn" title="Networks / storage / profiles">Resources</button>
-      <button id="users-btn" class="admin-only" title="Manage users">Users</button>
-      <button id="browse-images" class="op-only" title="Browse available images">Browse images</button>
-      <button id="new-instance" class="op-only">New instance</button>
-      <button id="logout">Sign out</button>
-    </header>
+  <div id="app" class="hidden app-shell">
+    <div id="toast-region" class="toast-region" aria-live="polite" aria-atomic="true"></div>
+    <aside class="sidebar">
+      <div class="brand-block">
+        <div class="brand-mark">IC</div>
+        <div><strong>Incus Control</strong><span>Homelab console</span></div>
+      </div>
 
-    <main>
-      <div id="sections">
-        <section class="inst-section" data-cat="container">
-          <h2 class="section-head">Containers</h2>
-          <div class="tiles" id="tiles-container"></div>
+      <div class="server-picker">
+        <label for="server-select">Environment</label>
+        <select id="server-select" title="Incus server"></select>
+        <div class="server-actions admin-only">
+          <button id="add-server" class="ghost" title="Add an Incus server">Add server</button>
+          <button id="remove-server" class="ghost danger" title="Remove the selected server">Remove</button>
+        </div>
+      </div>
+
+      <nav class="side-nav" aria-label="Primary navigation">
+        <button id="nav-dashboard" class="nav-item active" type="button"><span>▦</span>Dashboard</button>
+
+        <section class="nav-group" data-nav-group="infrastructure" data-open="true">
+          <button class="nav-group-toggle" type="button" aria-expanded="true">
+            <span class="nav-group-title">Infrastructure</span>
+            <span id="nav-infrastructure-status" class="nav-group-status ok" title="Infrastructure available"></span>
+            <span class="nav-group-caret">▾</span>
+          </button>
+          <div class="nav-group-items">
+            <div class="nav-expandable" data-open="true">
+              <button id="nav-workloads" class="nav-item" type="button" aria-expanded="true"><span>▣</span>Workload Center<span class="nav-caret">▾</span></button>
+              <div class="nav-submenu" id="nav-workloads-sub">
+                <button class="nav-subitem active" type="button" data-cat="all">Overview</button>
+                <button class="nav-subitem" type="button" data-cat="container">Containers</button>
+                <button class="nav-subitem" type="button" data-cat="vm">Virtual Machines</button>
+                <button class="nav-subitem" type="button" data-cat="oci">Docker OCI</button>
+              </div>
+            </div>
+            <button id="browse-images" class="nav-item op-only" type="button" title="Browse available images"><span>▤</span>Images</button>
+            <button id="nav-networks" class="nav-item" type="button" title="Networks"><span>◈</span>Networks</button>
+            <button id="nav-storage" class="nav-item" type="button" title="Storage pools"><span>▥</span>Storage</button>
+            <button id="nav-profiles" class="nav-item" type="button" title="Profiles"><span>◎</span>Profiles</button>
+            <button id="health-btn" class="nav-item" type="button" title="Host health"><span>◒</span>Host health</button>
+          </div>
         </section>
-        <section class="inst-section" data-cat="vm">
-          <h2 class="section-head">Virtual Machines</h2>
-          <div class="tiles" id="tiles-vm"></div>
+
+        <section class="nav-group" data-nav-group="protection" data-open="true">
+          <button class="nav-group-toggle" type="button" aria-expanded="true">
+            <span class="nav-group-title">Protection</span>
+            <span id="nav-protection-status" class="nav-group-status" title="Recovery health not evaluated"></span>
+            <span class="nav-group-caret">▾</span>
+          </button>
+          <div class="nav-group-items">
+            <button id="nav-recovery" class="nav-item op-only" type="button" title="Fleet-wide recovery health"><span>🛡</span>Recovery Center<span id="recovery-nav-badge" class="nav-status-badge hidden">0</span></button>
+          </div>
         </section>
-        <section class="inst-section" data-cat="oci">
-          <h2 class="section-head">Docker OCI</h2>
-          <div class="tiles" id="tiles-oci"></div>
+
+
+        <section class="nav-group" data-nav-group="operations" data-open="true">
+          <button class="nav-group-toggle" type="button" aria-expanded="true">
+            <span class="nav-group-title">Operations</span><span class="nav-group-caret">▾</span>
+          </button>
+          <div class="nav-group-items">
+            <button id="nav-operations" class="nav-item" type="button" title="Operational activity and recommendations"><span>◷</span>Operations Center</button>
+          </div>
+        </section>
+
+        <section class="nav-group admin-only" data-nav-group="administration" data-open="true">
+          <button class="nav-group-toggle" type="button" aria-expanded="true">
+            <span class="nav-group-title">Administration</span>
+            <span class="nav-group-caret">▾</span>
+          </button>
+          <div class="nav-group-items">
+            <button id="users-btn" class="nav-item admin-only" type="button" title="Manage users"><span>◉</span>Users</button>
+          </div>
+        </section>
+      </nav>
+
+      <div class="sidebar-footer">
+        <div class="user-chip"><span class="avatar">U</span><span id="whoami"></span></div>
+        <button id="logout" class="ghost full" type="button">Sign out</button>
+      </div>
+    </aside>
+
+    <div class="workspace">
+      <header class="topbar">
+        <button id="mobile-nav-toggle" class="mobile-nav-toggle ghost" type="button" aria-label="Open navigation" aria-expanded="false">☰</button>
+        <div>
+          <p class="eyebrow">Infrastructure overview</p>
+          <h1>Dashboard</h1>
+        </div>
+        <label class="search-control topbar-search">
+          <span aria-hidden="true">⌕</span>
+          <input id="global-search" type="search" placeholder="Search instances…" autocomplete="off" />
+        </label>
+        <button id="theme-toggle" class="ghost theme-toggle" type="button" title="Switch visual theme" aria-label="Switch visual theme">Neon</button>
+        <div class="user-chip topbar-user"><span class="avatar" id="topbar-avatar">U</span><span id="topbar-whoami"></span></div>
+      </header>
+
+      <main>
+        <section class="summary-grid dashboard-only" aria-label="Instance summary">
+          <article class="summary-card"><span>Total instances</span><strong id="summary-total">0</strong><small id="summary-total-note">0 running</small></article>
+          <article class="summary-card summary-container"><span>Containers</span><strong id="summary-container">0</strong><small id="summary-container-note">0 running</small></article>
+          <article class="summary-card summary-vm"><span>Virtual Machines</span><strong id="summary-vm">0</strong><small id="summary-vm-note">0 running</small></article>
+          <article class="summary-card summary-oci"><span>Docker OCI</span><strong id="summary-oci">0</strong><small id="summary-oci-note">0 running</small></article>
+          <article class="summary-card summary-images"><span>Images</span><strong id="summary-images">0</strong><small>Total images</small></article>
+        </section>
+
+        <section id="infrastructure-confidence" class="confidence-overview panel-card dashboard-only" aria-labelledby="infrastructure-confidence-title">
+          <div class="confidence-overview-main">
+            <div>
+              <p class="eyebrow">Milestone One</p>
+              <h2 id="infrastructure-confidence-title">Infrastructure Confidence</h2>
+              <p id="confidence-summary">Evaluating operational signals across this environment.</p>
+            </div>
+            <div class="confidence-score-orb" data-confidence="unknown">
+              <strong id="confidence-score">—</strong><span>/100</span><small id="confidence-label">Evaluating</small>
+            </div>
+          </div>
+          <div class="confidence-category-grid" aria-label="Confidence categories">
+            <article><span>Workload state</span><strong id="confidence-state">—</strong></article>
+            <article><span>Recovery</span><strong id="confidence-recovery">—</strong></article>
+            <article><span>Host health</span><strong id="confidence-host">—</strong></article>
+            <article><span>Storage</span><strong id="confidence-storage">—</strong></article>
+            <article><span>Networking</span><strong id="confidence-network">—</strong></article>
+            <article><span>Resources</span><strong id="confidence-resources">—</strong></article>
+          </div>
+          <div id="confidence-advisor" class="confidence-advisor"><strong>Confidence Advisor</strong><p>Collecting enough information to recommend the highest-value next action.</p></div>
+        </section>
+
+        <section class="today-focus panel-card dashboard-only" aria-labelledby="today-focus-title">
+          <div class="today-focus-head">
+            <div>
+              <p class="eyebrow">Operations briefing</p>
+              <h2 id="today-focus-title">Today’s Focus</h2>
+              <p id="today-focus-summary">Reviewing this environment for items worth your attention.</p>
+            </div>
+            <button id="today-focus-refresh" class="ghost" type="button">↻ Refresh briefing</button>
+          </div>
+          <div id="today-focus-list" class="today-focus-list" aria-live="polite">
+            <article class="focus-item neutral"><span class="focus-icon">…</span><div><strong>Building your briefing</strong><p>Recovery, capacity, availability, and recent activity are being evaluated.</p></div></article>
+          </div>
+        </section>
+
+        <section id="workload-hero" class="workload-hero panel-card hidden" aria-labelledby="workload-title">
+          <div class="workload-hero-copy">
+            <p class="eyebrow" id="workload-eyebrow">Workload workspace</p>
+            <h2 id="workload-title">All Workloads</h2>
+            <p id="workload-description">Manage the workloads running in the selected environment.</p>
+          </div>
+          <div class="workload-health"><span id="workload-health-label">Evaluating</span><strong id="workload-health-score">—</strong></div>
+          <div class="workload-metrics" aria-label="Workload summary">
+            <article><span>Total</span><strong id="workload-total">0</strong></article>
+            <article><span>Running</span><strong id="workload-running">0</strong></article>
+            <article><span>Stopped</span><strong id="workload-stopped">0</strong></article>
+            <article><span>Needs attention</span><strong id="workload-attention">0</strong></article>
+          </div>
+          <div class="workload-recommendation">
+            <div><p class="eyebrow">Recommendation</p><h3 id="workload-recommendation-title">Reviewing workloads</h3><p id="workload-recommendation-text">Incus Control is evaluating this workload type.</p></div>
+          </div>
+        </section>
+        <section id="workload-center-insights" class="workload-center-insights hidden" aria-label="Workload Center insights">
+          <article class="panel-card workload-center-panel">
+            <div class="panel-card-head"><div><p class="eyebrow">Prioritized health</p><h2>Recommendations</h2></div><span id="workload-recommendation-count" class="muted small-label">0 actions</span></div>
+            <div id="workload-center-recommendations" class="workload-center-list"><p class="muted">Evaluating workload confidence recommendations.</p></div>
+          </article>
+          <article class="panel-card workload-center-panel">
+            <div class="panel-card-head"><div><p class="eyebrow">Operational context</p><h2>Recent Workload Activity</h2></div><span class="muted small-label">This session</span></div>
+            <div id="workload-center-activity" class="workload-center-list"><p class="muted">No workload activity has been recorded in this session.</p></div>
+          </article>
+        </section>
+
+        <section class="instance-toolbar" aria-label="Instance controls">
+          <div class="tabs cat-tabs" id="cat-tabs">
+            <button type="button" class="tab active" data-cat="all">Overview</button>
+            <button type="button" class="tab" data-cat="container">Containers</button>
+            <button type="button" class="tab" data-cat="vm">Virtual Machines</button>
+            <button type="button" class="tab" data-cat="oci">Docker OCI</button>
+          </div>
+          <label class="search-control">
+            <span aria-hidden="true">⌕</span>
+            <input id="instance-search" type="search" placeholder="Search name, image, IP, or host" autocomplete="off" />
+          </label>
+          <select id="instance-status-filter" aria-label="Filter instances by status">
+            <option value="all">All statuses</option>
+            <option value="running">Running</option>
+            <option value="stopped">Stopped</option>
+          </select>
+          <select id="instance-sort" aria-label="Sort instances">
+            <option value="name-asc">Name (A–Z)</option>
+            <option value="name-desc">Name (Z–A)</option>
+            <option value="status">Status</option>
+            <option value="created">Newest</option>
+          </select>
+          <button id="refresh-instances" class="ghost refresh-button" type="button" title="Refresh instances">↻ Refresh</button>
+          <button id="new-instance" class="primary op-only" type="button">+ New instance</button>
+        </section>
+        <div class="toolbar-meta">
+          <span id="instance-result-count">0 shown</span>
+          <span id="last-refreshed" class="last-refreshed" aria-live="polite"></span>
+        </div>
+
+        <div id="dashboard-loading" class="dashboard-loading hidden" aria-hidden="true">
+          <div class="skeleton-row"></div><div class="skeleton-row"></div><div class="skeleton-row"></div>
+        </div>
+
+        <div class="instances-table-wrap">
+          <table id="instances-table">
+            <thead>
+              <tr>
+                <th>Name</th><th>Type</th><th>Status</th><th>Recovery</th><th>Confidence</th><th>IP Address</th><th>Image</th><th>Created</th><th>CPU</th><th>Memory</th><th></th>
+              </tr>
+            </thead>
+            <tbody id="instances-tbody"></tbody>
+          </table>
+        </div>
+        <p id="empty" class="hidden empty-state"></p>
+
+        <section class="bottom-grid dashboard-only">
+          <article class="panel-card resource-usage-card">
+            <div class="panel-card-head"><h2>Resource Usage</h2><span class="muted small-label">Live</span></div>
+            <div class="resource-usage-body" id="resource-usage-body">
+              <div class="ru-row" data-metric="cpu">
+                <div class="ru-label"><span>CPU Usage</span><strong id="ru-cpu-value">–</strong></div>
+                <svg class="ru-spark" id="ru-cpu-spark" viewBox="0 0 300 60" preserveAspectRatio="none"></svg>
+              </div>
+              <div class="ru-row" data-metric="memory">
+                <div class="ru-label"><span>Memory Usage</span><strong id="ru-memory-value">–</strong></div>
+                <svg class="ru-spark" id="ru-memory-spark" viewBox="0 0 300 60" preserveAspectRatio="none"></svg>
+              </div>
+              <div class="ru-row" data-metric="storage">
+                <div class="ru-label"><span>Storage Usage</span><strong id="ru-storage-value">–</strong></div>
+                <svg class="ru-spark" id="ru-storage-spark" viewBox="0 0 300 60" preserveAspectRatio="none"></svg>
+              </div>
+            </div>
+          </article>
+
+          <article class="panel-card">
+            <div class="panel-card-head"><h2>Status</h2></div>
+            <div class="status-list" id="status-list"></div>
+          </article>
+
+          <article class="panel-card">
+            <div class="panel-card-head"><h2>Recent Events</h2></div>
+            <ul class="events-list" id="events-list"></ul>
+          </article>
+        </section>
+
+        <section id="recovery-center" class="recovery-center hidden" aria-live="polite">
+    <div class="global-recovery-shell">
+      <header class="global-recovery-head">
+        <div>
+          <span class="eyebrow">Fleet protection</span>
+          <h2>Recovery Center</h2>
+          <p>See which instances have a safe place to return to before you make changes.</p>
+        </div>
+        <div class="global-recovery-actions">
+          <button id="global-recovery-refresh" class="ghost" type="button">↻ Refresh</button>
+        </div>
+      </header>
+      <section class="global-recovery-summary" aria-label="Recovery summary">
+        <article><span>Fleet score</span><strong id="global-recovery-score">—</strong><small id="global-recovery-score-label">Checking protection…</small></article>
+        <article><span>Confidence</span><strong id="global-recovery-confidence">—</strong><small>Meaningful, known-good recovery points</small></article>
+        <article><span>Protected</span><strong id="global-recovery-protected">0</strong><small>Recent recovery point</small></article>
+        <article><span>Needs attention</span><strong id="global-recovery-attention">0</strong><small>Stale or unprotected</small></article>
+        <article><span>Recovery points</span><strong id="global-recovery-points">0</strong><small>Across this environment</small></article>
+      </section>
+      <section class="recovery-recommendations" aria-label="Recovery recommendations">
+        <div class="panel-card-head"><h3>Recovery Advisor</h3><span class="muted small-label">Actionable guidance</span></div>
+        <div id="global-recovery-recommendations" class="recovery-recommendation-list"><p class="events-empty">Evaluating recommendations…</p></div>
+      </section>
+      <div class="global-recovery-toolbar">
+        <label class="search-control"><span aria-hidden="true">⌕</span><input id="global-recovery-search" type="search" placeholder="Search instances…" autocomplete="off"></label>
+        <select id="global-recovery-filter" aria-label="Filter recovery status"><option value="all">All protection states</option><option value="protected">Protected</option><option value="attention">Needs attention</option><option value="risk">At risk</option></select>
+      </div>
+      <div id="global-recovery-list" class="global-recovery-list"><p class="events-empty">Loading recovery health…</p></div>
+    </div>
+        </section>
+
+
+        <section id="operations-center" class="operations-center hidden" aria-live="polite">
+          <header class="center-hero panel-card">
+            <div>
+              <p class="eyebrow" id="center-eyebrow">Infrastructure workspace</p>
+              <h2 id="center-title">Center</h2>
+              <p id="center-description">Operational status, resources, activity, and recommended next steps.</p>
+            </div>
+            <div class="center-health"><span id="center-health-label">Evaluating</span><strong id="center-health-score">—</strong></div>
+          </header>
+          <nav class="center-tabs" aria-label="Workspace sections">
+            <button class="tab active" data-center-tab="overview">Overview</button>
+            <button class="tab" data-center-tab="health">Health</button>
+            <button class="tab" data-center-tab="resources">Resources</button>
+            <button class="tab" data-center-tab="activity">Activity</button>
+            <button class="tab" data-center-tab="actions">Actions</button>
+          </nav>
+          <section class="center-recommendation panel-card">
+            <div><p class="eyebrow">Recommendation</p><h3 id="center-recommendation-title">Reviewing this workspace</h3><p id="center-recommendation-text">Incus Control is evaluating the available information.</p></div>
+            <button id="center-primary-action" class="primary hidden" type="button">Take action</button>
+          </section>
+          <div id="center-overview" class="center-panel active"></div>
+          <div id="center-health" class="center-panel"></div>
+          <div id="center-resources" class="center-panel"></div>
+          <div id="center-activity" class="center-panel"></div>
+          <div id="center-actions" class="center-panel"></div>
+        </section>
+      </main>
+    </div>
+  </div>
+
+
+  <div id="instance-drawer-backdrop" class="drawer-backdrop hidden" aria-hidden="true"></div>
+  <aside id="instance-drawer" class="instance-drawer" aria-hidden="true" aria-label="Instance details">
+    <header class="drawer-header">
+      <div class="drawer-title-wrap">
+        <div id="drawer-instance-icon" class="inst-icon cat-container">CT</div>
+        <div>
+          <p class="eyebrow">Instance details</p>
+          <h2 id="drawer-instance-name">Instance</h2>
+        </div>
+      </div>
+      <button id="drawer-close" class="ghost icon-button" type="button" aria-label="Close instance details">×</button>
+    </header>
+    <div class="drawer-content">
+      <div class="drawer-status-line">
+        <span id="drawer-instance-status" class="status-pill">Unknown</span>
+        <span id="drawer-instance-type" class="muted">Container</span>
+      </div>
+
+      <section class="drawer-actions op-only" aria-label="Quick actions">
+        <button id="drawer-primary-action" class="primary" type="button">Start</button>
+        <button id="drawer-console" class="ghost" type="button">Console</button>
+        <button id="drawer-restart" class="ghost" type="button">Restart</button>
+      </section>
+
+      <nav class="drawer-tabs" aria-label="Instance workspace">
+        <button class="drawer-tab active" type="button" data-drawer-tab="overview">Overview</button>
+        <button class="drawer-tab" type="button" data-drawer-tab="metrics">Metrics</button>
+        <button class="drawer-tab op-only" type="button" data-drawer-tab="snapshots">Recovery</button>
+        <button class="drawer-tab op-only" type="button" data-drawer-tab="logs">Logs</button>
+        <button class="drawer-tab" type="button" data-drawer-tab="activity">Activity</button>
+      </nav>
+
+      <div id="drawer-panel-overview" class="drawer-panel active">
+        
+        <section id="drawer-recommendation-review" class="drawer-section recommendation-review hidden" aria-live="polite">
+          <div class="drawer-section-head"><div><p id="drawer-recommendation-priority" class="eyebrow">Recommended action</p><h3 id="drawer-recommendation-review-title">Review recommendation</h3></div><span id="drawer-recommendation-impact" class="confidence-gain">+0</span></div>
+          <p id="drawer-recommendation-review-reason" class="metric-note">Review the reason and choose the next action.</p>
+          <div class="recommendation-review-meta"><span id="drawer-recommendation-effort">Estimated effort 5 min</span><span id="drawer-recommendation-destination">Workload overview</span></div>
+          <div class="recommendation-review-actions"><button id="drawer-recommendation-primary" class="primary" type="button">Review workload</button><button id="drawer-recommendation-resolve" class="ghost" type="button">Mark resolved</button><button id="drawer-recommendation-dismiss" class="ghost" type="button">Dismiss</button></div>
+        </section>
+
+        <section class="drawer-section workload-confidence-card">
+          <div class="drawer-section-head"><div><p class="eyebrow">Operational Confidence</p><h3 id="drawer-confidence-label">Evaluating</h3></div><div class="drawer-confidence-score"><strong id="drawer-confidence-score">—</strong><span>/100</span></div></div>
+          <p id="drawer-confidence-reason" class="metric-note">Collecting workload, recovery, host, storage, and network signals.</p>
+          <details class="confidence-explanation"><summary>Why this score?</summary><div id="drawer-confidence-factors" class="confidence-factor-list"></div><div id="drawer-confidence-recommendations" class="confidence-recommendations"></div></details>
+        </section>
+
+        <section class="drawer-section">
+          <div class="drawer-section-head"><h3>Overview</h3><span id="drawer-host" class="badge"></span></div>
+          <dl class="detail-grid">
+            <div><dt>IP address</dt><dd><span id="drawer-ip">—</span> <button id="drawer-copy-ip" class="copy-button" type="button" title="Copy IP address">Copy</button></dd></div>
+            <div><dt>Image</dt><dd id="drawer-image">—</dd></div>
+            <div><dt>Created</dt><dd id="drawer-created">—</dd></div>
+            <div><dt>CPU</dt><dd id="drawer-cpu">—</dd></div>
+          </dl>
+        </section>
+
+        <section class="drawer-section drawer-links op-only">
+          <button id="drawer-snapshots" class="drawer-link" type="button"><span>Recovery Center</span><small>Protection status, recovery points, and restore workflows</small></button>
+          <button id="drawer-logs" class="drawer-link" type="button"><span>Logs</span><small>Inspect recent instance output</small></button>
+          <button id="drawer-config" class="drawer-link" type="button"><span>Configuration</span><small>Profiles, limits, and raw settings</small></button>
         </section>
       </div>
-      <p id="empty" class="hidden"></p>
-    </main>
-  </div>
+
+      <div id="drawer-panel-metrics" class="drawer-panel">
+        <section class="drawer-section drawer-metric-card">
+          <div class="drawer-section-head"><h3>CPU usage</h3><strong id="drawer-metric-cpu">—</strong></div>
+          <svg id="drawer-cpu-spark" class="drawer-spark" viewBox="0 0 420 90" preserveAspectRatio="none" aria-label="Recent CPU usage"></svg>
+        </section>
+        <section class="drawer-section drawer-metric-card">
+          <div class="drawer-section-head"><h3>Memory usage</h3><strong id="drawer-memory">—</strong></div>
+          <div class="drawer-meter"><span id="drawer-memory-fill"></span></div>
+          <p id="drawer-memory-note" class="metric-note">Waiting for host memory data…</p>
+        </section>
+      </div>
+
+
+
+      <div id="drawer-panel-snapshots" class="drawer-panel op-only">
+        <section class="recovery-hero">
+          <div>
+            <span class="eyebrow">Recovery Center</span>
+            <h3 id="recovery-status-title">Evaluating protection…</h3>
+            <p id="recovery-status-detail" class="metric-note">Recovery health is based on recency, automation, and available recovery points.</p>
+          </div>
+          <div class="recovery-score" aria-label="Recovery score">
+            <strong id="recovery-score-value">—</strong><span>/100</span>
+          </div>
+          <div class="recovery-stat-grid">
+            <div><span>Last recovery point</span><strong id="recovery-last">—</strong></div>
+            <div><span>Automatic protection</span><strong id="recovery-automation">—</strong></div>
+            <div><span>Recovery points</span><strong id="recovery-count">—</strong></div>
+          </div>
+        </section>
+
+        <section class="drawer-section drawer-snapshot-workspace">
+          <div class="drawer-section-head">
+            <div><h3>Create recovery point</h3><p class="metric-note">Capture a clear, meaningful place to return to before making changes.</p></div>
+            <button id="drawer-snapshot-refresh" class="ghost" type="button">Refresh</button>
+          </div>
+          <form id="drawer-snapshot-create" class="recovery-create-form">
+            <label class="drawer-log-field"><span>Purpose</span>
+              <select id="drawer-recovery-purpose">
+                <option value="software">Before installing software</option>
+                <option value="upgrade">Before updating packages</option>
+                <option value="configuration">Before configuration changes</option>
+                <option value="network">Before networking changes</option>
+                <option value="maintenance">Before maintenance</option>
+                <option value="experiment">Before experimentation</option>
+                <option value="baseline">Baseline / known-good state</option>
+                <option value="custom">Custom</option>
+              </select>
+            </label>
+            <label class="drawer-log-field"><span>Label</span><input id="drawer-snapshot-name" placeholder="Docker installation" maxlength="52" required /></label>
+            <label class="recovery-check"><input id="drawer-recovery-milestone" type="checkbox" /><span>Mark as milestone</span></label>
+            <label class="drawer-log-field recovery-notes-field"><span>Recovery notes</span><textarea id="drawer-recovery-notes" rows="3" maxlength="4000" placeholder="What changed, what you expect, and how to verify this state…"></textarea></label>
+            <div class="recovery-name-preview"><span>Recovery point name</span><code id="drawer-recovery-name-preview">before-software-docker-installation</code></div>
+            <button class="primary" type="submit">Create recovery point</button>
+          </form>
+          <p id="drawer-snapshot-error" class="error"></p>
+        </section>
+
+        <section class="drawer-section">
+          <div class="drawer-section-head"><div><h3>Recovery timeline</h3><p class="metric-note">Newest recovery points appear first. Milestones remain easy to identify.</p></div></div>
+          <div id="drawer-snapshot-list" class="drawer-snapshot-list recovery-timeline"><p class="events-empty">Open this tab to load recovery points.</p></div>
+        </section>
+
+        <section class="drawer-section">
+          <div class="drawer-section-head"><div><h3>Automatic protection</h3><p class="metric-note">Uses the native Incus snapshot scheduler.</p></div></div>
+          <form id="drawer-snapshot-schedule" class="drawer-snapshot-schedule">
+            <label class="drawer-log-field"><span>Schedule</span><input id="drawer-schedule-value" placeholder="@daily or 0 2 * * *" /></label>
+            <label class="drawer-log-field"><span>Retention / expiry</span><input id="drawer-schedule-expiry" placeholder="7d" /></label>
+            <label class="drawer-log-field"><span>Name pattern</span><input id="drawer-schedule-pattern" placeholder="auto-{{creation_date|date:'20060102-1504'}}" /></label>
+            <button class="ghost" type="submit">Save protection policy</button>
+          </form>
+        </section>
+      </div>
+
+      <div id="drawer-panel-logs" class="drawer-panel op-only">
+        <section class="drawer-section drawer-log-workspace">
+          <div class="drawer-section-head">
+            <h3>Instance logs</h3>
+            <span id="drawer-log-state" class="muted small-label">Ready</span>
+          </div>
+          <div class="drawer-log-toolbar">
+            <label class="drawer-log-field">
+              <span>Source</span>
+              <select id="drawer-log-source" aria-label="Log source"></select>
+            </label>
+            <label class="drawer-log-field drawer-log-search">
+              <span>Search</span>
+              <input id="drawer-log-search" type="search" placeholder="Filter visible lines…" autocomplete="off" />
+            </label>
+          </div>
+          <div class="drawer-log-actions">
+            <button id="drawer-log-refresh" class="ghost" type="button">Refresh</button>
+            <button id="drawer-log-follow" class="ghost" type="button">Follow live</button>
+            <button id="drawer-log-download" class="ghost" type="button">Download</button>
+          </div>
+          <pre id="drawer-log-content" class="drawer-log-content" tabindex="0">Select the Logs tab to load output.</pre>
+          <p id="drawer-log-count" class="metric-note">0 lines</p>
+        </section>
+      </div>
+
+      <div id="drawer-panel-activity" class="drawer-panel">
+        <section class="drawer-section">
+          <div class="drawer-section-head"><h3>Recent activity</h3><span class="muted small-label">This session</span></div>
+          <ul id="drawer-activity-list" class="drawer-activity-list"></ul>
+        </section>
+      </div>
+    </div>
+  </aside>
 
   <dialog id="server-dialog">
     <form id="server-form" method="dialog">
@@ -103,7 +550,7 @@
   <dialog id="health-dialog">
     <div class="images-head"><h2>Host Health</h2><span class="spacer"></span><button type="button" id="health-close">Close</button></div>
     <p id="health-status" class="muted"></p>
-    <div id="health-body"></div>
+    <div id="health-body" class="health-dashboard"></div>
   </dialog>
 
   <dialog id="resources-dialog">
@@ -156,6 +603,30 @@
       <button type="button" id="reditor-cancel">Cancel</button>
       <button type="button" id="reditor-save">Save</button>
     </menu>
+  </dialog>
+
+  <dialog id="recovery-restore-dialog" class="recovery-dialog">
+    <form method="dialog" class="dialog-card recovery-dialog-card">
+      <div class="dialog-head"><div><span class="eyebrow">Restore preview</span><h2 id="recovery-restore-title">Restore recovery point</h2></div><button value="cancel" class="ghost">Close</button></div>
+      <div class="recovery-preview-warning"><strong>This replaces the instance's current state.</strong><p>Changes made after this recovery point may be lost. Incus volumes attached separately may not be reverted.</p></div>
+      <dl class="detail-grid recovery-preview-grid">
+        <div><dt>Instance</dt><dd id="recovery-restore-instance">—</dd></div>
+        <div><dt>Created</dt><dd id="recovery-restore-created">—</dd></div>
+        <div><dt>Type</dt><dd id="recovery-restore-type">—</dd></div>
+        <div><dt>State</dt><dd id="recovery-restore-state">—</dd></div>
+      </dl>
+      <div class="dialog-actions"><button value="cancel" class="ghost">Cancel</button><button id="recovery-restore-confirm" value="default" class="primary" type="button">Restore now</button></div>
+    </form>
+  </dialog>
+
+  <dialog id="protected-action-dialog" class="recovery-dialog">
+    <form method="dialog" class="dialog-card recovery-dialog-card">
+      <div class="dialog-head"><div><span class="eyebrow">Protected workflow</span><h2 id="protected-action-title">Protect before change</h2></div><button value="cancel" class="ghost">Close</button></div>
+      <p id="protected-action-copy" class="metric-note"></p>
+      <label class="drawer-log-field"><span>Recovery point label</span><input id="protected-action-label" maxlength="52" /></label>
+      <div class="recovery-preview-warning"><strong>Recommended</strong><p>Create a recovery point first, then continue automatically when it completes.</p></div>
+      <div class="dialog-actions"><button id="protected-action-anyway" value="default" class="ghost" type="button">Continue without recovery</button><button id="protected-action-confirm" value="default" class="primary" type="button">Create recovery &amp; continue</button></div>
+    </form>
   </dialog>
 
   <dialog id="snapshots-dialog">
@@ -246,8 +717,11 @@
 
   <dialog id="create-dialog">
     <form id="create-form" method="dialog">
-      <h2>New instance</h2>
-      <label>Name <input id="c-name" required /></label>
+      <div class="create-dialog-head"><div><span class="eyebrow">Image launch workflow</span><h2 id="create-title">New instance</h2><p id="create-image-summary" class="muted">Choose an image and configure the workload.</p></div></div>
+      <label>Name
+        <span class="create-name-row"><input id="c-name" required autocomplete="off" /><button type="button" id="c-name-regenerate" class="ghost" title="Generate another available name">Suggest</button></span>
+        <small id="c-name-hint" class="muted">A unique name will be suggested automatically. You can change it.</small>
+      </label>
       <label>Source
         <select id="c-source">
           <option value="linux">Linux image (LXC)</option>
@@ -255,6 +729,7 @@
         </select>
       </label>
       <label>Image <input id="c-image" value="debian/12" required /></label>
+      <div id="create-source-card" class="create-source-card hidden" aria-live="polite"></div>
       <label id="c-registry-row" class="hidden">Registry <input id="c-registry" value="https://docker.io" /></label>
       <div id="c-ports-section" class="hidden">
         <span class="ports-label">Ports (host → container)</span>
@@ -270,9 +745,11 @@
       <label>Profiles</label>
       <div id="c-profiles" class="c-profiles"></div>
       <label>Network <select id="c-network"></select></label>
+      <label class="create-start-option"><input id="c-start" type="checkbox" checked /> Start after creation</label>
+      <section id="create-review" class="create-review"><h3>Review</h3><dl><div><dt>Workload</dt><dd id="review-workload">Container</dd></div><div><dt>Image</dt><dd id="review-image">debian/12</dd></div><div><dt>Name</dt><dd id="review-name">Not named yet</dd></div></dl></section>
       <menu>
         <button type="button" id="c-cancel">Cancel</button>
-        <button id="c-submit" value="default">Create</button>
+        <button id="c-submit" value="default">Launch container</button>
       </menu>
       <p id="create-error" class="error"></p>
     </form>

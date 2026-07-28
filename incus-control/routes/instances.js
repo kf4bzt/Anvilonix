@@ -8,6 +8,9 @@ import { nicDeviceFor, instanceNics } from '../lib/nic.js';
 
 const ACTIONS = new Set(['start', 'stop', 'restart', 'freeze', 'unfreeze']);
 const LOG_SOURCE_RE = /^[A-Za-z0-9._-]+$/;
+const VAR_LOG_SOURCE_PREFIX = 'varlog:';
+const VAR_LOG_FILE_RE = /^[A-Za-z0-9._-]+$/;
+const TEXT_LOG_RE = /(?:\.log(?:\.\d+)?|syslog(?:\.\d+)?|messages(?:\.\d+)?|auth\.log(?:\.\d+)?|daemon\.log(?:\.\d+)?|kern\.log(?:\.\d+)?|user\.log(?:\.\d+)?|debug|dmesg|faillog|lastlog|wtmp|btmp)$/i;
 
 // Build the create-instance spec sent to Incus from a small request body.
 function buildCreateSpec(body) {
@@ -86,6 +89,7 @@ export function instanceRoutes({ getServerStore, clientFactory }) {
       catch (e) { return res.status(400).json({ error: e.message }); }
     }
     await c.createInstance(spec);
+    if (body.start) await c.instanceAction(body.name, 'start');
     res.status(201).json({ ok: true, name: body.name });
   }));
 
@@ -153,16 +157,33 @@ export function instanceRoutes({ getServerStore, clientFactory }) {
     let files = [];
     try { files = await c.listLogs(req.params.name); } catch { files = []; }
     const names = (Array.isArray(files) ? files : []).map((p) => String(p).split('/').pop()).filter(Boolean);
-    res.json({ sources: ['console', ...names] });
+    let varLog = [];
+    try {
+      const entries = await c.listInstanceDirectory(req.params.name, '/var/log');
+      varLog = entries
+        .map((entry) => typeof entry === 'string' ? entry : (entry && (entry.name || entry.path)))
+        .map((entry) => String(entry || '').split('/').pop())
+        .filter((entry) => VAR_LOG_FILE_RE.test(entry) && TEXT_LOG_RE.test(entry) && !/\.(?:gz|xz|bz2|zip|zst)$/i.test(entry))
+        .sort((a, b) => a.localeCompare(b));
+    } catch { varLog = []; }
+    res.json({ sources: ['console', ...names, ...varLog.map((file) => `${VAR_LOG_SOURCE_PREFIX}${file}`)] });
   }));
 
   router.get('/api/servers/:serverId/instances/:name/logs/:source', operator, asyncHandler(async (req, res) => {
     const { name, source } = req.params;
-    if (source !== 'console' && (!LOG_SOURCE_RE.test(source) || source.includes('..'))) {
+    const isVarLog = source.startsWith(VAR_LOG_SOURCE_PREFIX);
+    const varLogFile = isVarLog ? source.slice(VAR_LOG_SOURCE_PREFIX.length) : '';
+    if (source !== 'console' && !isVarLog && (!LOG_SOURCE_RE.test(source) || source.includes('..'))) {
       return res.status(400).json({ error: 'invalid log source' });
     }
+    if (isVarLog && (!VAR_LOG_FILE_RE.test(varLogFile) || varLogFile.includes('..'))) {
+      return res.status(400).json({ error: 'invalid /var/log file' });
+    }
     const c = await clientFor(req, res); if (!c) return;
-    const content = source === 'console' ? await c.getConsoleLog(name) : await c.getLogFile(name, source);
+    let content;
+    if (source === 'console') content = await c.getConsoleLog(name);
+    else if (isVarLog) content = await c.getInstanceFile(name, `/var/log/${varLogFile}`);
+    else content = await c.getLogFile(name, source);
     res.json({ content: content || '' });
   }));
 

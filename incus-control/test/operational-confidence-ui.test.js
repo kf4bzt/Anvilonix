@@ -1,0 +1,17 @@
+import test from 'node:test';
+import assert from 'node:assert/strict';
+import { readFile } from 'node:fs/promises';
+
+test('Milestone One confidence UI is present and explainable', async () => {
+  const [html, app, manifesto] = await Promise.all([
+    readFile(new URL('../public/index.html', import.meta.url), 'utf8'),
+    readFile(new URL('../public/app.js', import.meta.url), 'utf8'),
+    readFile(new URL('../MANIFESTO.md', import.meta.url), 'utf8'),
+  ]);
+  assert.match(html, /Infrastructure Confidence/);
+  assert.match(html, /Why this score\?/);
+  assert.match(app, /\/confidence/);
+  assert.match(app, /potentialGain/);
+  assert.match(manifesto, /Confidence is earned/);
+  assert.match(manifesto, /Confidence is the product/);
+});

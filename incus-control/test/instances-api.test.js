@@ -230,6 +230,7 @@ test('instances list returns the projected shape (ipv4/host/created/image/catego
   assert.deepEqual(res.body[0], {
     name: 'web', type: 'container', status: 'Running', ipv4: '192.168.1.50',
     host: 'tardis', createdAt: '2026-07-23T14:00:00Z', image: 'Debian bookworm amd64', category: 'container', memory: 12345,
+    cpu: 0,
     ports: [],
   });
 });

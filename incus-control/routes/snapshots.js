@@ -3,7 +3,7 @@ import { asyncHandler } from '../lib/asyncHandler.js';
 import { requireRole } from '../auth/auth.js';
 import { normalizeSnapshot, scheduleFromConfig, buildScheduleConfig, isValidSnapshotName } from '../lib/snapshot.js';
 
-export function snapshotRoutes({ getServerStore, clientFactory }) {
+export function snapshotRoutes({ getServerStore, getRecoveryMetadataStore, clientFactory }) {
   const router = Router();
   const operator = requireRole('operator');
 
@@ -16,8 +16,12 @@ export function snapshotRoutes({ getServerStore, clientFactory }) {
   router.get('/api/servers/:serverId/instances/:name/snapshots', asyncHandler(async (req, res) => {
     const c = await clientFor(req, res); if (!c) return;
     const [snaps, inst] = await Promise.all([c.listSnapshots(req.params.name), c.getInstance(req.params.name)]);
+    const metadata = getRecoveryMetadataStore ? await getRecoveryMetadataStore().list(req.params.serverId, req.params.name) : {};
     res.json({
-      snapshots: (Array.isArray(snaps) ? snaps : []).map(normalizeSnapshot),
+      snapshots: (Array.isArray(snaps) ? snaps : []).map(normalizeSnapshot).map((snapshot) => {
+        const recoveryMetadata = metadata[snapshot.name];
+        return recoveryMetadata ? { ...snapshot, metadata: recoveryMetadata } : snapshot;
+      }),
       schedule: scheduleFromConfig(inst && inst.config),
     });
   }));
@@ -27,12 +31,22 @@ export function snapshotRoutes({ getServerStore, clientFactory }) {
     if (!isValidSnapshotName(snap)) return res.status(400).json({ error: 'invalid snapshot name' });
     const c = await clientFor(req, res); if (!c) return;
     await c.createSnapshot(req.params.name, snap, false);
+    if (getRecoveryMetadataStore) await getRecoveryMetadataStore().set(req.params.serverId, req.params.name, snap, req.body || {});
     res.status(201).json({ ok: true, name: snap });
   }));
 
   router.delete('/api/servers/:serverId/instances/:name/snapshots/:snap', operator, asyncHandler(async (req, res) => {
     const c = await clientFor(req, res); if (!c) return;
-    res.json(await c.deleteSnapshot(req.params.name, req.params.snap));
+    const result = await c.deleteSnapshot(req.params.name, req.params.snap);
+    if (getRecoveryMetadataStore) await getRecoveryMetadataStore().remove(req.params.serverId, req.params.name, req.params.snap);
+    res.json(result);
+  }));
+
+
+  router.put('/api/servers/:serverId/instances/:name/snapshots/:snap/metadata', operator, asyncHandler(async (req, res) => {
+    if (!getRecoveryMetadataStore) return res.status(501).json({ error: 'recovery metadata is unavailable' });
+    const metadata = await getRecoveryMetadataStore().set(req.params.serverId, req.params.name, req.params.snap, req.body || {});
+    res.json({ ok: true, metadata });
   }));
 
   router.post('/api/servers/:serverId/instances/:name/snapshots/:snap/restore', operator, asyncHandler(async (req, res) => {

@@ -2,6 +2,12 @@
 
 A web-based control panel for managing Incus containers and VMs across multiple Incus servers. Provides a multi-user interface with role-based access control, mTLS authentication with server certificate pinning, and real-time instance management.
 
+## Milestone One — Operational Confidence
+
+Incus Control is becoming an infrastructure operations platform built around one promise: **confidence is the product**. The deterministic Confidence Engine evaluates workload state, recovery readiness, host health, storage capacity, networking, resource pressure, and maintenance visibility. Every score is explainable and every deduction can produce an actionable recommendation.
+
+Read the project constitution in [MANIFESTO.md](MANIFESTO.md) and the architectural decision in [docs/adr/0001-operational-confidence.md](docs/adr/0001-operational-confidence.md).
+
 ## Features
 
 - Multi-user authentication with role-based access control (admin, operator, viewer)
@@ -74,3 +80,13 @@ The control panel communicates with Incus servers via mTLS:
 Session management uses a signed cookie store; the `sessionSecret` must be set or the app fails closed (refuses to start / returns 500). Locally it's generated during `npm run init`; in k8s it's injected via the `SESSION_SECRET` env var from the `incus-control-session` Secret (see above), never committed to the repo.
 
 Data storage is in `/app/data` (a PVC in k8s).
+
+## Product direction and roadmap
+
+Incus Control is being developed as a modern Incus control plane combining Portainer-like simplicity, Proxmox-like infrastructure depth, and safe Jarvis-like assistance.
+
+See [PRODUCT_VISION.md](PRODUCT_VISION.md), [ROADMAP.md](ROADMAP.md), [DEVELOPMENT.md](DEVELOPMENT.md), and [CHANGELOG.md](CHANGELOG.md).
+
+## Milestone One: Operational Confidence
+
+Milestone One is complete in v0.2.0-alpha.19. The platform now combines explainable confidence scoring, prioritized recommendations, and a dedicated Operations Center. Infrastructure Confidence is dashboard-only; workload views remain focused on workload health.

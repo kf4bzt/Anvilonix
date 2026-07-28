@@ -37,6 +37,7 @@ export function projectInstance(inst, serverName) {
     image: config['image.description'] || '',
     category,
     memory: (inst.state && inst.state.memory && inst.state.memory.usage) || 0,
+    cpu: (inst.state && inst.state.cpu && inst.state.cpu.usage) || 0,
     ports: instancePorts(inst),
   };
 }

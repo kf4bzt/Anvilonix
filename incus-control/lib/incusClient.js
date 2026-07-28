@@ -23,14 +23,18 @@ export function createIncusClient({ request }) {
     return json.metadata;
   }
 
-  async function callRaw(method, path) {
-    const { statusCode, json, raw } = await request({ method, path });
+  async function callRawResponse(method, path) {
+    const { statusCode, json, raw, headers } = await request({ method, path });
     if (json && json.type === 'error') {
       const e = new Error(json.error || `incus error ${statusCode}`);
       e.statusCode = json.error_code || statusCode || 500; e.expose = true; throw e;
     }
     if (statusCode >= 400) { const e = new Error(`incus error ${statusCode}`); e.statusCode = statusCode; throw e; }
-    return raw || '';
+    return { raw: raw || '', json, headers: headers || {} };
+  }
+
+  async function callRaw(method, path) {
+    return (await callRawResponse(method, path)).raw;
   }
 
   const enc = encodeURIComponent;
@@ -69,5 +73,14 @@ export function createIncusClient({ request }) {
     listLogs: (name) => call('GET', `/1.0/instances/${enc(name)}/logs`),
     getConsoleLog: (name) => callRaw('GET', `/1.0/instances/${enc(name)}/console`),
     getLogFile: (name, file) => callRaw('GET', `/1.0/instances/${enc(name)}/logs/${enc(file)}`),
+    getInstanceFile: (name, path) => callRaw('GET', `/1.0/instances/${enc(name)}/files?path=${enc(path)}`),
+    listInstanceDirectory: async (name, path) => {
+      const response = await callRawResponse('GET', `/1.0/instances/${enc(name)}/files?path=${enc(path)}`);
+      let entries = response.json;
+      if (!Array.isArray(entries)) {
+        try { entries = JSON.parse(response.raw || '[]'); } catch { entries = []; }
+      }
+      return Array.isArray(entries) ? entries : [];
+    },
   };
 }

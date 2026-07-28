@@ -25,7 +25,9 @@ export function healthRoutes({ getServerStore, clientFactory }) {
   router.get('/api/servers/:serverId/health', asyncHandler(async (req, res) => {
     const c = await clientFor(req, res); if (!c) return;
     const [resources, pools] = await Promise.all([c.getResources(), assemblePools(c)]);
-    res.json({ ...normalizeHostResources(resources), pools });
+    let version = '';
+    try { const info = await c.serverInfo(); version = (info.environment && info.environment.server_version) || ''; } catch { /* leave blank */ }
+    res.json({ ...normalizeHostResources(resources), pools, version });
   }));
 
   router.get('/api/servers/:serverId/resources', asyncHandler(async (req, res) => {

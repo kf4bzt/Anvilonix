@@ -46,7 +46,7 @@ export function createHttpsTransport({ apiUrl, fingerprint, clientCert, clientKe
         res.on('end', () => {
           let json;
           try { json = raw ? JSON.parse(raw) : {}; } catch { json = {}; }
-          resolve({ statusCode: res.statusCode, json, raw });
+          resolve({ statusCode: res.statusCode, json, raw, headers: res.headers });
         });
       });
       req.on('error', (err) => {

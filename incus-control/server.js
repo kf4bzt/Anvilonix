@@ -7,6 +7,7 @@ import { loadConfig } from './lib/config.js';
 import { requireAuth } from './auth/auth.js';
 import { createUserStore } from './lib/userStore.js';
 import { createServerStore } from './lib/serverStore.js';
+import { createRecoveryMetadataStore } from './lib/recoveryMetadataStore.js';
 import { createTicketStore } from './lib/wsTickets.js';
 import { authRoutes } from './routes/auth.js';
 import { meRoutes } from './routes/me.js';
@@ -20,13 +21,16 @@ import { resourceMgmtRoutes } from './routes/resourceMgmt.js';
 import { createRemoteImages } from './lib/simplestreams.js';
 import { imageRoutes } from './routes/images.js';
 import { consoleRoutes } from './routes/console.js';
+import { confidenceRoutes } from './routes/confidence.js';
 import { attachConsole } from './lib/consoleWs.js';
 import { attachLogFollow } from './lib/logFollowWs.js';
 import { makeCredsLoader } from './lib/incusCreds.js';
+import { createOperationalStore } from './lib/operationalStore.js';
+import { operationsRoutes } from './routes/operations.js';
 
 const __dirname = dirname(fileURLToPath(import.meta.url));
 
-export function createApp({ configPath, usersPath, serversPath, clientFactory, fetchRemoteImages } = {}) {
+export function createApp({ configPath, usersPath, serversPath, recoveryMetadataPath, operationalDataPath, clientFactory, fetchRemoteImages } = {}) {
   const app = express();
   app.locals.configPath = configPath;
   app.use(express.json());
@@ -42,6 +46,12 @@ export function createApp({ configPath, usersPath, serversPath, clientFactory, f
   const getServerStore = () => serverStore;
   app.locals.serverStore = serverStore;
 
+  const recoveryMetadataStore = createRecoveryMetadataStore(recoveryMetadataPath || join(__dirname, 'data', 'recovery-metadata.json'));
+  app.locals.recoveryMetadataStore = recoveryMetadataStore;
+
+  const operationalStore = createOperationalStore(operationalDataPath || join(__dirname, 'data', 'operations.json'));
+  app.locals.operationalStore = operationalStore;
+
   const consoleTickets = createTicketStore();
   app.locals.consoleTickets = consoleTickets;
 
@@ -49,7 +59,15 @@ export function createApp({ configPath, usersPath, serversPath, clientFactory, f
   const resolvedFetchRemoteImages = fetchRemoteImages || createRemoteImages();
 
   // Liveness probe — must not depend on session/config state (used by k8s probes).
-  app.get('/healthz', (_req, res) => res.json({ status: 'ok' }));
+  app.get('/healthz', (_req, res) => res.json({ status: 'ok', service: 'incus-control' }));
+  app.get('/readyz', async (_req, res) => {
+    try {
+      const cfg = await getConfig();
+      const store = await operationalStore.readiness();
+      if (!cfg.sessionSecret) return res.status(503).json({ status: 'not-ready', checks: { config: 'missing sessionSecret', operationalStore: store } });
+      return res.json({ status: 'ready', checks: { config: 'ok', operationalStore: store } });
+    } catch (err) { return res.status(503).json({ status: 'not-ready', error: err.message }); }
+  });
 
   // Lightweight access log (skips the k8s liveness probe) — records method, path, and status.
   app.use((req, res, next) => {
@@ -82,11 +100,13 @@ export function createApp({ configPath, usersPath, serversPath, clientFactory, f
   app.use(userRoutes({ getUserStore }));
   app.use(serverRoutes({ getServerStore }));
   app.use(instanceRoutes({ getServerStore, clientFactory: resolvedClientFactory }));
-  app.use(snapshotRoutes({ getServerStore, clientFactory: resolvedClientFactory }));
+  app.use(snapshotRoutes({ getServerStore, getRecoveryMetadataStore: () => recoveryMetadataStore, clientFactory: resolvedClientFactory }));
   app.use(healthRoutes({ getServerStore, clientFactory: resolvedClientFactory }));
   app.use(resourceMgmtRoutes({ getServerStore, clientFactory: resolvedClientFactory }));
   app.use(imageRoutes({ getServerStore, clientFactory: resolvedClientFactory, fetchRemoteImages: resolvedFetchRemoteImages }));
   app.use(consoleRoutes({ getServerStore, tickets: consoleTickets }));
+  app.use(confidenceRoutes({ getServerStore, clientFactory: resolvedClientFactory }));
+  app.use(operationsRoutes({ getOperationalStore: () => operationalStore }));
 
   app.use(express.static(join(__dirname, 'public')));
 

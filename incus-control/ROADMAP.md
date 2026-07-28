@@ -1,0 +1,72 @@
+# Roadmap
+
+## Completed
+
+- Recovery Center foundation: health score, meaningful recovery points, milestones, timeline, restore preview, protected workflows.
+
+# Incus Control Roadmap
+
+## Milestone 1 — Modern Foundation (v0.2)
+
+- Modern application shell and responsive navigation
+- Dashboard summaries and host status
+- Searchable, sortable, filterable instance table
+- Clear state badges and safer action menus
+- Resource usage panels and recent activity
+- Consistent design tokens, dialogs, empty states, and notifications
+- Existing authentication, permissions, API routes, and deployment preserved
+
+## Milestone 2 — Instance Workspace (v0.3)
+
+- Dedicated instance overview page
+- Console and terminal workspace
+- Logs with follow, search, and download
+- Snapshots and restore workflows
+- Configuration editor with validation
+- Network and storage device views
+- Instance-level metrics
+
+## Milestone 3 — Infrastructure Management (v0.4)
+
+- Storage pool management
+- Network management
+- Profile management
+- Image lifecycle and cleanup
+- Multi-server overview and health
+- Bulk actions
+- Audit/event history
+
+## Milestone 4 — Operations (v0.5)
+
+- Scheduled snapshots and backups
+- Backup targets and retention policies
+- Notifications and alert rules
+- Update awareness
+- Reusable deployment templates
+- Automation run history
+
+## Milestone 5 — Assistant Preview (v0.6)
+
+- Read-only assistant
+- Log and error explanation
+- Natural-language inventory queries
+- Configuration guidance
+- Suggested remediation plans
+- Context-aware “Explain” actions throughout the UI
+
+## Milestone 6 — Approved AI Actions (v0.7)
+
+- Structured action plans
+- Permission checks
+- Human confirmation before execution
+- Action audit trail
+- Safer rollback guidance
+- Policy controls for allowed operations
+
+## Future
+
+- Cluster-aware operations
+- Advanced monitoring integrations
+- GitOps deployment workflows
+- Plugin/extension model
+- Mobile-focused administration experience

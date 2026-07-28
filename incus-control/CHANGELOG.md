@@ -1,0 +1,247 @@
+## v0.2.0-alpha.23.5
+
+- Fixed Recovery Center displaying the generic empty Center workspace.
+- Added a dedicated `recovery-mode` layout state.
+- Added regression tests for Recovery Center visibility and routing.
+
+## v0.2.0-alpha.23.4
+
+- Converted Recovery Center from a modal dialog into a first-class workspace.
+- Aligned Recovery Center navigation and layout with Workload Center and Operations Center.
+- Added regression tests for workspace rendering and navigation.
+
+## v0.2.0-alpha.23.3
+
+- Fixed dynamic Create and Refresh actions across Networks, Storage, and Profiles Centers.
+- Added delegated Center action handling and regression tests.
+
+## v0.2.0-alpha.23.1
+
+- Fixed the `/healthz` integration test contract mismatch.
+- Preserved the endpoint response `{ "status": "ok", "service": "incus-control" }`.
+
+# v0.2.0-alpha.23 — Production Foundations
+
+- Added calm Standard and optional Neon Operations themes with persistent browser preference.
+- Added durable recommendation resolved/dismissed state per user and Incus server.
+- Added a bounded operational audit store and administrator audit API.
+- Added `/readyz` readiness checks alongside `/healthz` liveness.
+- Added configuration validation, CI workflow, and production-foundation tests.
+
+## v0.2.0-alpha.21 — Actionable Recommendations
+
+- Made Workload Center recommendations actionable.
+- Added context-aware recommendation routing into workload details.
+- Added recommendation review, resolve, and dismiss controls.
+- Fixed the inert recommendation click caused by calling the nonexistent `openDrawer` function.
+
+## 0.2.0-alpha.20 - Workload Center
+
+- Added a dedicated Workload Center with workload-type views.
+- Added prioritized confidence recommendations and session activity.
+- Renamed Instances navigation to Workload Center.
+- Updated release documentation and tests.
+
+## v0.2.0-alpha.19 — Milestone One Complete
+
+- Fixed Infrastructure Confidence visibility outside the Dashboard.
+- Added a centralized, explainable Recommendations Engine.
+- Refined confidence results with signal coverage, priority, estimated effort, and potential gain.
+- Added the Operations Center and meaningful operational timeline.
+- Added Milestone One completion tests and release documentation.
+
+# Changelog
+
+## 0.2.0-alpha.18 — Milestone One: Operational Confidence
+
+- Added the Incus Control Manifesto and first architecture decision record.
+- Added a deterministic, explainable backend Confidence Engine.
+- Added infrastructure and workload confidence scores, category breakdowns, and actionable recommendations.
+- Added Confidence Advisor and “Why this score?” workload explanations.
+
+## [0.2.0-alpha.10] - 2026-07-27
+
+### Added
+- Today’s Focus operations briefing on the main dashboard.
+- Recovery, capacity, availability, and recent-error recommendations with direct review actions.
+
+### Changed
+- Sidebar navigation groups now reflect operational responsibilities.
+
+## [0.2.0-alpha.9.1] - 2026-07-27
+
+### Fixed
+
+- Preserved the existing snapshots API response shape when a snapshot has no Recovery Center metadata.
+- Recovery metadata is now included only when metadata exists for that snapshot, preventing `metadata: null` from breaking strict API consumers and tests.
+
+## [0.2.0-alpha.9] - 2026-07-27
+
+### Added
+- Recovery status shields in the instance list.
+- Fleet Recovery Confidence score and actionable Recovery Advisor.
+- Persistent labels, purposes, milestones, and notes for recovery points.
+- Background recovery health evaluation for immediate dashboard visibility.
+
+## [0.2.0-alpha.8] - 2026-07-27
+
+### Added
+
+- Dedicated Recovery Center entry in the primary sidebar.
+- Fleet-wide recovery health dashboard with aggregate score, protected count, attention count, and total recovery points.
+- Search and protection-state filters for recovery status across all instances.
+- Recovery attention badge in the sidebar.
+- One-click navigation from fleet recovery status into an instance recovery timeline.
+
+### Improved
+
+- Recovery is now a first-class global workflow while retaining detailed per-instance controls.
+- Administrators can identify stale or missing recovery points without opening every instance.
+
+All notable changes to Incus Control will be documented here.
+
+## v0.2.0-alpha.7 — Recovery Center
+
+- Reframed snapshots as a Recovery Center.
+- Added recovery scoring, meaningful recovery labels, milestone points, and a timeline.
+- Added restore preview and protected restart, stop, and delete workflows.
+- Added design principles and North Star documentation.
+
+## [0.2.0-alpha.7] - 2026-07-27
+
+### Added
+- Integrated Snapshots tab in the instance workspace.
+- Create, restore, delete, and refresh snapshots without leaving the drawer.
+- Configure automatic snapshot schedule, expiry, and naming pattern.
+- Snapshot operations are recorded in the instance Activity tab.
+
+### Improved
+- Snapshot management now follows the same focused workflow as metrics and logs.
+- Existing role checks and confirmation prompts remain in place for destructive actions.
+
+## [0.2.0-alpha.5]
+
+### Added
+- Browse and read common plain-text files from an instance's `/var/log` directory.
+- Grouped log-source selector for Incus logs and instance filesystem logs.
+
+### Security
+- Restrict `/var/log` access to validated direct child filenames and exclude compressed files.
+
+## [0.2.0-alpha.4] - 2026-07-27
+
+### Added
+
+- Integrated Logs tab inside the instance workspace.
+- Log-source selection for console and available Incus log files.
+- Client-side line filtering for fast troubleshooting.
+- Live console following over the existing authenticated WebSocket flow.
+- One-click log refresh and plain-text download.
+
+### Improved
+
+- Operational troubleshooting no longer requires leaving the instance drawer.
+- Live-follow connections are closed safely when switching tabs, instances, or closing the drawer.
+
+## [0.2.0-alpha.3] - 2026-07-27
+
+### Added
+
+- Tabbed instance workspace with Overview, Metrics, and Activity views.
+- Per-instance live CPU sparkline history while the dashboard is open.
+- Memory context showing instance usage as a percentage of host memory.
+- Session-local activity filtering for the selected instance.
+- One-click IP address copy action.
+
+### Improved
+
+- Instance details now provide deeper operational context without leaving the dashboard.
+- Live metric samples update the open instance workspace automatically.
+
+## [0.2.0-alpha.2] - 2026-07-26
+
+### Added
+
+- Slide-over instance details panel with responsive mobile behavior.
+- Keyboard-accessible instance rows and quick actions.
+- At-a-glance overview for image, IP, host, creation time, CPU, and memory.
+- Direct links from the details panel to console, snapshots, logs, and configuration.
+
+### Improved
+
+- Instance discovery workflow now keeps the main table visible while exposing deeper controls on demand.
+- Focus states and keyboard interaction for the instance table.
+
+## [0.2.0-alpha.1] - 2026-07-26
+
+### Added
+
+- Formal product vision for the Portainer + Proxmox + Jarvis direction.
+- Milestone-based product roadmap.
+- Development and release workflow.
+- Definition of done and AI safety principles.
+
+### Baseline confirmed
+
+- Express application and Incus API integration
+- Authentication and role-based access
+- Multi-server management
+- Instances, images, snapshots, health, users, console, and resource APIs
+- Responsive dashboard shell and modern instance table
+- Docker deployment support
+- Automated Node.js test suite
+
+## v0.2.0-alpha.11
+
+- Added true collapsible responsibility-based sidebar groups.
+- Correctly grouped infrastructure resources under Infrastructure.
+- Added Protection and Administration groups.
+- Added persistent group state and recovery attention status indicator.
+
+## 0.2.0-alpha.12
+
+- Replaced Images, Networks, Storage, Profiles, and Host Health navigation popups with full operational centers.
+- Added shared Overview, Health, Resources, Activity, and Actions workspace navigation.
+- Added contextual health summaries and recommendations for each center.
+- Preserved focused dialogs for resource creation/editing and other compact actions.
+
+## 0.2.0-alpha.13
+
+- Split Image Center browsing into dedicated Container Images and Virtual Machine Images catalogs.
+- Preserved Remote Catalog and Local Images as source choices within each workload catalog.
+- Fixed Local Images navigation by replacing inline module-incompatible handlers with bound event listeners.
+- Added empty-state messaging scoped to the selected workload and source.
+
+## 0.2.0-alpha.14
+
+- Removed the dashboard workload list from operational Centers by enforcing a dedicated Center workspace mode.
+- Kept the Image Center focused on image catalogs, health, recommendations, and launch actions.
+- Established the rule that related workloads are referenced contextually rather than duplicating the Instances workspace.
+- Preserved the full instance list exclusively in the Instances workspace.
+
+## v0.2.0-alpha.15
+- Launch containers and virtual machines directly from Image Center rows.
+- Added contextual launch review and start-after-creation support.
+
+## v0.2.0-alpha.16
+- Added image-aware automatic workload names to the launch workflow.
+- Checked generated names against workloads already present on the selected Incus server.
+- Kept the name field fully editable and added a control for generating the next suggestion.
+
+## 0.2.0-alpha.17
+
+- Added dedicated All Workloads, Containers, Virtual Machines, and Docker OCI workspaces.
+- Removed Dashboard-only content from workload navigation views.
+- Added type-specific workload metrics, recommendations, search labels, and creation defaults.
+
+## 0.2.0-alpha.22
+
+- Added the production neon operations theme approved from the Workload Center concept.
+- Introduced semantic luminous outlines and restrained glow effects across cards, navigation, tables, controls, drawers, and notifications.
+- Improved keyboard focus visibility and added reduced-motion handling.
+- Preserved the Alpha 21 actionable recommendation workflow and existing responsive behavior.
+
+## v0.2.0-alpha.23.2
+
+- Fixed Storage Center Create Pool and workspace refresh actions by replacing incompatible inline handlers with module-safe event listeners.
+- Added regression coverage for the Storage Center creation workflow.

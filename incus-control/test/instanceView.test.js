@@ -24,6 +24,7 @@ test('maps image, created, ipv4, and core fields', () => {
   assert.deepEqual(out, {
     name: 'web', type: 'container', status: 'Running', ipv4: '192.168.1.50',
     host: 'srv', createdAt: '2026-07-23T14:00:00Z', image: 'Debian bookworm amd64', category: 'container', memory: 52428800,
+    cpu: 0,
     ports: [],
   });
 });
