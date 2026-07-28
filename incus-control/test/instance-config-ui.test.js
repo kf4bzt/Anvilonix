@@ -10,4 +10,5 @@ test('config dialog has the resource + advanced editor and wiring', async () => 
   assert.match(js, /function saveConfig\(/);
   assert.match(js, /instances\/\$\{encodeURIComponent\(configInstance\)\}\/config/);
   assert.match(js, /cfg-save-config/);
+  assert.match(js, /cfg-save-config'\)\.disabled/);
 });

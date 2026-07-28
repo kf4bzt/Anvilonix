@@ -5,8 +5,8 @@ export const CURATED_KEYS = ['limits.cpu', 'limits.memory'];
 export const PROTECTED_PREFIXES = ['volatile.', 'image.'];
 
 const KEY_RE = /^[a-z0-9]([a-z0-9._-]*)$/;
-const MEMORY_RE = /^\d+(\.\d+)?(%|[KMGTP]i?B|B)$/;
-const CPU_RE = /^[1-9]\d*$/;
+const MEMORY_RE = /^(\d+|\d+(\.\d+)?(%|[KMGTP]i?B|B))$/;
+const CPU_RE = /^\d+([,-]\d+)*$/;
 
 function isProtected(key) {
   return PROTECTED_PREFIXES.some((p) => key.startsWith(p));
@@ -30,13 +30,13 @@ export function validateConfigEdit(body = {}) {
 
   const cpu = body.cpu;
   if (cpu != null && cpu !== '') {
-    if (!CPU_RE.test(String(cpu))) throw fail('CPU limit must be a positive whole number of cores');
+    if (!CPU_RE.test(String(cpu))) throw fail('CPU limit must be a whole number of cores or an Incus CPU set (e.g. 2, 0-3, or 2,4)');
     intent.cpu = String(cpu);
   } else intent.cpu = '';
 
   const memory = body.memory;
   if (memory != null && memory !== '') {
-    if (!MEMORY_RE.test(String(memory))) throw fail('Memory limit must look like 512MiB, 2GiB, or 50%');
+    if (!MEMORY_RE.test(String(memory))) throw fail('Memory limit must be a byte count or a size like 512MiB, 2GiB, or 50%');
     intent.memory = String(memory);
   } else intent.memory = '';
 

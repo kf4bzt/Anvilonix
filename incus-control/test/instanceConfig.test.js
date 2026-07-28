@@ -38,6 +38,12 @@ test('validateConfigEdit validates advanced keys and blocks curated/protected', 
   assert.throws(() => validateConfigEdit({ config: { 'volatile.uuid': 'x' } }), /managed by Incus/);
 });
 
+test('validateConfigEdit accepts Incus CPU sets and bare-byte memory', () => {
+  assert.equal(validateConfigEdit({ cpu: '0-3' }).cpu, '0-3');
+  assert.equal(validateConfigEdit({ cpu: '2,4' }).cpu, '2,4');
+  assert.equal(validateConfigEdit({ memory: '2147483648' }).memory, '2147483648');
+});
+
 test('mergeConfig sets/unsets curated and preserves protected keys', () => {
   const current = { 'limits.cpu': '1', 'volatile.uuid': 'abc', 'image.os': 'debian', 'boot.autostart': 'false' };
   const next = mergeConfig(current, { cpu: '4', memory: '', config: { 'boot.autostart': 'true' } });

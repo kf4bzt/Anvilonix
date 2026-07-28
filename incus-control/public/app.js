@@ -1924,13 +1924,25 @@ async function openConfig(name) {
   $('#cfg-prof-error').textContent = ''; $('#cfg-nic-error').textContent = '';
   $('#config-dialog').showModal();
   // Populate resource limits + advanced config from the live instance.
-  const inst = await api('GET', `/api/servers/${currentServer}/instances/${encodeURIComponent(name)}`).catch(() => null);
+  // A failed load must not leave a blank dialog that could be saved over live config.
+  $('#cfg-config-error').textContent = '';
+  $('#cfg-restart-note').hidden = true;
+  let inst;
+  try {
+    inst = await api('GET', `/api/servers/${currentServer}/instances/${encodeURIComponent(name)}`);
+  } catch (e) {
+    $('#cfg-config-error').textContent = `Could not load configuration: ${e.message}`;
+    $('#cfg-save-config').disabled = true;
+    $('#cfg-cpu').value = ''; $('#cfg-memory').value = ''; $('#cfg-desc').value = '';
+    renderConfigRows({});
+    await loadConfig();
+    return;
+  }
+  $('#cfg-save-config').disabled = false;
   const cfg = (inst && inst.config) || {};
   $('#cfg-cpu').value = cfg['limits.cpu'] || '';
   $('#cfg-memory').value = cfg['limits.memory'] || '';
   $('#cfg-desc').value = (inst && inst.description) || '';
-  $('#cfg-config-error').textContent = '';
-  $('#cfg-restart-note').hidden = true;
   renderConfigRows(cfg);
   await loadConfig();
 }
