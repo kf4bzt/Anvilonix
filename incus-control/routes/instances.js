@@ -5,6 +5,7 @@ import { isValidInstanceName } from '../lib/validate.js';
 import { projectInstance, instancePorts } from '../lib/instanceView.js';
 import { proxyDevicesFromPorts, proxyDeviceEntry } from '../lib/ports.js';
 import { nicDeviceFor, instanceNics } from '../lib/nic.js';
+import { validateConfigEdit, mergeConfig, changedKeys, restartRequired } from '../lib/instanceConfig.js';
 
 const ACTIONS = new Set(['start', 'stop', 'restart', 'freeze', 'unfreeze']);
 const LOG_SOURCE_RE = /^[A-Za-z0-9._-]+$/;
@@ -231,6 +232,26 @@ export function instanceRoutes({ getServerStore, clientFactory }) {
       ephemeral: inst.ephemeral, profiles: inst.profiles, description: inst.description,
     });
     res.json({ ok: true });
+  }));
+
+  router.put('/api/servers/:serverId/instances/:name/config', operator, asyncHandler(async (req, res) => {
+    let intent;
+    try { intent = validateConfigEdit(req.body || {}); }
+    catch (e) { return res.status(e.statusCode || 400).json({ error: e.message }); }
+    const c = await clientFor(req, res); if (!c) return;
+    const inst = await c.getInstance(req.params.name);
+    const current = (inst && inst.config) || {};
+    const nextConfig = mergeConfig(current, intent);
+    const changed = changedKeys(current, nextConfig);
+    await c.putInstance(req.params.name, {
+      architecture: inst.architecture,
+      config: nextConfig,
+      devices: inst.devices,
+      ephemeral: inst.ephemeral,
+      profiles: inst.profiles,
+      description: 'description' in intent ? intent.description : inst.description,
+    });
+    res.json({ ok: true, restartRequired: restartRequired({ type: inst.type, running: inst.status === 'Running', changed }) });
   }));
 
   return router;
