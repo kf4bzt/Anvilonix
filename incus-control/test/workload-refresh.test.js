@@ -17,6 +17,6 @@ test('instance list refreshes rows in place, not by full rebuild', async () => {
   const js = await readFile(new URL('../public/app.js', import.meta.url), 'utf8');
   assert.match(js, /function updateInstanceRow\(/);            // in-place cell updater
   assert.match(js, /tbody\.insertBefore\(tr, ref\)/);          // minimal reorder/insert
-  assert.match(js, /loadInstances\(\{ background: true \}\)/); // poll is background: no skeleton
+  assert.match(js, /loadInstances\(\{ background: currentInstances\.length > 0 \}\)/); // warm refresh skips skeleton; cold load shows it
   assert.match(js, /const current = \(\) => currentInstances\.find/); // handlers read fresh data
 });

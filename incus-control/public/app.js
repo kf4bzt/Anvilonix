@@ -146,7 +146,8 @@ async function loadServers(selectId) {
 
 // --- Dashboard-wide data (instances + health + resource counts + images) --
 async function refreshDashboard() {
-  await Promise.all([loadInstances({ background: true }), pollHealthAndResources(), loadConfidence()]);
+  // Cold load (no rows yet) shows the skeleton; once rows exist, refreshes reconcile in place.
+  await Promise.all([loadInstances({ background: currentInstances.length > 0 }), pollHealthAndResources(), loadConfidence()]);
 }
 
 async function loadConfidence() {
