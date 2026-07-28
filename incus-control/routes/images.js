@@ -2,11 +2,15 @@ import { Router } from 'express';
 import { asyncHandler } from '../lib/asyncHandler.js';
 import { normalizeLocalImage } from '../lib/imageNormalize.js';
 import { incusArchToSimplestreams } from '../lib/archMap.js';
+import { requireRole } from '../auth/auth.js';
+import { pruneCachedImages } from '../lib/imagePrune.js';
 
 const DEFAULT_IMAGE_SERVER = 'https://images.linuxcontainers.org';
 
 export function imageRoutes({ getServerStore, clientFactory, fetchRemoteImages }) {
   const router = Router();
+  const admin = requireRole('admin');
+  const FINGERPRINT_RE = /^[a-f0-9]{6,64}$/i;
 
   async function clientFor(req, res) {
     const server = await getServerStore().get(req.params.serverId);
@@ -26,6 +30,18 @@ export function imageRoutes({ getServerStore, clientFactory, fetchRemoteImages }
     const c = await clientFor(req, res); if (!c) return;
     const list = await c.listImages();
     res.json((Array.isArray(list) ? list : []).map(normalizeLocalImage));
+  }));
+
+  router.delete('/api/servers/:serverId/images/:fingerprint', admin, asyncHandler(async (req, res) => {
+    if (!FINGERPRINT_RE.test(req.params.fingerprint)) return res.status(400).json({ error: 'invalid image fingerprint' });
+    const c = await clientFor(req, res); if (!c) return;
+    await c.deleteImage(req.params.fingerprint);
+    res.json({ ok: true });
+  }));
+
+  router.post('/api/servers/:serverId/images/prune', admin, asyncHandler(async (req, res) => {
+    const c = await clientFor(req, res); if (!c) return;
+    res.json(await pruneCachedImages(c));
   }));
 
   return router;
