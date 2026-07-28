@@ -27,6 +27,8 @@ test('classifyAudit: instance + snapshot + resource carry serverId/resource', ()
   assert.deepEqual(classifyAudit('POST', '/api/servers/s1/instances/web/action'), { type: 'instance', action: 'instance.action', resource: 'web', serverId: 's1' });
   assert.equal(classifyAudit('PUT', '/api/servers/s1/instances/web/config').action, 'instance.config');
   assert.equal(classifyAudit('DELETE', '/api/servers/s1/instances/web').action, 'instance.delete');
+  assert.equal(classifyAudit('POST', '/api/servers/s1/instances/web/ports').action, 'instance.ports');
+  assert.equal(classifyAudit('DELETE', '/api/servers/s1/instances/web/nics/eth0').action, 'instance.nics');
   assert.equal(classifyAudit('POST', '/api/servers/s1/instances/web/snapshots').action, 'snapshot.create');
   assert.equal(classifyAudit('DELETE', '/api/servers/s1/instances/web/snapshots/s').action, 'snapshot.delete');
   assert.equal(classifyAudit('POST', '/api/servers/s1/networks').action, 'resource.networks.create');
@@ -54,5 +56,7 @@ test('buildAuditEntry maps status→outcome and never includes body', () => {
   assert.equal(entry.action, 'instance.action');
   assert.equal(entry.path, '/api/servers/s1/instances/web/action');
   assert.equal('body' in entry, false);
-  assert.equal(buildAuditEntry({ path: '/x', method: 'POST', session: null }, { statusCode: 200 }, 'a', { type: 'api', action: 'x' }).role, null);
+  const ok = buildAuditEntry({ path: '/x', method: 'POST', session: null }, { statusCode: 200 }, 'a', { type: 'api', action: 'x' });
+  assert.equal(ok.outcome, 'success');
+  assert.equal(ok.role, null);
 });
