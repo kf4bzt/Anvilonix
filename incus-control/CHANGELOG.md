@@ -1,3 +1,9 @@
+## v0.2.0-alpha.28 — Bulk Actions
+
+- Added multi-select (per-row checkboxes + select-all) to the instances table and a bulk action bar: Start, Stop, Restart, Snapshot, and Delete across the selection.
+- Stop/Restart/Delete confirm with the affected instance names; Delete requires typing the count. Each run reports a per-item result summary (N succeeded, M failed).
+- Completes Roadmap Milestone 3 (Infrastructure Management).
+
 ## v0.2.0-alpha.27 — Multi-Server (Fleet) Overview
 
 - Added a top-level Fleet Overview showing every registered server's health and confidence side by side, with aggregate totals; clicking a server switches to it.

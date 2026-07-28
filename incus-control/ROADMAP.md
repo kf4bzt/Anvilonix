@@ -27,14 +27,14 @@
 - Network and storage device views
 - Instance-level metrics
 
-## Milestone 3 — Infrastructure Management (v0.4)
+## Milestone 3 — Infrastructure Management (v0.4) — ✅ Delivered
 
 - Storage pool management
 - Network management
 - Profile management
 - Image lifecycle and cleanup — ✅ Delivered (v0.2.0-alpha.26)
 - Multi-server overview and health — ✅ Delivered (v0.2.0-alpha.27)
-- Bulk actions
+- Bulk actions — ✅ Delivered (v0.2.0-alpha.28)
 - Audit/event history — ✅ Delivered (v0.2.0-alpha.25)
 
 ## Milestone 4 — Operations (v0.5)
