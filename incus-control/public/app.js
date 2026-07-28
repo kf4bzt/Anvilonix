@@ -47,6 +47,7 @@ async function applyBulk(action, names) {
   toast(summary.message, summary.failed ? 'error' : 'success', 'Bulk action');
   logEvent(`Bulk ${action}: ${summary.message}`, summary.failed ? 'error' : 'success');
   selectedInstances.clear();
+  const selectAll = $('#select-all-instances'); if (selectAll) selectAll.checked = false;
   await loadInstances();
   updateBulkBar();
 }
@@ -341,6 +342,10 @@ function sortInstances(list, mode) {
 
 function renderInstances() {
   updateStatCards(currentInstances);
+  // Drop selections whose instance no longer exists (e.g. deleted elsewhere), so the
+  // bulk-bar count stays accurate and bulk actions don't target a gone instance.
+  for (const name of selectedInstances) if (!currentInstances.some((i) => i.name === name)) selectedInstances.delete(name);
+  updateBulkBar();
   if (document.querySelector('.workspace main')?.classList.contains('workload-mode')) updateWorkloadWorkspace();
   const tbody = $('#instances-tbody');
   $('.instances-table-wrap')?.classList.remove('hidden');
