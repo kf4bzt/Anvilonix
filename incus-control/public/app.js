@@ -2260,6 +2260,7 @@ const centerMeta = {
   profiles: { title: 'Profile Center', eyebrow: 'Blueprint workspace', description: 'Manage reusable workload blueprints and understand where they are assigned.' },
   health: { title: 'Host Health Center', eyebrow: 'Host workspace', description: 'Monitor compute, memory, and storage health for the selected environment.' },
   operations: { title: 'Operations Center', eyebrow: 'Operational workspace', description: 'Review meaningful activity, prioritized recommendations, and the next best actions.' },
+  audit: { title: 'Audit Center', eyebrow: 'Administration workspace', description: 'Review recorded events across the environment — who did what, and the outcome.' },
 };
 function escapeHtml(value) { return String(value ?? '').replace(/[&<>"']/g, (c) => ({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c])); }
 function setActiveNav(id) {
@@ -2280,7 +2281,7 @@ function showDashboard() {
   window.scrollTo({ top: 0, behavior: 'smooth' });
 }
 async function openCenter(kind) {
-  if (!currentServer) { alert('Select a server first.'); return; }
+  if (kind !== 'audit' && !currentServer) { alert('Select a server first.'); return; }
   activeCenter = kind; activeCenterTab = 'overview';
   const meta = centerMeta[kind];
   const main = document.querySelector('.workspace main');
@@ -2302,6 +2303,7 @@ async function openCenter(kind) {
     if (kind === 'operations') renderOperationsCenter();
     else if (kind === 'images') await loadImageCenter();
     else if (kind === 'health') await loadHealthCenter();
+    else if (kind === 'audit') await loadAuditCenter();
     else await loadResourceCenter(kind);
   } catch (e) {
     ['center-overview','center-health','center-resources'].forEach((id) => $('#'+id).innerHTML = `<div class="center-empty">Unable to load this workspace: ${escapeHtml(e.message)}</div>`);
@@ -2337,6 +2339,40 @@ function renderOperationsCenter() {
   const top = recommendations[0];
   $('#center-recommendation-title').textContent = top ? `${top.workload}: ${top.title || top.category}` : 'No urgent action identified';
   $('#center-recommendation-text').textContent = top ? `${top.text} Estimated time ${top.estimatedMinutes || 5} minutes; potential confidence gain +${top.potentialGain}.` : 'The evaluated operational signals do not currently identify a high-value next action.';
+}
+const AUDIT_TYPES = ['auth', 'server', 'user', 'instance', 'snapshot', 'resource', 'recommendation', 'api'];
+async function loadAuditCenter() {
+  $('#center-health-label').textContent = 'Recorded'; $('#center-health-score').textContent = '✓';
+  $('#center-recommendation-title').textContent = 'Audit history';
+  $('#center-recommendation-text').textContent = 'Every change, login, and denied attempt is recorded here.';
+  ['center-health', 'center-resources', 'center-actions'].forEach((id) => { $('#' + id).innerHTML = '<div class="center-empty">The audit history is shown in the Overview tab.</div>'; });
+  const typeOpts = ['<option value="">All types</option>', ...AUDIT_TYPES.map((t) => `<option value="${t}">${t}</option>`)].join('');
+  $('#center-overview').innerHTML = `
+    <div class="audit-filters">
+      <select id="audit-type">${typeOpts}</select>
+      <input id="audit-user" placeholder="user" />
+      <select id="audit-outcome"><option value="">Any outcome</option><option value="success">success</option><option value="failure">failure</option></select>
+      <button type="button" id="audit-refresh">Refresh</button>
+    </div>
+    <div class="center-table-wrap">
+      <table><thead><tr><th>Time</th><th>User</th><th>Role</th><th>Action</th><th>Resource</th><th>Result</th></tr></thead><tbody id="audit-rows"></tbody></table>
+    </div>`;
+  $('#audit-refresh').addEventListener('click', refreshAudit);
+  $('#audit-type').addEventListener('change', refreshAudit);
+  $('#audit-outcome').addEventListener('change', refreshAudit);
+  $('#audit-user').addEventListener('keydown', (e) => { if (e.key === 'Enter') refreshAudit(); });
+  await refreshAudit();
+}
+async function refreshAudit() {
+  const type = $('#audit-type').value, username = $('#audit-user').value.trim(), outcome = $('#audit-outcome').value;
+  const qs = new URLSearchParams({ limit: '500' });
+  if (type) qs.set('type', type);
+  if (username) qs.set('username', username);
+  if (outcome) qs.set('outcome', outcome);
+  let rows;
+  try { rows = await api('GET', `/api/operations/audit?${qs.toString()}`); }
+  catch (e) { $('#audit-rows').innerHTML = `<tr><td colspan="6" class="center-empty">${escapeHtml(e.message)}</td></tr>`; return; }
+  $('#audit-rows').innerHTML = (Array.isArray(rows) ? rows : []).map((e) => `<tr class="${e.outcome === 'failure' ? 'audit-fail' : ''}"><td>${escapeHtml(new Date(e.timestamp).toLocaleString())}</td><td>${escapeHtml(e.username)}</td><td>${escapeHtml(e.role || '')}</td><td>${escapeHtml(e.action)}</td><td>${escapeHtml(e.resource || '')}</td><td>${escapeHtml(e.outcome)} (${escapeHtml(String(e.status))})</td></tr>`).join('') || '<tr><td colspan="6" class="center-empty">No audit events match.</td></tr>';
 }
 
 function renderCenterActivity() {
@@ -2520,6 +2556,7 @@ $('#nav-workloads').addEventListener('click', () => {
   showWorkloadCenter('all');
 });
 $('#nav-networks').addEventListener('click', () => openCenter('networks'));
+$('#nav-audit').addEventListener('click', () => openCenter('audit'));
 $('#nav-storage').addEventListener('click', () => openCenter('storage'));
 $('#nav-profiles').addEventListener('click', () => openCenter('profiles'));
 $('#nav-operations')?.addEventListener('click', () => openCenter('operations'));
