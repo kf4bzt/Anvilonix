@@ -37,6 +37,7 @@
 
       <nav class="side-nav" aria-label="Primary navigation">
         <button id="nav-dashboard" class="nav-item active" type="button"><span>▦</span>Dashboard</button>
+        <button id="nav-fleet" class="nav-item" type="button"><span>🗺</span>Fleet Overview</button>
 
         <section class="nav-group" data-nav-group="infrastructure" data-open="true">
           <button class="nav-group-toggle" type="button" aria-expanded="true">
@@ -117,6 +118,7 @@
       </header>
 
       <main>
+        <section id="fleet-view" class="fleet-view hidden" aria-label="Fleet overview"></section>
         <section class="summary-grid dashboard-only" aria-label="Instance summary">
           <article class="summary-card"><span>Total instances</span><strong id="summary-total">0</strong><small id="summary-total-note">0 running</small></article>
           <article class="summary-card summary-container"><span>Containers</span><strong id="summary-container">0</strong><small id="summary-container-note">0 running</small></article>

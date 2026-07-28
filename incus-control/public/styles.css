@@ -435,3 +435,21 @@ body[data-theme="standard"] button:hover,body[data-theme="standard"] .primary{bo
 .audit-filters select,.audit-filters input{padding:7px 10px;border:1px solid var(--edge);border-radius:8px;background:#0c1727;color:inherit}
 tr.audit-fail{background:rgba(220,80,80,.12)}
 tr.audit-fail td:last-child{color:#ff8a8a;font-weight:600}
+
+.fleet-view{padding:4px 0}
+.fleet-head{display:flex;align-items:center;gap:16px;margin-bottom:18px}
+.fleet-head h2{margin:0}
+.fleet-totals{display:flex;gap:14px;margin-left:auto}
+.fleet-totals span{padding:6px 12px;border:1px solid var(--edge);border-radius:999px;color:var(--muted);font-size:13px}
+.fleet-grid{display:grid;grid-template-columns:repeat(auto-fill,minmax(240px,1fr));gap:14px}
+.fleet-card{padding:16px;border:1px solid var(--edge);border-radius:14px;background:#0d1829;cursor:pointer}
+.fleet-card:hover{border-color:var(--accent,#4bd1c6)}
+.fleet-card.unreachable{opacity:.65;cursor:default}
+.fleet-card header{display:flex;align-items:center;justify-content:space-between;margin-bottom:10px}
+.fleet-card header h3{margin:0;font-size:15px}
+.fleet-dot{width:10px;height:10px;border-radius:50%}
+.fleet-dot.good{background:#41d18a}
+.fleet-dot.risk{background:#e0645a}
+.fleet-metrics{display:grid;gap:8px}
+.fleet-metrics div{display:flex;justify-content:space-between;font-size:13px}
+.fleet-metrics span{color:var(--muted)}

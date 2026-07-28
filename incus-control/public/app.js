@@ -525,9 +525,10 @@ function showWorkloadCenter(cat = 'all') {
   const main = document.querySelector('.workspace main');
   main.classList.remove('center-mode', 'recovery-mode');
   main.classList.add('workload-mode');
-  [...main.children].forEach((el) => el.classList.toggle('hidden', el.id === 'operations-center' || el.id === 'dashboard-loading'));
+  [...main.children].forEach((el) => el.classList.toggle('hidden', el.id === 'operations-center' || el.id === 'dashboard-loading' || el.id === 'fleet-view'));
   $('#operations-center').classList.add('hidden');
   $('#recovery-center')?.classList.add('hidden');
+  $('#fleet-view')?.classList.add('hidden');
   $('#workload-hero').classList.remove('hidden');
   $('#workload-center-insights')?.classList.remove('hidden');
   const meta = workloadMeta[cat] || workloadMeta.all;
@@ -2323,16 +2324,61 @@ function showDashboard() {
   activeCenter = null;
   const main = document.querySelector('.workspace main');
   main.classList.remove('center-mode', 'workload-mode', 'recovery-mode');
-  [...main.children].forEach((el) => el.classList.toggle('hidden', el.id === 'operations-center' || el.id === 'dashboard-loading'));
+  [...main.children].forEach((el) => el.classList.toggle('hidden', el.id === 'operations-center' || el.id === 'dashboard-loading' || el.id === 'fleet-view'));
   $('#workload-hero').classList.add('hidden');
   $('#workload-center-insights')?.classList.add('hidden');
   $('#operations-center').classList.add('hidden');
   $('#recovery-center')?.classList.add('hidden');
+  $('#fleet-view')?.classList.add('hidden');
   $('.topbar .eyebrow').textContent = 'Infrastructure overview';
   $('.topbar h1').textContent = 'Dashboard';
   setActiveNav('nav-dashboard');
   window.scrollTo({ top: 0, behavior: 'smooth' });
 }
+
+function showFleet() {
+  activeCenter = null;
+  const main = document.querySelector('.workspace main');
+  main.classList.remove('center-mode', 'workload-mode', 'recovery-mode');
+  [...main.children].forEach((el) => el.classList.add('hidden'));
+  $('#fleet-view').classList.remove('hidden');
+  $('.topbar .eyebrow').textContent = 'Fleet overview';
+  $('.topbar h1').textContent = 'Fleet Overview';
+  setActiveNav('nav-fleet');
+  window.scrollTo({ top: 0, behavior: 'smooth' });
+  loadFleet();
+}
+
+async function loadFleet() {
+  const view = $('#fleet-view');
+  view.innerHTML = '<p class="muted">Loading fleet…</p>';
+  let data;
+  try { data = await api('GET', '/api/overview'); }
+  catch (e) { view.innerHTML = `<p class="error">${escapeHtml(e.message)}</p>`; return; }
+  const t = data.totals || { servers: 0, instances: 0, running: 0 };
+  const cards = (data.servers || []).map((s) => {
+    if (!s.reachable) {
+      return `<article class="fleet-card unreachable" data-fleet-server="${escapeHtml(s.id)}"><header><h3>${escapeHtml(s.name)}</h3><span class="fleet-dot risk"></span></header><p class="muted">Unreachable</p></article>`;
+    }
+    const memPct = s.memoryTotal ? Math.round((s.memoryUsed / s.memoryTotal) * 100) : 0;
+    const conf = s.confidence || {};
+    return `<article class="fleet-card" data-fleet-server="${escapeHtml(s.id)}"><header><h3>${escapeHtml(s.name)}</h3><span class="fleet-dot good"></span></header><div class="fleet-metrics"><div><span>Instances</span><strong>${s.instances.total} / ${s.instances.running} running</strong></div><div><span>CPU threads</span><strong>${escapeHtml(String(s.cpuThreads ?? '—'))}</strong></div><div><span>Memory</span><strong>${memPct}%</strong></div><div><span>Worst pool</span><strong>${s.worstPoolPct == null ? '—' : `${s.worstPoolPct}%`}</strong></div><div><span>Confidence</span><strong>${conf.score == null ? '—' : `${conf.score}% (${escapeHtml(conf.label || '')})`}</strong></div></div></article>`;
+  }).join('') || '<p class="muted">No servers registered.</p>';
+  view.innerHTML = `<div class="fleet-head"><div><p class="eyebrow">Infrastructure workspace</p><h2>Fleet Overview</h2></div><div class="fleet-totals"><span>${Number(t.servers)} servers</span><span>${Number(t.instances)} instances</span><span>${Number(t.running)} running</span></div><button class="ghost" id="fleet-refresh" type="button">↻ Refresh</button></div><div class="fleet-grid">${cards}</div>`;
+  const refresh = $('#fleet-refresh'); if (refresh) refresh.addEventListener('click', loadFleet);
+  document.querySelectorAll('[data-fleet-server]').forEach((card) => card.addEventListener('click', () => selectFleetServer(card.dataset.fleetServer)));
+}
+
+async function selectFleetServer(id) {
+  if (!id) return;
+  currentServer = id;
+  const sel = $('#server-select'); if (sel) sel.value = id;
+  recoveryHealthLoadedServer = null; recoveryHealthByInstance.clear(); resetMetrics();
+  showDashboard();
+  await loadRecommendationStates();
+  refreshDashboard();
+}
+
 async function openCenter(kind) {
   if (kind !== 'audit' && !currentServer) { alert('Select a server first.'); return; }
   activeCenter = kind; activeCenterTab = 'overview';
@@ -2640,6 +2686,7 @@ $('#operations-center')?.addEventListener('click', (event) => {
 });
 
 $('#nav-dashboard').addEventListener('click', () => { setCategoryFilter('all'); showDashboard(); });
+$('#nav-fleet').addEventListener('click', () => showFleet());
 $('#nav-recovery')?.addEventListener('click', openGlobalRecoveryCenter);
 $('#global-recovery-refresh')?.addEventListener('click', loadGlobalRecoveryCenter);
 $('#global-recovery-search')?.addEventListener('input', renderGlobalRecoveryRows);
