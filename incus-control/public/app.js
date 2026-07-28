@@ -2489,15 +2489,57 @@ function imageMatchesWorkload(image, source, workload) {
   return workload === 'container' ? image.type === 'container' : image.type === 'virtual-machine';
 }
 function renderImageCatalog() {
-  const list=(imagesCache[imageCatalogSource]||[]).filter(i=>imageMatchesWorkload(i,imageCatalogSource,imageCatalogWorkload));
-  const workloadType=imageCatalogWorkload==='container'?'container':'virtual-machine';
-  const actionLabel=imageCatalogWorkload==='container'?'Launch container':'Launch VM';
-  const rows=list.slice(0,200).map((i,index)=>`<tr><td>${escapeHtml(i.alias||i.fingerprint?.slice(0,12)||'—')}</td><td>${escapeHtml(i.os||'—')}</td><td>${escapeHtml(i.release||'—')}</td><td>${escapeHtml(i.variant||i.type||'—')}</td><td class="catalog-action"><button class="primary compact op-only" data-launch-image="${index}">${actionLabel}</button></td></tr>`).join('');
-  const workloadLabel=imageCatalogWorkload==='container'?'Container images':'Virtual machine images';
-  $('#center-resources').innerHTML=`<div class="image-catalog-switcher"><div class="catalog-toolbar" aria-label="Workload type"><button class="tab ${imageCatalogWorkload==='container'?'active':''}" data-image-workload="container">Container images</button><button class="tab ${imageCatalogWorkload==='vm'?'active':''}" data-image-workload="vm">Virtual machine images</button></div><div class="catalog-toolbar" aria-label="Image source"><button class="tab ${imageCatalogSource==='remote'?'active':''}" data-image-source="remote">Remote catalog</button><button class="tab ${imageCatalogSource==='local'?'active':''}" data-image-source="local">Local images</button><span class="muted">${list.length} ${workloadLabel.toLowerCase()}</span></div></div><div class="center-table-wrap"><table><thead><tr><th>Alias</th><th>OS</th><th>Release</th><th>Type / variant</th><th><span class="sr-only">Actions</span></th></tr></thead><tbody>${rows||`<tr><td colspan="5" class="center-empty">No ${workloadLabel.toLowerCase()} found in the ${imageCatalogSource==='remote'?'remote catalog':'local image store'}.</td></tr>`}</tbody></table></div>`;
-  document.querySelectorAll('[data-image-workload]').forEach((button)=>button.addEventListener('click',()=>{imageCatalogWorkload=button.dataset.imageWorkload;renderImageCatalog();}));
-  document.querySelectorAll('[data-image-source]').forEach((button)=>button.addEventListener('click',()=>{imageCatalogSource=button.dataset.imageSource;renderImageCatalog();}));
-  document.querySelectorAll('[data-launch-image]').forEach((button)=>button.addEventListener('click',()=>openImageLaunch(list[Number(button.dataset.launchImage)],imageCatalogSource,workloadType)));
+  const isLocal = imageCatalogSource === 'local';
+  const isAdmin = document.body.dataset.role === 'admin';
+  const list = (imagesCache[imageCatalogSource] || []).filter((i) => imageMatchesWorkload(i, imageCatalogSource, imageCatalogWorkload));
+  const workloadType = imageCatalogWorkload === 'container' ? 'container' : 'virtual-machine';
+  const actionLabel = imageCatalogWorkload === 'container' ? 'Launch container' : 'Launch VM';
+  const workloadLabel = imageCatalogWorkload === 'container' ? 'Container images' : 'Virtual machine images';
+  const rows = list.slice(0, 200).map((i, index) => {
+    const launch = `<button class="primary compact op-only" data-launch-image="${index}">${actionLabel}</button>`;
+    if (!isLocal) {
+      return `<tr><td>${escapeHtml(i.alias || i.fingerprint?.slice(0, 12) || '—')}</td><td>${escapeHtml(i.os || '—')}</td><td>${escapeHtml(i.release || '—')}</td><td>${escapeHtml(i.variant || i.type || '—')}</td><td class="catalog-action">${launch}</td></tr>`;
+    }
+    const del = isAdmin ? `<button class="ghost compact admin-only" data-delete-image="${escapeHtml(i.fingerprint)}">Delete</button>` : '';
+    return `<tr><td>${escapeHtml(i.alias || i.fingerprint?.slice(0, 12) || '—')}</td><td>${escapeHtml(i.os || '—')}</td><td>${escapeHtml(i.release || '—')}</td><td>${escapeHtml(i.type || '—')}</td><td>${escapeHtml(fmtBytes(i.size))}</td><td>${escapeHtml(i.lastUsedAt ? fmtDate(i.lastUsedAt) : 'never')}</td><td class="catalog-action">${launch}${del}</td></tr>`;
+  }).join('');
+  const headCols = isLocal
+    ? '<th>Alias</th><th>OS</th><th>Release</th><th>Type</th><th>Size</th><th>Last used</th><th><span class="sr-only">Actions</span></th>'
+    : '<th>Alias</th><th>OS</th><th>Release</th><th>Type / variant</th><th><span class="sr-only">Actions</span></th>';
+  const colspan = isLocal ? 7 : 5;
+  const pruneBtn = (isLocal && isAdmin) ? '<button class="ghost admin-only" id="image-prune" type="button">Clean up cached images</button>' : '';
+  $('#center-resources').innerHTML = `<div class="image-catalog-switcher"><div class="catalog-toolbar" aria-label="Workload type"><button class="tab ${imageCatalogWorkload === 'container' ? 'active' : ''}" data-image-workload="container">Container images</button><button class="tab ${imageCatalogWorkload === 'vm' ? 'active' : ''}" data-image-workload="vm">Virtual machine images</button></div><div class="catalog-toolbar" aria-label="Image source"><button class="tab ${imageCatalogSource === 'remote' ? 'active' : ''}" data-image-source="remote">Remote catalog</button><button class="tab ${imageCatalogSource === 'local' ? 'active' : ''}" data-image-source="local">Local images</button><span class="muted">${list.length} ${workloadLabel.toLowerCase()}</span>${pruneBtn}</div></div><div class="center-table-wrap"><table><thead><tr>${headCols}</tr></thead><tbody>${rows || `<tr><td colspan="${colspan}" class="center-empty">No ${workloadLabel.toLowerCase()} found in the ${isLocal ? 'local image store' : 'remote catalog'}.</td></tr>`}</tbody></table></div>`;
+  document.querySelectorAll('[data-image-workload]').forEach((button) => button.addEventListener('click', () => { imageCatalogWorkload = button.dataset.imageWorkload; renderImageCatalog(); }));
+  document.querySelectorAll('[data-image-source]').forEach((button) => button.addEventListener('click', () => { imageCatalogSource = button.dataset.imageSource; renderImageCatalog(); }));
+  document.querySelectorAll('[data-launch-image]').forEach((button) => button.addEventListener('click', () => openImageLaunch(list[Number(button.dataset.launchImage)], imageCatalogSource, workloadType)));
+  document.querySelectorAll('[data-delete-image]').forEach((button) => button.addEventListener('click', () => deleteLocalImage(button.dataset.deleteImage)));
+  const prune = $('#image-prune'); if (prune) prune.addEventListener('click', pruneImages);
+}
+
+// Reload only the local catalog and re-render, staying on the local view
+// (loadImageCenter() resets the source to 'remote', which we don't want after a delete).
+async function reloadLocalImages() {
+  const local = await api('GET', `/api/servers/${currentServer}/images/local`).catch(() => []);
+  imagesCache.local = Array.isArray(local) ? local : [];
+  renderImageCatalog();
+}
+
+async function deleteLocalImage(fingerprint) {
+  if (!fingerprint || !confirm('Delete this local image? It can be re-downloaded later if still available upstream.')) return;
+  try {
+    await api('DELETE', `/api/servers/${currentServer}/images/${encodeURIComponent(fingerprint)}`);
+    toast('Image deleted.', 'success');
+    await reloadLocalImages();
+  } catch (e) { toast(e.message, 'error'); }
+}
+
+async function pruneImages() {
+  if (!confirm('Remove all cached images that are not currently in use?')) return;
+  try {
+    const r = await api('POST', `/api/servers/${currentServer}/images/prune`);
+    toast(`${r.removed} removed · ${fmtBytes(r.freed)} freed · ${r.skipped} in use skipped`, 'success');
+    await reloadLocalImages();
+  } catch (e) { toast(e.message, 'error'); }
 }
 
 function createNameBase(image = selectedImage) {
