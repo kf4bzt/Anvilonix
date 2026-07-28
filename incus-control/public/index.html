@@ -697,6 +697,28 @@
       <span class="spacer"></span>
       <button type="button" id="config-close">Close</button>
     </div>
+    <h3>Resource limits</h3>
+    <div class="cfg-limits">
+      <label>CPU <input id="cfg-cpu" inputmode="numeric" placeholder="cores, e.g. 2" /></label>
+      <label>Memory <input id="cfg-memory" placeholder="e.g. 2GiB or 50%" /></label>
+      <label>Description <input id="cfg-desc" maxlength="255" placeholder="optional" /></label>
+    </div>
+    <details class="cfg-advanced">
+      <summary>Advanced config keys</summary>
+      <div class="images-table-wrap">
+        <table id="cfg-config-table"><thead><tr><th>Key</th><th>Value</th><th></th></tr></thead><tbody id="cfg-config"></tbody></table>
+      </div>
+      <form id="cfg-config-add" class="snap-row">
+        <input id="cfg-config-key" placeholder="e.g. boot.autostart" />
+        <input id="cfg-config-value" placeholder="value" />
+        <button type="submit">Add key</button>
+      </form>
+    </details>
+    <div class="snap-row">
+      <button type="button" id="cfg-save-config">Save configuration</button>
+      <span id="cfg-config-error" class="error"></span>
+    </div>
+    <p id="cfg-restart-note" class="muted" hidden></p>
     <h3>Profiles</h3>
     <div id="cfg-profiles" class="c-profiles"></div>
     <div class="snap-row">

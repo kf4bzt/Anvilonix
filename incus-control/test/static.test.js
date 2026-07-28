@@ -32,4 +32,9 @@ test('serves the SPA shell at /', async () => {
   assert.match(res.text, /id="users-btn"/);
   assert.match(res.text, /id="c-ports-section"/);
   assert.match(res.text, /id="c-add-port"/);
+  assert.match(res.text, /id="cfg-cpu"/);
+  assert.match(res.text, /id="cfg-memory"/);
+  assert.match(res.text, /id="cfg-desc"/);
+  assert.match(res.text, /id="cfg-config"/);
+  assert.match(res.text, /id="cfg-save-config"/);
 });

@@ -1923,6 +1923,15 @@ async function openConfig(name) {
   $('#config-title').textContent = `Config — ${name}`;
   $('#cfg-prof-error').textContent = ''; $('#cfg-nic-error').textContent = '';
   $('#config-dialog').showModal();
+  // Populate resource limits + advanced config from the live instance.
+  const inst = await api('GET', `/api/servers/${currentServer}/instances/${encodeURIComponent(name)}`).catch(() => null);
+  const cfg = (inst && inst.config) || {};
+  $('#cfg-cpu').value = cfg['limits.cpu'] || '';
+  $('#cfg-memory').value = cfg['limits.memory'] || '';
+  $('#cfg-desc').value = (inst && inst.description) || '';
+  $('#cfg-config-error').textContent = '';
+  $('#cfg-restart-note').hidden = true;
+  renderConfigRows(cfg);
   await loadConfig();
 }
 
@@ -1963,6 +1972,60 @@ async function saveProfiles() {
     $('#cfg-prof-error').textContent = '';
     await loadConfig(); await loadInstances();
   } catch (e) { $('#cfg-prof-error').textContent = e.message; }
+}
+
+// Advanced config keys the editor manages = instance config minus curated + Incus-managed keys.
+const CFG_CURATED = ['limits.cpu', 'limits.memory'];
+const CFG_PROTECTED = ['volatile.', 'image.'];
+function isEditableCfgKey(k) {
+  return !CFG_CURATED.includes(k) && !CFG_PROTECTED.some((p) => k.startsWith(p));
+}
+function addConfigRow(key = '', value = '') {
+  const tr = document.createElement('tr');
+  const kTd = document.createElement('td');
+  const kIn = document.createElement('input'); kIn.className = 'cfg-k'; kIn.value = key; kIn.placeholder = 'key';
+  kTd.append(kIn);
+  const vTd = document.createElement('td');
+  const vIn = document.createElement('input'); vIn.className = 'cfg-v'; vIn.value = value; vIn.placeholder = 'value';
+  vTd.append(vIn);
+  const xTd = document.createElement('td');
+  const x = document.createElement('button'); x.type = 'button'; x.textContent = '✕';
+  x.addEventListener('click', () => tr.remove());
+  xTd.append(x);
+  tr.append(kTd, vTd, xTd);
+  $('#cfg-config').append(tr);
+}
+function renderConfigRows(config) {
+  $('#cfg-config').innerHTML = '';
+  Object.keys(config).filter(isEditableCfgKey).sort().forEach((k) => addConfigRow(k, config[k]));
+}
+function collectConfigRows() {
+  const out = {};
+  $('#cfg-config').querySelectorAll('tr').forEach((tr) => {
+    const k = tr.querySelector('.cfg-k').value.trim();
+    const v = tr.querySelector('.cfg-v').value;
+    if (k) out[k] = v;
+  });
+  return out;
+}
+async function saveConfig() {
+  const err = $('#cfg-config-error'); err.textContent = '';
+  const body = {
+    description: $('#cfg-desc').value,
+    cpu: $('#cfg-cpu').value.trim(),
+    memory: $('#cfg-memory').value.trim(),
+    config: collectConfigRows(),
+  };
+  try {
+    const res = await api('PUT', `/api/servers/${currentServer}/instances/${encodeURIComponent(configInstance)}/config`, body);
+    toast('Configuration saved.', 'success');
+    const note = $('#cfg-restart-note');
+    if (res && res.restartRequired) {
+      note.textContent = `Saved. Restart ${configInstance} for the new limits to take full effect.`;
+      note.hidden = false;
+    } else note.hidden = true;
+    await loadInstances();
+  } catch (e) { err.textContent = e.message; }
 }
 
 async function addNic(e) {
@@ -2585,6 +2648,12 @@ $('#logs-dialog').addEventListener('close', stopFollow); // Close button + Escap
 
 $('#config-close').addEventListener('click', () => $('#config-dialog').close());
 $('#cfg-save-profiles').addEventListener('click', saveProfiles);
+$('#cfg-save-config').addEventListener('click', saveConfig);
+$('#cfg-config-add').addEventListener('submit', (e) => {
+  e.preventDefault();
+  addConfigRow($('#cfg-config-key').value.trim(), $('#cfg-config-value').value);
+  $('#cfg-config-key').value = ''; $('#cfg-config-value').value = '';
+});
 $('#cfg-nic-add').addEventListener('submit', addNic);
 
 $('#health-btn').addEventListener('click', () => openCenter('health'));
