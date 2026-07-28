@@ -53,3 +53,16 @@ test('audit outcome filter + admin gate', async () => {
 
   assert.equal((await viewer.get('/api/operations/audit')).status, 403); // non-admin blocked
 });
+
+test('logout is audited with the acting user, not anonymous', async () => {
+  const { app } = await makeApp();
+  const admin = await loggedInAgent(app);
+  await admin.post('/logout');
+  await app.locals.operationalStore.flush();
+  const admin2 = await loggedInAgent(app); // re-login to read audit
+  const audit = (await admin2.get('/api/operations/audit?type=auth')).body;
+  const logout = audit.find((e) => e.action === 'auth.logout');
+  assert.ok(logout, 'logout event recorded');
+  assert.equal(logout.username, 'admin');
+  assert.equal(logout.role, 'admin');
+});

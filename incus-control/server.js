@@ -99,9 +99,14 @@ export function createApp({ configPath, usersPath, serversPath, recoveryMetadata
   // never blocks the request, never logs request bodies (no password capture).
   app.use((req, res, next) => {
     if (!isAuditable(req.method, req.path)) return next();
+    // Snapshot identity BEFORE the handler runs: /logout nulls req.session before the
+    // response finishes, so a post-finish read would attribute logout to 'anonymous'.
+    const pre = req.session && req.session.username ? { username: req.session.username, role: req.session.role } : null;
     res.on('finish', () => {
       const classification = classifyAudit(req.method, req.path);
-      Promise.resolve(operationalStore.appendAudit(buildAuditEntry(req, res, auditActor(req), classification))).catch(() => {});
+      const entry = buildAuditEntry(req, res, auditActor(req), classification);
+      if (pre) { entry.username = pre.username; if (entry.role == null) entry.role = pre.role ?? null; }
+      Promise.resolve(operationalStore.appendAudit(entry)).catch(() => {});
     });
     next();
   });
