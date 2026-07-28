@@ -1,3 +1,9 @@
+## v0.2.0-alpha.29 — Cluster Management (Phase A)
+
+- Auto-detects a clustered Incus server and adds a Cluster view: members with status, roles, per-member CPU/memory, and instance counts.
+- Launch an instance on a chosen member (or auto), evacuate/restore members (admin), and move an instance to another member.
+- First phase of cluster management; forming/growing clusters (Phase B) comes next.
+
 ## v0.2.0-alpha.28 — Bulk Actions
 
 - Added multi-select (per-row checkboxes + select-all) to the instances table and a bulk action bar: Start, Stop, Restart, Snapshot, and Delete across the selection.

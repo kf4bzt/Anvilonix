@@ -37,6 +37,11 @@
 - Bulk actions — ✅ Delivered (v0.2.0-alpha.28)
 - Audit/event history — ✅ Delivered (v0.2.0-alpha.25)
 
+## Cluster Management (epic)
+
+- Phase A — manage an existing cluster (members view, launch-on-member, evacuate/restore, move) — ✅ Delivered (v0.2.0-alpha.29)
+- Phase B — form/grow clusters (enable, join tokens, join hosts, remove members) — planned
+
 ## Milestone 4 — Operations (v0.5)
 
 - Scheduled snapshots and backups
