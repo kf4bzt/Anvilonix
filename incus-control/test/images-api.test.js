@@ -36,7 +36,7 @@ test('local images: normalized', async () => {
   const ad = await loggedInAgent(app);
   const res = await ad.get(`/api/servers/${serverId}/images/local`);
   assert.equal(res.status, 200);
-  assert.deepEqual(res.body[0], { alias: 'debian/12', os: 'Debian', release: 'bookworm', arch: 'x86_64', type: 'container', fingerprint: 'abcdef0123456789', description: '' });
+  assert.deepEqual(res.body[0], { alias: 'debian/12', os: 'Debian', release: 'bookworm', arch: 'x86_64', type: 'container', fingerprint: 'abcdef0123456789', description: '', size: 0, cached: false, lastUsedAt: '', uploadedAt: '' });
 });
 
 test('unknown server → 404', async () => {
