@@ -1,0 +1,23 @@
+import { test } from 'node:test';
+import assert from 'node:assert/strict';
+import { normalizeMember } from '../lib/clusterView.js';
+
+test('normalizeMember merges member + state, tolerates missing state', () => {
+  const m = normalizeMember(
+    { server_name: 'node-a', url: 'https://a:8443', status: 'Online', roles: ['database'], architecture: 'x86_64', message: 'fully operational' },
+    { sysinfo: { cpu_threads: 12, total_ram: 32000, free_ram: 20000 } },
+  );
+  assert.equal(m.name, 'node-a');
+  assert.equal(m.url, 'https://a:8443');
+  assert.equal(m.status, 'Online');
+  assert.deepEqual(m.roles, ['database']);
+  assert.equal(m.cpuThreads, 12);
+  assert.equal(m.memoryTotal, 32000);
+  assert.equal(m.memoryUsed, 12000); // total - free
+
+  const offline = normalizeMember({ server_name: 'node-b', status: 'Offline' }, null);
+  assert.equal(offline.name, 'node-b');
+  assert.equal(offline.status, 'Offline');
+  assert.equal(offline.cpuThreads, 0);
+  assert.equal(offline.memoryTotal, 0);
+});
