@@ -13,6 +13,6 @@ export function normalizeMember(member = {}, state = null) {
     message: member.message || '',
     cpuThreads: Number(info.cpu_threads) || 0,
     memoryTotal: total,
-    memoryUsed: total && free ? total - free : 0,
+    memoryUsed: total ? Math.max(0, total - free) : 0,
   };
 }

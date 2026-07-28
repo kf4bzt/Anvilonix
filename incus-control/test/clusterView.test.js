@@ -20,4 +20,8 @@ test('normalizeMember merges member + state, tolerates missing state', () => {
   assert.equal(offline.status, 'Offline');
   assert.equal(offline.cpuThreads, 0);
   assert.equal(offline.memoryTotal, 0);
+
+  // Fully-used RAM (free_ram 0) must report all of total as used, not 0.
+  const full = normalizeMember({ server_name: 'node-c' }, { sysinfo: { total_ram: 16000, free_ram: 0 } });
+  assert.equal(full.memoryUsed, 16000);
 });
