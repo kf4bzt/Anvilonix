@@ -3,7 +3,10 @@ import { URL } from 'node:url';
 import { createHttpsTransport } from './incusTransport.js';
 import { bridgeConsole } from './incusExec.js';
 
-const CONSOLE_COMMAND = ['sh', '-c', 'exec bash || exec sh'];
+// Exec whatever shell the guest actually has. `command -v` resolves the first
+// existing shell's path (no failed `exec`, which would exit a non-interactive shell
+// with 127 before any fallback — the bug that broke Alpine, which has no bash).
+export const CONSOLE_COMMAND = ['sh', '-c', 'exec "$(command -v bash || command -v ash || command -v sh)"'];
 
 export function attachConsole(server, { tickets, getServerStore, loadCreds, path = '/console' }) {
   const wss = new WebSocketServer({ noServer: true });
