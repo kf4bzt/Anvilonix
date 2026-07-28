@@ -105,7 +105,10 @@ export function createApp({ configPath, usersPath, serversPath, recoveryMetadata
     res.on('finish', () => {
       const classification = classifyAudit(req.method, req.path);
       const entry = buildAuditEntry(req, res, auditActor(req), classification);
-      if (pre) { entry.username = pre.username; if (entry.role == null) entry.role = pre.role ?? null; }
+      // Only fall back to the pre-handler identity when the post-finish read couldn't
+      // resolve one (e.g. /logout nulled the session) — never override a real actor,
+      // so re-login as a different user isn't misattributed to the prior session.
+      if (pre && entry.username === 'anonymous') { entry.username = pre.username; if (entry.role == null) entry.role = pre.role ?? null; }
       Promise.resolve(operationalStore.appendAudit(entry)).catch(() => {});
     });
     next();
