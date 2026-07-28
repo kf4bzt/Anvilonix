@@ -27,6 +27,7 @@ import { attachLogFollow } from './lib/logFollowWs.js';
 import { makeCredsLoader } from './lib/incusCreds.js';
 import { createOperationalStore } from './lib/operationalStore.js';
 import { operationsRoutes } from './routes/operations.js';
+import { isAuditable, classifyAudit, auditActor, buildAuditEntry } from './lib/auditLog.js';
 
 const __dirname = dirname(fileURLToPath(import.meta.url));
 
@@ -92,6 +93,17 @@ export function createApp({ configPath, usersPath, serversPath, recoveryMetadata
       });
     }
     return app.locals._session(req, res, next);
+  });
+
+  // Audit every mutation (and login/logout) after the response is sent. Fire-and-forget:
+  // never blocks the request, never logs request bodies (no password capture).
+  app.use((req, res, next) => {
+    if (!isAuditable(req.method, req.path)) return next();
+    res.on('finish', () => {
+      const classification = classifyAudit(req.method, req.path);
+      Promise.resolve(operationalStore.appendAudit(buildAuditEntry(req, res, auditActor(req), classification))).catch(() => {});
+    });
+    next();
   });
 
   app.use(authRoutes({ getUserStore }));

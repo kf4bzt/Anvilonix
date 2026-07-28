@@ -53,10 +53,11 @@ export function createOperationalStore(path) {
         return entry;
       });
     },
-    async listAudit({ limit = 100, type, username } = {}) {
+    async listAudit({ limit = 100, type, username, outcome } = {}) {
       const data = await read();
-      return (data.audit || []).filter((e) => (!type || e.type === type) && (!username || e.username === username)).slice(0, Math.min(Number(limit) || 100, 500));
+      return (data.audit || []).filter((e) => (!type || e.type === type) && (!username || e.username === username) && (!outcome || e.outcome === outcome)).slice(0, Math.min(Number(limit) || 100, 500));
     },
+    async flush() { return queue; },
     async readiness() { const data = await read(); return { schemaVersion: data.schemaVersion || 1, writable: true }; },
   };
 }

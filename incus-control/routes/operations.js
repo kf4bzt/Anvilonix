@@ -12,11 +12,10 @@ export function operationsRoutes({ getOperationalStore }) {
     const serverId = String(req.body?.serverId || 'default');
     const status = String(req.body?.status || 'open');
     const entry = await getOperationalStore().setRecommendationState({ serverId, username: req.session.username, key: req.params.key, status, note: req.body?.note });
-    await getOperationalStore().appendAudit({ type: 'recommendation', action: status, username: req.session.username, role: req.session.role, serverId, resource: decodeURIComponent(req.params.key), outcome: 'success' });
     res.json(entry);
   }));
   router.get('/api/operations/audit', requireRole('admin'), asyncHandler(async (req, res) => {
-    res.json(await getOperationalStore().listAudit({ limit: req.query.limit, type: req.query.type, username: req.query.username }));
+    res.json(await getOperationalStore().listAudit({ limit: req.query.limit, type: req.query.type, username: req.query.username, outcome: req.query.outcome }));
   }));
   return router;
 }
