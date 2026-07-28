@@ -119,6 +119,14 @@ All notable changes to Incus Control will be documented here.
 - Snapshot management now follows the same focused workflow as metrics and logs.
 - Existing role checks and confirmation prompts remain in place for destructive actions.
 
+## [0.2.0-alpha.6]
+
+### Added
+- Dedicated Snapshots tab in the instance drawer with validated snapshot names.
+- Snapshot list showing creation, stateful, and expiry details.
+- Restore and delete actions with confirmations, plus activity entries for snapshot operations.
+- Automatic snapshot schedule, expiry, and naming-pattern editor.
+
 ## [0.2.0-alpha.5]
 
 ### Added
