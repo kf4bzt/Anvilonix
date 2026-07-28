@@ -146,7 +146,7 @@ async function loadServers(selectId) {
 
 // --- Dashboard-wide data (instances + health + resource counts + images) --
 async function refreshDashboard() {
-  await Promise.all([loadInstances(), pollHealthAndResources(), loadConfidence()]);
+  await Promise.all([loadInstances({ background: true }), pollHealthAndResources(), loadConfidence()]);
 }
 
 async function loadConfidence() {
@@ -208,8 +208,10 @@ function renderDrawerConfidence(inst) {
     : '<h4>Recommended next actions</h4><p>No action is currently required.</p>';
 }
 
-async function loadInstances() {
-  setDashboardLoading(true);
+async function loadInstances({ background = false } = {}) {
+  // Background refreshes (the 10s poll) reconcile rows in place — no skeleton, no table
+  // hide. Show the loading skeleton only for a cold load (no rows on screen yet).
+  if (!background && !currentInstances.length) setDashboardLoading(true);
   const refresh = $('#refresh-instances');
   if (refresh) { refresh.disabled = true; refresh.classList.add('is-loading'); }
   if (!currentServer) {
@@ -278,9 +280,7 @@ function sortInstances(list, mode) {
 function renderInstances() {
   updateStatCards(currentInstances);
   if (document.querySelector('.workspace main')?.classList.contains('workload-mode')) updateWorkloadWorkspace();
-  closeRowMenu(); // the re-render below destroys any open menu's DOM node — keep state in sync
   const tbody = $('#instances-tbody');
-  tbody.innerHTML = '';
   $('.instances-table-wrap')?.classList.remove('hidden');
   $('#empty').classList.add('hidden');
   const query = ($('#instance-search')?.value || '').trim().toLowerCase();
@@ -294,7 +294,13 @@ function renderInstances() {
     return matchesStatus && matchesCat && (!query || haystack.includes(query));
   }), $('#instance-sort')?.value || 'name-asc');
   $('#instance-result-count').textContent = `${filtered.length} shown`;
+
+  // Drop any placeholder (non-instance) row left from a prior empty state.
+  [...tbody.children].forEach((tr) => { if (!tr.dataset.instanceName) tr.remove(); });
+
   if (!filtered.length) {
+    closeRowMenu();
+    tbody.replaceChildren();
     const tr = document.createElement('tr');
     const td = document.createElement('td');
     td.colSpan = 11; td.className = 'muted'; td.style.textAlign = 'center'; td.style.padding = '28px';
@@ -302,7 +308,58 @@ function renderInstances() {
     tr.append(td); tbody.append(tr);
     return;
   }
-  for (const inst of filtered) tbody.append(instanceRow(inst));
+
+  // Reconcile rows in place: update existing rows' cells, insert new rows, reorder
+  // minimally, and remove departed rows — so a background refresh mutates only the
+  // cells that changed instead of rebuilding the whole table (no flicker, open menus
+  // and focus survive).
+  const existing = new Map([...tbody.children].map((tr) => [tr.dataset.instanceName, tr]));
+  const seen = new Set();
+  let prev = null;
+  for (const inst of filtered) {
+    seen.add(inst.name);
+    let tr = existing.get(inst.name);
+    if (tr) updateInstanceRow(tr, inst);
+    else tr = instanceRow(inst);
+    const ref = prev ? prev.nextSibling : tbody.firstChild;
+    if (tr !== ref) tbody.insertBefore(tr, ref);
+    prev = tr;
+  }
+  for (const [name, tr] of existing) {
+    if (!seen.has(name)) { if (openMenuFor === name) closeRowMenu(); tr.remove(); }
+  }
+}
+
+// Update the mutable cells of an existing instance row in place (status, recovery,
+// confidence, IP, image, CPU, memory, host). Name/type/created are immutable.
+function updateInstanceRow(tr, inst) {
+  const tds = tr.children;
+  const hostEl = tds[0].querySelector('.inst-host'); if (hostEl) hostEl.textContent = inst.host || '';
+  const pill = tds[2].firstElementChild; if (pill) applyStatusPill(pill, inst);
+  const shield = tds[3].firstElementChild; if (shield) applyRecoveryShield(shield, inst);
+  const confidencePill = tds[4].firstElementChild; if (confidencePill) applyConfidencePill(confidencePill, inst);
+  tds[5].textContent = inst.ipv4 || '—';
+  tds[6].textContent = inst.image || '—'; tds[6].title = inst.image || '';
+  tds[8].replaceChildren(cpuMetricEl(inst));
+  tds[9].replaceChildren(memMetricEl(inst));
+}
+
+function applyStatusPill(pill, inst) {
+  pill.className = `status-pill ${inst.status === 'Running' ? 'running' : ''}`;
+  pill.textContent = inst.status;
+}
+function applyRecoveryShield(shield, inst) {
+  const recovery = recoveryHealthByInstance.get(inst.name);
+  const shieldState = !recovery ? 'unknown' : recovery.score >= 80 ? 'good' : recovery.score >= 45 ? 'warn' : 'risk';
+  shield.className = `recovery-shield ${shieldState}`;
+  shield.textContent = recovery ? `🛡 ${recovery.score}` : '🛡 —';
+  shield.title = recovery ? `${recovery.state}. Open Recovery Center.` : 'Recovery health has not been checked yet.';
+}
+function applyConfidencePill(pill, inst) {
+  const confidence = confidenceByInstance.get(inst.name);
+  pill.className = `confidence-pill ${confidence ? confidenceClass(confidence.score) : 'unknown'}`;
+  pill.textContent = confidence ? `${confidence.score}%` : '—';
+  pill.title = confidence ? `${confidence.label}. Open the workload to see why.` : 'Confidence has not been evaluated.';
 }
 
 const workloadMeta = {
@@ -467,7 +524,7 @@ function showWorkloadCenter(cat = 'all') {
   const main = document.querySelector('.workspace main');
   main.classList.remove('center-mode', 'recovery-mode');
   main.classList.add('workload-mode');
-  [...main.children].forEach((el) => el.classList.toggle('hidden', el.id === 'operations-center'));
+  [...main.children].forEach((el) => el.classList.toggle('hidden', el.id === 'operations-center' || el.id === 'dashboard-loading'));
   $('#operations-center').classList.add('hidden');
   $('#recovery-center')?.classList.add('hidden');
   $('#workload-hero').classList.remove('hidden');
@@ -491,7 +548,9 @@ function setCategoryFilter(cat) {
 function instanceRow(inst) {
   const tr = document.createElement('tr');
   tr.dataset.instanceName = inst.name;
-  const running = inst.status === 'Running';
+  // Handlers read the current instance by name — rows are updated in place on refresh,
+  // so a closed-over snapshot would go stale (wrong status/IP when a menu/drawer opens).
+  const current = () => currentInstances.find((i) => i.name === inst.name) || inst;
 
   const nameTd = document.createElement('td');
   const wrap = document.createElement('div'); wrap.className = 'inst-name-cell';
@@ -507,26 +566,19 @@ function instanceRow(inst) {
   typeTd.textContent = inst.category === 'vm' ? 'Virtual Machine' : inst.category === 'oci' ? 'Docker OCI' : 'Container';
 
   const statusTd = document.createElement('td');
-  const pill = document.createElement('span'); pill.className = `status-pill ${running ? 'running' : ''}`; pill.textContent = inst.status;
+  const pill = document.createElement('span'); applyStatusPill(pill, inst);
   statusTd.append(pill);
 
   const recoveryTd = document.createElement('td');
-  const recovery = recoveryHealthByInstance.get(inst.name);
   const shield = document.createElement('button'); shield.type = 'button';
-  const shieldState = !recovery ? 'unknown' : recovery.score >= 80 ? 'good' : recovery.score >= 45 ? 'warn' : 'risk';
-  shield.className = `recovery-shield ${shieldState}`;
-  shield.textContent = recovery ? `🛡 ${recovery.score}` : '🛡 —';
-  shield.title = recovery ? `${recovery.state}. Open Recovery Center.` : 'Recovery health has not been checked yet.';
-  shield.addEventListener('click', (event) => { event.stopPropagation(); openInstanceDrawer(inst); setDrawerTab('snapshots'); });
+  applyRecoveryShield(shield, inst);
+  shield.addEventListener('click', (event) => { event.stopPropagation(); openInstanceDrawer(current()); setDrawerTab('snapshots'); });
   recoveryTd.append(shield);
 
   const confidenceTd = document.createElement('td');
-  const confidence = confidenceByInstance.get(inst.name);
   const confidencePill = document.createElement('button'); confidencePill.type = 'button';
-  confidencePill.className = `confidence-pill ${confidence ? confidenceClass(confidence.score) : 'unknown'}`;
-  confidencePill.textContent = confidence ? `${confidence.score}%` : '—';
-  confidencePill.title = confidence ? `${confidence.label}. Open the workload to see why.` : 'Confidence has not been evaluated.';
-  confidencePill.addEventListener('click', (event) => { event.stopPropagation(); openInstanceDrawer(inst); });
+  applyConfidencePill(confidencePill, inst);
+  confidencePill.addEventListener('click', (event) => { event.stopPropagation(); openInstanceDrawer(current()); });
   confidenceTd.append(confidencePill);
 
   const ipTd = document.createElement('td'); ipTd.className = 'mono-cell'; ipTd.textContent = inst.ipv4 || '—';
@@ -539,16 +591,16 @@ function instanceRow(inst) {
   const actTd = document.createElement('td'); actTd.className = 'actions-cell';
   const menuBtn = document.createElement('button');
   menuBtn.type = 'button'; menuBtn.className = 'row-menu-btn op-only'; menuBtn.textContent = '⋮'; menuBtn.title = 'Actions';
-  menuBtn.addEventListener('click', (e) => { e.stopPropagation(); toggleRowMenu(inst, menuBtn); });
+  menuBtn.addEventListener('click', (e) => { e.stopPropagation(); toggleRowMenu(current(), menuBtn); });
   actTd.append(menuBtn);
 
   tr.append(nameTd, typeTd, statusTd, recoveryTd, confidenceTd, ipTd, imgTd, createdTd, cpuTd, memTd, actTd);
   tr.tabIndex = 0;
   tr.setAttribute('role', 'button');
   tr.setAttribute('aria-label', `Open details for ${inst.name}`);
-  tr.addEventListener('click', (e) => { if (!e.target.closest('button')) openInstanceDrawer(inst); });
+  tr.addEventListener('click', (e) => { if (!e.target.closest('button')) openInstanceDrawer(current()); });
   tr.addEventListener('keydown', (e) => {
-    if ((e.key === 'Enter' || e.key === ' ') && !e.target.closest('button')) { e.preventDefault(); openInstanceDrawer(inst); }
+    if ((e.key === 'Enter' || e.key === ' ') && !e.target.closest('button')) { e.preventDefault(); openInstanceDrawer(current()); }
   });
   return tr;
 }
@@ -2270,7 +2322,7 @@ function showDashboard() {
   activeCenter = null;
   const main = document.querySelector('.workspace main');
   main.classList.remove('center-mode', 'workload-mode', 'recovery-mode');
-  [...main.children].forEach((el) => el.classList.toggle('hidden', el.id === 'operations-center'));
+  [...main.children].forEach((el) => el.classList.toggle('hidden', el.id === 'operations-center' || el.id === 'dashboard-loading'));
   $('#workload-hero').classList.add('hidden');
   $('#workload-center-insights')?.classList.add('hidden');
   $('#operations-center').classList.add('hidden');
