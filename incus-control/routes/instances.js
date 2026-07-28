@@ -89,7 +89,9 @@ export function instanceRoutes({ getServerStore, clientFactory }) {
       try { spec.devices = { ...(spec.devices || {}), eth0: nicDeviceFor(net, 'eth0') }; }
       catch (e) { return res.status(400).json({ error: e.message }); }
     }
-    await c.createInstance(spec);
+    const target = (typeof body.target === 'string' && body.target && body.target !== 'auto') ? body.target : undefined;
+    if (target && !isValidInstanceName(target)) return res.status(400).json({ error: 'invalid target member' });
+    await c.createInstance(spec, target);
     if (body.start) await c.instanceAction(body.name, 'start');
     res.status(201).json({ ok: true, name: body.name });
   }));
@@ -252,6 +254,15 @@ export function instanceRoutes({ getServerStore, clientFactory }) {
       description: 'description' in intent ? intent.description : inst.description,
     });
     res.json({ ok: true, restartRequired: restartRequired({ type: inst.type, running: inst.status === 'Running', changed }) });
+  }));
+
+  router.post('/api/servers/:serverId/instances/:name/move', operator, asyncHandler(async (req, res) => {
+    const target = (req.body && req.body.target) || '';
+    if (!isValidInstanceName(target)) return res.status(400).json({ error: 'invalid target member' });
+    const c = await clientFor(req, res); if (!c) return;
+    const inst = await c.getInstance(req.params.name);
+    const live = inst && inst.status === 'Running';
+    res.json(await c.moveInstance(req.params.name, target, live));
   }));
 
   return router;
