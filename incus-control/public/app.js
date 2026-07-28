@@ -20,6 +20,60 @@ function updateBulkBar() {
   bar.classList.toggle('hidden', n === 0);
   const count = $('#bulk-count'); if (count) count.textContent = `${n} selected`;
 }
+
+function summarizeBulkResults(results) {
+  const ok = results.filter((r) => r.ok).length;
+  const failed = results.filter((r) => !r.ok);
+  let message = `${ok} succeeded`;
+  if (failed.length) message += ` · ${failed.length} failed: ${failed.map((r) => r.name).join(', ')}`;
+  return { ok, failed: failed.length, message };
+}
+
+async function applyBulk(action, names) {
+  const bulkName = `bulk-${new Date().toISOString().replace(/[:.]/g, '-').slice(0, 19)}`;
+  const results = [];
+  for (const name of names) {
+    try {
+      if (action === 'delete') await api('DELETE', `/api/servers/${currentServer}/instances/${encodeURIComponent(name)}`);
+      else if (action === 'snapshot') await api('POST', `/api/servers/${currentServer}/instances/${encodeURIComponent(name)}/snapshots`, { name: bulkName });
+      else await api('POST', `/api/servers/${currentServer}/instances/${encodeURIComponent(name)}/action`, { action });
+      results.push({ name, ok: true });
+    } catch (e) {
+      results.push({ name, ok: false, error: e.message });
+      logEvent(`Bulk ${action} failed for ${name}: ${e.message}`, 'error');
+    }
+  }
+  const summary = summarizeBulkResults(results);
+  toast(summary.message, summary.failed ? 'error' : 'success', 'Bulk action');
+  logEvent(`Bulk ${action}: ${summary.message}`, summary.failed ? 'error' : 'success');
+  selectedInstances.clear();
+  await loadInstances();
+  updateBulkBar();
+}
+
+function openBulkConfirm(action, names) {
+  const verb = action === 'delete' ? 'Delete' : action === 'stop' ? 'Stop' : 'Restart';
+  $('#bulk-confirm-title').textContent = `${verb} ${names.length} instance${names.length === 1 ? '' : 's'}?`;
+  $('#bulk-confirm-msg').textContent = action === 'delete' ? 'This is irreversible.' : '';
+  const list = $('#bulk-confirm-list'); list.innerHTML = '';
+  names.forEach((n) => { const li = document.createElement('li'); li.textContent = n; list.append(li); });
+  const needsType = action === 'delete';
+  $('#bulk-confirm-type-row').classList.toggle('hidden', !needsType);
+  $('#bulk-confirm-count').textContent = String(names.length);
+  const input = $('#bulk-confirm-input'); const go = $('#bulk-confirm-go');
+  input.value = ''; go.textContent = verb; go.disabled = needsType;
+  input.oninput = () => { go.disabled = input.value.trim() !== String(names.length); };
+  go.onclick = () => { $('#bulk-confirm-dialog').close(); applyBulk(action, names); };
+  $('#bulk-confirm-cancel').onclick = () => $('#bulk-confirm-dialog').close();
+  $('#bulk-confirm-dialog').showModal();
+}
+
+function runBulk(action) {
+  const names = [...selectedInstances];
+  if (!names.length) return;
+  if (action === 'start' || action === 'snapshot') applyBulk(action, names);
+  else openBulkConfirm(action, names);
+}
 let serverOnline = false;
 let categoryFilter = 'all';
 let imagesTab = 'remote';
@@ -620,7 +674,7 @@ function instanceRow(inst) {
   tr.setAttribute('aria-label', `Open details for ${inst.name}`);
   tr.addEventListener('click', (e) => { if (!e.target.closest('button')) openInstanceDrawer(current()); });
   tr.addEventListener('keydown', (e) => {
-    if ((e.key === 'Enter' || e.key === ' ') && !e.target.closest('button')) { e.preventDefault(); openInstanceDrawer(current()); }
+    if ((e.key === 'Enter' || e.key === ' ') && !e.target.closest('button') && e.target.tagName !== 'INPUT') { e.preventDefault(); openInstanceDrawer(current()); }
   });
   return tr;
 }
@@ -2312,6 +2366,7 @@ $('#bulk-clear')?.addEventListener('click', () => {
   const sa = $('#select-all-instances'); if (sa) sa.checked = false;
   updateBulkBar();
 });
+document.querySelectorAll('#bulk-bar [data-bulk]').forEach((b) => b.addEventListener('click', () => runBulk(b.dataset.bulk)));
 $('#refresh-instances').addEventListener('click', refreshDashboard);
 $('#today-focus-refresh')?.addEventListener('click', refreshDashboard);
 document.querySelectorAll('#cat-tabs .tab').forEach((b) => b.addEventListener('click', () => setCategoryFilter(b.dataset.cat)));
