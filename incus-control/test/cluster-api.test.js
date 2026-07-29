@@ -57,3 +57,55 @@ test('non-cluster server reports enabled:false', async () => {
   assert.equal(res.status, 200);
   assert.equal(res.body.enabled, false);
 });
+
+function fbFactory() {
+  const calls = [];
+  const client = {
+    getCluster: async () => ({ enabled: false }),
+    setServerConfig: async (config) => { calls.push(['config', config]); return {}; },
+    enableCluster: async (n) => { calls.push(['enable', n]); return { status: 'Success' }; },
+    createClusterMember: async (n) => { calls.push(['token', n]); return { join_token: `TOKEN-${n}` }; },
+    deleteClusterMember: async (n, force) => { calls.push(['remove', n, force]); return { status: 'Success' }; },
+  };
+  const factory = async () => client; factory.calls = calls; return factory;
+}
+
+async function seededFB(users) {
+  const factory = fbFactory();
+  const { app } = await makeApp({ users, clientFactory: factory });
+  const admin = await loggedInAgent(app);
+  const srv = await admin.post('/api/servers').send({ name: 'c', apiUrl: 'https://a:8443', fingerprint: 'aa' });
+  return { app, factory, serverId: srv.body.id };
+}
+
+test('enable clustering sets https_address + enables (admin only)', async () => {
+  const { app, factory, serverId } = await seededFB([{ username: 'op', role: 'operator' }]);
+  const op = await loggedInAgent(app, 'pw', 'op');
+  assert.equal((await op.post(`/api/servers/${serverId}/cluster/enable`).send({ serverName: 'node-a' })).status, 403);
+  const admin = await loggedInAgent(app);
+  const res = await admin.post(`/api/servers/${serverId}/cluster/enable`).send({ serverName: 'node-a', httpsAddress: '10.0.0.1:8443' });
+  assert.equal(res.status, 200);
+  assert.deepEqual(factory.calls, [['config', { 'cluster.https_address': '10.0.0.1:8443' }], ['enable', 'node-a']]);
+});
+
+test('mint join token returns the token (admin only)', async () => {
+  const { app, serverId } = await seededFB([{ username: 'op', role: 'operator' }]);
+  const admin = await loggedInAgent(app);
+  const res = await admin.post(`/api/servers/${serverId}/cluster/members`).send({ serverName: 'node-b' });
+  assert.equal(res.status, 200);
+  assert.equal(res.body.member, 'node-b');
+  assert.equal(res.body.token, 'TOKEN-node-b');
+  const op = await loggedInAgent(app, 'pw', 'op');
+  assert.equal((await op.post(`/api/servers/${serverId}/cluster/members`).send({ serverName: 'node-c' })).status, 403);
+});
+
+test('remove member calls deleteClusterMember with force flag (admin only)', async () => {
+  const { app, factory, serverId } = await seededFB([{ username: 'op', role: 'operator' }]);
+  const admin = await loggedInAgent(app);
+  assert.equal((await admin.delete(`/api/servers/${serverId}/cluster/members/node-b`)).status, 200);
+  assert.deepEqual(factory.calls.at(-1), ['remove', 'node-b', false]);
+  assert.equal((await admin.delete(`/api/servers/${serverId}/cluster/members/node-b?force=1`)).status, 200);
+  assert.deepEqual(factory.calls.at(-1), ['remove', 'node-b', true]);
+  const op = await loggedInAgent(app, 'pw', 'op');
+  assert.equal((await op.delete(`/api/servers/${serverId}/cluster/members/node-b`)).status, 403);
+});
