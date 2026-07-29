@@ -33,13 +33,16 @@ import { createBackupStore } from './lib/backupStore.js';
 import { createBackupScheduler } from './lib/backupScheduler.js';
 import { buildBackupSpec, backupName, normalizeBackup } from './lib/backup.js';
 import { toPrune } from './lib/backupRetention.js';
+import { backupTargetRoutes } from './routes/backupTargets.js';
+import { makeUploader as realMakeUploader, remoteKey, remoteDir } from './lib/backupTargets/index.js';
+import { decryptSecret } from './lib/secretBox.js';
 import { createOperationalStore } from './lib/operationalStore.js';
 import { operationsRoutes } from './routes/operations.js';
 import { isAuditable, classifyAudit, auditActor, buildAuditEntry } from './lib/auditLog.js';
 
 const __dirname = dirname(fileURLToPath(import.meta.url));
 
-export function createApp({ configPath, usersPath, serversPath, recoveryMetadataPath, operationalDataPath, backupDataPath, clientFactory, fetchRemoteImages, discoverFingerprint, openBackupStream } = {}) {
+export function createApp({ configPath, usersPath, serversPath, recoveryMetadataPath, operationalDataPath, backupDataPath, backupSecret = process.env.BACKUP_SECRET || '', clientFactory, fetchRemoteImages, discoverFingerprint, openBackupStream, makeUploader = realMakeUploader } = {}) {
   const app = express();
   app.locals.configPath = configPath;
   app.use(express.json());
@@ -92,6 +95,23 @@ export function createApp({ configPath, usersPath, serversPath, recoveryMetadata
     const raw = await client.listBackups(instance).catch(() => []);
     const prune = toPrune((Array.isArray(raw) ? raw : []).map(normalizeBackup), schedule.retention || {}, Date.now());
     for (const name of prune) await client.deleteBackup(instance, name).catch(() => {});
+    if (schedule.targetId && backupSecret) {
+      const target = await backupStore.getTarget(schedule.targetId);
+      if (target) {
+        const secret = decryptSecret(target.secretEnc, backupSecret);
+        const uploader = makeUploader(target, secret);
+        const stream = await resolvedOpenBackupStream({ server, instance, backup: spec.name });
+        await uploader.upload(stream, remoteKey(target.config && target.config.prefix, instance, spec.name));
+        const keepLast = (schedule.retention && schedule.retention.keepLast) || 0;
+        if (keepLast) {
+          try {
+            const dir = remoteDir(target.config && target.config.prefix, instance);
+            const keys = await uploader.list(`${dir}/`).catch(() => []);
+            for (const k of [...keys].sort().reverse().slice(keepLast)) await uploader.remove(k).catch(() => {});
+          } catch { /* remote prune is best-effort */ }
+        }
+      }
+    }
     return { name: spec.name, bytes: 0 };
   };
   const backupScheduler = createBackupScheduler({ store: backupStore, runBackup: runScheduledBackup });
@@ -160,6 +180,7 @@ export function createApp({ configPath, usersPath, serversPath, recoveryMetadata
   app.use(instanceRoutes({ getServerStore, clientFactory: resolvedClientFactory }));
   app.use(snapshotRoutes({ getServerStore, getRecoveryMetadataStore: () => recoveryMetadataStore, clientFactory: resolvedClientFactory }));
   app.use(backupRoutes({ getServerStore, clientFactory: resolvedClientFactory, openBackupStream: resolvedOpenBackupStream, getBackupStore: () => backupStore }));
+  app.use(backupTargetRoutes({ getBackupStore: () => backupStore, getBackupSecret: () => backupSecret, makeUploader }));
   app.use(healthRoutes({ getServerStore, clientFactory: resolvedClientFactory }));
   app.use(resourceMgmtRoutes({ getServerStore, clientFactory: resolvedClientFactory }));
   app.use(imageRoutes({ getServerStore, clientFactory: resolvedClientFactory, fetchRemoteImages: resolvedFetchRemoteImages }));
