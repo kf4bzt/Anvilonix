@@ -8,7 +8,7 @@ export function createBackupStore(path) {
 
   async function read() {
     try { return JSON.parse(await readFile(path, 'utf8')); }
-    catch (err) { if (err.code === 'ENOENT') return { schemaVersion: 1, schedules: {}, runs: [] }; throw err; }
+    catch (err) { if (err.code === 'ENOENT') return { schemaVersion: 1, schedules: {}, runs: [], targets: {} }; throw err; }
   }
   async function write(data) {
     await mkdir(dirname(path), { recursive: true });
@@ -56,6 +56,28 @@ export function createBackupStore(path) {
       const d = await read();
       return (d.runs || []).filter((r) => (!serverId || r.serverId === serverId) && (!instance || r.instance === instance)).slice(0, Math.min(Number(limit) || 100, 500));
     },
+    async addTarget(record) {
+      const id = randomUUID();
+      await mutate((data) => { data.targets ||= {}; data.targets[id] = { id, ...record }; return data.targets[id]; });
+      const { secretEnc, ...safe } = { id, ...record };
+      return safe;
+    },
+    async listTargets() {
+      const d = await read();
+      return Object.values(d.targets || {}).map(({ secretEnc, ...safe }) => safe);
+    },
+    async getTarget(id) { const d = await read(); return (d.targets || {})[id] || null; },
+    async updateTarget(id, patch) {
+      const updated = await mutate((data) => {
+        if (!data.targets || !data.targets[id]) return null;
+        data.targets[id] = { ...data.targets[id], ...patch, id };
+        return data.targets[id];
+      });
+      if (!updated) return null;
+      const { secretEnc, ...safe } = updated;
+      return safe;
+    },
+    async deleteTarget(id) { return mutate((data) => { if (data.targets) delete data.targets[id]; return true; }); },
     async flush() { return queue; },
   };
 }
