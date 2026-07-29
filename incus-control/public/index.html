@@ -766,6 +766,26 @@
     <div class="snap-row"><button type="button" id="move-cancel">Cancel</button><button type="button" id="move-go" class="primary">Move</button></div>
   </dialog>
 
+  <dialog id="cluster-enable-dialog">
+    <h2>Enable clustering</h2>
+    <p class="muted">This turns this host into a single-member cluster. Other hosts can then join it.</p>
+    <label>Cluster member name <input id="cluster-enable-name" placeholder="e.g. node-a" autocomplete="off" /></label>
+    <label>Cluster address (host:port) <input id="cluster-enable-addr" placeholder="e.g. 10.0.0.1:8443" autocomplete="off" /></label>
+    <label>Type <strong>enable</strong> to confirm: <input id="cluster-enable-confirm" autocomplete="off" /></label>
+    <div class="snap-row"><button type="button" id="cluster-enable-cancel">Cancel</button><button type="button" id="cluster-enable-go" class="primary" disabled>Enable</button></div>
+    <span id="cluster-enable-error" class="error"></span>
+  </dialog>
+  <dialog id="cluster-join-dialog">
+    <h2>Add member — join instructions</h2>
+    <p class="muted">Run this on the host you want to join (it must already be a registered, reachable Incus host). The app does not execute the join.</p>
+    <ol>
+      <li>On the joining host, run <code>incus admin init</code></li>
+      <li>Choose “yes” to join an existing cluster, use this host's address, and paste the token below.</li>
+    </ol>
+    <label>Join token <textarea id="cluster-join-token" readonly rows="4"></textarea></label>
+    <div class="snap-row"><button type="button" id="cluster-join-copy">Copy token</button><button type="button" id="cluster-join-close" class="primary">Done</button></div>
+  </dialog>
+
   <dialog id="create-dialog">
     <form id="create-form" method="dialog">
       <div class="create-dialog-head"><div><span class="eyebrow">Image launch workflow</span><h2 id="create-title">New instance</h2><p id="create-image-summary" class="muted">Choose an image and configure the workload.</p></div></div>

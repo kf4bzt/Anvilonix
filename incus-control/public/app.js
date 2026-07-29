@@ -2455,7 +2455,9 @@ async function loadCluster() {
   catch (e) { view.innerHTML = `<p class="error">${escapeHtml(e.message)}</p>`; return; }
   if (!data.enabled) {
     clusterMembers = [];
-    view.innerHTML = '<div class="cluster-head"><h2>Cluster</h2></div><p class="muted">This server is a standalone Incus host (clustering is not enabled). Forming a cluster is coming in Phase B.</p>';
+    const isAdmin = document.body.dataset.role === 'admin';
+    view.innerHTML = `<div class="cluster-head"><h2>Cluster</h2></div><p class="muted">This server is a standalone Incus host (clustering is not enabled).</p>${isAdmin ? '<button class="primary" id="cluster-enable-btn" type="button">Enable clustering…</button>' : ''}`;
+    $('#cluster-enable-btn')?.addEventListener('click', openEnableCluster);
     return;
   }
   clusterMembers = data.members || [];
@@ -2466,20 +2468,62 @@ async function loadCluster() {
     const memPct = m.memoryTotal ? Math.round((m.memoryUsed / m.memoryTotal) * 100) : 0;
     const online = m.status === 'Online';
     const actions = isAdmin
-      ? `<div class="cluster-actions"><button class="ghost compact" data-evac="${escapeHtml(m.name)}">Evacuate</button><button class="ghost compact" data-restore="${escapeHtml(m.name)}">Restore</button></div>`
+      ? `<div class="cluster-actions"><button class="ghost compact" data-evac="${escapeHtml(m.name)}">Evacuate</button><button class="ghost compact" data-restore="${escapeHtml(m.name)}">Restore</button><button class="ghost compact danger" data-remove="${escapeHtml(m.name)}">Remove</button></div>`
       : '';
     return `<article class="cluster-card"><header><h3>${escapeHtml(m.name)}</h3><span class="fleet-dot ${online ? 'good' : 'risk'}"></span></header><div class="fleet-metrics"><div><span>Status</span><strong>${escapeHtml(m.status)}</strong></div><div><span>Roles</span><strong>${escapeHtml(m.roles.join(', ') || '—')}</strong></div><div><span>Instances</span><strong>${Number(counts[m.name] || 0)}</strong></div><div><span>CPU threads</span><strong>${Number(m.cpuThreads)}</strong></div><div><span>Memory</span><strong>${memPct}%</strong></div></div>${actions}</article>`;
   }).join('');
-  view.innerHTML = `<div class="cluster-head"><div><p class="eyebrow">Infrastructure workspace</p><h2>Cluster · ${clusterMembers.length} members</h2></div><button class="ghost" id="cluster-refresh" type="button">↻ Refresh</button></div><div class="fleet-grid">${cards}</div>`;
+  view.innerHTML = `<div class="cluster-head"><div><p class="eyebrow">Infrastructure workspace</p><h2>Cluster · ${clusterMembers.length} members</h2></div>${isAdmin ? '<button class="ghost" id="cluster-add-member" type="button">+ Add member</button>' : ''}<button class="ghost" id="cluster-refresh" type="button">↻ Refresh</button></div><div class="fleet-grid">${cards}</div>`;
   $('#cluster-refresh')?.addEventListener('click', loadCluster);
+  $('#cluster-add-member')?.addEventListener('click', openAddMember);
   document.querySelectorAll('[data-evac]').forEach((b) => b.addEventListener('click', () => memberAction(b.dataset.evac, 'evacuate')));
   document.querySelectorAll('[data-restore]').forEach((b) => b.addEventListener('click', () => memberAction(b.dataset.restore, 'restore')));
+  document.querySelectorAll('[data-remove]').forEach((b) => b.addEventListener('click', () => removeMember(b.dataset.remove)));
 }
 
 async function memberAction(member, action) {
   if (!confirm(`${action === 'evacuate' ? 'Evacuate' : 'Restore'} member ${member}?`)) return;
   try { await api('POST', `/api/servers/${currentServer}/cluster/members/${encodeURIComponent(member)}/${action}`); toast(`${member} ${action} requested.`, 'success'); await loadCluster(); }
   catch (e) { toast(e.message, 'error'); }
+}
+
+function openEnableCluster() {
+  $('#cluster-enable-name').value = ''; $('#cluster-enable-addr').value = ''; $('#cluster-enable-confirm').value = '';
+  $('#cluster-enable-error').textContent = '';
+  const go = $('#cluster-enable-go'); go.disabled = true;
+  $('#cluster-enable-confirm').oninput = (e) => { go.disabled = e.target.value.trim() !== 'enable'; };
+  go.onclick = doEnableCluster;
+  $('#cluster-enable-cancel').onclick = () => $('#cluster-enable-dialog').close();
+  $('#cluster-enable-dialog').showModal();
+}
+async function doEnableCluster() {
+  const serverName = $('#cluster-enable-name').value.trim();
+  const httpsAddress = $('#cluster-enable-addr').value.trim();
+  try {
+    await api('POST', `/api/servers/${currentServer}/cluster/enable`, { serverName, httpsAddress });
+    $('#cluster-enable-dialog').close();
+    toast('Clustering enabled.', 'success');
+    await loadCluster();
+  } catch (e) { $('#cluster-enable-error').textContent = e.message; }
+}
+function openAddMember() {
+  const name = prompt('New member name (the host that will join):');
+  if (!name) return;
+  doAddMember(name.trim());
+}
+async function doAddMember(name) {
+  try {
+    const res = await api('POST', `/api/servers/${currentServer}/cluster/members`, { serverName: name });
+    const token = typeof res.token === 'string' ? res.token : JSON.stringify(res.token, null, 2);
+    $('#cluster-join-token').value = token;
+    $('#cluster-join-copy').onclick = () => { navigator.clipboard?.writeText(token); toast('Token copied.', 'success'); };
+    $('#cluster-join-close').onclick = () => $('#cluster-join-dialog').close();
+    $('#cluster-join-dialog').showModal();
+  } catch (e) { toast(e.message, 'error'); }
+}
+async function removeMember(member) {
+  if (!confirm(`Remove member ${member} from the cluster? Evacuate it first if it still runs instances.`)) return;
+  try { await api('DELETE', `/api/servers/${currentServer}/cluster/members/${encodeURIComponent(member)}`); toast(`${member} removed.`, 'success'); await loadCluster(); }
+  catch (e) { toast(`${e.message} — evacuate the member first, or it may need force-removal.`, 'error'); }
 }
 
 function openMove(name) {
