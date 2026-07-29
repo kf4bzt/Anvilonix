@@ -2520,10 +2520,17 @@ async function doAddMember(name) {
     $('#cluster-join-dialog').showModal();
   } catch (e) { toast(e.message, 'error'); }
 }
-async function removeMember(member) {
-  if (!confirm(`Remove member ${member} from the cluster? Evacuate it first if it still runs instances.`)) return;
-  try { await api('DELETE', `/api/servers/${currentServer}/cluster/members/${encodeURIComponent(member)}`); toast(`${member} removed.`, 'success'); await loadCluster(); }
-  catch (e) { toast(`${e.message} — evacuate the member first, or it may need force-removal.`, 'error'); }
+async function removeMember(member, force = false) {
+  const prompt = force
+    ? `Force-remove member ${member}? This does NOT evacuate its instances and can lose data on that member.`
+    : `Remove member ${member} from the cluster? Evacuate it first if it still runs instances.`;
+  if (!confirm(prompt)) return;
+  const url = `/api/servers/${currentServer}/cluster/members/${encodeURIComponent(member)}${force ? '?force=1' : ''}`;
+  try { await api('DELETE', url); toast(`${member} removed.`, 'success'); await loadCluster(); }
+  catch (e) {
+    if (!force && confirm(`${e.message}\n\nForce-remove ${member} anyway? (skips evacuation)`)) return removeMember(member, true);
+    toast(e.message, 'error');
+  }
 }
 
 function openMove(name) {
