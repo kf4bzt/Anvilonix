@@ -43,8 +43,14 @@ resources).
 2. **Phase A ops:** members view + per-member health + placement (baseline); launch on a
    chosen member; evacuate/restore; move an instance (stopped relocates cleanly, running
    best-effort).
-3. **Phase B:** guided/assisted via the API with preflight checks + typed confirmations;
-   admin-only.
+3. **Phase B:** guided via the API with preflight checks + typed confirmations; admin-only.
+   **SCOPE REVISION (2026-07-29):** because the destructive `join` API is version-specific
+   and could not be verified against a real host, the app performs **enable clustering,
+   mint join token, and remove member via the API**, but the **join itself is a CLI helper**
+   — the app displays the minted token + the exact `incus` command to run on the joining
+   host, rather than executing the join. This removes any blind destructive code. (The
+   original `joinCluster` two-client execution described in Architecture below is deferred;
+   it can be revived later once the join body is confirmed against a live host.)
 4. **Roles:** views any-authed; launch-on-target + move = operator; evacuate/restore,
    enable, add/join/remove member = admin.
 
