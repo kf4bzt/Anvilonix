@@ -346,9 +346,16 @@ function renderInstances() {
   // bulk-bar count stays accurate and bulk actions don't target a gone instance.
   for (const name of selectedInstances) if (!currentInstances.some((i) => i.name === name)) selectedInstances.delete(name);
   updateBulkBar();
-  if (document.querySelector('.workspace main')?.classList.contains('workload-mode')) updateWorkloadWorkspace();
+  const main = document.querySelector('.workspace main');
+  if (main?.classList.contains('workload-mode')) updateWorkloadWorkspace();
   const tbody = $('#instances-tbody');
-  $('.instances-table-wrap')?.classList.remove('hidden');
+  // Only reveal the instances table on views that actually show it (Dashboard/Workload).
+  // A background refresh must not un-hide it over a full-screen view (Cluster/Fleet/
+  // Operations/Recovery) — that leaked the container grid onto those pages.
+  const fleetOpen = $('#fleet-view') ? !$('#fleet-view').classList.contains('hidden') : false;
+  const clusterOpen = $('#cluster-view') ? !$('#cluster-view').classList.contains('hidden') : false;
+  const fullView = main?.classList.contains('center-mode') || main?.classList.contains('recovery-mode') || fleetOpen || clusterOpen;
+  if (!fullView) $('.instances-table-wrap')?.classList.remove('hidden');
   $('#empty').classList.add('hidden');
   const query = ($('#instance-search')?.value || '').trim().toLowerCase();
   const statusFilter = $('#instance-status-filter')?.value || 'all';
@@ -2447,6 +2454,8 @@ function showCluster() {
   loadCluster();
 }
 
+const CLUSTER_WARNING = '<div class="cluster-warning" role="note">⚠️ <strong>Destructive operations.</strong> Enabling clustering, joining a host, and removing a member all reconfigure real Incus hosts and can cause data loss. Back up and test on non-production hosts first.</div>';
+
 async function loadCluster() {
   const view = $('#cluster-view');
   view.innerHTML = '<p class="muted">Loading cluster…</p>';
@@ -2456,7 +2465,7 @@ async function loadCluster() {
   if (!data.enabled) {
     clusterMembers = [];
     const isAdmin = document.body.dataset.role === 'admin';
-    view.innerHTML = `<div class="cluster-head"><h2>Cluster</h2></div><p class="muted">This server is a standalone Incus host (clustering is not enabled).</p>${isAdmin ? '<button class="primary" id="cluster-enable-btn" type="button">Enable clustering…</button>' : ''}`;
+    view.innerHTML = `${CLUSTER_WARNING}<div class="cluster-head"><h2>Cluster</h2></div><p class="muted">This server is a standalone Incus host (clustering is not enabled).</p>${isAdmin ? '<button class="primary" id="cluster-enable-btn" type="button">Enable clustering…</button>' : ''}`;
     $('#cluster-enable-btn')?.addEventListener('click', openEnableCluster);
     return;
   }
@@ -2472,7 +2481,7 @@ async function loadCluster() {
       : '';
     return `<article class="cluster-card"><header><h3>${escapeHtml(m.name)}</h3><span class="fleet-dot ${online ? 'good' : 'risk'}"></span></header><div class="fleet-metrics"><div><span>Status</span><strong>${escapeHtml(m.status)}</strong></div><div><span>Roles</span><strong>${escapeHtml(m.roles.join(', ') || '—')}</strong></div><div><span>Instances</span><strong>${Number(counts[m.name] || 0)}</strong></div><div><span>CPU threads</span><strong>${Number(m.cpuThreads)}</strong></div><div><span>Memory</span><strong>${memPct}%</strong></div></div>${actions}</article>`;
   }).join('');
-  view.innerHTML = `<div class="cluster-head"><div><p class="eyebrow">Infrastructure workspace</p><h2>Cluster · ${clusterMembers.length} members</h2></div>${isAdmin ? '<button class="ghost" id="cluster-add-member" type="button">+ Add member</button>' : ''}<button class="ghost" id="cluster-refresh" type="button">↻ Refresh</button></div><div class="fleet-grid">${cards}</div>`;
+  view.innerHTML = `${CLUSTER_WARNING}<div class="cluster-head"><div><p class="eyebrow">Infrastructure workspace</p><h2>Cluster · ${clusterMembers.length} members</h2></div>${isAdmin ? '<button class="ghost" id="cluster-add-member" type="button">+ Add member</button>' : ''}<button class="ghost" id="cluster-refresh" type="button">↻ Refresh</button></div><div class="fleet-grid">${cards}</div>`;
   $('#cluster-refresh')?.addEventListener('click', loadCluster);
   $('#cluster-add-member')?.addEventListener('click', openAddMember);
   document.querySelectorAll('[data-evac]').forEach((b) => b.addEventListener('click', () => memberAction(b.dataset.evac, 'evacuate')));

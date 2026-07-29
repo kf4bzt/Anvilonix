@@ -469,3 +469,4 @@ tr.audit-fail td:last-child{color:#ff8a8a;font-weight:600}
 .cluster-actions{display:flex;gap:8px;margin-top:12px}
 #cluster-join-token{width:100%;font-family:monospace;font-size:12px}
 #cluster-enable-dialog label,#cluster-join-dialog label{display:block;margin:8px 0}
+.cluster-warning{margin:0 0 16px;padding:12px 14px;border:1px solid #e0a53a;border-radius:10px;background:rgba(224,165,58,.12);color:#e6c07a;font-size:13px;line-height:1.5}
