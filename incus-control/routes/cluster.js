@@ -3,6 +3,7 @@ import { asyncHandler } from '../lib/asyncHandler.js';
 import { requireRole } from '../auth/auth.js';
 import { normalizeMember } from '../lib/clusterView.js';
 import { isValidMemberName, isValidHostPort } from '../lib/validate.js';
+import { buildJoinToken } from '../lib/clusterToken.js';
 
 export function clusterRoutes({ getServerStore, clientFactory, discoverFingerprint }) {
   const router = Router();
@@ -75,8 +76,10 @@ export function clusterRoutes({ getServerStore, clientFactory, discoverFingerpri
     if (!isValidMemberName(serverName)) return res.status(400).json({ error: 'invalid member name' });
     const c = await clientFor(req, res); if (!c) return;
     const result = await c.createClusterMember(serverName);
-    // Token field/format varies by Incus version; surface the best-known field, else the raw result.
-    const token = (result && (result.join_token || result.token)) || result;
+    // Incus returns the join-token components in the operation's `metadata`; the pasteable
+    // token is that struct base64-encoded (same as `incus cluster add`).
+    const token = buildJoinToken(result);
+    if (!token) return res.status(502).json({ error: 'Incus did not return a join token' });
     res.json({ member: serverName, token });
   }));
 

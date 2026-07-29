@@ -13,7 +13,9 @@ export function createIncusClient({ request }) {
       const wait = await request({ method: 'GET', path: `${json.operation}/wait` });
       const op = (wait.json && wait.json.metadata) || {};
       if (op.err || (op.status_code && op.status_code >= 400)) {
-        const e = new Error(op.err || `operation failed (${op.status_code})`);
+        // Incus operation status codes: 200 Success, 400 Failure, 401 Cancelled.
+        // 401 here is "cancelled" (e.g. a duplicate request), NOT an auth failure.
+        const e = new Error(op.err || (op.status_code === 401 ? 'operation was cancelled (a duplicate or superseded request)' : `operation failed (${op.status_code})`));
         e.statusCode = 502;
         e.expose = true; // Incus operation-failure text is safe and useful to surface
         throw e;

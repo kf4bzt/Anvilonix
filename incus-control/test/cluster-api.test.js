@@ -64,7 +64,8 @@ function fbFactory() {
     getCluster: async () => ({ enabled: false }),
     setServerConfig: async (config) => { calls.push(['config', config]); return {}; },
     enableCluster: async (n) => { calls.push(['enable', n]); return { status: 'Success' }; },
-    createClusterMember: async (n) => { calls.push(['token', n]); return { join_token: `TOKEN-${n}` }; },
+    // Real Incus shape: the token components come back in the operation's `metadata`.
+    createClusterMember: async (n) => { calls.push(['token', n]); return { status_code: 200, metadata: { server_name: n, fingerprint: 'fp', addresses: ['1.2.3.4:8443'], secret: 's', expires_at: 'T' } }; },
     deleteClusterMember: async (n, force) => { calls.push(['remove', n, force]); return { status: 'Success' }; },
   };
   const factory = async () => client; factory.calls = calls; return factory;
@@ -94,7 +95,8 @@ test('mint join token returns the token (admin only)', async () => {
   const res = await admin.post(`/api/servers/${serverId}/cluster/members`).send({ serverName: 'node-b' });
   assert.equal(res.status, 200);
   assert.equal(res.body.member, 'node-b');
-  assert.equal(res.body.token, 'TOKEN-node-b');
+  // The pasteable token is the metadata struct, base64-encoded (as `incus cluster add` prints).
+  assert.deepEqual(JSON.parse(Buffer.from(res.body.token, 'base64').toString('utf8')).server_name, 'node-b');
   const op = await loggedInAgent(app, 'pw', 'op');
   assert.equal((await op.post(`/api/servers/${serverId}/cluster/members`).send({ serverName: 'node-c' })).status, 403);
 });
