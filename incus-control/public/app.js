@@ -1208,6 +1208,7 @@ function toggleRowMenu(inst, anchorBtn) {
   item('Recovery Center', () => openInstanceDrawer(inst) || setDrawerTab('snapshots'));
   if (inst.category === 'oci') item('Ports', () => openPorts(inst.name));
   item('Logs', () => openLogs(inst.name));
+  item('Backups', () => openBackups(inst.name));
   item('Configure', () => openConfig(inst.name));
   if (clusterMembers.length) item('Move…', () => openMove(inst.name));
   item('Delete', () => openProtectedAction(inst.name, 'delete'), 'danger');
@@ -1624,6 +1625,49 @@ function renderResources() {
 }
 
 function fmtDate(iso) { if (!iso) return ''; const d = new Date(iso); return isNaN(d.getTime()) ? iso : d.toLocaleString(); }
+
+async function openBackups(name) {
+  const dialog = $('#backups-dialog');
+  dialog.dataset.instance = name;
+  $('#backups-instance').textContent = name;
+  dialog.showModal();
+  await loadBackups();
+}
+
+async function loadBackups() {
+  const dialog = $('#backups-dialog');
+  const name = dialog.dataset.instance;
+  const list = $('#backups-list');
+  list.innerHTML = '<p class="events-empty">Loading…</p>';
+  try {
+    const data = await api('GET', `/api/servers/${currentServer}/instances/${encodeURIComponent(name)}/backups`);
+    const backups = data.backups || [];
+    if (!backups.length) { list.innerHTML = '<p class="events-empty">No backups yet.</p>'; return; }
+    const isOp = ['operator', 'admin'].includes(document.body.dataset.role);
+    list.innerHTML = backups.map((b) => {
+      const exportUrl = `/api/servers/${currentServer}/instances/${encodeURIComponent(name)}/backups/${encodeURIComponent(b.name)}/export`;
+      const actions = isOp
+        ? `<a class="ghost compact" href="${exportUrl}" download>Download</a><button class="ghost compact danger" data-del-backup="${escapeHtml(b.name)}" type="button">Delete</button>`
+        : '';
+      return `<div class="snap-row"><div><strong>${escapeHtml(b.name)}</strong><small class="muted"> ${escapeHtml(b.createdAt || 'creating…')}${b.expiresAt ? ' · expires ' + escapeHtml(b.expiresAt) : ''}</small></div><div>${actions}</div></div>`;
+    }).join('');
+    list.querySelectorAll('[data-del-backup]').forEach((btn) => btn.addEventListener('click', () => deleteBackup(name, btn.dataset.delBackup)));
+  } catch (e) { list.innerHTML = `<p class="error">${escapeHtml(e.message)}</p>`; }
+}
+
+async function createBackup() {
+  const name = $('#backups-dialog').dataset.instance;
+  const btn = $('#backups-create'); btn.disabled = true;
+  try { await api('POST', `/api/servers/${currentServer}/instances/${encodeURIComponent(name)}/backups`, {}); toast('Backup started', 'success'); await loadBackups(); }
+  catch (e) { toast(e.message, 'error'); }
+  finally { btn.disabled = false; }
+}
+
+async function deleteBackup(instance, backup) {
+  if (!confirm(`Delete backup "${backup}"?`)) return;
+  try { await api('DELETE', `/api/servers/${currentServer}/instances/${encodeURIComponent(instance)}/backups/${encodeURIComponent(backup)}`); toast('Backup deleted', 'success'); await loadBackups(); }
+  catch (e) { toast(e.message, 'error'); }
+}
 
 async function openSnapshots(name) {
   $('#snap-title').textContent = `Snapshots — ${name}`;
@@ -3183,6 +3227,8 @@ $('#users-close').addEventListener('click', () => $('#users-dialog').close());
 $('#new-user-form').addEventListener('submit', createUser);
 
 $('#snap-close').addEventListener('click', () => $('#snapshots-dialog').close());
+$('#backups-close')?.addEventListener('click', () => $('#backups-dialog').close());
+$('#backups-create')?.addEventListener('click', createBackup);
 $('#ports-close').addEventListener('click', () => $('#ports-dialog').close());
 $('#ports-add').addEventListener('submit', addPort);
 $('#snap-create').addEventListener('submit', async (e) => {

@@ -672,6 +672,17 @@
     </div>
   </dialog>
 
+  <dialog id="backups-dialog">
+    <div class="images-head">
+      <h2>Backups — <span id="backups-instance"></span></h2>
+      <span class="spacer"></span>
+      <button type="button" id="backups-create" class="primary op-only">Create backup</button>
+      <button type="button" id="backups-close">Close</button>
+    </div>
+    <p class="muted">Full, exportable archives (distinct from on-host snapshots). Download for an off-host copy.</p>
+    <div id="backups-list"><p class="events-empty">Loading…</p></div>
+  </dialog>
+
   <dialog id="bulk-confirm-dialog">
     <h2 id="bulk-confirm-title">Confirm</h2>
     <p id="bulk-confirm-msg" class="muted"></p>
