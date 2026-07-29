@@ -8,20 +8,21 @@ import { createUserStore } from '../lib/userStore.js';
 import { createApp } from '../server.js';
 
 // clientFactory defaults to a stub so foundation tests never touch a real Incus server.
-export async function makeApp({ users = [], clientFactory = () => ({}), fetchRemoteImages, discoverFingerprint, openBackupStream, backupSecret, makeUploader } = {}) {
+export async function makeApp({ users = [], clientFactory = () => ({}), fetchRemoteImages, discoverFingerprint, openBackupStream, backupSecret, makeUploader, postWebhook } = {}) {
   const dir = await mkdtemp(join(tmpdir(), 'icp-'));
   const configPath = join(dir, 'config.json');
   const usersPath = join(dir, 'users.json');
   const serversPath = join(dir, 'servers.json');
   const operationalDataPath = join(dir, 'operations.json');
   const backupDataPath = join(dir, 'backups.json');
+  const alertDataPath = join(dir, 'alerts.json');
   const cfg = defaultConfig();
   cfg.sessionSecret = 'test-secret';
   await saveConfig(configPath, cfg);
   const store = createUserStore(usersPath);
   await store.add({ username: 'admin', passwordHash: await hashPassword('pw'), role: 'admin' });
   for (const u of users) await store.add({ username: u.username, passwordHash: await hashPassword('pw'), role: u.role });
-  return { app: createApp({ configPath, usersPath, serversPath, operationalDataPath, backupDataPath, clientFactory, fetchRemoteImages, discoverFingerprint, openBackupStream, backupSecret, makeUploader }), configPath, serversPath, operationalDataPath, dir };
+  return { app: createApp({ configPath, usersPath, serversPath, operationalDataPath, backupDataPath, clientFactory, fetchRemoteImages, discoverFingerprint, openBackupStream, backupSecret, makeUploader, alertDataPath, postWebhook }), configPath, serversPath, operationalDataPath, dir };
 }
 
 export async function loggedInAgent(app, password = 'pw', username = 'admin') {

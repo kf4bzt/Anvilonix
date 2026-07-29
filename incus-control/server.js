@@ -36,13 +36,18 @@ import { toPrune } from './lib/backupRetention.js';
 import { backupTargetRoutes } from './routes/backupTargets.js';
 import { makeUploader as realMakeUploader, remoteKey, remoteDir } from './lib/backupTargets/index.js';
 import { decryptSecret } from './lib/secretBox.js';
+import { alertRoutes } from './routes/alerts.js';
+import { createAlertStore } from './lib/alertStore.js';
+import { createAlertEvaluator } from './lib/alertEvaluator.js';
+import { gatherSignals } from './lib/alertSignals.js';
+import { postWebhook as realPostWebhook } from './lib/alertWebhook.js';
 import { createOperationalStore } from './lib/operationalStore.js';
 import { operationsRoutes } from './routes/operations.js';
 import { isAuditable, classifyAudit, auditActor, buildAuditEntry } from './lib/auditLog.js';
 
 const __dirname = dirname(fileURLToPath(import.meta.url));
 
-export function createApp({ configPath, usersPath, serversPath, recoveryMetadataPath, operationalDataPath, backupDataPath, backupSecret = process.env.BACKUP_SECRET || '', clientFactory, fetchRemoteImages, discoverFingerprint, openBackupStream, makeUploader = realMakeUploader } = {}) {
+export function createApp({ configPath, usersPath, serversPath, recoveryMetadataPath, operationalDataPath, backupDataPath, alertDataPath, backupSecret = process.env.BACKUP_SECRET || '', clientFactory, fetchRemoteImages, discoverFingerprint, openBackupStream, makeUploader = realMakeUploader, postWebhook = realPostWebhook } = {}) {
   const app = express();
   app.locals.configPath = configPath;
   app.use(express.json());
@@ -117,6 +122,19 @@ export function createApp({ configPath, usersPath, serversPath, recoveryMetadata
   const backupScheduler = createBackupScheduler({ store: backupStore, runBackup: runScheduledBackup });
   app.locals.backupScheduler = backupScheduler;
 
+  const alertStore = createAlertStore(alertDataPath || join(__dirname, 'data', 'alerts.json'));
+  app.locals.alertStore = alertStore;
+  const alertPost = (webhook, event) => {
+    const authValue = webhook.secretEnc && backupSecret ? decryptSecret(webhook.secretEnc, backupSecret).token : undefined;
+    return postWebhook({ url: webhook.url, flavor: webhook.flavor, authHeader: webhook.authHeader, authValue }, event);
+  };
+  const alertEvaluator = createAlertEvaluator({
+    listServers: () => serverStore.list(),
+    gather: async (server) => { try { const c = await resolvedClientFactory(server); return await gatherSignals(c, server); } catch { return { serverId: server.id, serverName: server.name, reachable: false }; } },
+    alertStore, backupStore, post: alertPost,
+  });
+  app.locals.alertEvaluator = alertEvaluator;
+
   // Liveness probe — must not depend on session/config state (used by k8s probes).
   app.get('/healthz', (_req, res) => res.json({ status: 'ok', service: 'incus-control' }));
   app.get('/readyz', async (_req, res) => {
@@ -181,6 +199,7 @@ export function createApp({ configPath, usersPath, serversPath, recoveryMetadata
   app.use(snapshotRoutes({ getServerStore, getRecoveryMetadataStore: () => recoveryMetadataStore, clientFactory: resolvedClientFactory }));
   app.use(backupRoutes({ getServerStore, clientFactory: resolvedClientFactory, openBackupStream: resolvedOpenBackupStream, getBackupStore: () => backupStore }));
   app.use(backupTargetRoutes({ getBackupStore: () => backupStore, getBackupSecret: () => backupSecret, makeUploader }));
+  app.use(alertRoutes({ getAlertStore: () => alertStore, getBackupSecret: () => backupSecret, postWebhook }));
   app.use(healthRoutes({ getServerStore, clientFactory: resolvedClientFactory }));
   app.use(resourceMgmtRoutes({ getServerStore, clientFactory: resolvedClientFactory }));
   app.use(imageRoutes({ getServerStore, clientFactory: resolvedClientFactory, fetchRemoteImages: resolvedFetchRemoteImages }));
@@ -232,6 +251,7 @@ if (import.meta.url === `file://${process.argv[1]}`) {
   });
   server.listen(cfg.port, cfg.host, () =>
     console.log(`incus-control on ${cfg.host}:${cfg.port}`));
-  // Start the backup scheduler only in the running server (never under test).
+  // Start the background workers only in the running server (never under test).
   app.locals.backupScheduler.start();
+  app.locals.alertEvaluator.start();
 }

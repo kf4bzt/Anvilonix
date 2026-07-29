@@ -1,0 +1,55 @@
+import { Router } from 'express';
+import { asyncHandler } from '../lib/asyncHandler.js';
+import { requireRole } from '../auth/auth.js';
+import { encryptSecret, decryptSecret } from '../lib/secretBox.js';
+
+export function alertRoutes({ getAlertStore, getBackupSecret, postWebhook }) {
+  const router = Router();
+  const admin = requireRole('admin');
+  const operator = requireRole('operator');
+
+  router.get('/api/alerts', asyncHandler(async (_req, res) => {
+    res.json(await getAlertStore().snapshot());
+  }));
+
+  router.post('/api/alerts/:key/ack', operator, asyncHandler(async (req, res) => {
+    const ok = await getAlertStore().ack(req.params.key);
+    res.status(ok ? 200 : 404).json({ ok });
+  }));
+
+  router.get('/api/alert-config', admin, asyncHandler(async (_req, res) => {
+    const cfg = await getAlertStore().getConfig();
+    const webhook = cfg.webhook ? { url: cfg.webhook.url, flavor: cfg.webhook.flavor, authHeader: cfg.webhook.authHeader || '' } : null;
+    res.json({ config: { rules: cfg.rules, webhook }, webhookConfigured: !!cfg.webhook });
+  }));
+
+  router.put('/api/alert-config', admin, asyncHandler(async (req, res) => {
+    const patch = {};
+    if (req.body && req.body.rules) patch.rules = req.body.rules;
+    if (req.body && req.body.webhook !== undefined) {
+      const w = req.body.webhook;
+      if (!w) patch.webhook = null;
+      else {
+        const existing = (await getAlertStore().getConfig()).webhook || {};
+        const webhook = { url: String(w.url || ''), flavor: ['generic', 'slack', 'discord'].includes(w.flavor) ? w.flavor : 'generic', authHeader: String(w.authHeader || ''), secretEnc: existing.secretEnc || null };
+        if (w.secret && Object.keys(w.secret).length) {
+          if (!getBackupSecret()) return res.status(501).json({ error: 'webhook secret requires BACKUP_SECRET' });
+          webhook.secretEnc = encryptSecret(w.secret, getBackupSecret());
+        }
+        patch.webhook = webhook;
+      }
+    }
+    await getAlertStore().updateConfig(patch);
+    res.json({ ok: true });
+  }));
+
+  router.post('/api/alert-config/test', admin, asyncHandler(async (_req, res) => {
+    const cfg = await getAlertStore().getConfig();
+    if (!cfg.webhook) return res.status(400).json({ error: 'no webhook configured' });
+    const authValue = cfg.webhook.secretEnc && getBackupSecret() ? decryptSecret(cfg.webhook.secretEnc, getBackupSecret()).token : undefined;
+    await postWebhook({ url: cfg.webhook.url, flavor: cfg.webhook.flavor, authHeader: cfg.webhook.authHeader, authValue }, { severity: 'info', title: 'Test alert', message: 'This is a test from Incus Control.', serverId: '', state: 'firing' });
+    res.json({ ok: true });
+  }));
+
+  return router;
+}
