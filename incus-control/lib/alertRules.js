@@ -1,0 +1,69 @@
+// Pure alert rule evaluation. No I/O.
+
+export const DEFAULT_RULES = {
+  serverUnreachable: { enabled: true },
+  storagePressure: { enabled: true, thresholdPct: 85 },
+  memberDown: { enabled: true },
+  instanceDown: { enabled: true },
+  backupFailed: { enabled: true },
+};
+
+const mk = (serverId, rule, subject, severity, title, message) => ({
+  key: `${serverId}:${rule}:${subject}`, rule, serverId, subject, severity, title, message,
+});
+
+export function evaluateServer(signals, config, seenRunning) {
+  const rules = { ...DEFAULT_RULES, ...(config && config.rules) };
+  const seen = new Set(seenRunning || []);
+  const firing = [];
+  const serverId = signals.serverId;
+  const name = signals.serverName || serverId;
+
+  if (!signals.reachable) {
+    if (rules.serverUnreachable.enabled) firing.push(mk(serverId, 'server-unreachable', '', 'critical', `${name} is unreachable`, `The Incus API for ${name} is not responding.`));
+    return { firing, seenRunning: [...seen] };
+  }
+
+  if (rules.storagePressure.enabled) {
+    const th = Number(rules.storagePressure.thresholdPct) || 85;
+    for (const p of signals.pools || []) {
+      if (p.total > 0) {
+        const pct = Math.round((p.used / p.total) * 100);
+        if (pct >= th) firing.push(mk(serverId, 'storage-pressure', p.name, pct >= 95 ? 'critical' : 'warning', `Storage pool ${p.name} at ${pct}%`, `Pool ${p.name} on ${name} is ${pct}% full (threshold ${th}%).`));
+      }
+    }
+  }
+
+  if (rules.memberDown.enabled) {
+    for (const m of signals.members || []) {
+      if (m.status === 'Evacuated' || m.status === 'Offline') firing.push(mk(serverId, 'member-down', m.name, 'warning', `Cluster member ${m.name} is ${m.status}`, `Member ${m.name} on ${name} is ${m.status}.`));
+    }
+  }
+
+  for (const i of signals.instances || []) {
+    const rk = `${serverId}:${i.name}`;
+    if (i.status === 'Running') seen.add(rk);
+    else if (i.status === 'Stopped' && seen.has(rk) && rules.instanceDown.enabled) {
+      firing.push(mk(serverId, 'instance-down', i.name, 'warning', `${i.name} is stopped`, `Instance ${i.name} on ${name} was running and is now stopped.`));
+    }
+  }
+
+  return { firing, seenRunning: [...seen] };
+}
+
+export function diffAlerts(activeMap, firing, nowIso = new Date().toISOString()) {
+  const active = activeMap || {};
+  const byKey = new Map((firing || []).map((f) => [f.key, f]));
+  const toFire = [];
+  const toResolve = [];
+  const nextActive = {};
+  for (const [key, f] of byKey) {
+    const existing = active[key];
+    nextActive[key] = { ...f, state: 'active', firstSeen: existing ? existing.firstSeen : nowIso, lastSeen: nowIso };
+    if (!existing) toFire.push(nextActive[key]);
+  }
+  for (const [key, a] of Object.entries(active)) {
+    if (!byKey.has(key)) toResolve.push({ ...a, state: 'resolved', resolvedAt: nowIso });
+  }
+  return { toFire, toResolve, nextActive };
+}

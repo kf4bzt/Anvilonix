@@ -1,0 +1,44 @@
+import test from 'node:test';
+import assert from 'node:assert/strict';
+import { evaluateServer, diffAlerts, DEFAULT_RULES } from '../lib/alertRules.js';
+
+const cfg = { rules: DEFAULT_RULES };
+
+test('unreachable server fires one critical alert and skips other rules', () => {
+  const { firing } = evaluateServer({ serverId: 's', serverName: 'h', reachable: false, pools: [{ name: 'p', used: 10, total: 10 }] }, cfg, []);
+  assert.equal(firing.length, 1);
+  assert.equal(firing[0].rule, 'server-unreachable');
+  assert.equal(firing[0].severity, 'critical');
+});
+
+test('storage-pressure fires at/over threshold with escalating severity', () => {
+  const s = { serverId: 's', serverName: 'h', reachable: true, pools: [{ name: 'a', used: 90, total: 100 }, { name: 'b', used: 50, total: 100 }, { name: 'c', used: 96, total: 100 }] };
+  const firing = evaluateServer(s, cfg, []).firing.filter((f) => f.rule === 'storage-pressure');
+  assert.deepEqual(firing.map((f) => f.subject).sort(), ['a', 'c']);
+  assert.equal(firing.find((f) => f.subject === 'c').severity, 'critical');
+});
+
+test('instance-down only fires after the instance was seen Running', () => {
+  const stopped = { serverId: 's', serverName: 'h', reachable: true, instances: [{ name: 'web', status: 'Stopped' }] };
+  assert.equal(evaluateServer(stopped, cfg, []).firing.some((f) => f.rule === 'instance-down'), false); // never seen running
+  const seen = evaluateServer({ ...stopped, instances: [{ name: 'web', status: 'Running' }] }, cfg, []).seenRunning;
+  assert.ok(seen.includes('s:web'));
+  assert.equal(evaluateServer(stopped, cfg, seen).firing.some((f) => f.rule === 'instance-down'), true);
+});
+
+test('member-down fires for Evacuated/Offline', () => {
+  const s = { serverId: 's', serverName: 'h', reachable: true, members: [{ name: 'n1', status: 'Online' }, { name: 'n2', status: 'Offline' }] };
+  const firing = evaluateServer(s, cfg, []).firing.filter((f) => f.rule === 'member-down');
+  assert.deepEqual(firing.map((f) => f.subject), ['n2']);
+});
+
+test('diffAlerts fires new, resolves gone, dedups existing', () => {
+  const firing = [{ key: 's:a:', rule: 'a', serverId: 's', subject: '', severity: 'warning', title: 't', message: 'm' }];
+  const first = diffAlerts({}, firing, '2026-01-01T00:00:00Z');
+  assert.equal(first.toFire.length, 1);
+  const second = diffAlerts(first.nextActive, firing, '2026-01-02T00:00:00Z');
+  assert.equal(second.toFire.length, 0); // dedup
+  assert.equal(second.nextActive['s:a:'].firstSeen, '2026-01-01T00:00:00Z'); // preserved
+  const cleared = diffAlerts(first.nextActive, [], '2026-01-03T00:00:00Z');
+  assert.equal(cleared.toResolve.length, 1);
+});
