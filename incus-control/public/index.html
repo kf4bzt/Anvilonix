@@ -697,6 +697,8 @@
       <div class="snap-row">
         <label>Keep last <input id="bk-keep-last" type="number" min="0" max="1000" value="7" /></label>
         <label>Keep days <input id="bk-keep-days" type="number" min="0" max="3650" value="0" /></label>
+        <label>Target <select id="bk-sched-target"><option value="">On-host only</option></select></label>
+        <button type="button" id="bk-manage-targets" class="op-only">Manage targets…</button>
         <button type="button" id="bk-sched-save">Save schedule</button>
         <span id="bk-sched-status" class="muted"></span>
       </div>
@@ -705,6 +707,40 @@
       <h3>Recent backup runs</h3>
       <div id="bk-runs"><p class="events-empty">—</p></div>
     </div>
+  </dialog>
+
+  <dialog id="backup-targets-dialog">
+    <div class="images-head">
+      <h2>Backup targets</h2>
+      <span class="spacer"></span>
+      <button type="button" id="bt-close">Close</button>
+    </div>
+    <p class="muted">Remote destinations for scheduled backups. Credentials are encrypted at rest and never shown again.</p>
+    <div id="bt-list"><p class="events-empty">Loading…</p></div>
+    <form id="bt-add" class="bt-form">
+      <h3>Add target</h3>
+      <div class="snap-row">
+        <label>Name <input id="bt-name" /></label>
+        <label>Type <select id="bt-type"><option value="s3">S3-compatible</option><option value="sftp">SFTP</option></select></label>
+      </div>
+      <div class="snap-row" data-bt="s3">
+        <label>Endpoint <input id="bt-s3-endpoint" placeholder="minio.local" /></label>
+        <label>Port <input id="bt-s3-port" type="number" placeholder="9000" /></label>
+        <label>SSL <input id="bt-s3-ssl" type="checkbox" checked /></label>
+        <label>Bucket <input id="bt-s3-bucket" /></label>
+        <label>Prefix <input id="bt-s3-prefix" placeholder="backups" /></label>
+        <label>Access key <input id="bt-s3-access" autocomplete="off" /></label>
+        <label>Secret key <input id="bt-s3-secret" type="password" autocomplete="off" /></label>
+      </div>
+      <div class="snap-row hidden" data-bt="sftp">
+        <label>Host <input id="bt-sftp-host" /></label>
+        <label>Port <input id="bt-sftp-port" type="number" placeholder="22" /></label>
+        <label>Path <input id="bt-sftp-path" placeholder="/backups" /></label>
+        <label>Username <input id="bt-sftp-user" /></label>
+        <label>Password <input id="bt-sftp-pass" type="password" autocomplete="off" /></label>
+      </div>
+      <div class="snap-row"><button type="submit">Add target</button><span id="bt-status" class="muted"></span></div>
+    </form>
   </dialog>
 
   <dialog id="bulk-confirm-dialog">

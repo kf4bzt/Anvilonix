@@ -1648,7 +1648,52 @@ async function loadBackupSchedule() {
     if (s.minute != null) $('#bk-sched-minute').value = s.minute;
     if (s.retention) { $('#bk-keep-last').value = s.retention.keepLast ?? 7; $('#bk-keep-days').value = s.retention.keepDays ?? 0; }
     $('#bk-sched-status').textContent = s.nextDueAt ? `Next: ${new Date(s.nextDueAt).toISOString().replace('T', ' ').slice(0, 16)} UTC` : '';
+    await loadTargetOptions(s.targetId);
   } catch { /* schedule form stays at defaults */ }
+}
+
+async function loadTargetOptions(selectedId) {
+  const sel = $('#bk-sched-target');
+  if (!sel || document.body.dataset.role !== 'admin') return;
+  try {
+    const { targets } = await api('GET', '/api/backup-targets');
+    sel.innerHTML = '<option value="">On-host only</option>' + targets.map((t) => `<option value="${escapeHtml(t.id)}">${escapeHtml(t.name)} (${escapeHtml(t.type)})</option>`).join('');
+    if (selectedId) sel.value = selectedId;
+  } catch { /* non-admin or disabled: leave the default option */ }
+}
+
+function openBackupTargets() { $('#backup-targets-dialog').showModal(); loadBackupTargets(); }
+
+async function loadBackupTargets() {
+  const list = $('#bt-list');
+  list.innerHTML = '<p class="events-empty">Loading…</p>';
+  try {
+    const { targets } = await api('GET', '/api/backup-targets');
+    list.innerHTML = targets.length ? targets.map((t) => `<div class="snap-row"><strong>${escapeHtml(t.name)}</strong><small class="muted">${escapeHtml(t.type)}</small><span><button class="ghost compact" data-bt-test="${escapeHtml(t.id)}" type="button">Test</button><button class="ghost compact danger" data-bt-del="${escapeHtml(t.id)}" type="button">Delete</button></span></div>`).join('') : '<p class="events-empty">No targets yet.</p>';
+    list.querySelectorAll('[data-bt-test]').forEach((b) => b.addEventListener('click', () => testBackupTarget(b.dataset.btTest)));
+    list.querySelectorAll('[data-bt-del]').forEach((b) => b.addEventListener('click', () => deleteBackupTarget(b.dataset.btDel)));
+  } catch (e) { list.innerHTML = `<p class="error">${escapeHtml(e.message)}</p>`; }
+}
+
+async function saveBackupTarget(e) {
+  e.preventDefault();
+  const type = $('#bt-type').value;
+  const body = type === 's3'
+    ? { name: $('#bt-name').value, type, config: { endpoint: $('#bt-s3-endpoint').value, port: Number($('#bt-s3-port').value) || undefined, useSSL: $('#bt-s3-ssl').checked, bucket: $('#bt-s3-bucket').value, prefix: $('#bt-s3-prefix').value }, secret: { accessKey: $('#bt-s3-access').value, secretKey: $('#bt-s3-secret').value } }
+    : { name: $('#bt-name').value, type, config: { host: $('#bt-sftp-host').value, port: Number($('#bt-sftp-port').value) || undefined, path: $('#bt-sftp-path').value, username: $('#bt-sftp-user').value }, secret: { password: $('#bt-sftp-pass').value } };
+  try { await api('POST', '/api/backup-targets', body); toast('Target added', 'success'); $('#bt-add').reset(); await loadBackupTargets(); }
+  catch (err) { toast(err.message, 'error'); }
+}
+
+async function testBackupTarget(id) {
+  try { await api('POST', `/api/backup-targets/${encodeURIComponent(id)}/test`); toast('Connection OK', 'success'); }
+  catch (e) { toast(`Test failed: ${e.message}`, 'error'); }
+}
+
+async function deleteBackupTarget(id) {
+  if (!confirm('Delete this target?')) return;
+  try { await api('DELETE', `/api/backup-targets/${encodeURIComponent(id)}`); toast('Target deleted', 'success'); await loadBackupTargets(); }
+  catch (e) { toast(e.message, 'error'); }
 }
 
 async function saveBackupSchedule() {
@@ -1661,6 +1706,7 @@ async function saveBackupSchedule() {
     minute: Number($('#bk-sched-minute').value),
     keepLast: Number($('#bk-keep-last').value),
     keepDays: Number($('#bk-keep-days').value),
+    targetId: $('#bk-sched-target') ? ($('#bk-sched-target').value || null) : null,
   };
   try { await api('PUT', `/api/servers/${currentServer}/instances/${encodeURIComponent(name)}/backup-schedule`, body); toast('Schedule saved', 'success'); await loadBackupSchedule(); }
   catch (e) { toast(e.message, 'error'); }
@@ -3272,6 +3318,13 @@ $('#snap-close').addEventListener('click', () => $('#snapshots-dialog').close())
 $('#backups-close')?.addEventListener('click', () => $('#backups-dialog').close());
 $('#backups-create')?.addEventListener('click', createBackup);
 $('#bk-sched-save')?.addEventListener('click', saveBackupSchedule);
+$('#bt-close')?.addEventListener('click', () => $('#backup-targets-dialog').close());
+$('#bt-add')?.addEventListener('submit', saveBackupTarget);
+$('#bk-manage-targets')?.addEventListener('click', openBackupTargets);
+$('#bt-type')?.addEventListener('change', () => {
+  const t = $('#bt-type').value;
+  document.querySelectorAll('#bt-add [data-bt]').forEach((el) => el.classList.toggle('hidden', el.dataset.bt !== t));
+});
 $('#ports-close').addEventListener('click', () => $('#ports-dialog').close());
 $('#ports-add').addEventListener('submit', addPort);
 $('#snap-create').addEventListener('submit', async (e) => {

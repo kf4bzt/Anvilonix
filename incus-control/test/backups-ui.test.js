@@ -27,3 +27,13 @@ test('backups dialog has a schedule + retention form and a runs list', () => {
   assert.match(js, /backup-schedule/);
   assert.match(js, /\/backup-runs/);
 });
+
+test('backup targets admin UI and schedule target picker exist', () => {
+  assert.match(html, /id="backup-targets-dialog"/);
+  assert.match(html, /id="bk-sched-target"/);         // picker on the schedule form
+  assert.match(html, /id="bt-type"/);                 // S3/SFTP type select
+  assert.match(js, /function openBackupTargets/);
+  assert.match(js, /function saveBackupTarget/);
+  assert.match(js, /\/api\/backup-targets/);
+  assert.match(js, /\/test`/);                         // test-connection call
+});
