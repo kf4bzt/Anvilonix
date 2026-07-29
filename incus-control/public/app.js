@@ -184,6 +184,7 @@ async function showApp(me) {
   logEvent(`User ${me.username} logged in`, 'info');
   await loadServers();
   await loadRecommendationStates();
+  loadAlerts();
   startDashboardPolling();
 }
 
@@ -210,6 +211,66 @@ async function loadServers(selectId) {
 async function refreshDashboard() {
   // Cold load (no rows yet) shows the skeleton; once rows exist, refreshes reconcile in place.
   await Promise.all([loadInstances({ background: currentInstances.length > 0 }), pollHealthAndResources(), loadConfidence()]);
+  loadAlerts();
+}
+
+let alertsActiveCount = 0;
+
+async function loadAlerts() {
+  try {
+    const { active, history } = await api('GET', '/api/alerts');
+    alertsActiveCount = active.length;
+    const badge = $('#alerts-badge');
+    if (badge) { badge.textContent = String(active.length); badge.classList.toggle('hidden', active.length === 0); }
+    const renderRow = (a) => `<div class="snap-row alert-${escapeHtml(a.severity)}"><div><strong>${escapeHtml(a.title)}</strong><small class="muted"> ${escapeHtml(a.message)}</small></div>${a.state !== 'resolved' && ['operator', 'admin'].includes(document.body.dataset.role) ? `<button class="ghost compact" data-ack="${escapeHtml(a.key)}" type="button">Ack</button>` : ''}</div>`;
+    const act = $('#alerts-active'); if (act) act.innerHTML = active.length ? active.map(renderRow).join('') : '<p class="events-empty">No active alerts.</p>';
+    const his = $('#alerts-history'); if (his) his.innerHTML = history.length ? history.slice(0, 30).map(renderRow).join('') : '<p class="events-empty">—</p>';
+    act?.querySelectorAll('[data-ack]').forEach((b) => b.addEventListener('click', () => ackAlert(b.dataset.ack)));
+  } catch { /* feed unavailable; leave badge as-is */ }
+}
+
+function openAlerts() { $('#alerts-dialog').showModal(); loadAlerts(); }
+
+async function ackAlert(key) {
+  try { await api('POST', `/api/alerts/${encodeURIComponent(key)}/ack`); await loadAlerts(); }
+  catch (e) { toast(e.message, 'error'); }
+}
+
+async function openAlertConfig() {
+  $('#alert-config-dialog').showModal();
+  try {
+    const { config } = await api('GET', '/api/alert-config');
+    const r = config.rules || {};
+    $('#ac-rule-unreachable').checked = r.serverUnreachable?.enabled !== false;
+    $('#ac-rule-storage').checked = r.storagePressure?.enabled !== false;
+    $('#ac-storage-threshold').value = r.storagePressure?.thresholdPct ?? 85;
+    $('#ac-rule-member').checked = r.memberDown?.enabled !== false;
+    $('#ac-rule-instance').checked = r.instanceDown?.enabled !== false;
+    $('#ac-rule-backup').checked = r.backupFailed?.enabled !== false;
+    $('#ac-webhook-url').value = config.webhook?.url || '';
+    if (config.webhook?.flavor) $('#ac-webhook-flavor').value = config.webhook.flavor;
+    $('#ac-webhook-authheader').value = config.webhook?.authHeader || '';
+  } catch (e) { toast(e.message, 'error'); }
+}
+
+async function saveAlertConfig() {
+  const rules = {
+    serverUnreachable: { enabled: $('#ac-rule-unreachable').checked },
+    storagePressure: { enabled: $('#ac-rule-storage').checked, thresholdPct: Number($('#ac-storage-threshold').value) || 85 },
+    memberDown: { enabled: $('#ac-rule-member').checked },
+    instanceDown: { enabled: $('#ac-rule-instance').checked },
+    backupFailed: { enabled: $('#ac-rule-backup').checked },
+  };
+  const url = $('#ac-webhook-url').value.trim();
+  const webhook = url ? { url, flavor: $('#ac-webhook-flavor').value, authHeader: $('#ac-webhook-authheader').value.trim() } : null;
+  if (webhook && $('#ac-webhook-token').value) webhook.secret = { token: $('#ac-webhook-token').value };
+  try { await api('PUT', '/api/alert-config', { rules, webhook }); toast('Alert config saved', 'success'); $('#ac-webhook-token').value = ''; }
+  catch (e) { toast(e.message, 'error'); }
+}
+
+async function testAlertWebhook() {
+  try { await api('POST', '/api/alert-config/test'); toast('Test sent', 'success'); }
+  catch (e) { toast(`Test failed: ${e.message}`, 'error'); }
 }
 
 async function loadConfidence() {
@@ -3325,6 +3386,12 @@ $('#bt-type')?.addEventListener('change', () => {
   const t = $('#bt-type').value;
   document.querySelectorAll('#bt-add [data-bt]').forEach((el) => el.classList.toggle('hidden', el.dataset.bt !== t));
 });
+$('#alerts-bell')?.addEventListener('click', openAlerts);
+$('#alerts-close')?.addEventListener('click', () => $('#alerts-dialog').close());
+$('#alerts-config-open')?.addEventListener('click', openAlertConfig);
+$('#ac-close')?.addEventListener('click', () => $('#alert-config-dialog').close());
+$('#ac-save')?.addEventListener('click', saveAlertConfig);
+$('#ac-test')?.addEventListener('click', testAlertWebhook);
 $('#ports-close').addEventListener('click', () => $('#ports-dialog').close());
 $('#ports-add').addEventListener('submit', addPort);
 $('#snap-create').addEventListener('submit', async (e) => {

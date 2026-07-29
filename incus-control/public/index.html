@@ -115,6 +115,7 @@
           <input id="global-search" type="search" placeholder="Search instances…" autocomplete="off" />
         </label>
         <button id="theme-toggle" class="ghost theme-toggle" type="button" title="Switch visual theme" aria-label="Switch visual theme">Neon</button>
+        <button id="alerts-bell" class="topbar-bell ghost" type="button" title="Alerts" aria-label="Alerts">🔔<span id="alerts-badge" class="nav-status-badge hidden">0</span></button>
         <div class="user-chip topbar-user"><span class="avatar" id="topbar-avatar">U</span><span id="topbar-whoami"></span></div>
       </header>
 
@@ -707,6 +708,37 @@
       <h3>Recent backup runs</h3>
       <div id="bk-runs"><p class="events-empty">—</p></div>
     </div>
+  </dialog>
+
+  <dialog id="alerts-dialog">
+    <div class="images-head">
+      <h2>Alerts</h2>
+      <span class="spacer"></span>
+      <button type="button" id="alerts-config-open" class="ghost op-only">Configure…</button>
+      <button type="button" id="alerts-close">Close</button>
+    </div>
+    <div id="alerts-active"><p class="events-empty">No active alerts.</p></div>
+    <h3>Recent</h3>
+    <div id="alerts-history"><p class="events-empty">—</p></div>
+  </dialog>
+
+  <dialog id="alert-config-dialog">
+    <div class="images-head"><h2>Alert configuration</h2><span class="spacer"></span><button type="button" id="ac-close">Close</button></div>
+    <div class="snap-row">
+      <label><input type="checkbox" id="ac-rule-unreachable" checked /> Server unreachable</label>
+      <label><input type="checkbox" id="ac-rule-storage" checked /> Storage pressure ≥ <input id="ac-storage-threshold" type="number" min="1" max="100" value="85" style="width:4rem" />%</label>
+      <label><input type="checkbox" id="ac-rule-member" checked /> Member down</label>
+      <label><input type="checkbox" id="ac-rule-instance" checked /> Instance down</label>
+      <label><input type="checkbox" id="ac-rule-backup" checked /> Backup failed</label>
+    </div>
+    <h3>Webhook (optional)</h3>
+    <div class="snap-row">
+      <label>URL <input id="ac-webhook-url" placeholder="https://…" /></label>
+      <label>Flavor <select id="ac-webhook-flavor"><option value="generic">Generic JSON</option><option value="slack">Slack</option><option value="discord">Discord</option></select></label>
+      <label>Auth header <input id="ac-webhook-authheader" placeholder="Authorization" /></label>
+      <label>Auth token <input id="ac-webhook-token" type="password" autocomplete="off" placeholder="(unchanged)" /></label>
+    </div>
+    <div class="snap-row"><button type="button" id="ac-save">Save</button><button type="button" id="ac-test" class="ghost">Send test</button><span id="ac-status" class="muted"></span></div>
   </dialog>
 
   <dialog id="backup-targets-dialog">
