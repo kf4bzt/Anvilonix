@@ -2463,8 +2463,9 @@ async function loadCluster() {
   try { data = await api('GET', `/api/servers/${currentServer}/cluster`); }
   catch (e) {
     const isAdmin = document.body.dataset.role === 'admin';
-    view.innerHTML = `${CLUSTER_WARNING}<div class="cluster-head"><h2>Cluster</h2></div><p class="error">Could not reach this environment: ${escapeHtml(e.message)}</p>${isAdmin ? '<button class="ghost" id="cluster-refresh-fp" type="button">Refresh fingerprint</button><p class="muted">If you just enabled clustering or the host certificate changed, refresh the pinned fingerprint.</p>' : ''}`;
+    view.innerHTML = `${CLUSTER_WARNING}<div class="cluster-head"><h2>Cluster</h2></div><p class="error">Could not reach this environment: ${escapeHtml(e.message)}</p>${isAdmin ? '<button class="ghost" id="cluster-refresh-fp" type="button">Refresh fingerprint</button><p class="muted">If you just enabled clustering or the host certificate changed, refresh the pinned fingerprint.</p>' : ''}<button class="ghost" id="cluster-recovery-link" type="button">See recovery steps</button>`;
     $('#cluster-refresh-fp')?.addEventListener('click', refreshFingerprint);
+    $('#cluster-recovery-link')?.addEventListener('click', openClusterRecovery);
     return;
   }
   if (!data.enabled) {
@@ -2486,20 +2487,59 @@ async function loadCluster() {
       : '';
     return `<article class="cluster-card"><header><h3>${escapeHtml(m.name)}</h3><span class="fleet-dot ${online ? 'good' : 'risk'}"></span></header><div class="fleet-metrics"><div><span>Status</span><strong>${escapeHtml(m.status)}</strong></div><div><span>Roles</span><strong>${escapeHtml(m.roles.join(', ') || '—')}</strong></div><div><span>Instances</span><strong>${Number(counts[m.name] || 0)}</strong></div><div><span>CPU threads</span><strong>${Number(m.cpuThreads)}</strong></div><div><span>Memory</span><strong>${memPct}%</strong></div></div>${actions}</article>`;
   }).join('');
-  view.innerHTML = `${CLUSTER_WARNING}<div class="cluster-head"><div><p class="eyebrow">Infrastructure workspace</p><h2>Cluster · ${clusterMembers.length} members</h2></div>${isAdmin ? '<button class="ghost" id="cluster-add-member" type="button">+ Add member</button><button class="ghost" id="cluster-refresh-fp" type="button">Refresh fingerprint</button>' : ''}<button class="ghost" id="cluster-refresh" type="button">↻ Refresh</button></div><div class="fleet-grid">${cards}</div>`;
+  view.innerHTML = `${CLUSTER_WARNING}<div class="cluster-head"><div><p class="eyebrow">Infrastructure workspace</p><h2>Cluster · ${clusterMembers.length} members</h2></div>${isAdmin ? '<button class="ghost" id="cluster-add-member" type="button">+ Add member</button><button class="ghost" id="cluster-refresh-fp" type="button">Refresh fingerprint</button>' : ''}<button class="ghost" id="cluster-recovery-btn" type="button">Cluster recovery</button><button class="ghost" id="cluster-refresh" type="button">↻ Refresh</button></div><div class="fleet-grid">${cards}</div>`;
   $('#cluster-refresh')?.addEventListener('click', loadCluster);
   $('#cluster-add-member')?.addEventListener('click', openAddMember);
   $('#cluster-refresh-fp')?.addEventListener('click', refreshFingerprint);
+  $('#cluster-recovery-btn')?.addEventListener('click', openClusterRecovery);
   document.querySelectorAll('[data-evac]').forEach((b) => b.addEventListener('click', () => memberAction(b.dataset.evac, 'evacuate')));
   document.querySelectorAll('[data-restore]').forEach((b) => b.addEventListener('click', () => memberAction(b.dataset.restore, 'restore')));
   document.querySelectorAll('[data-remove]').forEach((b) => b.addEventListener('click', () => removeMember(b.dataset.remove)));
 }
 
 async function memberAction(member, action) {
-  if (!confirm(`${action === 'evacuate' ? 'Evacuate' : 'Restore'} member ${member}?`)) return;
+  if (action === 'evacuate' && isLastAvailableMember(member)) {
+    if (!(await confirmEvacuateLastMember(member))) return;
+  } else if (!confirm(`${action === 'evacuate' ? 'Evacuate' : 'Restore'} member ${member}?`)) {
+    return;
+  }
   try { await api('POST', `/api/servers/${currentServer}/cluster/members/${encodeURIComponent(member)}/${action}`); toast(`${member} ${action} requested.`, 'success'); await loadCluster(); }
   catch (e) { toast(e.message, 'error'); }
 }
+
+// Evacuating the last available member strands the cluster (nothing to migrate to and
+// the panel may lose contact until it is restored) — require a typed confirmation.
+function isLastAvailableMember(member) {
+  const available = clusterMembers.filter((m) => m.available);
+  return available.length <= 1 && available.some((m) => m.name === member);
+}
+
+function confirmEvacuateLastMember(member) {
+  const dialog = $('#evac-guard-dialog');
+  const input = $('#evac-guard-input');
+  const confirmBtn = $('#evac-guard-confirm');
+  $('#evac-guard-copy').textContent = `This stops every instance on '${member}'. There is no other member to migrate them to, and the panel may lose contact with this environment until you restore it.`;
+  input.value = '';
+  confirmBtn.disabled = true;
+  const onInput = () => { confirmBtn.disabled = input.value.trim() !== member; };
+  input.addEventListener('input', onInput);
+  return new Promise((resolve) => {
+    dialog.addEventListener('close', () => {
+      input.removeEventListener('input', onInput);
+      resolve(dialog.returnValue === 'confirm' && input.value.trim() === member);
+    }, { once: true });
+    dialog.showModal();
+  });
+}
+
+function openClusterRecovery() { $('#cluster-recovery-dialog')?.showModal(); }
+
+$('#cluster-recovery-dialog')?.addEventListener('click', (e) => {
+  const btn = e.target.closest('[data-copy-target]');
+  if (!btn) return;
+  const pre = document.getElementById(btn.dataset.copyTarget);
+  if (pre && navigator.clipboard) navigator.clipboard.writeText(pre.textContent).then(() => toast('Copied', 'success')).catch(() => {});
+});
 
 function openEnableCluster() {
   $('#cluster-enable-name').value = ''; $('#cluster-enable-addr').value = ''; $('#cluster-enable-confirm').value = '';

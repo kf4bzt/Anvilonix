@@ -827,6 +827,53 @@
     </form>
   </dialog>
 
+  <dialog id="evac-guard-dialog" class="confirm-dialog">
+    <form method="dialog">
+      <h3>⚠ Evacuate the only available cluster member</h3>
+      <p id="evac-guard-copy" class="metric-note"></p>
+      <label class="field"><span>Type the member name to confirm</span>
+        <input id="evac-guard-input" type="text" autocomplete="off" spellcheck="false"></label>
+      <div class="dialog-actions">
+        <button value="cancel" class="ghost" type="submit">Cancel</button>
+        <button id="evac-guard-confirm" value="confirm" class="danger" type="submit" disabled>Evacuate</button>
+      </div>
+    </form>
+  </dialog>
+
+  <dialog id="cluster-recovery-dialog" class="recovery-runbook">
+    <form method="dialog"><div class="dialog-actions"><button value="close" class="ghost" type="submit">Close</button></div></form>
+    <h3>Cluster recovery — restoring a stuck Incus host</h3>
+    <p class="metric-note">If an environment is unreachable and the daemon logs show <code>no available cowsql leader</code>, the Incus API is down and the panel cannot fix it remotely. These are host-level steps to run over SSH. Back up before recovery, and confirm subcommands with <code>incus admin cluster --help</code> for your version.</p>
+    <ol class="runbook">
+      <li><strong>Diagnose</strong>
+        <pre id="rb-1">sudo journalctl -u incus -n 80 --no-pager</pre>
+        <button class="ghost compact" type="button" data-copy-target="rb-1">Copy</button>
+        <p class="metric-note">Look for <code>no available cowsql leader</code>.</p></li>
+      <li><strong>Force the daemon down</strong> (a stuck daemon ignores a graceful stop)
+        <pre id="rb-2">sudo systemctl kill --signal=SIGKILL incus.service
+sudo systemctl stop incus.socket
+ps aux | grep -i incusd | grep -v grep
+sudo pkill -9 incusd   # only if the line above still shows incusd</pre>
+        <button class="ghost compact" type="button" data-copy-target="rb-2">Copy</button></li>
+      <li><strong>Back up the database</strong>
+        <pre id="rb-3">sudo cp -a /var/lib/incus/database /var/lib/incus/database.bak-$(date +%s)
+# snap install: /var/snap/incus/common/incus/database</pre>
+        <button class="ghost compact" type="button" data-copy-target="rb-3">Copy</button></li>
+      <li><strong>Inspect, then recover</strong> (daemon stopped)
+        <pre id="rb-4">sudo incus admin cluster list-database
+sudo incus admin cluster recover-from-quorum-loss</pre>
+        <button class="ghost compact" type="button" data-copy-target="rb-4">Copy</button></li>
+      <li><strong>Restart and verify</strong>
+        <pre id="rb-5">sudo systemctl start incus.socket incus.service
+sleep 20 &amp;&amp; incus cluster list</pre>
+        <button class="ghost compact" type="button" data-copy-target="rb-5">Copy</button></li>
+      <li><strong>Un-evacuate</strong> (if the member shows <code>EVACUATED</code>)
+        <pre id="rb-6">incus cluster restore &lt;member-name&gt;
+incus start &lt;name&gt;</pre>
+        <button class="ghost compact" type="button" data-copy-target="rb-6">Copy</button></li>
+    </ol>
+  </dialog>
+
   <script src="/vendor/xterm/xterm.js"></script>
   <script src="/vendor/xterm/xterm-addon-fit.js"></script>
   <script src="/app.js" type="module"></script>
