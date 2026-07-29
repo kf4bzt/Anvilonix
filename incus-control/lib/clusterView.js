@@ -8,6 +8,7 @@ export function normalizeMember(member = {}, state = null) {
     name: member.server_name || member.name || '',
     url: member.url || '',
     status: member.status || 'Unknown',
+    available: String(member.status || '').trim().toLowerCase() === 'online',
     roles: Array.isArray(member.roles) ? member.roles : [],
     architecture: member.architecture || '',
     message: member.message || '',

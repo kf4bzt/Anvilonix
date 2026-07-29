@@ -25,3 +25,11 @@ test('normalizeMember merges member + state, tolerates missing state', () => {
   const full = normalizeMember({ server_name: 'node-c' }, { sysinfo: { total_ram: 16000, free_ram: 0 } });
   assert.equal(full.memoryUsed, 16000);
 });
+
+test('normalizeMember flags availability from status (Online only)', () => {
+  assert.equal(normalizeMember({ server_name: 'a', status: 'Online' }).available, true);
+  assert.equal(normalizeMember({ server_name: 'a', status: ' online ' }).available, true); // tolerant
+  assert.equal(normalizeMember({ server_name: 'b', status: 'Evacuated' }).available, false);
+  assert.equal(normalizeMember({ server_name: 'c', status: 'Offline' }).available, false);
+  assert.equal(normalizeMember({ server_name: 'd' }).available, false); // Unknown default
+});
