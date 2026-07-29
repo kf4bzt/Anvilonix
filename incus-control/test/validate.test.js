@@ -16,3 +16,13 @@ test('isValidMemberName allows a leading digit (RFC-1123 hostnames)', () => {
   assert.equal(isValidMemberName('has_underscore'), false);
   assert.equal(isValidMemberName(''), false);
 });
+
+test('isValidHostPort accepts host:port, rejects schemes/garbage', async () => {
+  const { isValidHostPort } = await import('../lib/validate.js');
+  assert.equal(isValidHostPort('10.0.0.1:8443'), true);
+  assert.equal(isValidHostPort('node-a:8443'), true);
+  assert.equal(isValidHostPort('https://10.0.0.1:8443'), false);
+  assert.equal(isValidHostPort('10.0.0.1'), false);
+  assert.equal(isValidHostPort('10.0.0.1:99999'), false);
+  assert.equal(isValidHostPort(''), false);
+});

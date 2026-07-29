@@ -25,6 +25,7 @@ export function fetchServerFingerprint({ apiUrl, clientCert, clientKey }) {
       reject(e);
     });
     req.on('error', (err) => { err.statusCode = 502; err.expose = true; err.message = `cannot reach server: ${err.message}`; reject(err); });
+    req.setTimeout(8000, () => req.destroy(new Error('timed out reading server certificate')));
     req.end();
   });
 }

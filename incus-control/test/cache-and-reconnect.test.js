@@ -66,3 +66,11 @@ test('refresh-fingerprint re-discovers and updates (admin only)', async () => {
   const op = await loggedInAgent(app, 'pw', 'op');
   assert.equal((await op.post(`/api/servers/${srv.body.id}/refresh-fingerprint`)).status, 403);
 });
+
+test('enable rejects a cluster address that is not host:port (400, no bricking)', async () => {
+  const { app } = await makeApp({ clientFactory: enableFactory(), discoverFingerprint: async () => 'fp' });
+  const admin = await loggedInAgent(app);
+  const srv = await admin.post('/api/servers').send({ name: 'c', apiUrl: 'https://old:8443', fingerprint: 'OLD' });
+  const res = await admin.post(`/api/servers/${srv.body.id}/cluster/enable`).send({ serverName: 'node-a', httpsAddress: 'https://x:8443' });
+  assert.equal(res.status, 400); // a full URL in the host:port field is rejected
+});

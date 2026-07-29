@@ -61,8 +61,9 @@ export function createApp({ configPath, usersPath, serversPath, recoveryMetadata
 
   const resolvedClientFactory = clientFactory || makeClientFactory({ getConfig });
   const resolvedFetchRemoteImages = fetchRemoteImages || createRemoteImages();
+  const discoverCredsLoader = makeCredsLoader({ getConfig });
   const resolvedDiscoverFingerprint = discoverFingerprint || (async (apiUrl) => {
-    const { cert, key } = await makeCredsLoader({ getConfig })();
+    const { cert, key } = await discoverCredsLoader();
     return fetchServerFingerprint({ apiUrl, clientCert: cert, clientKey: key });
   });
 

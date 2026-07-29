@@ -2,7 +2,7 @@ import { Router } from 'express';
 import { asyncHandler } from '../lib/asyncHandler.js';
 import { requireRole } from '../auth/auth.js';
 import { normalizeMember } from '../lib/clusterView.js';
-import { isValidMemberName } from '../lib/validate.js';
+import { isValidMemberName, isValidHostPort } from '../lib/validate.js';
 
 export function clusterRoutes({ getServerStore, clientFactory, discoverFingerprint }) {
   const router = Router();
@@ -38,6 +38,7 @@ export function clusterRoutes({ getServerStore, clientFactory, discoverFingerpri
     const serverName = ((req.body && req.body.serverName) || '').trim();
     const httpsAddress = ((req.body && req.body.httpsAddress) || '').trim();
     if (!isValidMemberName(serverName)) return res.status(400).json({ error: 'invalid member name' });
+    if (httpsAddress && !isValidHostPort(httpsAddress)) return res.status(400).json({ error: 'cluster address must be host:port (no scheme)' });
     const server = await getServerStore().get(req.params.serverId);
     if (!server) return res.status(404).json({ error: 'unknown server' });
     const c = await clientFactory(server);
