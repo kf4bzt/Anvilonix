@@ -14,13 +14,14 @@ export async function makeApp({ users = [], clientFactory = () => ({}), fetchRem
   const usersPath = join(dir, 'users.json');
   const serversPath = join(dir, 'servers.json');
   const operationalDataPath = join(dir, 'operations.json');
+  const backupDataPath = join(dir, 'backups.json');
   const cfg = defaultConfig();
   cfg.sessionSecret = 'test-secret';
   await saveConfig(configPath, cfg);
   const store = createUserStore(usersPath);
   await store.add({ username: 'admin', passwordHash: await hashPassword('pw'), role: 'admin' });
   for (const u of users) await store.add({ username: u.username, passwordHash: await hashPassword('pw'), role: u.role });
-  return { app: createApp({ configPath, usersPath, serversPath, operationalDataPath, clientFactory, fetchRemoteImages, discoverFingerprint, openBackupStream }), configPath, serversPath, operationalDataPath, dir };
+  return { app: createApp({ configPath, usersPath, serversPath, operationalDataPath, backupDataPath, clientFactory, fetchRemoteImages, discoverFingerprint, openBackupStream }), configPath, serversPath, operationalDataPath, dir };
 }
 
 export async function loggedInAgent(app, password = 'pw', username = 'admin') {

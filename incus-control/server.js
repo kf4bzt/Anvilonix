@@ -29,13 +29,17 @@ import { attachLogFollow } from './lib/logFollowWs.js';
 import { makeCredsLoader } from './lib/incusCreds.js';
 import { fetchServerFingerprint, openPinnedStream } from './lib/incusTransport.js';
 import { backupRoutes } from './routes/backups.js';
+import { createBackupStore } from './lib/backupStore.js';
+import { createBackupScheduler } from './lib/backupScheduler.js';
+import { buildBackupSpec, backupName, normalizeBackup } from './lib/backup.js';
+import { toPrune } from './lib/backupRetention.js';
 import { createOperationalStore } from './lib/operationalStore.js';
 import { operationsRoutes } from './routes/operations.js';
 import { isAuditable, classifyAudit, auditActor, buildAuditEntry } from './lib/auditLog.js';
 
 const __dirname = dirname(fileURLToPath(import.meta.url));
 
-export function createApp({ configPath, usersPath, serversPath, recoveryMetadataPath, operationalDataPath, clientFactory, fetchRemoteImages, discoverFingerprint, openBackupStream } = {}) {
+export function createApp({ configPath, usersPath, serversPath, recoveryMetadataPath, operationalDataPath, backupDataPath, clientFactory, fetchRemoteImages, discoverFingerprint, openBackupStream } = {}) {
   const app = express();
   app.locals.configPath = configPath;
   app.use(express.json());
@@ -74,6 +78,24 @@ export function createApp({ configPath, usersPath, serversPath, recoveryMetadata
       path: `/1.0/instances/${encodeURIComponent(instance)}/backups/${encodeURIComponent(backup)}/export`,
     });
   });
+
+  const backupStore = createBackupStore(backupDataPath || join(__dirname, 'data', 'backups.json'));
+  app.locals.backupStore = backupStore;
+  const runScheduledBackup = async ({ serverId, instance, schedule }) => {
+    const server = await serverStore.get(serverId);
+    if (!server) throw new Error('unknown server');
+    const client = await resolvedClientFactory(server);
+    const keepDays = schedule.retention && schedule.retention.keepDays;
+    const expiresAt = keepDays ? new Date(Date.now() + keepDays * 86400000).toISOString() : '';
+    const spec = buildBackupSpec({ name: backupName(), expiresAt });
+    await client.createBackup(instance, spec);
+    const raw = await client.listBackups(instance).catch(() => []);
+    const prune = toPrune((Array.isArray(raw) ? raw : []).map(normalizeBackup), schedule.retention || {}, Date.now());
+    for (const name of prune) await client.deleteBackup(instance, name).catch(() => {});
+    return { name: spec.name, bytes: 0 };
+  };
+  const backupScheduler = createBackupScheduler({ store: backupStore, runBackup: runScheduledBackup });
+  app.locals.backupScheduler = backupScheduler;
 
   // Liveness probe — must not depend on session/config state (used by k8s probes).
   app.get('/healthz', (_req, res) => res.json({ status: 'ok', service: 'incus-control' }));
@@ -137,7 +159,7 @@ export function createApp({ configPath, usersPath, serversPath, recoveryMetadata
   app.use(serverRoutes({ getServerStore }));
   app.use(instanceRoutes({ getServerStore, clientFactory: resolvedClientFactory }));
   app.use(snapshotRoutes({ getServerStore, getRecoveryMetadataStore: () => recoveryMetadataStore, clientFactory: resolvedClientFactory }));
-  app.use(backupRoutes({ getServerStore, clientFactory: resolvedClientFactory, openBackupStream: resolvedOpenBackupStream }));
+  app.use(backupRoutes({ getServerStore, clientFactory: resolvedClientFactory, openBackupStream: resolvedOpenBackupStream, getBackupStore: () => backupStore }));
   app.use(healthRoutes({ getServerStore, clientFactory: resolvedClientFactory }));
   app.use(resourceMgmtRoutes({ getServerStore, clientFactory: resolvedClientFactory }));
   app.use(imageRoutes({ getServerStore, clientFactory: resolvedClientFactory, fetchRemoteImages: resolvedFetchRemoteImages }));
@@ -189,4 +211,6 @@ if (import.meta.url === `file://${process.argv[1]}`) {
   });
   server.listen(cfg.port, cfg.host, () =>
     console.log(`incus-control on ${cfg.host}:${cfg.port}`));
+  // Start the backup scheduler only in the running server (never under test).
+  app.locals.backupScheduler.start();
 }
