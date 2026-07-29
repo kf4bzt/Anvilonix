@@ -27,14 +27,15 @@ import { clusterRoutes } from './routes/cluster.js';
 import { attachConsole } from './lib/consoleWs.js';
 import { attachLogFollow } from './lib/logFollowWs.js';
 import { makeCredsLoader } from './lib/incusCreds.js';
-import { fetchServerFingerprint } from './lib/incusTransport.js';
+import { fetchServerFingerprint, openPinnedStream } from './lib/incusTransport.js';
+import { backupRoutes } from './routes/backups.js';
 import { createOperationalStore } from './lib/operationalStore.js';
 import { operationsRoutes } from './routes/operations.js';
 import { isAuditable, classifyAudit, auditActor, buildAuditEntry } from './lib/auditLog.js';
 
 const __dirname = dirname(fileURLToPath(import.meta.url));
 
-export function createApp({ configPath, usersPath, serversPath, recoveryMetadataPath, operationalDataPath, clientFactory, fetchRemoteImages, discoverFingerprint } = {}) {
+export function createApp({ configPath, usersPath, serversPath, recoveryMetadataPath, operationalDataPath, clientFactory, fetchRemoteImages, discoverFingerprint, openBackupStream } = {}) {
   const app = express();
   app.locals.configPath = configPath;
   app.use(express.json());
@@ -65,6 +66,13 @@ export function createApp({ configPath, usersPath, serversPath, recoveryMetadata
   const resolvedDiscoverFingerprint = discoverFingerprint || (async (apiUrl) => {
     const { cert, key } = await discoverCredsLoader();
     return fetchServerFingerprint({ apiUrl, clientCert: cert, clientKey: key });
+  });
+  const resolvedOpenBackupStream = openBackupStream || (async ({ server, instance, backup }) => {
+    const { cert, key } = await discoverCredsLoader();
+    return openPinnedStream({
+      apiUrl: server.apiUrl, fingerprint: server.fingerprint, clientCert: cert, clientKey: key,
+      path: `/1.0/instances/${encodeURIComponent(instance)}/backups/${encodeURIComponent(backup)}/export`,
+    });
   });
 
   // Liveness probe — must not depend on session/config state (used by k8s probes).
@@ -129,6 +137,7 @@ export function createApp({ configPath, usersPath, serversPath, recoveryMetadata
   app.use(serverRoutes({ getServerStore }));
   app.use(instanceRoutes({ getServerStore, clientFactory: resolvedClientFactory }));
   app.use(snapshotRoutes({ getServerStore, getRecoveryMetadataStore: () => recoveryMetadataStore, clientFactory: resolvedClientFactory }));
+  app.use(backupRoutes({ getServerStore, clientFactory: resolvedClientFactory, openBackupStream: resolvedOpenBackupStream }));
   app.use(healthRoutes({ getServerStore, clientFactory: resolvedClientFactory }));
   app.use(resourceMgmtRoutes({ getServerStore, clientFactory: resolvedClientFactory }));
   app.use(imageRoutes({ getServerStore, clientFactory: resolvedClientFactory, fetchRemoteImages: resolvedFetchRemoteImages }));
