@@ -36,6 +36,14 @@ spec:
             secretKeyRef:
               name: incus-control-session
               key: sessionSecret
+        # Optional: enables encrypted remote backup-target credentials. Until the
+        # secret exists, remote-target routes return 501 and backups stay on-host.
+        - name: BACKUP_SECRET
+          valueFrom:
+            secretKeyRef:
+              name: incus-control-backup
+              key: backupSecret
+              optional: true
         volumeMounts:
         - name: data
           mountPath: /app/data
