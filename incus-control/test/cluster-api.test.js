@@ -109,3 +109,18 @@ test('remove member calls deleteClusterMember with force flag (admin only)', asy
   const op = await loggedInAgent(app, 'pw', 'op');
   assert.equal((await op.delete(`/api/servers/${serverId}/cluster/members/node-b`)).status, 403);
 });
+
+test('enable refuses (409) and touches nothing when clustering is already enabled', async () => {
+  const calls = [];
+  const client = {
+    getCluster: async () => ({ enabled: true }),
+    setServerConfig: async (c) => { calls.push(['config', c]); return {}; },
+    enableCluster: async (n) => { calls.push(['enable', n]); return {}; },
+  };
+  const { app } = await makeApp({ clientFactory: async () => client });
+  const admin = await loggedInAgent(app);
+  const srv = await admin.post('/api/servers').send({ name: 'c', apiUrl: 'https://a:8443', fingerprint: 'aa' });
+  const res = await admin.post(`/api/servers/${srv.body.id}/cluster/enable`).send({ serverName: 'node-a', httpsAddress: '10.0.0.1:8443' });
+  assert.equal(res.status, 409);
+  assert.deepEqual(calls, []); // never set config or enabled on an already-clustered node
+});
