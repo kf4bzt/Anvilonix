@@ -1,7 +1,7 @@
 import { Router } from 'express';
 import { asyncHandler } from '../lib/asyncHandler.js';
 import { requireRole } from '../auth/auth.js';
-import { isValidInstanceName } from '../lib/validate.js';
+import { isValidInstanceName, isValidMemberName } from '../lib/validate.js';
 import { projectInstance, instancePorts } from '../lib/instanceView.js';
 import { proxyDevicesFromPorts, proxyDeviceEntry } from '../lib/ports.js';
 import { nicDeviceFor, instanceNics } from '../lib/nic.js';
@@ -90,7 +90,7 @@ export function instanceRoutes({ getServerStore, clientFactory }) {
       catch (e) { return res.status(400).json({ error: e.message }); }
     }
     const target = (typeof body.target === 'string' && body.target && body.target !== 'auto') ? body.target : undefined;
-    if (target && !isValidInstanceName(target)) return res.status(400).json({ error: 'invalid target member' });
+    if (target && !isValidMemberName(target)) return res.status(400).json({ error: 'invalid target member' });
     await c.createInstance(spec, target);
     if (body.start) await c.instanceAction(body.name, 'start');
     res.status(201).json({ ok: true, name: body.name });
@@ -258,7 +258,7 @@ export function instanceRoutes({ getServerStore, clientFactory }) {
 
   router.post('/api/servers/:serverId/instances/:name/move', operator, asyncHandler(async (req, res) => {
     const target = (req.body && req.body.target) || '';
-    if (!isValidInstanceName(target)) return res.status(400).json({ error: 'invalid target member' });
+    if (!isValidMemberName(target)) return res.status(400).json({ error: 'invalid target member' });
     const c = await clientFor(req, res); if (!c) return;
     const inst = await c.getInstance(req.params.name);
     const live = inst && inst.status === 'Running';
