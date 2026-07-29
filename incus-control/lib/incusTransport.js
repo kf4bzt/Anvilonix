@@ -30,6 +30,38 @@ export function fetchServerFingerprint({ apiUrl, clientCert, clientKey }) {
   });
 }
 
+// Open a pinned HTTPS GET and resolve with the raw response STREAM (not buffered),
+// for large binary downloads like backup exports. Verifies the cert fingerprint
+// before resolving; the caller pipes the stream to its own response.
+export function openPinnedStream({ apiUrl, fingerprint, clientCert, clientKey, path }) {
+  const base = new URL(apiUrl);
+  const want = normalizeFingerprint(fingerprint);
+  return new Promise((resolve, reject) => {
+    const req = https.request({
+      protocol: base.protocol, hostname: base.hostname, port: base.port || 8443,
+      path, method: 'GET', cert: clientCert, key: clientKey,
+      rejectUnauthorized: false, agent: false,
+    }, (res) => {
+      const peer = res.socket.getPeerCertificate();
+      const got = normalizeFingerprint(peer && peer.fingerprint256);
+      if (!want || got !== want) {
+        res.destroy();
+        const e = new Error('server certificate fingerprint mismatch'); e.statusCode = 502; e.expose = true;
+        return reject(e);
+      }
+      if (res.statusCode >= 400) {
+        res.destroy();
+        const e = new Error(`incus error ${res.statusCode}`); e.statusCode = 502; e.expose = true;
+        return reject(e);
+      }
+      resolve(res);
+    });
+    req.on('error', (err) => { err.statusCode = 502; err.expose = true; err.message = `cannot reach Incus server: ${err.message}`; reject(err); });
+    req.setTimeout(600000, () => req.destroy(new Error('backup export timed out')));
+    req.end();
+  });
+}
+
 // Returns a transport: ({ method, path, body }) -> Promise<{ statusCode, json }>.
 // Server cert is self-signed, so TLS chain validation is disabled and the peer cert
 // is instead pinned by SHA-256 fingerprint before any response body is trusted.
