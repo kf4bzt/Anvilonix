@@ -5,6 +5,30 @@ export function normalizeFingerprint(fp) {
   return String(fp || '').replace(/[\s:]/g, '').toLowerCase();
 }
 
+// Read a server's current TLS certificate fingerprint WITHOUT pinning — used to re-learn
+// the fingerprint after an admin-initiated operation rotates the cert (e.g. enabling
+// clustering). This deliberately bypasses the pin, so it must only be reached from
+// admin-triggered flows; callers persist the result as the new pinned fingerprint.
+export function fetchServerFingerprint({ apiUrl, clientCert, clientKey }) {
+  const base = new URL(apiUrl);
+  return new Promise((resolve, reject) => {
+    const req = https.request({
+      protocol: base.protocol, hostname: base.hostname, port: base.port || 8443,
+      path: '/1.0', method: 'GET', cert: clientCert, key: clientKey,
+      rejectUnauthorized: false, agent: false,
+    }, (res) => {
+      const peer = res.socket.getPeerCertificate();
+      const fp = normalizeFingerprint(peer && peer.fingerprint256);
+      res.destroy();
+      if (fp) return resolve(fp);
+      const e = new Error('could not read the server certificate'); e.statusCode = 502; e.expose = true;
+      reject(e);
+    });
+    req.on('error', (err) => { err.statusCode = 502; err.expose = true; err.message = `cannot reach server: ${err.message}`; reject(err); });
+    req.end();
+  });
+}
+
 // Returns a transport: ({ method, path, body }) -> Promise<{ statusCode, json }>.
 // Server cert is self-signed, so TLS chain validation is disabled and the peer cert
 // is instead pinned by SHA-256 fingerprint before any response body is trusted.

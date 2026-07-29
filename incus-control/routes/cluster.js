@@ -4,7 +4,7 @@ import { requireRole } from '../auth/auth.js';
 import { normalizeMember } from '../lib/clusterView.js';
 import { isValidMemberName } from '../lib/validate.js';
 
-export function clusterRoutes({ getServerStore, clientFactory }) {
+export function clusterRoutes({ getServerStore, clientFactory, discoverFingerprint }) {
   const router = Router();
   const admin = requireRole('admin');
 
@@ -38,12 +38,35 @@ export function clusterRoutes({ getServerStore, clientFactory }) {
     const serverName = ((req.body && req.body.serverName) || '').trim();
     const httpsAddress = ((req.body && req.body.httpsAddress) || '').trim();
     if (!isValidMemberName(serverName)) return res.status(400).json({ error: 'invalid member name' });
-    const c = await clientFor(req, res); if (!c) return;
+    const server = await getServerStore().get(req.params.serverId);
+    if (!server) return res.status(404).json({ error: 'unknown server' });
+    const c = await clientFactory(server);
     const existing = await c.getCluster().catch(() => null);
     if (existing && existing.enabled) return res.status(409).json({ error: 'clustering is already enabled' });
     if (httpsAddress) await c.setServerConfig({ 'cluster.https_address': httpsAddress });
     await c.enableCluster(serverName);
-    res.json({ ok: true });
+    // Enabling clustering rotates the server cert (and may move the API to cluster.https_address).
+    // Update THIS environment in place so it keeps working — no re-adding. Best-effort: if the
+    // new endpoint isn't reachable yet, leave the fingerprint and let the admin use Refresh.
+    const patch = {};
+    const newApiUrl = httpsAddress ? `https://${httpsAddress}` : server.apiUrl;
+    if (httpsAddress && newApiUrl !== server.apiUrl) patch.apiUrl = newApiUrl;
+    let fingerprintError = null;
+    if (discoverFingerprint) {
+      try { patch.fingerprint = await discoverFingerprint(newApiUrl); }
+      catch (e) { fingerprintError = e.message; }
+    }
+    if (Object.keys(patch).length) await getServerStore().update(req.params.serverId, patch);
+    res.json({ ok: true, updated: patch, fingerprintError });
+  }));
+
+  router.post('/api/servers/:serverId/refresh-fingerprint', admin, asyncHandler(async (req, res) => {
+    if (!discoverFingerprint) return res.status(501).json({ error: 'fingerprint discovery not available' });
+    const server = await getServerStore().get(req.params.serverId);
+    if (!server) return res.status(404).json({ error: 'unknown server' });
+    const fingerprint = await discoverFingerprint(server.apiUrl);
+    await getServerStore().update(req.params.serverId, { fingerprint });
+    res.json({ ok: true, fingerprint });
   }));
 
   router.post('/api/servers/:serverId/cluster/members', admin, asyncHandler(async (req, res) => {

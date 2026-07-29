@@ -27,13 +27,14 @@ import { clusterRoutes } from './routes/cluster.js';
 import { attachConsole } from './lib/consoleWs.js';
 import { attachLogFollow } from './lib/logFollowWs.js';
 import { makeCredsLoader } from './lib/incusCreds.js';
+import { fetchServerFingerprint } from './lib/incusTransport.js';
 import { createOperationalStore } from './lib/operationalStore.js';
 import { operationsRoutes } from './routes/operations.js';
 import { isAuditable, classifyAudit, auditActor, buildAuditEntry } from './lib/auditLog.js';
 
 const __dirname = dirname(fileURLToPath(import.meta.url));
 
-export function createApp({ configPath, usersPath, serversPath, recoveryMetadataPath, operationalDataPath, clientFactory, fetchRemoteImages } = {}) {
+export function createApp({ configPath, usersPath, serversPath, recoveryMetadataPath, operationalDataPath, clientFactory, fetchRemoteImages, discoverFingerprint } = {}) {
   const app = express();
   app.locals.configPath = configPath;
   app.use(express.json());
@@ -60,6 +61,10 @@ export function createApp({ configPath, usersPath, serversPath, recoveryMetadata
 
   const resolvedClientFactory = clientFactory || makeClientFactory({ getConfig });
   const resolvedFetchRemoteImages = fetchRemoteImages || createRemoteImages();
+  const resolvedDiscoverFingerprint = discoverFingerprint || (async (apiUrl) => {
+    const { cert, key } = await makeCredsLoader({ getConfig })();
+    return fetchServerFingerprint({ apiUrl, clientCert: cert, clientKey: key });
+  });
 
   // Liveness probe — must not depend on session/config state (used by k8s probes).
   app.get('/healthz', (_req, res) => res.json({ status: 'ok', service: 'incus-control' }));
@@ -129,10 +134,16 @@ export function createApp({ configPath, usersPath, serversPath, recoveryMetadata
   app.use(consoleRoutes({ getServerStore, tickets: consoleTickets }));
   app.use(confidenceRoutes({ getServerStore, clientFactory: resolvedClientFactory }));
   app.use(overviewRoutes({ getServerStore, clientFactory: resolvedClientFactory }));
-  app.use(clusterRoutes({ getServerStore, clientFactory: resolvedClientFactory }));
+  app.use(clusterRoutes({ getServerStore, clientFactory: resolvedClientFactory, discoverFingerprint: resolvedDiscoverFingerprint }));
   app.use(operationsRoutes({ getOperationalStore: () => operationalStore }));
 
-  app.use(express.static(join(__dirname, 'public')));
+  // Force browsers to revalidate the SPA shell/assets so a new deploy is never served stale
+  // (ETag/Last-Modified still yield cheap 304s when unchanged).
+  app.use(express.static(join(__dirname, 'public'), {
+    setHeaders: (res, filePath) => {
+      if (/\.(?:html|js|css)$/.test(filePath)) res.setHeader('Cache-Control', 'no-cache');
+    },
+  }));
 
   // eslint-disable-next-line no-unused-vars
   app.use((err, _req, res, _next) => {

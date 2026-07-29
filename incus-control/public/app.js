@@ -2461,7 +2461,12 @@ async function loadCluster() {
   view.innerHTML = '<p class="muted">Loading cluster…</p>';
   let data;
   try { data = await api('GET', `/api/servers/${currentServer}/cluster`); }
-  catch (e) { view.innerHTML = `<p class="error">${escapeHtml(e.message)}</p>`; return; }
+  catch (e) {
+    const isAdmin = document.body.dataset.role === 'admin';
+    view.innerHTML = `${CLUSTER_WARNING}<div class="cluster-head"><h2>Cluster</h2></div><p class="error">Could not reach this environment: ${escapeHtml(e.message)}</p>${isAdmin ? '<button class="ghost" id="cluster-refresh-fp" type="button">Refresh fingerprint</button><p class="muted">If you just enabled clustering or the host certificate changed, refresh the pinned fingerprint.</p>' : ''}`;
+    $('#cluster-refresh-fp')?.addEventListener('click', refreshFingerprint);
+    return;
+  }
   if (!data.enabled) {
     clusterMembers = [];
     const isAdmin = document.body.dataset.role === 'admin';
@@ -2481,9 +2486,10 @@ async function loadCluster() {
       : '';
     return `<article class="cluster-card"><header><h3>${escapeHtml(m.name)}</h3><span class="fleet-dot ${online ? 'good' : 'risk'}"></span></header><div class="fleet-metrics"><div><span>Status</span><strong>${escapeHtml(m.status)}</strong></div><div><span>Roles</span><strong>${escapeHtml(m.roles.join(', ') || '—')}</strong></div><div><span>Instances</span><strong>${Number(counts[m.name] || 0)}</strong></div><div><span>CPU threads</span><strong>${Number(m.cpuThreads)}</strong></div><div><span>Memory</span><strong>${memPct}%</strong></div></div>${actions}</article>`;
   }).join('');
-  view.innerHTML = `${CLUSTER_WARNING}<div class="cluster-head"><div><p class="eyebrow">Infrastructure workspace</p><h2>Cluster · ${clusterMembers.length} members</h2></div>${isAdmin ? '<button class="ghost" id="cluster-add-member" type="button">+ Add member</button>' : ''}<button class="ghost" id="cluster-refresh" type="button">↻ Refresh</button></div><div class="fleet-grid">${cards}</div>`;
+  view.innerHTML = `${CLUSTER_WARNING}<div class="cluster-head"><div><p class="eyebrow">Infrastructure workspace</p><h2>Cluster · ${clusterMembers.length} members</h2></div>${isAdmin ? '<button class="ghost" id="cluster-add-member" type="button">+ Add member</button><button class="ghost" id="cluster-refresh-fp" type="button">Refresh fingerprint</button>' : ''}<button class="ghost" id="cluster-refresh" type="button">↻ Refresh</button></div><div class="fleet-grid">${cards}</div>`;
   $('#cluster-refresh')?.addEventListener('click', loadCluster);
   $('#cluster-add-member')?.addEventListener('click', openAddMember);
+  $('#cluster-refresh-fp')?.addEventListener('click', refreshFingerprint);
   document.querySelectorAll('[data-evac]').forEach((b) => b.addEventListener('click', () => memberAction(b.dataset.evac, 'evacuate')));
   document.querySelectorAll('[data-restore]').forEach((b) => b.addEventListener('click', () => memberAction(b.dataset.restore, 'restore')));
   document.querySelectorAll('[data-remove]').forEach((b) => b.addEventListener('click', () => removeMember(b.dataset.remove)));
@@ -2508,11 +2514,23 @@ async function doEnableCluster() {
   const serverName = $('#cluster-enable-name').value.trim();
   const httpsAddress = $('#cluster-enable-addr').value.trim();
   try {
-    await api('POST', `/api/servers/${currentServer}/cluster/enable`, { serverName, httpsAddress });
+    const res = await api('POST', `/api/servers/${currentServer}/cluster/enable`, { serverName, httpsAddress });
     $('#cluster-enable-dialog').close();
-    toast('Clustering enabled.', 'success');
+    if (res.fingerprintError) toast(`Clustering enabled, but the new certificate could not be read (${res.fingerprintError}). Use “Refresh fingerprint” once the cluster is reachable.`, 'error');
+    else toast('Clustering enabled — this environment was updated automatically.', 'success');
+    await loadServers(currentServer); // pick up the updated apiUrl/fingerprint
     await loadCluster();
   } catch (e) { $('#cluster-enable-error').textContent = e.message; }
+}
+
+async function refreshFingerprint() {
+  if (!confirm('Re-read this environment’s certificate fingerprint and update the pinned value? Only do this if you trust the current network path to the host.')) return;
+  try {
+    const r = await api('POST', `/api/servers/${currentServer}/refresh-fingerprint`);
+    toast(`Fingerprint refreshed (${r.fingerprint.slice(0, 12)}…).`, 'success');
+    await loadServers(currentServer);
+    await loadCluster();
+  } catch (e) { toast(e.message, 'error'); }
 }
 function openAddMember() {
   const name = prompt('New member name (the host that will join):');
