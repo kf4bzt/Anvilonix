@@ -681,6 +681,30 @@
     </div>
     <p class="muted">Full, exportable archives (distinct from on-host snapshots). Download for an off-host copy.</p>
     <div id="backups-list"><p class="events-empty">Loading…</p></div>
+    <div class="op-only bk-schedule">
+      <h3>Automatic backups (UTC)</h3>
+      <div class="snap-row">
+        <label><input type="checkbox" id="bk-sched-enabled" /> Enabled</label>
+        <label>Frequency
+          <select id="bk-sched-kind"><option value="hourly">Hourly</option><option value="daily" selected>Daily</option><option value="weekly">Weekly</option></select>
+        </label>
+        <label>Weekday
+          <select id="bk-sched-weekday"><option value="0">Sun</option><option value="1">Mon</option><option value="2">Tue</option><option value="3">Wed</option><option value="4">Thu</option><option value="5">Fri</option><option value="6">Sat</option></select>
+        </label>
+        <label>Hour <input id="bk-sched-hour" type="number" min="0" max="23" value="3" /></label>
+        <label>Minute <input id="bk-sched-minute" type="number" min="0" max="59" value="0" /></label>
+      </div>
+      <div class="snap-row">
+        <label>Keep last <input id="bk-keep-last" type="number" min="0" max="1000" value="7" /></label>
+        <label>Keep days <input id="bk-keep-days" type="number" min="0" max="3650" value="0" /></label>
+        <button type="button" id="bk-sched-save">Save schedule</button>
+        <span id="bk-sched-status" class="muted"></span>
+      </div>
+    </div>
+    <div class="bk-runs-wrap">
+      <h3>Recent backup runs</h3>
+      <div id="bk-runs"><p class="events-empty">—</p></div>
+    </div>
   </dialog>
 
   <dialog id="bulk-confirm-dialog">

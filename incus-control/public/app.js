@@ -1632,6 +1632,48 @@ async function openBackups(name) {
   $('#backups-instance').textContent = name;
   dialog.showModal();
   await loadBackups();
+  await loadBackupSchedule();
+  await loadBackupRuns();
+}
+
+async function loadBackupSchedule() {
+  const name = $('#backups-dialog').dataset.instance;
+  try {
+    const { schedule } = await api('GET', `/api/servers/${currentServer}/instances/${encodeURIComponent(name)}/backup-schedule`);
+    const s = schedule || {};
+    $('#bk-sched-enabled').checked = !!s.enabled;
+    if (s.kind) $('#bk-sched-kind').value = s.kind;
+    if (s.weekday != null) $('#bk-sched-weekday').value = String(s.weekday);
+    if (s.hour != null) $('#bk-sched-hour').value = s.hour;
+    if (s.minute != null) $('#bk-sched-minute').value = s.minute;
+    if (s.retention) { $('#bk-keep-last').value = s.retention.keepLast ?? 7; $('#bk-keep-days').value = s.retention.keepDays ?? 0; }
+    $('#bk-sched-status').textContent = s.nextDueAt ? `Next: ${new Date(s.nextDueAt).toISOString().replace('T', ' ').slice(0, 16)} UTC` : '';
+  } catch { /* schedule form stays at defaults */ }
+}
+
+async function saveBackupSchedule() {
+  const name = $('#backups-dialog').dataset.instance;
+  const body = {
+    enabled: $('#bk-sched-enabled').checked,
+    kind: $('#bk-sched-kind').value,
+    weekday: Number($('#bk-sched-weekday').value),
+    hour: Number($('#bk-sched-hour').value),
+    minute: Number($('#bk-sched-minute').value),
+    keepLast: Number($('#bk-keep-last').value),
+    keepDays: Number($('#bk-keep-days').value),
+  };
+  try { await api('PUT', `/api/servers/${currentServer}/instances/${encodeURIComponent(name)}/backup-schedule`, body); toast('Schedule saved', 'success'); await loadBackupSchedule(); }
+  catch (e) { toast(e.message, 'error'); }
+}
+
+async function loadBackupRuns() {
+  const name = $('#backups-dialog').dataset.instance;
+  const box = $('#bk-runs');
+  try {
+    const { runs } = await api('GET', `/api/backup-runs?serverId=${encodeURIComponent(currentServer)}&instance=${encodeURIComponent(name)}&limit=10`);
+    if (!runs.length) { box.innerHTML = '<p class="events-empty">No runs yet.</p>'; return; }
+    box.innerHTML = runs.map((r) => `<div class="snap-row"><span class="${r.status === 'failed' ? 'error' : 'muted'}">${escapeHtml(r.status)}</span><small class="muted">${escapeHtml((r.startedAt || '').replace('T', ' ').slice(0, 19))} ${escapeHtml(r.name || r.error || '')}</small></div>`).join('');
+  } catch { box.innerHTML = '<p class="events-empty">—</p>'; }
 }
 
 async function loadBackups() {
@@ -3229,6 +3271,7 @@ $('#new-user-form').addEventListener('submit', createUser);
 $('#snap-close').addEventListener('click', () => $('#snapshots-dialog').close());
 $('#backups-close')?.addEventListener('click', () => $('#backups-dialog').close());
 $('#backups-create')?.addEventListener('click', createBackup);
+$('#bk-sched-save')?.addEventListener('click', saveBackupSchedule);
 $('#ports-close').addEventListener('click', () => $('#ports-dialog').close());
 $('#ports-add').addEventListener('submit', addPort);
 $('#snap-create').addEventListener('submit', async (e) => {

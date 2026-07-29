@@ -16,3 +16,14 @@ test('backups UI can create, download (export link), and delete', () => {
   assert.match(js, /\/backups\/\$\{[^}]+\}\/export/); // download link to export
   assert.match(js, /function deleteBackup/);          // delete wired
 });
+
+test('backups dialog has a schedule + retention form and a runs list', () => {
+  assert.match(html, /id="bk-sched-enabled"/);
+  assert.match(html, /id="bk-sched-kind"/);
+  assert.match(html, /id="bk-keep-last"/);
+  assert.match(html, /id="bk-keep-days"/);
+  assert.match(html, /id="bk-runs"/);
+  assert.match(js, /function saveBackupSchedule/);
+  assert.match(js, /backup-schedule/);
+  assert.match(js, /\/backup-runs/);
+});
