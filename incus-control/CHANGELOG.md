@@ -1,3 +1,9 @@
+## v0.2.0-alpha.30 — Cluster Management (Phase B)
+
+- Admins can enable clustering on a host and mint join tokens from the app; removing a member is done via the API (evacuate first).
+- Joining a host stays a guided CLI helper: the app shows the join token and the `incus admin init` steps to run on the joining host (it never executes the destructive join).
+- Completes the Cluster Management epic.
+
 ## v0.2.0-alpha.29 — Cluster Management (Phase A)
 
 - Auto-detects a clustered Incus server and adds a Cluster view: members with status, roles, per-member CPU/memory, and instance counts.

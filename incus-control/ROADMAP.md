@@ -40,7 +40,7 @@
 ## Cluster Management (epic)
 
 - Phase A — manage an existing cluster (members view, launch-on-member, evacuate/restore, move) — ✅ Delivered (v0.2.0-alpha.29)
-- Phase B — form/grow clusters (enable, join tokens, join hosts, remove members) — planned
+- Phase B — form/grow clusters (enable, mint join tokens, remove members; join via CLI helper) — ✅ Delivered (v0.2.0-alpha.30)
 
 ## Milestone 4 — Operations (v0.5)
 
