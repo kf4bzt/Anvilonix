@@ -30,14 +30,14 @@ pveceph install --repository no-subscription
 
 ## Step 2 — Initialize Ceph (on host1 only) — put Ceph on the 10GbE network
 Point Ceph's network at the **10GbE subnet** (NOT the 1G management LAN) so replication and
-client I/O use the fast link. Replace `<10G-subnet>` with your 10G range (e.g. `10.10.10.0/24`):
+client I/O use the fast link. Replace `10.10.10.0/24` with your 10G range (e.g. `10.10.10.0/24`):
 ```bash
-pveceph init --network <10G-subnet>
+pveceph init --network 10.10.10.0/24
 # single 10G link: public == cluster network (simplest). If you later add a second fast
 # link, split OSD replication onto it with:  --cluster-network <other-subnet>
 ```
 **Client reachability matters:** the Incus nodes talk to the Ceph *public* network, so they
-must be able to reach `<10G-subnet>`. Ideally each Incus node has an IP on the 10GbE net:
+must be able to reach `10.10.10.0/24`. Ideally each Incus node has an IP on the 10GbE net:
 - Incus-Master: if it's one of the 3 Proxmox hosts, it's already on 10G.
 - Incus-Test01/Test02 (Proxmox VMs): add a virtual NIC bridged to the host's 10G interface
   (Proxmox VM → Hardware → Add → Network Device on the 10G bridge), give it a 10G-subnet IP.
