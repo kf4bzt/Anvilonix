@@ -94,7 +94,7 @@ export function createIncusClient({ request }) {
     getNetwork: (name) => call('GET', `/1.0/networks/${enc(name)}`),
     updateNetwork: (name, body) => call('PUT', `/1.0/networks/${enc(name)}`, body),
     deleteNetwork: (name) => call('DELETE', `/1.0/networks/${enc(name)}`),
-    createStoragePool: (body) => call('POST', '/1.0/storage-pools', body),
+    createStoragePool: (body, target) => call('POST', `/1.0/storage-pools${target ? `?target=${enc(target)}` : ''}`, body),
     getStoragePool: (name) => call('GET', `/1.0/storage-pools/${enc(name)}`),
     updateStoragePool: (name, body) => call('PUT', `/1.0/storage-pools/${enc(name)}`, body),
     deleteStoragePool: (name) => call('DELETE', `/1.0/storage-pools/${enc(name)}`),
