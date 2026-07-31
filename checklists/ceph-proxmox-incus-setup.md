@@ -28,21 +28,35 @@ Proxmox UI: Datacenter → each node → **Ceph → Install** (pick a supported 
 pveceph install --repository no-subscription
 ```
 
-## Step 2 — Initialize Ceph (on host1 only) — put Ceph on the 10GbE network
-Point Ceph's network at the **10GbE subnet `10.10.10.0/24`** (NOT the 1G management LAN) so
-replication and client I/O use the fast link:
+## Step 2 — Ceph networks (Incus-Master is 1G-only → choose an option)
+Ceph has a **public** network (clients + mons/OSDs talk here — every client MUST reach it)
+and an optional **cluster** network (OSD↔OSD replication only). Incus-Master has **no 10G**,
+so it can only reach `192.168.1.0/24`. Pick one:
+
+**Option A (best performance) — give Incus-Master a 10G path**, then run all on 10G:
 ```bash
-pveceph init --network 10.10.10.0/24
-# single 10G link: public == cluster network (simplest). If you later add a second fast
-# link, split OSD replication onto it with:  --cluster-network <other-subnet>
+pveceph init --network 10.10.10.0/24          # public == cluster on 10G
 ```
-**Client reachability matters:** the Incus nodes talk to the Ceph *public* network, so they
-must be able to reach `10.10.10.0/24`. Ideally each Incus node has an IP on the 10GbE net:
-- Incus-Master: if it's one of the 3 Proxmox hosts, it's already on 10G.
-- Incus-Test01/Test02 (Proxmox VMs): add a virtual NIC bridged to the host's 10G interface
-  (Proxmox VM → Hardware → Add → Network Device on the 10G bridge), give it a 10G-subnet IP.
-- Fallback for a first test: if the 1G and 10G subnets are routable, clients can reach Ceph
-  over 1G (works, but caps client throughput at 1G — move them to 10G for real performance).
+Master needs a 10G NIC (PCIe card, or a USB3→10G adapter) with a `10.10.10.x` IP. Then also
+give the Test01/Test02 VMs a virtual NIC on the host's 10G bridge (Proxmox VM → Hardware →
+Add → Network Device) so every client does I/O at 10G.
+
+**Option B (no new hardware) — split networks so 1G-only Master still works:**
+```bash
+pveceph init --network 192.168.1.0/24 --cluster-network 10.10.10.0/24
+```
+- **public = 1G LAN** (`192.168.1.0/24`): ALL clients (incl. Master) reach Ceph.
+- **cluster = 10G** (`10.10.10.0/24`): OSD↔OSD replication/recovery/rebalance uses 10G.
+- Trade-off: each client's rbd I/O is capped at ~1G — but **live migration still works**
+  (shared storage = no disk copy), which is the main goal. With Option B the Test VMs do
+  NOT need a 10G NIC (client traffic is on 1G; only the OSDs use the 10G cluster net).
+- Later, if you add a 10G NIC to Master, switch public to 10G for full client throughput.
+
+**Recommendation:** if a 10G card/USB adapter for Master is easy → Option A. Otherwise
+Option B gets you shared storage + working live migration today, with 10G accelerating the
+heavy replication traffic.
+
+> Whichever subnet a mon/OSD binds to must be a **static IP** on that host before `init`.
 
 ## Step 3 — Monitors + managers (quorum)
 Create a **mon on each host** (3 = quorum) and mgrs (2+ for HA):
