@@ -1623,6 +1623,80 @@ const RESOURCE_TEMPLATES = {
   'storage-pools': { name: '', driver: 'dir', description: '', config: {} },
 };
 
+let poolSchemas = null;              // { drivers, schemas }
+let poolEditState = null;            // { mode, name, driver, existing }
+let poolClusterMembers = [];         // member names when clustered
+
+async function ensurePoolSchemas() {
+  if (!poolSchemas) poolSchemas = await api('GET', '/api/storage-pool-schemas');
+  return poolSchemas;
+}
+
+async function openPoolEditor(mode, name = null) {
+  await ensurePoolSchemas();
+  poolClusterMembers = [];
+  try { const cl = await api('GET', `/api/servers/${currentServer}/cluster`); if (cl.enabled) poolClusterMembers = (cl.members || []).map((m) => m.name); } catch { /* standalone */ }
+  let existing = null; let driver = poolSchemas.drivers[0];
+  if (mode === 'edit') {
+    existing = await api('GET', `/api/servers/${currentServer}/storage-pools/${encodeURIComponent(name)}`);
+    driver = existing.driver || driver;
+  }
+  poolEditState = { mode, name, driver, existing };
+  $('#pool-ed-title').textContent = mode === 'edit' ? `Edit pool ${name}` : 'New storage pool';
+  const sel = $('#pool-ed-driver');
+  sel.innerHTML = poolSchemas.drivers.map((d) => `<option value="${d}">${d}</option>`).join('');
+  sel.value = driver; sel.disabled = mode === 'edit';           // driver immutable on edit
+  $('#pool-ed-name').value = mode === 'edit' ? name : '';
+  $('#pool-ed-name').disabled = mode === 'edit';                // name immutable
+  $('#pool-ed-desc').value = existing ? (existing.description || '') : '';
+  $('#pool-ed-raw').value = '';
+  $('#pool-ed-error').textContent = '';
+  renderPoolFields();
+  $('#pool-editor-dialog').showModal();
+}
+
+function renderPoolFields() {
+  const { mode, existing } = poolEditState;
+  const driver = $('#pool-ed-driver').value;
+  poolEditState.driver = driver;
+  const schema = poolSchemas.schemas[driver];
+  const cfg = (existing && existing.config) || {};
+  const clustered = poolClusterMembers.length > 0 && schema.perMember.length > 0;
+  const shared = schema.fields.filter((f) => !(clustered && f.perMember));
+  $('#pool-ed-fields').innerHTML = shared.map((f) => {
+    const val = cfg[f.key] ?? (f.default ?? '');
+    const locked = mode === 'edit' && f.immutable ? 'disabled' : '';
+    if (f.type === 'bool') return `<label class="pool-f"><input type="checkbox" data-pk="${f.key}" ${String(val) === 'true' ? 'checked' : ''} ${locked}/> ${escapeHtml(f.label)}</label>`;
+    return `<label class="pool-f"><span>${escapeHtml(f.label)}${f.required ? ' *' : ''}</span><input data-pk="${f.key}" type="${f.type === 'number' ? 'number' : 'text'}" value="${String(val).replace(/"/g, '&quot;')}" placeholder="${(f.help || '').replace(/"/g, '&quot;')}" ${locked}/></label>`;
+  }).join('');
+  const pm = $('#pool-ed-permember');
+  if (clustered && mode !== 'edit') {
+    pm.innerHTML = `<h4>Per-member (${schema.perMember.join(', ')})</h4>` + poolClusterMembers.map((m) => `<div class="snap-row pm-row" data-member="${escapeHtml(m)}"><strong>${escapeHtml(m)}</strong>` + schema.perMember.map((k) => `<label>${k} <input data-pm="${k}" /></label>`).join('') + `</div>`).join('');
+  } else { pm.innerHTML = ''; }
+}
+
+async function savePool() {
+  const { mode, name } = poolEditState;
+  const driver = $('#pool-ed-driver').value;
+  const values = {};
+  document.querySelectorAll('#pool-ed-fields [data-pk]').forEach((el) => { values[el.dataset.pk] = el.type === 'checkbox' ? el.checked : el.value; });
+  const description = $('#pool-ed-desc').value;
+  try {
+    if (mode === 'edit') {
+      await api('PUT', `/api/servers/${currentServer}/storage-pools/${encodeURIComponent(name)}`, { driver, description, values });
+    } else {
+      const perMember = [];
+      document.querySelectorAll('#pool-ed-permember .pm-row').forEach((row) => {
+        const mv = {}; row.querySelectorAll('[data-pm]').forEach((el) => { mv[el.dataset.pm] = el.value; });
+        perMember.push({ target: row.dataset.member, values: mv });
+      });
+      await api('POST', `/api/servers/${currentServer}/storage-pools`, { driver, name: $('#pool-ed-name').value, description, values, perMember });
+    }
+    $('#pool-editor-dialog').close();
+    await reloadResources();
+  } catch (e) { $('#pool-ed-error').textContent = e.message; }
+}
+
 let editorState = null; // { type, mode:'new'|'edit', name }
 function openResourceEditor(type, mode, name, obj) {
   editorState = { type, mode, name };
@@ -1631,8 +1705,12 @@ function openResourceEditor(type, mode, name, obj) {
   $('#reditor-error').textContent = '';
   $('#resource-editor-dialog').showModal();
 }
-function newResource() { const type = typeForTab(rtab); openResourceEditor(type, 'new', null, RESOURCE_TEMPLATES[type]); }
+function newResource() {
+  if (rtab === 'storage') return openPoolEditor('new');
+  const type = typeForTab(rtab); openResourceEditor(type, 'new', null, RESOURCE_TEMPLATES[type]);
+}
 async function editResource(type, name) {
+  if (type === 'storage-pools') return openPoolEditor('edit', name);
   let obj;
   try { obj = await api('GET', `/api/servers/${currentServer}/${type}/${encodeURIComponent(name)}`); }
   catch (e) { alert(e.message); return; }
@@ -3336,6 +3414,9 @@ $('#rtab-profiles').addEventListener('click', () => { rtab = 'profiles'; setRtab
 $('#resources-new').addEventListener('click', newResource);
 $('#reditor-cancel').addEventListener('click', () => $('#resource-editor-dialog').close());
 $('#reditor-save').addEventListener('click', saveResource);
+$('#pool-ed-driver')?.addEventListener('change', renderPoolFields);
+$('#pool-ed-cancel')?.addEventListener('click', () => $('#pool-editor-dialog').close());
+$('#pool-ed-save')?.addEventListener('click', savePool);
 
 let healthTimer = null;
 async function openHealth() {
