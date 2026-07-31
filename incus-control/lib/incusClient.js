@@ -67,7 +67,19 @@ export function createIncusClient({ request }) {
     updateClusterMemberState: (name, action) => call('POST', `/1.0/cluster/members/${enc(name)}/state`, { action }),
     setServerConfig: (config) => call('PATCH', '/1.0', { config }),
     enableCluster: (serverName) => call('PUT', '/1.0/cluster', { server_name: serverName, enabled: true }),
-    createClusterMember: (serverName) => call('POST', '/1.0/cluster/members', { server_name: serverName }),
+    // A cluster join token is a LONG-RUNNING operation that stays "Running" until the
+    // token is consumed or expires — so we must NOT /wait on it (that would block until
+    // expiry and hang the request). The token struct is already present in the operation
+    // metadata on the initial async response; read it immediately, like `incus cluster add`.
+    createClusterMember: async (serverName) => {
+      const { statusCode, json } = await request({ method: 'POST', path: '/1.0/cluster/members', body: { server_name: serverName } });
+      if (json && json.type === 'error') {
+        const e = new Error(json.error || `incus error ${statusCode}`);
+        e.statusCode = json.error_code || statusCode || 500; e.expose = true;
+        throw e;
+      }
+      return json && json.metadata; // the operation object; the token lives in .metadata
+    },
     deleteClusterMember: (name, force = false) => call('DELETE', `/1.0/cluster/members/${enc(name)}${force ? '?force=1' : ''}`),
     moveInstance: (name, target, live = false) => call('POST', `/1.0/instances/${enc(name)}?target=${enc(target)}`, { migration: true, live }),
     listNetworks: () => call('GET', '/1.0/networks?recursion=1'),
