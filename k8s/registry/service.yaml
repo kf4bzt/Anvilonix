@@ -1,0 +1,17 @@
+apiVersion: v1
+kind: Service
+metadata:
+  name: docker-registry
+  namespace: registry
+  annotations:
+    # Pin the MetalLB address so a rebuild always gets 192.168.1.156 (every image
+    # reference and the cluster's insecure-registry config hard-code this IP:port).
+    metallb.universe.tf/loadBalancerIPs: 192.168.1.156
+spec:
+  type: LoadBalancer
+  selector:
+    app: docker-registry
+  ports:
+    - port: 5000
+      targetPort: 5000
+      protocol: TCP

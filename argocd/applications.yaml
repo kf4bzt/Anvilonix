@@ -81,3 +81,31 @@ spec:
     value: 'Incus Control'
   - name: 'URL'
     value: 'https://gitlab.timsseclab.com/kf4bzt/homelab/-/tree/main/incus-control'
+
+---
+# ArgoCD Application for the in-cluster Docker Registry (192.168.1.156:5000)
+apiVersion: argoproj.io/v1alpha1
+kind: Application
+metadata:
+  name: registry
+  namespace: argocd
+spec:
+  project: default
+  source:
+    repoURL: https://gitlab.timsseclab.com/kf4bzt/homelab.git
+    targetRevision: main
+    path: k8s/registry
+  destination:
+    server: https://kubernetes.default.svc
+    namespace: registry
+  syncPolicy:
+    automated:
+      prune: true
+      selfHeal: true
+    syncOptions:
+    - CreateNamespace=true
+  info:
+  - name: 'Application'
+    value: 'In-cluster Docker Registry'
+  - name: 'URL'
+    value: 'https://gitlab.timsseclab.com/kf4bzt/homelab/-/tree/main/k8s/registry'
