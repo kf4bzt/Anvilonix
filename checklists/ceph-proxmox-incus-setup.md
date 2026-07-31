@@ -29,8 +29,8 @@ pveceph install --repository no-subscription
 ```
 
 ## Step 2 — Initialize Ceph (on host1 only) — put Ceph on the 10GbE network
-Point Ceph's network at the **10GbE subnet** (NOT the 1G management LAN) so replication and
-client I/O use the fast link. Replace `10.10.10.0/24` with your 10G range (e.g. `10.10.10.0/24`):
+Point Ceph's network at the **10GbE subnet `10.10.10.0/24`** (NOT the 1G management LAN) so
+replication and client I/O use the fast link:
 ```bash
 pveceph init --network 10.10.10.0/24
 # single 10G link: public == cluster network (simplest). If you later add a second fast
