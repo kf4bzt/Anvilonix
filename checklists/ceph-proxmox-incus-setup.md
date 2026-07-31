@@ -28,10 +28,10 @@ Proxmox UI: Datacenter → each node → **Ceph → Install** (pick a supported 
 pveceph install --repository no-subscription
 ```
 
-## Step 2 — Ceph networks (Incus-Master is 1G-only → choose an option)
-Ceph has a **public** network (clients + mons/OSDs talk here — every client MUST reach it)
-and an optional **cluster** network (OSD↔OSD replication only). Incus-Master has **no 10G**,
-so it can only reach `192.168.1.0/24`. Pick one:
+## Step 2 — Ceph networks — **SELECTED: Option B (split networks)**
+Incus-Master is 1G-only, so we run the **public** network on 1G (every client reachable) and
+the **cluster** (OSD↔OSD replication) network on 10G. Use the Option B `init` line below.
+(Option A kept for reference / later upgrade if a 10G NIC goes into Master.)
 
 **Option A (best performance) — give Incus-Master a 10G path**, then run all on 10G:
 ```bash
