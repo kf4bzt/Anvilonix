@@ -15,7 +15,7 @@ test('createClusterMember returns the op metadata without issuing /wait', async 
       json: {
         type: 'async',
         operation: '/1.0/operations/xyz',
-        metadata: { id: 'xyz', class: 'token', status: 'Running', metadata: { server_name: 'n2', fingerprint: 'fp', addresses: ['1.2.3.4:8443'], secret: 's', expires_at: 'T' } },
+        metadata: { id: 'xyz', class: 'token', status: 'Running', metadata: { serverName: 'n2', fingerprint: 'fp', addresses: ['1.2.3.4:8443'], secret: 's', expiresAt: 'T' } },
       },
     };
   };
