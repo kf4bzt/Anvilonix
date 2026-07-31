@@ -1681,6 +1681,18 @@ async function savePool() {
   const values = {};
   document.querySelectorAll('#pool-ed-fields [data-pk]').forEach((el) => { values[el.dataset.pk] = el.type === 'checkbox' ? el.checked : el.value; });
   const description = $('#pool-ed-desc').value;
+  // Destructive-device guard: a source under /dev/ makes Incus ERASE and reformat that
+  // device. Only relevant on create (source is immutable/locked on edit).
+  if (mode !== 'edit') {
+    const devs = [];
+    if (typeof values.source === 'string' && values.source.trim().startsWith('/dev/')) devs.push(`shared: ${values.source.trim()}`);
+    document.querySelectorAll('#pool-ed-permember .pm-row').forEach((row) => {
+      const el = row.querySelector('[data-pm="source"]');
+      const v = el && el.value.trim();
+      if (v && v.startsWith('/dev/')) devs.push(`${row.dataset.member}: ${v}`);
+    });
+    if (devs.length && !confirm(`This will ERASE and reformat these block devices — all data on them will be lost:\n\n${devs.join('\n')}\n\nContinue?`)) return;
+  }
   try {
     if (mode === 'edit') {
       await api('PUT', `/api/servers/${currentServer}/storage-pools/${encodeURIComponent(name)}`, { driver, description, values });

@@ -23,3 +23,9 @@ test('storage New/Edit route to the form, not the raw JSON editor', () => {
   assert.match(js, /rtab === 'storage'.*openPoolEditor|typeForTab\(rtab\) === 'storage-pools'/s);
   assert.match(js, /type === 'storage-pools'\) return openPoolEditor\('edit'/);
 });
+
+test('destructive-device warning: form note + confirm-on-save for /dev/ sources', () => {
+  assert.match(html, /erase and reformat/i);            // persistent form note
+  assert.match(js, /startsWith\('\/dev\/'\)/);          // detects block-device sources
+  assert.match(js, /ERASE and reformat these block devices/); // confirm gate on create
+});
