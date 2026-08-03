@@ -2,6 +2,7 @@ import { Router } from 'express';
 import { asyncHandler } from '../lib/asyncHandler.js';
 import { requireRole } from '../auth/auth.js';
 import { POOL_DRIVERS, poolFormSchema, buildPoolConfig, validatePoolForm, buildClusterCreate } from '../lib/storagePoolForm.js';
+import { NETWORK_TYPES, networkFormSchema, buildNetworkConfig, validateNetworkForm, buildNetworkCluster } from '../lib/networkForm.js';
 
 const TYPES = {
   profiles: { get: (c, n) => c.getProfile(n), create: (c, b) => c.createProfile(b), update: (c, n, b) => c.updateProfile(n, b), del: (c, n) => c.deleteProfile(n) },
@@ -25,8 +26,8 @@ export function resourceMgmtRoutes({ getServerStore, clientFactory }) {
       const c = await clientFor(req, res); if (!c) return;
       res.json(await ops.get(c, req.params.name));
     }));
-    // Storage pools use the dedicated form-aware create/update below; networks/profiles stay generic.
-    if (type !== 'storage-pools') {
+    // Storage pools and networks use the dedicated form-aware create/update below; profiles stay generic.
+    if (type !== 'storage-pools' && type !== 'networks') {
       router.post(`/api/servers/:serverId/${type}`, admin, asyncHandler(async (req, res) => {
         const body = req.body || {};
         if (!body.name || typeof body.name !== 'string') return res.status(400).json({ error: 'name required' });
@@ -76,6 +77,37 @@ export function resourceMgmtRoutes({ getServerStore, clientFactory }) {
     const existing = await c.getStoragePool(req.params.name);
     const body = buildPoolConfig(driver, { description, ...values }, { edit: true, existing });
     await c.updateStoragePool(req.params.name, body);
+    res.json({ ok: true });
+  }));
+
+  router.get('/api/network-schemas', asyncHandler(async (_req, res) => {
+    const schemas = {};
+    for (const t of NETWORK_TYPES) schemas[t] = networkFormSchema(t);
+    res.json({ types: NETWORK_TYPES, schemas });
+  }));
+
+  router.post('/api/servers/:serverId/networks', admin, asyncHandler(async (req, res) => {
+    const { type, name, description = '', values = {}, perMember = [] } = req.body || {};
+    if (!NETWORK_TYPES.includes(type)) return res.status(400).json({ error: 'unknown network type' });
+    const v = validateNetworkForm(type, { name, ...values }, Array.isArray(perMember) ? perMember : []);
+    if (!v.ok) return res.status(400).json({ error: v.errors.join('; ') });
+    const c = await clientFor(req, res); if (!c) return;
+    const plan = buildNetworkCluster(type, name, { description, ...values }, Array.isArray(perMember) ? perMember : []);
+    try {
+      for (const step of plan) await c.createNetwork(step.body, step.target);
+    } catch (err) {
+      await c.deleteNetwork(name).catch(() => {});
+      throw err;
+    }
+    res.status(201).json({ ok: true, name });
+  }));
+
+  router.put('/api/servers/:serverId/networks/:name', admin, asyncHandler(async (req, res) => {
+    const { type, description = '', values = {} } = req.body || {};
+    if (!NETWORK_TYPES.includes(type)) return res.status(400).json({ error: 'unknown network type' });
+    const c = await clientFor(req, res); if (!c) return;
+    const existing = await c.getNetwork(req.params.name);
+    await c.updateNetwork(req.params.name, buildNetworkConfig(type, { description, ...values }, { edit: true, existing }));
     res.json({ ok: true });
   }));
 

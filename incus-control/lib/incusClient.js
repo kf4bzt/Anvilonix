@@ -90,7 +90,7 @@ export function createIncusClient({ request }) {
     getProfile: (name) => call('GET', `/1.0/profiles/${enc(name)}`),
     updateProfile: (name, body) => call('PUT', `/1.0/profiles/${enc(name)}`, body),
     deleteProfile: (name) => call('DELETE', `/1.0/profiles/${enc(name)}`),
-    createNetwork: (body) => call('POST', '/1.0/networks', body),
+    createNetwork: (body, target) => call('POST', `/1.0/networks${target ? `?target=${enc(target)}` : ''}`, body),
     getNetwork: (name) => call('GET', `/1.0/networks/${enc(name)}`),
     updateNetwork: (name, body) => call('PUT', `/1.0/networks/${enc(name)}`, body),
     deleteNetwork: (name) => call('DELETE', `/1.0/networks/${enc(name)}`),

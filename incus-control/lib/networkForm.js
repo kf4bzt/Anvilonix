@@ -57,13 +57,20 @@ export function buildNetworkConfig(type, values, opts = {}) {
   return body;
 }
 
-export function validateNetworkForm(type, values) {
+export function validateNetworkForm(type, values, perMember = []) {
   const schema = networkFormSchema(type);
   const errors = [];
   if (!schema) return { ok: false, errors: ['unknown type'] };
   if (!values.name || !NAME_RE.test(values.name)) errors.push('valid name required');
+  const has = (o, k) => o && o[k] !== undefined && o[k] !== '';
   for (const f of schema.fields) {
-    if (f.required && (values[f.key] === undefined || values[f.key] === '')) errors.push(`${f.label} is required`);
+    if (!f.required) continue;
+    if (f.perMember && perMember.length) {
+      // clustered: the per-member field must be present on every member's row
+      if (!perMember.every((m) => has(m.values, f.key))) errors.push(`${f.label} is required on every member`);
+    } else if (!has(values, f.key)) {
+      errors.push(`${f.label} is required`);
+    }
   }
   return { ok: errors.length === 0, errors };
 }

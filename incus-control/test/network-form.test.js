@@ -32,6 +32,9 @@ test('validateNetworkForm requires name + type-specific keys', () => {
   assert.equal(validateNetworkForm('macvlan', { name: 'n' }).ok, false);      // needs parent
   assert.equal(validateNetworkForm('bridge', { name: 'bad name' }).ok, false);
   assert.equal(validateNetworkForm('bridge', { name: 'ok' }).ok, true);
+  // clustered: per-member required 'parent' satisfied via perMember rows
+  assert.equal(validateNetworkForm('macvlan', { name: 'm' }, [{ target: 'n1', values: { parent: 'ens18' } }]).ok, true);
+  assert.equal(validateNetworkForm('macvlan', { name: 'm' }, [{ target: 'n1', values: {} }]).ok, false);
 });
 
 test('buildNetworkCluster: macvlan per-member parent + final; bridge pending + final; standalone single', () => {
