@@ -3196,7 +3196,11 @@ async function refreshAudit() {
 async function loadUpdatesCenter() {
   let data;
   try { data = await api('GET', '/api/updates'); }
-  catch (e) { $('#center-overview').innerHTML = `<div class="center-empty">Unable to load update status: ${escapeHtml(e.message)}</div>`; return; }
+  catch (e) {
+    $('#center-overview').innerHTML = `<div class="center-empty">Unable to load update status: ${escapeHtml(e.message)}</div>`;
+    ['center-resources', 'center-health', 'center-actions'].forEach((id) => { $('#' + id).innerHTML = '<div class="center-empty">Unable to load update status.</div>'; });
+    return;
+  }
   const daemonEntries = Object.entries(data.daemon || {});
   const outdatedCount = daemonEntries.filter(([, d]) => d.outdated).length;
   const mismatchedCount = daemonEntries.filter(([, d]) => d.mismatched).length;
