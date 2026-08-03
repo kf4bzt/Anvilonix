@@ -17,6 +17,8 @@ test('profile form is schema-driven and routed from the Profiles tab', () => {
   assert.match(js, /profile-schema/);
   assert.match(js, /function saveProfile/);
   assert.match(js, /function renderDeviceCard/);
+  assert.match(js, /f\.optionsFrom/);                       // dropdown for pool/network fields
+  assert.match(js, /profResourceOptions\[f\.optionsFrom\]/);
   assert.match(js, /rtab === 'profiles'\) return openProfileEditor\('new'\)/);
   assert.match(js, /type === 'profiles'\) return openProfileEditor\('edit'/);
 });

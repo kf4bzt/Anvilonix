@@ -1778,6 +1778,7 @@ async function saveNetwork() {
 
 let profileSchema = null;
 let profEditState = null;
+let profResourceOptions = { pools: [], networks: [] }; // installed pools/networks for device dropdowns
 
 async function ensureProfileSchema() { if (!profileSchema) profileSchema = await api('GET', '/api/profile-schema'); return profileSchema; }
 function profDeviceTypeKnown(t) { return profileSchema.deviceTypes.includes(t); }
@@ -1793,6 +1794,12 @@ function renderDeviceCard(name = '', type = 'nic', values = {}) {
   if (schema) {
     fieldsHtml = schema.fields.map((f) => {
       const val = values[f.key] ?? '';
+      if (f.optionsFrom) {
+        // dropdown of installed resources (pools/networks); keep the current value even if it's gone
+        const names = profResourceOptions[f.optionsFrom] || [];
+        const all = [...new Set(['', ...names, ...(val ? [String(val)] : [])])];
+        return `<label>${escapeHtml(f.label)}${f.required ? ' *' : ''}<select data-dk="${f.key}">${all.map((o) => `<option value="${escapeHtml(o)}" ${String(val) === o ? 'selected' : ''}>${escapeHtml(o) || '—'}</option>`).join('')}</select></label>`;
+      }
       if (f.type === 'select') return `<label>${escapeHtml(f.label)}<select data-dk="${f.key}">${(f.options || []).map((o) => `<option value="${o}" ${String(val) === o ? 'selected' : ''}>${o || '—'}</option>`).join('')}</select></label>`;
       return `<label>${escapeHtml(f.label)}${f.required ? ' *' : ''}<input data-dk="${f.key}" value="${String(val).replace(/"/g, '&quot;')}" placeholder="${(f.help || '').replace(/"/g, '&quot;')}"/></label>`;
     }).join('');
@@ -1805,6 +1812,10 @@ function renderDeviceCard(name = '', type = 'nic', values = {}) {
 
 async function openProfileEditor(mode, name = null) {
   await ensureProfileSchema();
+  try {
+    const r = await api('GET', `/api/servers/${currentServer}/resources`);
+    profResourceOptions = { pools: (r.pools || []).map((p) => p.name), networks: (r.networks || []).map((n) => n.name) };
+  } catch { profResourceOptions = { pools: [], networks: [] }; }
   let existing = null;
   if (mode === 'edit') existing = await api('GET', `/api/servers/${currentServer}/profiles/${encodeURIComponent(name)}`);
   profEditState = { mode, name };

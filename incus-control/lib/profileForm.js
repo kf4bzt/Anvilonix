@@ -3,7 +3,7 @@
 
 const SCHEMAS = {
   nic: { fields: [
-    { key: 'network', label: 'Network (managed)', type: 'text', help: 'a managed network name (preferred)' },
+    { key: 'network', label: 'Network (managed)', type: 'text', optionsFrom: 'networks', help: 'a managed network name (preferred)' },
     { key: 'nictype', label: 'NIC type', type: 'select', options: ['', 'bridged', 'macvlan', 'physical', 'ovn'], help: 'use instead of network for unmanaged parents' },
     { key: 'parent', label: 'Parent interface', type: 'text', help: 'with nictype (e.g. br0, ens18)' },
     { key: 'name', label: 'Guest interface name', type: 'text', help: 'e.g. eth0' },
@@ -11,7 +11,7 @@ const SCHEMAS = {
     { key: 'hwaddr', label: 'MAC address', type: 'text' },
   ] },
   disk: { fields: [
-    { key: 'pool', label: 'Storage pool', type: 'text', help: 'for a pool-backed volume / root disk' },
+    { key: 'pool', label: 'Storage pool', type: 'text', optionsFrom: 'pools', help: 'for a pool-backed volume / root disk' },
     { key: 'path', label: 'Path', type: 'text', help: '/ for the root disk; a mountpoint for extra disks' },
     { key: 'source', label: 'Source', type: 'text', help: 'host path or volume (for non-root disks)' },
     { key: 'size', label: 'Size', type: 'text', help: 'e.g. 20GiB' },

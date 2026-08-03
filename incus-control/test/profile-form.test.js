@@ -5,6 +5,9 @@ import { DEVICE_TYPES, deviceTypeSchema, buildDevice, buildDevices, validateProf
 test('device schemas exist for the four form types', () => {
   assert.deepEqual(DEVICE_TYPES, ['nic', 'disk', 'gpu', 'proxy']);
   assert.ok(deviceTypeSchema('disk').fields.some((f) => f.key === 'pool'));
+  // pool/network fields point the UI at installed resources for a dropdown
+  assert.equal(deviceTypeSchema('disk').fields.find((f) => f.key === 'pool').optionsFrom, 'pools');
+  assert.equal(deviceTypeSchema('nic').fields.find((f) => f.key === 'network').optionsFrom, 'networks');
   assert.equal(deviceTypeSchema('nope'), null);
 });
 
