@@ -146,3 +146,22 @@ test('a raw request surfaces an Incus error envelope', async () => {
   const client = createIncusClient({ request });
   await assert.rejects(() => client.getConsoleLog('web'), /not found/);
 });
+
+test('serverInfo(target) queries a specific cluster member', async () => {
+  const { request, calls } = fakeTransport({
+    'GET /1.0?target=node2': { statusCode: 200, json: { type: 'sync', metadata: { environment: { server_version: '6.3' } } } },
+  });
+  const client = createIncusClient({ request });
+  const info = await client.serverInfo('node2');
+  assert.equal(info.environment.server_version, '6.3');
+  assert.equal(calls[0].path, '/1.0?target=node2');
+});
+
+test('serverInfo() with no target is unchanged', async () => {
+  const { request, calls } = fakeTransport({
+    'GET /1.0': { statusCode: 200, json: { type: 'sync', metadata: { environment: { server_version: '6.3' } } } },
+  });
+  const client = createIncusClient({ request });
+  await client.serverInfo();
+  assert.equal(calls[0].path, '/1.0');
+});

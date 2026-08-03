@@ -41,7 +41,7 @@ export function createIncusClient({ request }) {
 
   const enc = encodeURIComponent;
   return {
-    serverInfo: () => call('GET', '/1.0'),
+    serverInfo: (target) => call('GET', target ? `/1.0?target=${enc(target)}` : '/1.0'),
     listInstances: () => call('GET', '/1.0/instances?recursion=2'),
     listImages: () => call('GET', '/1.0/images?recursion=1'),
     deleteImage: (fingerprint) => call('DELETE', `/1.0/images/${enc(fingerprint)}`),
