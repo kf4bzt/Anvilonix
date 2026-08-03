@@ -24,6 +24,12 @@ test('storage New/Edit route to the form, not the raw JSON editor', () => {
   assert.match(js, /type === 'storage-pools'\) return openPoolEditor\('edit'/);
 });
 
+test('clustered create sends a per-member entry for every member (even ceph)', () => {
+  // perMember is derived from the cluster member list, not from whether rows exist,
+  // so ceph (no per-member fields) still gets the required pending step per member.
+  assert.match(js, /poolClusterMembers\.map\(\(m\) => \(\{ target: m, values:/);
+});
+
 test('destructive-device warning: form note + confirm-on-save for /dev/ sources', () => {
   assert.match(html, /erase and reformat/i);            // persistent form note
   assert.match(js, /startsWith\('\/dev\/'\)/);          // detects block-device sources

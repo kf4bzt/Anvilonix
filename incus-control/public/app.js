@@ -1697,11 +1697,15 @@ async function savePool() {
     if (mode === 'edit') {
       await api('PUT', `/api/servers/${currentServer}/storage-pools/${encodeURIComponent(name)}`, { driver, description, values });
     } else {
-      const perMember = [];
+      // In a cluster, EVERY driver needs the per-member "pending" step first — even ceph,
+      // which has no per-member fields. So when clustered, send one perMember entry per
+      // member (carrying any per-member row values; empty for ceph). Non-cluster → [].
+      const rows = {};
       document.querySelectorAll('#pool-ed-permember .pm-row').forEach((row) => {
         const mv = {}; row.querySelectorAll('[data-pm]').forEach((el) => { mv[el.dataset.pm] = el.value; });
-        perMember.push({ target: row.dataset.member, values: mv });
+        rows[row.dataset.member] = mv;
       });
+      const perMember = poolClusterMembers.map((m) => ({ target: m, values: rows[m] || {} }));
       await api('POST', `/api/servers/${currentServer}/storage-pools`, { driver, name: $('#pool-ed-name').value, description, values, perMember });
     }
     $('#pool-editor-dialog').close();
