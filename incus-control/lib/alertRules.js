@@ -6,6 +6,8 @@ export const DEFAULT_RULES = {
   memberDown: { enabled: true },
   instanceDown: { enabled: true },
   backupFailed: { enabled: true },
+  incusOutdated: { enabled: true },
+  incusVersionMismatch: { enabled: true },
 };
 
 const mk = (serverId, rule, subject, severity, title, message) => ({
@@ -38,6 +40,13 @@ export function evaluateServer(signals, config, seenRunning) {
     for (const m of signals.members || []) {
       if (m.status === 'Evacuated' || m.status === 'Offline') firing.push(mk(serverId, 'member-down', m.name, 'warning', `Cluster member ${m.name} is ${m.status}`, `Member ${m.name} on ${name} is ${m.status}.`));
     }
+  }
+
+  if (rules.incusOutdated.enabled && signals.daemonOutdated) {
+    firing.push(mk(serverId, 'incus-outdated', '', 'warning', `${name} is running an outdated Incus version`, `${name} is behind the latest available Incus release.`));
+  }
+  if (rules.incusVersionMismatch.enabled && signals.daemonMismatched) {
+    firing.push(mk(serverId, 'incus-version-mismatch', '', 'warning', `${name} has mismatched Incus versions across members`, `Cluster members on ${name} are not all running the same Incus version.`));
   }
 
   for (const i of signals.instances || []) {

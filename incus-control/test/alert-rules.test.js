@@ -42,3 +42,28 @@ test('diffAlerts fires new, resolves gone, dedups existing', () => {
   const cleared = diffAlerts(first.nextActive, [], '2026-01-03T00:00:00Z');
   assert.equal(cleared.toResolve.length, 1);
 });
+
+test('incus-outdated fires when signals.daemonOutdated is true', () => {
+  const signals = { serverId: 's', serverName: 'h', reachable: true, pools: [], members: [], instances: [], daemonOutdated: true, daemonMismatched: false };
+  const { firing } = evaluateServer(signals, {}, []);
+  assert.ok(firing.some((f) => f.rule === 'incus-outdated'));
+});
+
+test('incus-version-mismatch fires when signals.daemonMismatched is true', () => {
+  const signals = { serverId: 's', serverName: 'h', reachable: true, pools: [], members: [], instances: [], daemonOutdated: false, daemonMismatched: true };
+  const { firing } = evaluateServer(signals, {}, []);
+  assert.ok(firing.some((f) => f.rule === 'incus-version-mismatch'));
+});
+
+test('neither fires when both flags are false or absent', () => {
+  const signals = { serverId: 's', serverName: 'h', reachable: true, pools: [], members: [], instances: [] };
+  const { firing } = evaluateServer(signals, {}, []);
+  assert.equal(firing.some((f) => f.rule === 'incus-outdated' || f.rule === 'incus-version-mismatch'), false);
+});
+
+test('both rules can be disabled via config.rules', () => {
+  const signals = { serverId: 's', serverName: 'h', reachable: true, pools: [], members: [], instances: [], daemonOutdated: true, daemonMismatched: true };
+  const config = { rules: { incusOutdated: { enabled: false }, incusVersionMismatch: { enabled: false } } };
+  const { firing } = evaluateServer(signals, config, []);
+  assert.equal(firing.some((f) => f.rule === 'incus-outdated' || f.rule === 'incus-version-mismatch'), false);
+});
