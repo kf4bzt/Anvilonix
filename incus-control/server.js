@@ -135,9 +135,9 @@ export function createApp({ configPath, usersPath, serversPath, recoveryMetadata
   const alertEvaluator = createAlertEvaluator({
     listServers: () => serverStore.list(),
     gather: async (server) => {
+      const daemon = await updatesStore.snapshot().then((s) => s.daemon[server.id]).catch(() => undefined);
       try {
         const c = await resolvedClientFactory(server);
-        const daemon = (await updatesStore.snapshot()).daemon[server.id];
         return await gatherSignals(c, server, daemon);
       } catch { return { serverId: server.id, serverName: server.name, reachable: false }; }
     },
