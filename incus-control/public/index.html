@@ -635,6 +635,20 @@
     <menu><button type="button" id="pool-ed-cancel">Cancel</button><button type="button" id="pool-ed-save">Save</button></menu>
   </dialog>
 
+  <dialog id="network-editor-dialog">
+    <div class="images-head"><h2 id="net-ed-title">New network</h2><span class="spacer"></span></div>
+    <div class="snap-row">
+      <label>Name <input id="net-ed-name" autocomplete="off" /></label>
+      <label>Type <select id="net-ed-type"></select></label>
+    </div>
+    <label class="pool-ed-desc">Description <input id="net-ed-desc" autocomplete="off" /></label>
+    <div id="net-ed-fields" class="pool-ed-fields"></div>
+    <div id="net-ed-permember" class="pool-ed-permember"></div>
+    <details id="net-ed-raw-wrap" class="pool-ed-raw"><summary>Raw config (advanced)</summary><textarea id="net-ed-raw" spellcheck="false" rows="5"></textarea></details>
+    <p id="net-ed-error" class="error"></p>
+    <menu><button type="button" id="net-ed-cancel">Cancel</button><button type="button" id="net-ed-save">Save</button></menu>
+  </dialog>
+
   <dialog id="recovery-restore-dialog" class="recovery-dialog">
     <form method="dialog" class="dialog-card recovery-dialog-card">
       <div class="dialog-head"><div><span class="eyebrow">Restore preview</span><h2 id="recovery-restore-title">Restore recovery point</h2></div><button value="cancel" class="ghost">Close</button></div>

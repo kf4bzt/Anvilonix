@@ -1713,6 +1713,69 @@ async function savePool() {
   } catch (e) { $('#pool-ed-error').textContent = e.message; }
 }
 
+let netSchemas = null;
+let netEditState = null;
+let netClusterMembers = [];
+
+async function ensureNetSchemas() { if (!netSchemas) netSchemas = await api('GET', '/api/network-schemas'); return netSchemas; }
+
+async function openNetworkEditor(mode, name = null) {
+  await ensureNetSchemas();
+  netClusterMembers = [];
+  try { const cl = await api('GET', `/api/servers/${currentServer}/cluster`); if (cl.enabled) netClusterMembers = (cl.members || []).map((m) => m.name); } catch { /* standalone */ }
+  let existing = null; let type = netSchemas.types[0];
+  if (mode === 'edit') { existing = await api('GET', `/api/servers/${currentServer}/networks/${encodeURIComponent(name)}`); type = existing.type || type; }
+  netEditState = { mode, name, type, existing };
+  $('#net-ed-title').textContent = mode === 'edit' ? `Edit network ${name}` : 'New network';
+  const sel = $('#net-ed-type');
+  sel.innerHTML = netSchemas.types.map((t) => `<option value="${t}">${t}</option>`).join('');
+  sel.value = type; sel.disabled = mode === 'edit';
+  $('#net-ed-name').value = mode === 'edit' ? name : ''; $('#net-ed-name').disabled = mode === 'edit';
+  $('#net-ed-desc').value = existing ? (existing.description || '') : '';
+  $('#net-ed-error').textContent = '';
+  renderNetworkFields();
+  $('#network-editor-dialog').showModal();
+}
+
+function renderNetworkFields() {
+  const { mode, existing } = netEditState;
+  const type = $('#net-ed-type').value; netEditState.type = type;
+  const schema = netSchemas.schemas[type];
+  const cfg = (existing && existing.config) || {};
+  const clustered = netClusterMembers.length > 0 && schema.perMember.length > 0;
+  const shared = schema.fields.filter((f) => !(clustered && f.perMember));
+  $('#net-ed-fields').innerHTML = shared.map((f) => {
+    const val = cfg[f.key] ?? (f.default ?? '');
+    const locked = mode === 'edit' && f.immutable ? 'disabled' : '';
+    if (f.type === 'bool') return `<label class="pool-f"><input type="checkbox" data-nk="${f.key}" ${String(val) === 'true' ? 'checked' : ''} ${locked}/> ${escapeHtml(f.label)}</label>`;
+    return `<label class="pool-f"><span>${escapeHtml(f.label)}${f.required ? ' *' : ''}</span><input data-nk="${f.key}" type="${f.type === 'number' ? 'number' : 'text'}" value="${String(val).replace(/"/g, '&quot;')}" placeholder="${(f.help || '').replace(/"/g, '&quot;')}" ${locked}/></label>`;
+  }).join('');
+  const pm = $('#net-ed-permember');
+  if (clustered && mode !== 'edit') {
+    pm.innerHTML = `<h4>Per-member (${schema.perMember.join(', ')})</h4>` + netClusterMembers.map((m) => `<div class="snap-row pm-row" data-member="${escapeHtml(m)}"><strong>${escapeHtml(m)}</strong>` + schema.perMember.map((k) => `<label>${k} <input data-pm="${k}" /></label>`).join('') + `</div>`).join('');
+  } else { pm.innerHTML = ''; }
+}
+
+async function saveNetwork() {
+  const { mode, name } = netEditState;
+  const type = $('#net-ed-type').value;
+  const values = {};
+  document.querySelectorAll('#net-ed-fields [data-nk]').forEach((el) => { values[el.dataset.nk] = el.type === 'checkbox' ? el.checked : el.value; });
+  const description = $('#net-ed-desc').value;
+  try {
+    if (mode === 'edit') {
+      await api('PUT', `/api/servers/${currentServer}/networks/${encodeURIComponent(name)}`, { type, description, values });
+    } else {
+      const rows = {};
+      document.querySelectorAll('#net-ed-permember .pm-row').forEach((row) => { const mv = {}; row.querySelectorAll('[data-pm]').forEach((el) => { mv[el.dataset.pm] = el.value; }); rows[row.dataset.member] = mv; });
+      const perMember = netClusterMembers.map((m) => ({ target: m, values: rows[m] || {} }));
+      await api('POST', `/api/servers/${currentServer}/networks`, { type, name: $('#net-ed-name').value, description, values, perMember });
+    }
+    $('#network-editor-dialog').close();
+    await reloadResources();
+  } catch (e) { $('#net-ed-error').textContent = e.message; }
+}
+
 let editorState = null; // { type, mode:'new'|'edit', name }
 function openResourceEditor(type, mode, name, obj) {
   editorState = { type, mode, name };
@@ -1723,10 +1786,12 @@ function openResourceEditor(type, mode, name, obj) {
 }
 function newResource() {
   if (rtab === 'storage') return openPoolEditor('new');
+  if (rtab === 'networks') return openNetworkEditor('new');
   const type = typeForTab(rtab); openResourceEditor(type, 'new', null, RESOURCE_TEMPLATES[type]);
 }
 async function editResource(type, name) {
   if (type === 'storage-pools') return openPoolEditor('edit', name);
+  if (type === 'networks') return openNetworkEditor('edit', name);
   let obj;
   try { obj = await api('GET', `/api/servers/${currentServer}/${type}/${encodeURIComponent(name)}`); }
   catch (e) { alert(e.message); return; }
@@ -3433,6 +3498,9 @@ $('#reditor-save').addEventListener('click', saveResource);
 $('#pool-ed-driver')?.addEventListener('change', renderPoolFields);
 $('#pool-ed-cancel')?.addEventListener('click', () => $('#pool-editor-dialog').close());
 $('#pool-ed-save')?.addEventListener('click', savePool);
+$('#net-ed-type')?.addEventListener('change', renderNetworkFields);
+$('#net-ed-cancel')?.addEventListener('click', () => $('#network-editor-dialog').close());
+$('#net-ed-save')?.addEventListener('click', saveNetwork);
 
 let healthTimer = null;
 async function openHealth() {
