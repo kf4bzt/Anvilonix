@@ -1906,6 +1906,7 @@ async function reloadResources() {
   try { resourcesData = await api('GET', `/api/servers/${currentServer}/resources`); }
   catch (e) { $('#resources-status').textContent = e.message; }
   renderResources();
+  if (['networks', 'storage', 'profiles'].includes(activeCenter)) await loadResourceCenter(activeCenter);
 }
 
 function renderResources() {
@@ -3224,13 +3225,56 @@ async function loadResourceCenter(kind) {
   $('#center-actions').innerHTML = `<div class="center-card"><h3>Workspace actions</h3><div class="center-actions-list"><button class="primary admin-only" type="button" id="center-create-resource" data-resource-kind="${kind}">Create ${resourceLabel}</button><button class="ghost" type="button" id="center-refresh-resource" data-resource-kind="${kind}">Refresh workspace</button></div><p>Creation and editing remain focused dialogs so the operational workspace stays visible.</p></div>`;
 }
 function resourceTable(kind,list) {
+  // Rows are clickable (view/edit); Edit/Delete buttons are admin-only, matching the
+  // existing Resources dialog's own gating (networks: managed only; storage/profiles: always).
+  const rowHtml = (name, canEdit, cells) => {
+    const tds = cells.map((c) => `<td>${escapeHtml(c)}</td>`).join('');
+    const actions = `<td class="admin-only">${canEdit ? `<button type="button" class="ghost compact" data-center-edit="${escapeHtml(name)}">Edit</button><button type="button" class="ghost compact danger" data-center-delete="${escapeHtml(name)}">Delete</button>` : ''}</td>`;
+    return `<tr class="center-resource-row" data-center-view="${escapeHtml(name)}">${tds}${actions}</tr>`;
+  };
   let head='', rows='';
-  if(kind==='networks'){head='<th>Name</th><th>Type</th><th>Managed</th>';rows=list.map(n=>`<tr><td>${escapeHtml(n.name)}</td><td>${escapeHtml(n.type)}</td><td>${n.managed?'Yes':'No'}</td></tr>`).join('');}
-  else if(kind==='storage'){head='<th>Name</th><th>Driver</th><th>Used</th><th>Total</th>';rows=list.map(p=>`<tr><td>${escapeHtml(p.name)}</td><td>${escapeHtml(p.driver)}</td><td>${escapeHtml(fmtBytes(p.used||0))}</td><td>${p.total?escapeHtml(fmtBytes(p.total)):'—'}</td></tr>`).join('');}
-  else{head='<th>Name</th><th>Description</th><th>Used by</th>';rows=list.map(p=>`<tr><td>${escapeHtml(p.name)}</td><td>${escapeHtml(p.description||'—')}</td><td>${escapeHtml(p.usedBy)}</td></tr>`).join('');}
+  if(kind==='networks'){head='<th>Name</th><th>Type</th><th>Managed</th>';rows=list.map(n=>rowHtml(n.name, !!n.managed, [n.name, n.type, n.managed?'Yes':'No'])).join('');}
+  else if(kind==='storage'){head='<th>Name</th><th>Driver</th><th>Used</th><th>Total</th>';rows=list.map(p=>rowHtml(p.name, true, [p.name, p.driver, fmtBytes(p.used||0), p.total?fmtBytes(p.total):'—'])).join('');}
+  else{head='<th>Name</th><th>Description</th><th>Used by</th>';rows=list.map(p=>rowHtml(p.name, true, [p.name, p.description||'—', String(p.usedBy)])).join('');}
+  head += '<th class="admin-only"></th>';
   return `<div class="center-table-wrap"><table><thead><tr>${head}</tr></thead><tbody>${rows || '<tr><td colspan="4" class="center-empty">No resources found.</td></tr>'}</tbody></table></div>`;
 }
 function newCenterResource(kind){ rtab=kind; newResource(); }
+
+// Row click in a resource center: admins reach the full editor (read-only for
+// unmanaged networks, which Incus won't let anyone edit); everyone else gets a
+// lightweight quick view built from data already visible in the table (no extra
+// fetch, so it can't leak anything the admin-only detail endpoint protects).
+async function viewOrEditResource(kind, name) {
+  const type = typeForTab(kind);
+  const isAdmin = document.body.dataset.role === 'admin';
+  const listArr = kind === 'networks' ? resourcesData.networks : kind === 'storage' ? resourcesData.pools : resourcesData.profiles;
+  const item = (listArr || []).find((x) => x.name === name);
+  const canEdit = isAdmin && (kind !== 'networks' || (item && item.managed));
+  if (canEdit) return editResource(type, name);
+  if (isAdmin) return viewResourceReadOnly(type, name);
+  return openResourceQuickView(item);
+}
+
+function makeDialogReadOnly(dialogSel, keepId) {
+  $(dialogSel).querySelectorAll('input,select,textarea,button').forEach((el) => { if (el.id !== keepId) el.disabled = true; });
+}
+
+async function viewResourceReadOnly(type, name) {
+  if (type === 'storage-pools') { await openPoolEditor('edit', name); makeDialogReadOnly('#pool-editor-dialog', 'pool-ed-cancel'); $('#pool-ed-title').textContent += ' (view only)'; return; }
+  if (type === 'networks') { await openNetworkEditor('edit', name); makeDialogReadOnly('#network-editor-dialog', 'net-ed-cancel'); $('#net-ed-title').textContent += ' (view only)'; return; }
+  await openProfileEditor('edit', name); makeDialogReadOnly('#profile-editor-dialog', 'prof-ed-cancel'); $('#prof-ed-title').textContent += ' (view only)';
+}
+
+function openResourceQuickView(item) {
+  if (!item) return;
+  $('#rqv-title').textContent = item.name;
+  const rowsHtml = Object.entries(item).filter(([k]) => k !== 'name').map(([k, v]) =>
+    `<div class="status-row"><span class="status-key">${escapeHtml(k)}</span><span class="status-val">${escapeHtml(String(v))}</span></div>`).join('');
+  $('#rqv-body').innerHTML = rowsHtml || '<p class="muted">No details available.</p>';
+  $('#rqv-note').textContent = 'Sign in as an admin to see full configuration and make changes.';
+  $('#resource-quickview-dialog').showModal();
+}
 async function loadImageCenter() {
   const [remote,local] = await Promise.all([api('GET',`/api/servers/${currentServer}/images/remote`),api('GET',`/api/servers/${currentServer}/images/local`)]);
   imagesCache={remote:Array.isArray(remote)?remote:[],local:Array.isArray(local)?local:[]};
@@ -3399,8 +3443,17 @@ $('#operations-center')?.addEventListener('click', (event) => {
   if (refreshButton) {
     event.preventDefault();
     openCenter(refreshButton.dataset.resourceKind || activeCenter);
+    return;
   }
+  if (!['networks', 'storage', 'profiles'].includes(activeCenter)) return;
+  const editBtn = event.target.closest('[data-center-edit]');
+  if (editBtn) { event.stopPropagation(); editResource(typeForTab(activeCenter), editBtn.dataset.centerEdit); return; }
+  const delBtn = event.target.closest('[data-center-delete]');
+  if (delBtn) { event.stopPropagation(); deleteResource(typeForTab(activeCenter), delBtn.dataset.centerDelete); return; }
+  const row = event.target.closest('[data-center-view]');
+  if (row) viewOrEditResource(activeCenter, row.dataset.centerView);
 });
+$('#rqv-close').addEventListener('click', () => $('#resource-quickview-dialog').close());
 
 $('#nav-dashboard').addEventListener('click', () => { setCategoryFilter('all'); showDashboard(); });
 $('#nav-fleet').addEventListener('click', () => showFleet());
