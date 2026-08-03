@@ -107,6 +107,39 @@ test('create from a LOCAL image uses a fingerprint source (no remote server)', a
   assert.deepEqual(captured.source, { type: 'image', fingerprint: 'deadbeef' });
 });
 
+test('VM create adds the agent:config disk (required for VMs to start)', async () => {
+  let captured = null;
+  const factory = async () => ({ createInstance: async (spec) => { captured = spec; return { status: 'Success' }; } });
+  const { app } = await makeApp({ clientFactory: factory });
+  const ad = await loggedInAgent(app);
+  const srv = await ad.post('/api/servers').send({ name: 'p', apiUrl: 'https://x:8443', fingerprint: 'aa' });
+  const res = await ad.post(`/api/servers/${srv.body.id}/instances`).send({ name: 'vm1', imageFingerprint: 'deadbeef', type: 'virtual-machine' });
+  assert.equal(res.status, 201);
+  assert.deepEqual(captured.devices.config, { source: 'agent:config', type: 'disk' });
+});
+
+test('container create does NOT get an agent:config disk', async () => {
+  let captured = null;
+  const factory = async () => ({ createInstance: async (spec) => { captured = spec; return { status: 'Success' }; } });
+  const { app } = await makeApp({ clientFactory: factory });
+  const ad = await loggedInAgent(app);
+  const srv = await ad.post('/api/servers').send({ name: 'p', apiUrl: 'https://x:8443', fingerprint: 'aa' });
+  await ad.post(`/api/servers/${srv.body.id}/instances`).send({ name: 'ct1', imageFingerprint: 'deadbeef', type: 'container' });
+  assert.equal(captured.devices, undefined);
+});
+
+test('VM create keeps a user-defined config device instead of overwriting it', async () => {
+  let captured = null;
+  const factory = async () => ({ createInstance: async (spec) => { captured = spec; return { status: 'Success' }; } });
+  const { app } = await makeApp({ clientFactory: factory });
+  const ad = await loggedInAgent(app);
+  const srv = await ad.post('/api/servers').send({ name: 'p', apiUrl: 'https://x:8443', fingerprint: 'aa' });
+  // a VM with an explicit root disk on a pool still gets the agent:config drive too
+  await ad.post(`/api/servers/${srv.body.id}/instances`).send({ name: 'vm2', imageFingerprint: 'deadbeef', type: 'virtual-machine', pool: 'incus', disk: '10GiB' });
+  assert.deepEqual(captured.devices.config, { source: 'agent:config', type: 'disk' });
+  assert.equal(captured.devices.root.pool, 'incus');
+});
+
 test('create from a REMOTE alias still uses a simplestreams source', async () => {
   let captured = null;
   const factory = async () => ({ createInstance: async (spec) => { captured = spec; return { status: 'Success' }; } });

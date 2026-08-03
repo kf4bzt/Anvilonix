@@ -40,6 +40,10 @@ function buildCreateSpec(body) {
   const devices = {};
   if (body.disk) devices.root = { type: 'disk', pool: body.pool || 'default', path: '/', size: String(body.disk) };
   Object.assign(devices, proxyDevicesFromPorts(body.ports));
+  // VMs require the agent config drive or they refuse to start ("requires an
+  // agent:config disk be added"). The incus CLI adds this automatically; the API
+  // does not, so add it ourselves for VMs unless the caller already defined one.
+  if (spec.type === 'virtual-machine' && !devices.config) devices.config = { source: 'agent:config', type: 'disk' };
   if (Object.keys(devices).length) spec.devices = devices;
   return spec;
 }
