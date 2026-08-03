@@ -2856,6 +2856,7 @@ const centerMeta = {
   health: { title: 'Host Health Center', eyebrow: 'Host workspace', description: 'Monitor compute, memory, and storage health for the selected environment.' },
   operations: { title: 'Operations Center', eyebrow: 'Operational workspace', description: 'Review meaningful activity, prioritized recommendations, and the next best actions.' },
   audit: { title: 'Audit Center', eyebrow: 'Administration workspace', description: 'Review recorded events across the environment — who did what, and the outcome.' },
+  updates: { title: 'Updates Center', eyebrow: 'Fleet workspace', description: 'Track Incus daemon versions and cluster-member consistency across every server.' },
 };
 function escapeHtml(value) { return String(value ?? '').replace(/[&<>"']/g, (c) => ({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c])); }
 function setActiveNav(id) {
@@ -3098,7 +3099,7 @@ async function selectFleetServer(id) {
 }
 
 async function openCenter(kind) {
-  if (kind !== 'audit' && !currentServer) { alert('Select a server first.'); return; }
+  if (kind !== 'audit' && kind !== 'updates' && !currentServer) { alert('Select a server first.'); return; }
   activeCenter = kind; activeCenterTab = 'overview';
   const meta = centerMeta[kind];
   const main = document.querySelector('.workspace main');
@@ -3121,6 +3122,7 @@ async function openCenter(kind) {
     else if (kind === 'images') await loadImageCenter();
     else if (kind === 'health') await loadHealthCenter();
     else if (kind === 'audit') await loadAuditCenter();
+    else if (kind === 'updates') await loadUpdatesCenter();
     else await loadResourceCenter(kind);
   } catch (e) {
     ['center-overview','center-health','center-resources'].forEach((id) => $('#'+id).innerHTML = `<div class="center-empty">Unable to load this workspace: ${escapeHtml(e.message)}</div>`);
@@ -3190,6 +3192,27 @@ async function refreshAudit() {
   try { rows = await api('GET', `/api/operations/audit?${qs.toString()}`); }
   catch (e) { $('#audit-rows').innerHTML = `<tr><td colspan="6" class="center-empty">${escapeHtml(e.message)}</td></tr>`; return; }
   $('#audit-rows').innerHTML = (Array.isArray(rows) ? rows : []).map((e) => `<tr class="${e.outcome === 'failure' ? 'audit-fail' : ''}"><td>${escapeHtml(new Date(e.timestamp).toLocaleString())}</td><td>${escapeHtml(e.username)}</td><td>${escapeHtml(e.role || '')}</td><td>${escapeHtml(e.action)}</td><td>${escapeHtml(e.resource || '')}</td><td>${escapeHtml(e.outcome)} (${escapeHtml(String(e.status))})</td></tr>`).join('') || '<tr><td colspan="6" class="center-empty">No audit events match.</td></tr>';
+}
+async function loadUpdatesCenter() {
+  let data;
+  try { data = await api('GET', '/api/updates'); }
+  catch (e) { $('#center-overview').innerHTML = `<div class="center-empty">Unable to load update status: ${escapeHtml(e.message)}</div>`; return; }
+  const daemonEntries = Object.entries(data.daemon || {});
+  const outdatedCount = daemonEntries.filter(([, d]) => d.outdated).length;
+  const mismatchedCount = daemonEntries.filter(([, d]) => d.mismatched).length;
+  const latest = data.latestIncusVersion ? data.latestIncusVersion.version : 'unknown';
+  $('#center-health-label').textContent = (outdatedCount || mismatchedCount) ? 'Attention' : 'Current';
+  $('#center-health-score').textContent = (outdatedCount || mismatchedCount) ? `${outdatedCount + mismatchedCount} flagged` : 'Up to date';
+  $('#center-recommendation-title').textContent = (outdatedCount || mismatchedCount) ? 'Some servers need attention' : 'Everything is current';
+  $('#center-recommendation-text').textContent = `Latest known Incus release: ${latest}.`;
+  $('#center-overview').innerHTML = `<div class="center-grid">${centerMetric('Latest Incus release', latest, 'From GitHub, checked daily')}${centerMetric('Servers outdated', String(outdatedCount), 'Behind the latest release')}${centerMetric('Version mismatches', String(mismatchedCount), 'Cluster members disagree')}</div>`;
+  const rows = daemonEntries.map(([serverId, d]) => {
+    const name = (servers.find((s) => s.id === serverId) || {}).name || serverId;
+    const flags = [d.outdated ? 'outdated' : '', d.mismatched ? 'mismatched' : ''].filter(Boolean).join(', ') || 'current';
+    return `<tr><td>${escapeHtml(name)}</td><td>${escapeHtml(d.version || 'unknown')}</td><td>${escapeHtml(flags)}</td></tr>`;
+  }).join('');
+  $('#center-resources').innerHTML = `<div class="center-table-wrap"><table><thead><tr><th>Server</th><th>Version</th><th>Status</th></tr></thead><tbody>${rows || '<tr><td colspan="3" class="center-empty">No servers scanned yet.</td></tr>'}</tbody></table></div>`;
+  ['center-health', 'center-actions'].forEach((id) => { $('#' + id).innerHTML = '<div class="center-empty">Image freshness and guest package updates will appear here in a later update.</div>'; });
 }
 
 function renderCenterActivity() {
@@ -3470,6 +3493,7 @@ $('#nav-workloads').addEventListener('click', () => {
 });
 $('#nav-networks').addEventListener('click', () => openCenter('networks'));
 $('#nav-audit').addEventListener('click', () => openCenter('audit'));
+$('#nav-updates').addEventListener('click', () => openCenter('updates'));
 $('#nav-storage').addEventListener('click', () => openCenter('storage'));
 $('#nav-profiles').addEventListener('click', () => openCenter('profiles'));
 $('#nav-operations')?.addEventListener('click', () => openCenter('operations'));

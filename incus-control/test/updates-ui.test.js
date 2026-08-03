@@ -1,0 +1,23 @@
+import test from 'node:test';
+import assert from 'node:assert/strict';
+import fs from 'node:fs';
+const html = fs.readFileSync(new URL('../public/index.html', import.meta.url), 'utf8');
+const js = fs.readFileSync(new URL('../public/app.js', import.meta.url), 'utf8');
+
+test('Updates nav button exists and is not admin-only (GET /api/updates has no role gate)', () => {
+  assert.match(html, /id="nav-updates"/);
+  const navLine = html.split('\n').find((l) => l.includes('id="nav-updates"'));
+  assert.doesNotMatch(navLine, /admin-only/);
+});
+
+test('Updates center is registered and reachable without selecting a server first, like Audit', () => {
+  assert.match(js, /updates: \{ title:/);
+  assert.match(js, /kind !== 'audit' && kind !== 'updates'/);
+  assert.match(js, /async function loadUpdatesCenter/);
+  assert.match(js, /await loadUpdatesCenter\(\)/);
+  assert.match(js, /\/api\/updates/);
+});
+
+test('Updates nav is wired to openCenter', () => {
+  assert.match(js, /nav-updates.*openCenter\('updates'\)/);
+});
