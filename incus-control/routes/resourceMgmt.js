@@ -3,6 +3,8 @@ import { asyncHandler } from '../lib/asyncHandler.js';
 import { requireRole } from '../auth/auth.js';
 import { POOL_DRIVERS, poolFormSchema, buildPoolConfig, validatePoolForm, buildClusterCreate } from '../lib/storagePoolForm.js';
 import { NETWORK_TYPES, networkFormSchema, buildNetworkConfig, validateNetworkForm, buildNetworkCluster } from '../lib/networkForm.js';
+import { DEVICE_TYPES, deviceTypeSchema, buildDevices, validateProfile } from '../lib/profileForm.js';
+import { CURATED_KEYS, PROTECTED_PREFIXES, validateConfigEdit, mergeConfig } from '../lib/instanceConfig.js';
 
 const TYPES = {
   profiles: { get: (c, n) => c.getProfile(n), create: (c, b) => c.createProfile(b), update: (c, n, b) => c.updateProfile(n, b), del: (c, n) => c.deleteProfile(n) },
@@ -26,8 +28,8 @@ export function resourceMgmtRoutes({ getServerStore, clientFactory }) {
       const c = await clientFor(req, res); if (!c) return;
       res.json(await ops.get(c, req.params.name));
     }));
-    // Storage pools and networks use the dedicated form-aware create/update below; profiles stay generic.
-    if (type !== 'storage-pools' && type !== 'networks') {
+    // Storage pools, networks, and profiles use dedicated form-aware create/update below.
+    if (type !== 'storage-pools' && type !== 'networks' && type !== 'profiles') {
       router.post(`/api/servers/:serverId/${type}`, admin, asyncHandler(async (req, res) => {
         const body = req.body || {};
         if (!body.name || typeof body.name !== 'string') return res.status(400).json({ error: 'name required' });
@@ -108,6 +110,33 @@ export function resourceMgmtRoutes({ getServerStore, clientFactory }) {
     const c = await clientFor(req, res); if (!c) return;
     const existing = await c.getNetwork(req.params.name);
     await c.updateNetwork(req.params.name, buildNetworkConfig(type, { description, ...values }, { edit: true, existing }));
+    res.json({ ok: true });
+  }));
+
+  router.get('/api/profile-schema', asyncHandler(async (_req, res) => {
+    const deviceSchemas = {};
+    for (const t of DEVICE_TYPES) deviceSchemas[t] = deviceTypeSchema(t);
+    res.json({ deviceTypes: DEVICE_TYPES, deviceSchemas, config: { curated: CURATED_KEYS, protectedPrefixes: PROTECTED_PREFIXES } });
+  }));
+
+  router.post('/api/servers/:serverId/profiles', admin, asyncHandler(async (req, res) => {
+    const { name, description = '', cpu, memory, config = {}, devices = [] } = req.body || {};
+    const v = validateProfile({ name, devices });
+    if (!v.ok) return res.status(400).json({ error: v.errors.join('; ') });
+    const intent = validateConfigEdit({ description, cpu, memory, config }); // throws 400 on bad config
+    const c = await clientFor(req, res); if (!c) return;
+    await c.createProfile({ name, description: intent.description ?? description ?? '', config: mergeConfig({}, intent), devices: buildDevices(devices) });
+    res.status(201).json({ ok: true, name });
+  }));
+
+  router.put('/api/servers/:serverId/profiles/:name', admin, asyncHandler(async (req, res) => {
+    const { description = '', cpu, memory, config = {}, devices = [] } = req.body || {};
+    const v = validateProfile({ devices }, { edit: true });
+    if (!v.ok) return res.status(400).json({ error: v.errors.join('; ') });
+    const intent = validateConfigEdit({ description, cpu, memory, config });
+    const c = await clientFor(req, res); if (!c) return;
+    const existing = await c.getProfile(req.params.name);
+    await c.updateProfile(req.params.name, { description: intent.description ?? existing.description ?? '', config: mergeConfig(existing.config || {}, intent), devices: buildDevices(devices) });
     res.json({ ok: true });
   }));
 
