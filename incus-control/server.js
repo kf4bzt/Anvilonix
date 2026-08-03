@@ -41,13 +41,17 @@ import { createAlertStore } from './lib/alertStore.js';
 import { createAlertEvaluator } from './lib/alertEvaluator.js';
 import { gatherSignals } from './lib/alertSignals.js';
 import { postWebhook as realPostWebhook } from './lib/alertWebhook.js';
+import { updateRoutes } from './routes/updates.js';
+import { createUpdatesStore } from './lib/updatesStore.js';
+import { createUpdateScanner } from './lib/updateScanner.js';
+import { fetchLatestIncusVersion as realFetchLatestIncusVersion } from './lib/updateCheck.js';
 import { createOperationalStore } from './lib/operationalStore.js';
 import { operationsRoutes } from './routes/operations.js';
 import { isAuditable, classifyAudit, auditActor, buildAuditEntry } from './lib/auditLog.js';
 
 const __dirname = dirname(fileURLToPath(import.meta.url));
 
-export function createApp({ configPath, usersPath, serversPath, recoveryMetadataPath, operationalDataPath, backupDataPath, alertDataPath, backupSecret = process.env.BACKUP_SECRET || '', clientFactory, fetchRemoteImages, discoverFingerprint, openBackupStream, makeUploader = realMakeUploader, postWebhook = realPostWebhook } = {}) {
+export function createApp({ configPath, usersPath, serversPath, recoveryMetadataPath, operationalDataPath, backupDataPath, alertDataPath, updatesDataPath, backupSecret = process.env.BACKUP_SECRET || '', clientFactory, fetchRemoteImages, discoverFingerprint, openBackupStream, makeUploader = realMakeUploader, postWebhook = realPostWebhook, fetchLatestIncusVersion = realFetchLatestIncusVersion } = {}) {
   const app = express();
   app.locals.configPath = configPath;
   app.use(express.json());
@@ -130,10 +134,26 @@ export function createApp({ configPath, usersPath, serversPath, recoveryMetadata
   };
   const alertEvaluator = createAlertEvaluator({
     listServers: () => serverStore.list(),
-    gather: async (server) => { try { const c = await resolvedClientFactory(server); return await gatherSignals(c, server); } catch { return { serverId: server.id, serverName: server.name, reachable: false }; } },
+    gather: async (server) => {
+      try {
+        const c = await resolvedClientFactory(server);
+        const daemon = (await updatesStore.snapshot()).daemon[server.id];
+        return await gatherSignals(c, server, daemon);
+      } catch { return { serverId: server.id, serverName: server.name, reachable: false }; }
+    },
     alertStore, backupStore, post: alertPost,
   });
   app.locals.alertEvaluator = alertEvaluator;
+
+  const updatesStore = createUpdatesStore(updatesDataPath || join(__dirname, 'data', 'updates.json'));
+  app.locals.updatesStore = updatesStore;
+  const updateScanner = createUpdateScanner({
+    listServers: () => serverStore.list(),
+    clientFactory: resolvedClientFactory,
+    updatesStore,
+    fetchLatestVersion: fetchLatestIncusVersion,
+  });
+  app.locals.updateScanner = updateScanner;
 
   // Liveness probe — must not depend on session/config state (used by k8s probes).
   app.get('/healthz', (_req, res) => res.json({ status: 'ok', service: 'incus-control' }));
@@ -200,6 +220,7 @@ export function createApp({ configPath, usersPath, serversPath, recoveryMetadata
   app.use(backupRoutes({ getServerStore, clientFactory: resolvedClientFactory, openBackupStream: resolvedOpenBackupStream, getBackupStore: () => backupStore }));
   app.use(backupTargetRoutes({ getBackupStore: () => backupStore, getBackupSecret: () => backupSecret, makeUploader }));
   app.use(alertRoutes({ getAlertStore: () => alertStore, getBackupSecret: () => backupSecret, postWebhook }));
+  app.use(updateRoutes({ getUpdatesStore: () => updatesStore }));
   app.use(healthRoutes({ getServerStore, clientFactory: resolvedClientFactory }));
   app.use(resourceMgmtRoutes({ getServerStore, clientFactory: resolvedClientFactory }));
   app.use(imageRoutes({ getServerStore, clientFactory: resolvedClientFactory, fetchRemoteImages: resolvedFetchRemoteImages }));
@@ -254,4 +275,5 @@ if (import.meta.url === `file://${process.argv[1]}`) {
   // Start the background workers only in the running server (never under test).
   app.locals.backupScheduler.start();
   app.locals.alertEvaluator.start();
+  app.locals.updateScanner.start();
 }
