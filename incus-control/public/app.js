@@ -1776,6 +1776,79 @@ async function saveNetwork() {
   } catch (e) { $('#net-ed-error').textContent = e.message; }
 }
 
+let profileSchema = null;
+let profEditState = null;
+
+async function ensureProfileSchema() { if (!profileSchema) profileSchema = await api('GET', '/api/profile-schema'); return profileSchema; }
+function profDeviceTypeKnown(t) { return profileSchema.deviceTypes.includes(t); }
+
+function kvRow(k = '', v = '') {
+  return `<div class="snap-row kv-row"><input class="kv-k" placeholder="key" value="${String(k).replace(/"/g, '&quot;')}"/><input class="kv-v" placeholder="value" value="${String(v).replace(/"/g, '&quot;')}"/><button type="button" class="ghost compact kv-del">✕</button></div>`;
+}
+
+function renderDeviceCard(name = '', type = 'nic', values = {}) {
+  const schema = profileSchema.deviceSchemas[type];
+  const typeOpts = [...profileSchema.deviceTypes, 'raw'].map((t) => `<option value="${t}" ${t === type ? 'selected' : ''}>${t}</option>`).join('');
+  let fieldsHtml;
+  if (schema) {
+    fieldsHtml = schema.fields.map((f) => {
+      const val = values[f.key] ?? '';
+      if (f.type === 'select') return `<label>${escapeHtml(f.label)}<select data-dk="${f.key}">${(f.options || []).map((o) => `<option value="${o}" ${String(val) === o ? 'selected' : ''}>${o || '—'}</option>`).join('')}</select></label>`;
+      return `<label>${escapeHtml(f.label)}${f.required ? ' *' : ''}<input data-dk="${f.key}" value="${String(val).replace(/"/g, '&quot;')}" placeholder="${(f.help || '').replace(/"/g, '&quot;')}"/></label>`;
+    }).join('');
+  } else {
+    const raw = Object.entries(values).filter(([k]) => k !== 'type');
+    fieldsHtml = `<label>Device type <input data-draw-type value="${escapeHtml(type === 'raw' ? '' : type)}" placeholder="e.g. unix-char"/></label><div class="draw-kv">${(raw.length ? raw.map(([k, v]) => kvRow(k, v)) : [kvRow()]).join('')}</div><button type="button" class="ghost compact draw-add">+ key</button>`;
+  }
+  return `<div class="device-card" data-dtype="${type}"><div class="snap-row"><label>Name <input class="dev-name" value="${String(name).replace(/"/g, '&quot;')}" placeholder="e.g. eth0, root"/></label><label>Type <select class="dev-type">${typeOpts}</select></label><button type="button" class="ghost compact danger dev-del">Remove</button></div><div class="dev-fields">${fieldsHtml}</div></div>`;
+}
+
+async function openProfileEditor(mode, name = null) {
+  await ensureProfileSchema();
+  let existing = null;
+  if (mode === 'edit') existing = await api('GET', `/api/servers/${currentServer}/profiles/${encodeURIComponent(name)}`);
+  profEditState = { mode, name };
+  $('#prof-ed-title').textContent = mode === 'edit' ? `Edit profile ${name}` : 'New profile';
+  $('#prof-ed-name').value = mode === 'edit' ? name : ''; $('#prof-ed-name').disabled = mode === 'edit';
+  $('#prof-ed-desc').value = existing?.description || '';
+  const cfg = existing?.config || {};
+  $('#prof-ed-cpu').value = cfg['limits.cpu'] || '';
+  $('#prof-ed-mem').value = cfg['limits.memory'] || '';
+  const curated = profileSchema.config.curated; const prot = profileSchema.config.protectedPrefixes;
+  const adv = Object.entries(cfg).filter(([k]) => !curated.includes(k) && !prot.some((p) => k.startsWith(p)));
+  $('#prof-ed-config').innerHTML = adv.map(([k, v]) => kvRow(k, v)).join('');
+  $('#prof-ed-devices').innerHTML = Object.entries(existing?.devices || {}).map(([dn, d]) => renderDeviceCard(dn, profDeviceTypeKnown(d.type) ? d.type : 'raw', d)).join('');
+  $('#prof-ed-error').textContent = '';
+  $('#profile-editor-dialog').showModal();
+}
+
+function collectDevices() {
+  const list = [];
+  document.querySelectorAll('#prof-ed-devices .device-card').forEach((card) => {
+    const dname = card.querySelector('.dev-name').value.trim();
+    let type = card.querySelector('.dev-type').value;
+    const values = {};
+    card.querySelectorAll('[data-dk]').forEach((el) => { if (el.value !== '') values[el.dataset.dk] = el.value; });
+    const rawType = card.querySelector('[data-draw-type]');
+    if (rawType) { type = rawType.value.trim() || 'none'; card.querySelectorAll('.draw-kv .kv-row').forEach((r) => { const k = r.querySelector('.kv-k').value.trim(); const v = r.querySelector('.kv-v').value; if (k) values[k] = v; }); }
+    list.push({ name: dname, type, values });
+  });
+  return list;
+}
+
+async function saveProfile() {
+  const { mode, name } = profEditState;
+  const config = {};
+  document.querySelectorAll('#prof-ed-config .kv-row').forEach((r) => { const k = r.querySelector('.kv-k').value.trim(); const v = r.querySelector('.kv-v').value; if (k) config[k] = v; });
+  const body = { description: $('#prof-ed-desc').value, cpu: $('#prof-ed-cpu').value, memory: $('#prof-ed-mem').value, config, devices: collectDevices() };
+  try {
+    if (mode === 'edit') await api('PUT', `/api/servers/${currentServer}/profiles/${encodeURIComponent(name)}`, body);
+    else await api('POST', `/api/servers/${currentServer}/profiles`, { name: $('#prof-ed-name').value, ...body });
+    $('#profile-editor-dialog').close();
+    await reloadResources();
+  } catch (e) { $('#prof-ed-error').textContent = e.message; }
+}
+
 let editorState = null; // { type, mode:'new'|'edit', name }
 function openResourceEditor(type, mode, name, obj) {
   editorState = { type, mode, name };
@@ -1787,11 +1860,13 @@ function openResourceEditor(type, mode, name, obj) {
 function newResource() {
   if (rtab === 'storage') return openPoolEditor('new');
   if (rtab === 'networks') return openNetworkEditor('new');
+  if (rtab === 'profiles') return openProfileEditor('new');
   const type = typeForTab(rtab); openResourceEditor(type, 'new', null, RESOURCE_TEMPLATES[type]);
 }
 async function editResource(type, name) {
   if (type === 'storage-pools') return openPoolEditor('edit', name);
   if (type === 'networks') return openNetworkEditor('edit', name);
+  if (type === 'profiles') return openProfileEditor('edit', name);
   let obj;
   try { obj = await api('GET', `/api/servers/${currentServer}/${type}/${encodeURIComponent(name)}`); }
   catch (e) { alert(e.message); return; }
@@ -3501,6 +3576,19 @@ $('#pool-ed-save')?.addEventListener('click', savePool);
 $('#net-ed-type')?.addEventListener('change', renderNetworkFields);
 $('#net-ed-cancel')?.addEventListener('click', () => $('#network-editor-dialog').close());
 $('#net-ed-save')?.addEventListener('click', saveNetwork);
+$('#prof-ed-cancel')?.addEventListener('click', () => $('#profile-editor-dialog').close());
+$('#prof-ed-save')?.addEventListener('click', saveProfile);
+$('#prof-ed-add-cfg')?.addEventListener('click', () => { $('#prof-ed-config').insertAdjacentHTML('beforeend', kvRow()); });
+$('#prof-ed-add-device')?.addEventListener('click', () => { $('#prof-ed-devices').insertAdjacentHTML('beforeend', renderDeviceCard('', 'nic', {})); });
+$('#profile-editor-dialog')?.addEventListener('click', (e) => {
+  if (e.target.classList.contains('kv-del') || e.target.classList.contains('dev-del')) e.target.closest('.kv-row, .device-card').remove();
+  if (e.target.classList.contains('draw-add')) e.target.previousElementSibling.insertAdjacentHTML('beforeend', kvRow());
+});
+$('#prof-ed-devices')?.addEventListener('change', (e) => {
+  if (!e.target.classList.contains('dev-type')) return;
+  const card = e.target.closest('.device-card');
+  card.outerHTML = renderDeviceCard(card.querySelector('.dev-name').value, e.target.value, {});
+});
 
 let healthTimer = null;
 async function openHealth() {

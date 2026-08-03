@@ -635,6 +635,25 @@
     <menu><button type="button" id="pool-ed-cancel">Cancel</button><button type="button" id="pool-ed-save">Save</button></menu>
   </dialog>
 
+  <dialog id="profile-editor-dialog">
+    <div class="images-head"><h2 id="prof-ed-title">New profile</h2><span class="spacer"></span></div>
+    <div class="snap-row">
+      <label>Name <input id="prof-ed-name" autocomplete="off" /></label>
+      <label>Description <input id="prof-ed-desc" autocomplete="off" /></label>
+    </div>
+    <h3>Config</h3>
+    <div class="snap-row">
+      <label>CPU <input id="prof-ed-cpu" placeholder="e.g. 2 or 0-3" /></label>
+      <label>Memory <input id="prof-ed-mem" placeholder="e.g. 2GiB" /></label>
+    </div>
+    <div class="prof-adv"><h4>Advanced config</h4><div id="prof-ed-config" class="kv-table"></div><button type="button" id="prof-ed-add-cfg" class="ghost compact">+ key</button></div>
+    <h3>Devices</h3>
+    <div id="prof-ed-devices"></div>
+    <button type="button" id="prof-ed-add-device" class="ghost">+ Add device</button>
+    <p id="prof-ed-error" class="error"></p>
+    <menu><button type="button" id="prof-ed-cancel">Cancel</button><button type="button" id="prof-ed-save">Save</button></menu>
+  </dialog>
+
   <dialog id="network-editor-dialog">
     <div class="images-head"><h2 id="net-ed-title">New network</h2><span class="spacer"></span></div>
     <div class="snap-row">
