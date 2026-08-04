@@ -7,6 +7,7 @@ import { proxyDevicesFromPorts, proxyDeviceEntry } from '../lib/ports.js';
 import { nicDeviceFor, instanceNics } from '../lib/nic.js';
 import { validateConfigEdit, mergeConfig, changedKeys, restartRequired } from '../lib/instanceConfig.js';
 import { detectPackageManagerCommand, packageManagerFromDetectOutput, updateCountCommand, parseUpdateCount } from '../lib/guestUpdateProbe.js';
+import { instanceToTemplateSpec } from '../lib/instanceToTemplateSpec.js';
 
 const ACTIONS = new Set(['start', 'stop', 'restart', 'freeze', 'unfreeze']);
 const LOG_SOURCE_RE = /^[A-Za-z0-9._-]+$/;
@@ -97,6 +98,12 @@ export function instanceRoutes({ getServerStore, clientFactory, getUpdatesStore 
     }
     await getUpdatesStore().saveGuestUpdateEntry(req.params.serverId, req.params.name, entry);
     res.json(entry);
+  }));
+
+  router.get('/api/servers/:serverId/instances/:name/template-spec', operator, asyncHandler(async (req, res) => {
+    const c = await clientFor(req, res); if (!c) return;
+    const inst = await c.getInstance(req.params.name);
+    res.json(instanceToTemplateSpec(inst));
   }));
 
   router.post('/api/servers/:serverId/instances', operator, asyncHandler(async (req, res) => {

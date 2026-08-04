@@ -532,3 +532,33 @@ test('POST .../check-updates is operator-role (viewer forbidden)', async () => {
   const res = await val.post(`/api/servers/${srv.body.id}/instances/web/check-updates`);
   assert.equal(res.status, 403);
 });
+
+test('GET .../template-spec derives a template spec from the raw instance (works for a stopped instance too)', async () => {
+  const factory = async () => ({
+    getInstance: async (n) => ({
+      name: n, type: 'container', status: 'Stopped',
+      config: { 'volatile.base_image': 'fp123', 'limits.cpu': '1' },
+      profiles: ['default'],
+      expanded_devices: { 'port-tcp-80': { type: 'proxy', listen: 'tcp:0.0.0.0:80', connect: 'tcp:127.0.0.1:80' } },
+    }),
+  });
+  const { app } = await makeApp({ clientFactory: factory });
+  const ad = await loggedInAgent(app);
+  const srv = await ad.post('/api/servers').send({ name: 'p', apiUrl: 'https://x:8443', fingerprint: 'aa' });
+  const res = await ad.get(`/api/servers/${srv.body.id}/instances/web/template-spec`);
+  assert.equal(res.status, 200);
+  assert.equal(res.body.imageFingerprint, 'fp123');
+  assert.equal(res.body.cpu, '1');
+  assert.deepEqual(res.body.profiles, ['default']);
+  assert.deepEqual(res.body.ports, [{ host: '80', container: '80', protocol: 'tcp' }]);
+});
+
+test('GET .../template-spec is operator-role (viewer forbidden)', async () => {
+  const factory = async () => ({ getInstance: async (n) => ({ name: n, type: 'container', config: {}, profiles: [], expanded_devices: {} }) });
+  const { app } = await makeApp({ clientFactory: factory, users: [{ username: 'val', role: 'viewer' }] });
+  const ad = await loggedInAgent(app);
+  const srv = await ad.post('/api/servers').send({ name: 'p', apiUrl: 'https://x:8443', fingerprint: 'aa' });
+  const val = await loggedInAgent(app, 'pw', 'val');
+  const res = await val.get(`/api/servers/${srv.body.id}/instances/web/template-spec`);
+  assert.equal(res.status, 403);
+});
