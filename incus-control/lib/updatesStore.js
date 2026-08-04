@@ -6,7 +6,7 @@ export function createUpdatesStore(path) {
 
   async function read() {
     try { return JSON.parse(await readFile(path, 'utf8')); }
-    catch (err) { if (err.code === 'ENOENT') return { latestIncusVersion: null, daemon: {}, images: {} }; throw err; }
+    catch (err) { if (err.code === 'ENOENT') return { latestIncusVersion: null, daemon: {}, images: {}, guestUpdates: {} }; throw err; }
   }
   async function write(data) {
     await mkdir(dirname(path), { recursive: true });
@@ -21,9 +21,17 @@ export function createUpdatesStore(path) {
   }
 
   return {
-    async snapshot() { const d = await read(); return { latestIncusVersion: d.latestIncusVersion ?? null, daemon: d.daemon || {}, images: d.images || {} }; },
+    async snapshot() { const d = await read(); return { latestIncusVersion: d.latestIncusVersion ?? null, daemon: d.daemon || {}, images: d.images || {}, guestUpdates: d.guestUpdates || {} }; },
     async saveDaemonScan(perServerResults) { return mutate((data) => { data.daemon = perServerResults || {}; }); },
     async saveLatestVersion(versionInfo) { if (!versionInfo) return; return mutate((data) => { data.latestIncusVersion = versionInfo; }); },
     async saveImageScan(perServerImages) { return mutate((data) => { data.images = perServerImages || {}; }); },
+    async saveGuestUpdateScan(perServerGuestUpdates) { return mutate((data) => { data.guestUpdates = perServerGuestUpdates || {}; }); },
+    async saveGuestUpdateEntry(serverId, instanceName, entry) {
+      return mutate((data) => {
+        data.guestUpdates ||= {};
+        data.guestUpdates[serverId] ||= {};
+        data.guestUpdates[serverId][instanceName] = entry;
+      });
+    },
   };
 }
