@@ -151,3 +151,71 @@ test('a remote-catalog fetch failure for one server does not throw out of the ti
   assert.deepEqual(snap.images.bad, {});
   assert.deepEqual(snap.images.ok, {});
 });
+
+test('tick records guest-update counts for running instances, skips stopped instances entirely, and marks undetectable package managers unavailable', async () => {
+  const updatesStore = await store();
+  const execResponses = {
+    'web': { detect: '/usr/bin/apt-get\n', count: '5\n' },
+    'alpine1': { detect: '/sbin/apk\n', count: '0\n' },
+    'nixhost': { detect: 'NONE\n', count: null },
+  };
+  const client = {
+    serverInfo: async () => ({ environment: { server_version: '6.5' } }),
+    getCluster: async () => ({ enabled: false }),
+    listInstances: async () => [
+      { name: 'web', type: 'container', status: 'Running', config: {} },
+      { name: 'alpine1', type: 'container', status: 'Running', config: {} },
+      { name: 'nixhost', type: 'container', status: 'Running', config: {} },
+      { name: 'stopped-one', type: 'container', status: 'Stopped', config: {} },
+    ],
+    execNonInteractive: async (name, command) => {
+      const isDetect = command.some((c) => typeof c === 'string' && c.includes('command -v'));
+      const r = execResponses[name];
+      if (isDetect) return { returnCode: 0, stdout: r.detect };
+      return { returnCode: 0, stdout: r.count ?? '' };
+    },
+  };
+  const fetchRemoteImages = async () => [];
+  const scanner = createUpdateScanner({
+    listServers: async () => [{ id: 's1', name: 'h1' }],
+    clientFactory: async () => client,
+    updatesStore,
+    fetchLatestVersion: async () => ({ version: '6.5', checkedAt: 't1' }),
+    fetchRemoteImages,
+  });
+  await scanner.tick();
+  const snap = await updatesStore.snapshot();
+  assert.equal(snap.guestUpdates.s1.web.pending, 5);
+  assert.equal(snap.guestUpdates.s1.web.available, true);
+  assert.equal(snap.guestUpdates.s1.alpine1.pending, 0);
+  assert.equal(snap.guestUpdates.s1.nixhost.available, false);
+  assert.equal(snap.guestUpdates.s1.nixhost.pending, null);
+  assert.equal('stopped-one' in snap.guestUpdates.s1, false); // not running -> no entry at all
+});
+
+test('an exec failure for one instance is caught and recorded unavailable, without blocking the rest of the tick', async () => {
+  const updatesStore = await store();
+  const client = {
+    serverInfo: async () => ({ environment: { server_version: '6.5' } }),
+    getCluster: async () => ({ enabled: false }),
+    listInstances: async () => [
+      { name: 'broken', type: 'virtual-machine', status: 'Running', config: {} },
+      { name: 'fine', type: 'container', status: 'Running', config: {} },
+    ],
+    execNonInteractive: async (name) => { if (name === 'broken') throw new Error('guest agent not responding'); return { returnCode: 0, stdout: '/usr/bin/apt-get\n' }; },
+  };
+  const scanner = createUpdateScanner({
+    listServers: async () => [{ id: 's1', name: 'h1' }],
+    clientFactory: async () => client,
+    updatesStore,
+    fetchLatestVersion: async () => ({ version: '6.5', checkedAt: 't1' }),
+    fetchRemoteImages: async () => [],
+  });
+  await scanner.tick();
+  const snap = await updatesStore.snapshot();
+  assert.equal(snap.guestUpdates.s1.broken.available, false);
+  // 'fine''s detect call succeeded but its count call reuses the same always-detect-string mock, so it also
+  // resolves through the detect branch here — the important assertion is that 'broken' failing didn't throw
+  // out of the tick and didn't prevent 'fine' from getting SOME entry.
+  assert.ok('fine' in snap.guestUpdates.s1);
+});

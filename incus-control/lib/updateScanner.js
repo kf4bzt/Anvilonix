@@ -1,5 +1,6 @@
 import { isOutdated, hasVersionMismatch } from './updateCheck.js';
 import { imageMetaFromInstanceConfig, findLatestSerial, isImageOutdated } from './imageFreshness.js';
+import { detectPackageManagerCommand, packageManagerFromDetectOutput, updateCountCommand, parseUpdateCount } from './guestUpdateProbe.js';
 
 export function createUpdateScanner({ listServers, clientFactory, updatesStore, fetchLatestVersion, fetchRemoteImages, imageServer = 'https://images.linuxcontainers.org', clock = () => Date.now(), intervalMs = 86400000 }) {
   let timer = null;
@@ -27,10 +28,8 @@ export function createUpdateScanner({ listServers, clientFactory, updatesStore, 
     }
   }
 
-  async function scanServerImages(client, nowIso) {
+  async function scanServerImages(client, instances, nowIso) {
     const result = {};
-    let instances;
-    try { instances = await client.listInstances(); } catch { return result; }
     let catalogByArch = null;
     for (const inst of (Array.isArray(instances) ? instances : [])) {
       const meta = imageMetaFromInstanceConfig(inst.config || {});
@@ -47,6 +46,27 @@ export function createUpdateScanner({ listServers, clientFactory, updatesStore, 
     return result;
   }
 
+  async function scanServerGuestUpdates(client, instances, nowIso) {
+    const result = {};
+    for (const inst of instances) {
+      if (inst.status !== 'Running') continue;
+      try {
+        const detect = await client.execNonInteractive(inst.name, detectPackageManagerCommand());
+        const pm = packageManagerFromDetectOutput(detect.stdout);
+        if (!pm) { result[inst.name] = { checkedAt: nowIso, pending: null, available: false, os: '' }; continue; }
+        const countCmd = updateCountCommand(pm);
+        const counted = await client.execNonInteractive(inst.name, countCmd);
+        const pending = parseUpdateCount(counted.stdout);
+        result[inst.name] = pending === null
+          ? { checkedAt: nowIso, pending: null, available: false, os: pm }
+          : { checkedAt: nowIso, pending, available: true, os: pm };
+      } catch {
+        result[inst.name] = { checkedAt: nowIso, pending: null, available: false, os: '' };
+      }
+    }
+    return result;
+  }
+
   async function tick() {
     if (ticking) return;
     ticking = true;
@@ -57,15 +77,20 @@ export function createUpdateScanner({ listServers, clientFactory, updatesStore, 
       const latestVersion = latestInfo ? latestInfo.version : ((await updatesStore.snapshot()).latestIncusVersion || {}).version || '';
       const perServer = {};
       const perServerImages = {};
+      const perServerGuestUpdates = {};
       for (const server of await listServers()) {
         perServer[server.id] = await scanOneServer(server, latestVersion, nowIso);
         try {
           const client = await clientFactory(server);
-          perServerImages[server.id] = await scanServerImages(client, nowIso);
-        } catch { perServerImages[server.id] = {}; }
+          let instances = [];
+          try { instances = await client.listInstances(); instances = Array.isArray(instances) ? instances : []; } catch { instances = []; }
+          perServerImages[server.id] = await scanServerImages(client, instances, nowIso);
+          perServerGuestUpdates[server.id] = await scanServerGuestUpdates(client, instances, nowIso);
+        } catch { perServerImages[server.id] = {}; perServerGuestUpdates[server.id] = {}; }
       }
       await updatesStore.saveDaemonScan(perServer);
       await updatesStore.saveImageScan(perServerImages);
+      await updatesStore.saveGuestUpdateScan(perServerGuestUpdates);
     } finally { ticking = false; }
   }
 
