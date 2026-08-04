@@ -290,7 +290,7 @@ body.drawer-open{overflow:hidden}
 
 /* Alpha 16: editable automatic workload naming */
 .create-name-row { display: flex; gap: .5rem; align-items: center; margin-top: .35rem; }
-.create-name-row input { flex: 1; min-width: 0; }
+.create-name-row input, .create-name-row select { flex: 1; min-width: 0; }
 .create-name-row button { white-space: nowrap; }
 #c-name-hint { display: block; margin-top: .35rem; line-height: 1.35; }
 

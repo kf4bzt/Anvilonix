@@ -586,6 +586,16 @@
     <div class="images-table-wrap"><table id="resources-table"><thead></thead><tbody></tbody></table></div>
   </dialog>
 
+  <dialog id="templates-dialog">
+    <div class="images-head">
+      <h2>Deployment templates</h2>
+      <span class="spacer"></span>
+      <button type="button" id="templates-close">Close</button>
+    </div>
+    <p id="templates-status" class="muted"></p>
+    <div class="images-table-wrap"><table id="templates-table"><thead><tr><th>Name</th><th>Created by</th><th>Created</th><th></th></tr></thead><tbody></tbody></table></div>
+  </dialog>
+
   <dialog id="users-dialog">
     <div class="images-head">
       <h2>Users</h2>
@@ -949,7 +959,7 @@
   <dialog id="create-dialog">
     <form id="create-form" method="dialog">
       <div class="create-dialog-head"><div><span class="eyebrow">Image launch workflow</span><h2 id="create-title">New instance</h2><p id="create-image-summary" class="muted">Choose an image and configure the workload.</p></div></div>
-      <label>Load from template <select id="c-template"><option value="">— none —</option></select></label>
+      <label>Load from template <span class="create-name-row"><select id="c-template"><option value="">— none —</option></select><button type="button" id="manage-templates" class="ghost">Manage templates</button></span></label>
       <label>Name
         <span class="create-name-row"><input id="c-name" required autocomplete="off" /><button type="button" id="c-name-regenerate" class="ghost" title="Generate another available name">Suggest</button></span>
         <small id="c-name-hint" class="muted">A unique name will be suggested automatically. You can change it.</small>
@@ -982,6 +992,7 @@
       <section id="create-review" class="create-review"><h3>Review</h3><dl><div><dt>Workload</dt><dd id="review-workload">Container</dd></div><div><dt>Image</dt><dd id="review-image">debian/12</dd></div><div><dt>Name</dt><dd id="review-name">Not named yet</dd></div></dl></section>
       <menu>
         <button type="button" id="c-cancel">Cancel</button>
+        <button type="button" id="c-save-template" class="ghost">Save as template</button>
         <button id="c-submit" value="default">Launch container</button>
       </menu>
       <p id="create-error" class="error"></p>

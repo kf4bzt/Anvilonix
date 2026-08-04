@@ -18,3 +18,15 @@ test('applyTemplate applies profiles/network/target best-effort (existence-check
 test('applyTemplate restores ports via the existing portRow() builder, not a new port-rendering path', () => {
   assert.match(js, /portRow\(\)/);
 });
+
+test('Save-as-template button exists and posts the current form as a template spec', () => {
+  assert.match(html, /id="c-save-template"/);
+  assert.match(js, /\/api\/templates.*POST|POST.*\/api\/templates/);
+});
+
+test('Manage-templates dialog exists with rename/delete actions', () => {
+  assert.match(html, /id="templates-dialog"/);
+  assert.match(html, /id="manage-templates"/);
+  assert.match(js, /PUT.*\/api\/templates\/|api\('PUT', `\/api\/templates/);
+  assert.match(js, /DELETE.*\/api\/templates\/|api\('DELETE', `\/api\/templates/);
+});

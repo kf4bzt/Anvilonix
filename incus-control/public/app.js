@@ -3679,11 +3679,11 @@ async function populateCreateOptions() {
     targetRow.classList.remove('hidden');
   } else { targetRow.classList.add('hidden'); }
 }
-$('#create-form').addEventListener('submit', async (e) => {
-  if (e.submitter && e.submitter.value === 'cancel') { selectedImage = null; return; }
-  e.preventDefault();
+function collectCreateFields() {
+  // Field-collection shared by the create-form submit handler and "Save as template":
+  // everything about the current form state EXCEPT name and start (each caller adds those
+  // in its own shape) so the two paths can't silently drift apart.
   const body = {
-    name: $('#c-name').value.trim(),
     type: $('#c-type').value,
     cpu: $('#c-cpu').value.trim() || undefined,
     memory: $('#c-mem').value.trim() || undefined,
@@ -3709,6 +3709,12 @@ $('#create-form').addEventListener('submit', async (e) => {
   const profiles = [...document.querySelectorAll('#c-profiles input:checked')].map((c) => c.value);
   if (profiles.length) body.profiles = profiles;
   if ($('#c-network').value) body.network = $('#c-network').value;
+  return body;
+}
+$('#create-form').addEventListener('submit', async (e) => {
+  if (e.submitter && e.submitter.value === 'cancel') { selectedImage = null; return; }
+  e.preventDefault();
+  const body = { name: $('#c-name').value.trim(), ...collectCreateFields() };
   try {
     await api('POST', `/api/servers/${currentServer}/instances`, { ...body, start: $('#c-start').checked });
     $('#create-dialog').close();
@@ -3718,6 +3724,79 @@ $('#create-form').addEventListener('submit', async (e) => {
     await loadInstances();
   } catch (err) { $('#create-error').textContent = err.message; }
 });
+
+$('#c-save-template').addEventListener('click', async () => {
+  const name = prompt('Template name:');
+  if (!name || !name.trim()) return;
+  const spec = { ...collectCreateFields(), start: $('#c-start').checked };
+  try {
+    await api('POST', '/api/templates', { name: name.trim(), spec });
+    toast(`Template "${name.trim()}" saved.`, 'success');
+    await refreshCreateTemplateOptions();
+  } catch (err) { toast(err.message, 'error'); }
+});
+
+async function refreshCreateTemplateOptions() {
+  const templateSel = $('#c-template');
+  if (!templateSel || !templateSel.options.length) return; // dialog not populated (not open) — nothing to refresh
+  const prev = templateSel.value;
+  try {
+    createTemplates = await api('GET', '/api/templates');
+    templateSel.innerHTML = '<option value="">— none —</option>';
+    for (const t of createTemplates) {
+      const o = document.createElement('option');
+      o.value = t.id; o.textContent = t.name;
+      templateSel.append(o);
+    }
+    if (createTemplates.some((t) => t.id === prev)) templateSel.value = prev;
+  } catch { /* leave options as-is */ }
+}
+
+$('#manage-templates').addEventListener('click', () => { $('#templates-dialog').showModal(); loadTemplatesList(); });
+$('#templates-close').addEventListener('click', () => $('#templates-dialog').close());
+
+async function loadTemplatesList() {
+  $('#templates-status').textContent = '';
+  try {
+    const templates = await api('GET', '/api/templates');
+    renderTemplatesList(templates);
+  } catch (e) { $('#templates-status').textContent = e.message; }
+}
+
+function renderTemplatesList(templates) {
+  const tbody = $('#templates-table tbody');
+  tbody.innerHTML = '';
+  for (const t of templates) {
+    const tr = document.createElement('tr');
+    tr.append(cell(t.name), cell(t.createdBy || ''), cell(fmtDate(t.createdAt)));
+    const td = document.createElement('td');
+    td.append(useBtn('Rename', () => renameTemplate(t)));
+    td.append(useBtn('Delete', () => deleteTemplate(t)));
+    tr.append(td);
+    tbody.append(tr);
+  }
+}
+
+async function renameTemplate(t) {
+  const name = prompt(`New name for template "${t.name}":`);
+  if (!name || !name.trim()) return;
+  try {
+    await api('PUT', `/api/templates/${encodeURIComponent(t.id)}`, { name: name.trim() });
+    toast('Template renamed.', 'success');
+    await loadTemplatesList();
+    await refreshCreateTemplateOptions();
+  } catch (e) { toast(e.message, 'error'); }
+}
+
+async function deleteTemplate(t) {
+  if (!confirm(`Delete template "${t.name}"?`)) return;
+  try {
+    await api('DELETE', `/api/templates/${encodeURIComponent(t.id)}`);
+    toast('Template deleted.', 'success');
+    await loadTemplatesList();
+    await refreshCreateTemplateOptions();
+  } catch (e) { toast(e.message, 'error'); }
+}
 
 $('#browse-images').addEventListener('click', () => openCenter('images'));
 $('#images-close').addEventListener('click', () => $('#images-dialog').close());
