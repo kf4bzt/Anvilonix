@@ -3205,18 +3205,31 @@ async function loadUpdatesCenter() {
   const outdatedCount = daemonEntries.filter(([, d]) => d.outdated).length;
   const mismatchedCount = daemonEntries.filter(([, d]) => d.mismatched).length;
   const latest = data.latestIncusVersion ? data.latestIncusVersion.version : 'unknown';
+  const imageRows = [];
+  Object.entries(data.images || {}).forEach(([serverId, byInstance]) => {
+    Object.entries(byInstance || {}).forEach(([instanceName, img]) => {
+      imageRows.push({ serverId, instanceName, currentSerial: img.currentSerial, latestSerial: img.latestSerial, outdated: img.outdated });
+    });
+  });
+  const outdatedImageCount = imageRows.filter((r) => r.outdated === true).length;
   $('#center-health-label').textContent = (outdatedCount || mismatchedCount) ? 'Attention' : 'Current';
   $('#center-health-score').textContent = (outdatedCount || mismatchedCount) ? `${outdatedCount + mismatchedCount} flagged` : 'Up to date';
   $('#center-recommendation-title').textContent = (outdatedCount || mismatchedCount) ? 'Some servers need attention' : 'Everything is current';
   $('#center-recommendation-text').textContent = `Latest known Incus release: ${latest}.`;
-  $('#center-overview').innerHTML = `<div class="center-grid">${centerMetric('Latest Incus release', latest, 'From GitHub, checked daily')}${centerMetric('Servers outdated', String(outdatedCount), 'Behind the latest release')}${centerMetric('Version mismatches', String(mismatchedCount), 'Cluster members disagree')}</div>`;
+  $('#center-overview').innerHTML = `<div class="center-grid">${centerMetric('Latest Incus release', latest, 'From GitHub, checked daily')}${centerMetric('Servers outdated', String(outdatedCount), 'Behind the latest release')}${centerMetric('Version mismatches', String(mismatchedCount), 'Cluster members disagree')}${centerMetric('Images outdated', String(outdatedImageCount), 'Instances running a stale build')}</div>`;
   const rows = daemonEntries.map(([serverId, d]) => {
     const name = (servers.find((s) => s.id === serverId) || {}).name || serverId;
     const flags = [d.outdated ? 'outdated' : '', d.mismatched ? 'mismatched' : ''].filter(Boolean).join(', ') || 'current';
     return `<tr><td>${escapeHtml(name)}</td><td>${escapeHtml(d.version || 'unknown')}</td><td>${escapeHtml(flags)}</td></tr>`;
   }).join('');
   $('#center-resources').innerHTML = `<div class="center-table-wrap"><table><thead><tr><th>Server</th><th>Version</th><th>Status</th></tr></thead><tbody>${rows || '<tr><td colspan="3" class="center-empty">No servers scanned yet.</td></tr>'}</tbody></table></div>`;
-  ['center-health', 'center-actions'].forEach((id) => { $('#' + id).innerHTML = '<div class="center-empty">Image freshness and guest package updates will appear here in a later update.</div>'; });
+  const imageTableRows = imageRows.map((r) => {
+    const name = (servers.find((s) => s.id === r.serverId) || {}).name || r.serverId;
+    const status = r.outdated ? 'outdated' : 'current';
+    return `<tr><td>${escapeHtml(name)}</td><td>${escapeHtml(r.instanceName)}</td><td>${escapeHtml(r.currentSerial ?? 'unknown')}</td><td>${escapeHtml(r.latestSerial ?? 'unknown')}</td><td>${escapeHtml(status)}</td></tr>`;
+  }).join('');
+  $('#center-health').innerHTML = `<div class="center-table-wrap"><table><thead><tr><th>Server</th><th>Instance</th><th>Current build</th><th>Available build</th><th>Status</th></tr></thead><tbody>${imageTableRows || '<tr><td colspan="5" class="center-empty">No instances scanned yet.</td></tr>'}</tbody></table></div>`;
+  $('#center-actions').innerHTML = '<div class="center-empty">Guest package update counts will appear here in a later update.</div>';
 }
 
 function renderCenterActivity() {

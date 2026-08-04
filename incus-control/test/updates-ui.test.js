@@ -21,3 +21,10 @@ test('Updates center is registered and reachable without selecting a server firs
 test('Updates nav is wired to openCenter', () => {
   assert.match(js, /nav-updates.*openCenter\('updates'\)/);
 });
+
+test('loadUpdatesCenter renders image-freshness data and no longer shows the Phase-2 placeholder', () => {
+  assert.match(js, /images outdated/i);
+  assert.doesNotMatch(js, /Image freshness and guest package updates will appear here in a later update\./);
+  // still mentions the still-unbuilt Phase 3 signal so users aren't misled about what's covered
+  assert.match(js, /guest package/i);
+});
