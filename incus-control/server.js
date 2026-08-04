@@ -60,7 +60,7 @@ export function createApp({ configPath, usersPath, serversPath, templatesPath, r
   apiKey: process.env.ASSISTANT_PROVIDER === 'openai' ? process.env.OPENAI_API_KEY
     : process.env.ASSISTANT_PROVIDER === 'gemini' ? process.env.GEMINI_API_KEY
     : process.env.ANTHROPIC_API_KEY,
-  baseUrl: process.env.OLLAMA_BASE_URL,
+  baseUrl: process.env.ASSISTANT_PROVIDER === 'ollama' ? process.env.OLLAMA_BASE_URL : undefined,
   model: process.env.ASSISTANT_MODEL,
 }) } = {}) {
   const app = express();
