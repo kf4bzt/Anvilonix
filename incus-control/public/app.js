@@ -3738,7 +3738,7 @@ $('#c-save-template').addEventListener('click', async () => {
 
 async function refreshCreateTemplateOptions() {
   const templateSel = $('#c-template');
-  if (!templateSel || !templateSel.options.length) return; // dialog not populated (not open) — nothing to refresh
+  if (!templateSel) return;
   const prev = templateSel.value;
   try {
     createTemplates = await api('GET', '/api/templates');
