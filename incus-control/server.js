@@ -51,18 +51,13 @@ import { createOperationalStore } from './lib/operationalStore.js';
 import { operationsRoutes } from './routes/operations.js';
 import { assistantRoutes } from './routes/assistant.js';
 import { createAssistant } from './lib/assistant.js';
+import { createAssistantConfigStore } from './lib/assistantConfigStore.js';
+import { assistantConfigRoutes } from './routes/assistantConfig.js';
 import { isAuditable, classifyAudit, auditActor, buildAuditEntry } from './lib/auditLog.js';
 
 const __dirname = dirname(fileURLToPath(import.meta.url));
 
-export function createApp({ configPath, usersPath, serversPath, templatesPath, recoveryMetadataPath, operationalDataPath, backupDataPath, alertDataPath, updatesDataPath, backupSecret = process.env.BACKUP_SECRET || '', clientFactory, fetchRemoteImages, discoverFingerprint, openBackupStream, makeUploader = realMakeUploader, postWebhook = realPostWebhook, fetchLatestIncusVersion = realFetchLatestIncusVersion, assistant = createAssistant({
-  provider: process.env.ASSISTANT_PROVIDER || '',
-  apiKey: process.env.ASSISTANT_PROVIDER === 'openai' ? process.env.OPENAI_API_KEY
-    : process.env.ASSISTANT_PROVIDER === 'gemini' ? process.env.GEMINI_API_KEY
-    : process.env.ANTHROPIC_API_KEY,
-  baseUrl: process.env.ASSISTANT_PROVIDER === 'ollama' ? process.env.OLLAMA_BASE_URL : undefined,
-  model: process.env.ASSISTANT_MODEL,
-}) } = {}) {
+export function createApp({ configPath, usersPath, serversPath, templatesPath, recoveryMetadataPath, operationalDataPath, backupDataPath, alertDataPath, updatesDataPath, backupSecret = process.env.BACKUP_SECRET || '', clientFactory, fetchRemoteImages, discoverFingerprint, openBackupStream, makeUploader = realMakeUploader, postWebhook = realPostWebhook, fetchLatestIncusVersion = realFetchLatestIncusVersion, assistantConfigDataPath, resolveAssistant } = {}) {
   const app = express();
   app.locals.configPath = configPath;
   app.use(express.json());
@@ -107,6 +102,13 @@ export function createApp({ configPath, usersPath, serversPath, templatesPath, r
 
   const backupStore = createBackupStore(backupDataPath || join(__dirname, 'data', 'backups.json'));
   app.locals.backupStore = backupStore;
+
+  const assistantConfigStore = createAssistantConfigStore(assistantConfigDataPath || join(__dirname, 'data', 'assistant-config.json'));
+  const doResolveAssistant = resolveAssistant || (async () => {
+    const cfg = await assistantConfigStore.getConfig();
+    const apiKey = cfg.credentialEnc ? decryptSecret(cfg.credentialEnc, backupSecret) : undefined;
+    return createAssistant({ provider: cfg.provider, apiKey, baseUrl: cfg.baseUrl, model: cfg.model });
+  });
   const runScheduledBackup = async ({ serverId, instance, schedule }) => {
     const server = await serverStore.get(serverId);
     if (!server) throw new Error('unknown server');
@@ -245,7 +247,8 @@ export function createApp({ configPath, usersPath, serversPath, templatesPath, r
   app.use(overviewRoutes({ getServerStore, clientFactory: resolvedClientFactory, getUpdatesStore: () => updatesStore }));
   app.use(clusterRoutes({ getServerStore, clientFactory: resolvedClientFactory, discoverFingerprint: resolvedDiscoverFingerprint }));
   app.use(operationsRoutes({ getOperationalStore: () => operationalStore }));
-  app.use(assistantRoutes({ getAssistant: () => assistant }));
+  app.use(assistantRoutes({ resolveAssistant: doResolveAssistant }));
+  app.use(assistantConfigRoutes({ getAssistantConfigStore: () => assistantConfigStore, getBackupSecret: () => backupSecret }));
 
   // Force browsers to revalidate the SPA shell/assets so a new deploy is never served stale
   // (ETag/Last-Modified still yield cheap 304s when unchanged).
