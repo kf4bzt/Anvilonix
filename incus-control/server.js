@@ -152,6 +152,7 @@ export function createApp({ configPath, usersPath, serversPath, recoveryMetadata
     clientFactory: resolvedClientFactory,
     updatesStore,
     fetchLatestVersion: fetchLatestIncusVersion,
+    fetchRemoteImages: resolvedFetchRemoteImages,
   });
   app.locals.updateScanner = updateScanner;
 
