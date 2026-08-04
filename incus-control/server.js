@@ -49,11 +49,13 @@ import { createUpdateScanner } from './lib/updateScanner.js';
 import { fetchLatestIncusVersion as realFetchLatestIncusVersion } from './lib/updateCheck.js';
 import { createOperationalStore } from './lib/operationalStore.js';
 import { operationsRoutes } from './routes/operations.js';
+import { assistantRoutes } from './routes/assistant.js';
+import { explainText as realExplainText } from './lib/assistant.js';
 import { isAuditable, classifyAudit, auditActor, buildAuditEntry } from './lib/auditLog.js';
 
 const __dirname = dirname(fileURLToPath(import.meta.url));
 
-export function createApp({ configPath, usersPath, serversPath, templatesPath, recoveryMetadataPath, operationalDataPath, backupDataPath, alertDataPath, updatesDataPath, backupSecret = process.env.BACKUP_SECRET || '', clientFactory, fetchRemoteImages, discoverFingerprint, openBackupStream, makeUploader = realMakeUploader, postWebhook = realPostWebhook, fetchLatestIncusVersion = realFetchLatestIncusVersion } = {}) {
+export function createApp({ configPath, usersPath, serversPath, templatesPath, recoveryMetadataPath, operationalDataPath, backupDataPath, alertDataPath, updatesDataPath, backupSecret = process.env.BACKUP_SECRET || '', clientFactory, fetchRemoteImages, discoverFingerprint, openBackupStream, makeUploader = realMakeUploader, postWebhook = realPostWebhook, fetchLatestIncusVersion = realFetchLatestIncusVersion, assistantApiKey = process.env.ANTHROPIC_API_KEY || '', explainText = realExplainText } = {}) {
   const app = express();
   app.locals.configPath = configPath;
   app.use(express.json());
@@ -236,6 +238,7 @@ export function createApp({ configPath, usersPath, serversPath, templatesPath, r
   app.use(overviewRoutes({ getServerStore, clientFactory: resolvedClientFactory, getUpdatesStore: () => updatesStore }));
   app.use(clusterRoutes({ getServerStore, clientFactory: resolvedClientFactory, discoverFingerprint: resolvedDiscoverFingerprint }));
   app.use(operationsRoutes({ getOperationalStore: () => operationalStore }));
+  app.use(assistantRoutes({ getAssistantApiKey: () => assistantApiKey, explainText }));
 
   // Force browsers to revalidate the SPA shell/assets so a new deploy is never served stale
   // (ETag/Last-Modified still yield cheap 304s when unchanged).
