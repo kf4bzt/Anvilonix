@@ -22,7 +22,8 @@ export function parseRemoteImages(imagesJson, { arch } = {}) {
     if (!container && !vm) continue;
     const alias = String(p.aliases || '').split(',')[0].trim();
     if (!alias) continue;
-    out.push({ alias, os: p.os || '', release: p.release_title || p.release || '', variant: p.variant || '', container, vm });
+    const latestSerial = vkeys.sort().at(-1) || '';
+    out.push({ alias, os: p.os || '', release: p.release_title || p.release || '', releaseRaw: p.release || '', serial: latestSerial, variant: p.variant || '', container, vm });
   }
   out.sort((a, b) => a.alias.localeCompare(b.alias));
   return out;

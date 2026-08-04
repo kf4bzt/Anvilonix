@@ -30,13 +30,22 @@ test('parseRemoteImages: arch filter, type detection, drops neither-type, first 
   const byAlias = Object.fromEntries(list.map((i) => [i.alias, i]));
   assert.ok(!('debian/12' in byAlias && byAlias['debian/12'].arch), 'no arch field leaked');
   // debian amd64: both types
-  assert.deepEqual(byAlias['debian/12'], { alias: 'debian/12', os: 'Debian', release: 'bookworm', variant: 'default', container: true, vm: true });
+  assert.deepEqual(byAlias['debian/12'], { alias: 'debian/12', os: 'Debian', release: 'bookworm', releaseRaw: '12', serial: '20240101_00:00', variant: 'default', container: true, vm: true });
   // alpine: container only
   assert.equal(byAlias['alpine/3.19'].container, true);
   assert.equal(byAlias['alpine/3.19'].vm, false);
   // arm64 debian filtered out; meta-only dropped
   assert.equal(list.filter((i) => i.alias === 'x/1').length, 0);
   assert.equal(list.length, 2);
+});
+
+test('parseRemoteImages exposes releaseRaw/serial/variant for freshness matching, without changing the existing release field', () => {
+  const list = parseRemoteImages(fixture, { arch: 'amd64' });
+  const alpine = list.find((i) => i.alias === 'alpine/3.19');
+  assert.equal(alpine.releaseRaw, '3.19');
+  assert.equal(alpine.release, '3.19'); // fixture has no release_title for alpine, so release === releaseRaw here
+  assert.equal(alpine.serial, '20240102_00:00');
+  assert.equal(alpine.variant, 'default');
 });
 
 test('createRemoteImages: fetches images.json via injected fetchFn and caches', async () => {
