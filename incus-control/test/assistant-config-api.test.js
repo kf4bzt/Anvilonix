@@ -1,0 +1,142 @@
+import test from 'node:test';
+import assert from 'node:assert/strict';
+import express from 'express';
+import request from 'supertest';
+import { assistantConfigRoutes } from '../routes/assistantConfig.js';
+import { createAssistantConfigStore } from '../lib/assistantConfigStore.js';
+import { mkdtemp } from 'node:fs/promises';
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
+
+// Minimal harness: a real assistantConfigStore, a fake session-role middleware,
+// and an injected createAssistantFn so no real network call is ever made.
+//
+// This codebase's real auth (auth/auth.js requireRole) reads a FLAT
+// `req.session.role` (see routes/auth.js: `req.session = { userId, username,
+// role }` set by cookie-session, not express-session, and not nested under
+// `req.session.user`). The brief's draft harness assumed `req.session.user.role`
+// via express-session, which doesn't match this codebase (express-session isn't
+// even a dependency here — cookie-session is) and would have made the
+// requireRole('admin') check exercise a middleware shape that doesn't exist in
+// production, silently testing nothing. Fixed to match reality: a plain
+// synchronous middleware sets `req.session = { username: 'tester', role }`
+// directly on each request (no cookie signing needed since every test call in
+// this file uses `request(app)` fresh, never a persistent `request.agent`).
+async function harness({ backupSecret = 'test-secret', createAssistantFn, role = 'admin' } = {}) {
+  const dir = await mkdtemp(join(tmpdir(), 'icp-assistant-cfg-api-'));
+  const store = createAssistantConfigStore(join(dir, 'assistant-config.json'));
+  const app = express();
+  app.use(express.json());
+  app.use((req, _res, next) => { req.session = { username: 'tester', role }; next(); });
+  app.use(assistantConfigRoutes({ getAssistantConfigStore: () => store, getBackupSecret: () => backupSecret, ...(createAssistantFn ? { createAssistantFn } : {}) }));
+  return { app, store };
+}
+
+test('non-admin is forbidden', async () => {
+  const { app } = await harness({ role: 'operator' });
+  const res = await request(app).get('/api/assistant/config');
+  assert.equal(res.status, 403);
+});
+
+test('GET reflects an unconfigured store', async () => {
+  const { app } = await harness();
+  const res = await request(app).get('/api/assistant/config');
+  assert.equal(res.status, 200);
+  assert.deepEqual(res.body, { provider: '', baseUrl: '', model: '', hasCredential: false });
+});
+
+test('PUT rejects an invalid provider', async () => {
+  const { app } = await harness();
+  const res = await request(app).put('/api/assistant/config').send({ provider: 'not-a-real-provider' });
+  assert.equal(res.status, 400);
+});
+
+test('PUT with an apiKey but no BACKUP_SECRET returns 501', async () => {
+  const { app } = await harness({ backupSecret: '' });
+  const res = await request(app).put('/api/assistant/config').send({ provider: 'anthropic', apiKey: 'sk-test' });
+  assert.equal(res.status, 501);
+});
+
+test('PUT for ollama (baseUrl only, no apiKey) never requires BACKUP_SECRET', async () => {
+  const { app } = await harness({ backupSecret: '' });
+  const res = await request(app).put('/api/assistant/config').send({ provider: 'ollama', baseUrl: 'http://ollama.local:11434' });
+  assert.equal(res.status, 200);
+  assert.equal(res.body.hasCredential, false);
+});
+
+test('PUT with an apiKey encrypts it, and the response never leaks the raw key', async () => {
+  const { app } = await harness();
+  const res = await request(app).put('/api/assistant/config').send({ provider: 'anthropic', apiKey: 'sk-super-secret' });
+  assert.equal(res.status, 200);
+  assert.equal(res.body.hasCredential, true);
+  assert.equal(JSON.stringify(res.body).includes('sk-super-secret'), false);
+});
+
+test('PUT omitting apiKey on a subsequent save preserves the previously stored credential', async () => {
+  const { app, store } = await harness();
+  await request(app).put('/api/assistant/config').send({ provider: 'anthropic', apiKey: 'sk-super-secret' });
+  const before = (await store.getConfig()).credentialEnc;
+  const res = await request(app).put('/api/assistant/config').send({ provider: 'anthropic', model: 'claude-x' });
+  assert.equal(res.status, 200);
+  assert.equal(res.body.hasCredential, true);
+  const after = (await store.getConfig()).credentialEnc;
+  assert.deepEqual(after, before);
+});
+
+test('DELETE clears the stored config', async () => {
+  const { app } = await harness();
+  await request(app).put('/api/assistant/config').send({ provider: 'anthropic', apiKey: 'sk-x' });
+  const del = await request(app).delete('/api/assistant/config');
+  assert.equal(del.status, 200);
+  const get = await request(app).get('/api/assistant/config');
+  assert.deepEqual(get.body, { provider: '', baseUrl: '', model: '', hasCredential: false });
+});
+
+test('POST test-connection succeeds with a submitted apiKey via the injected fake', async () => {
+  const calls = [];
+  const createAssistantFn = (opts) => { calls.push(opts); return { enabled: true, explainText: async () => 'ok' }; };
+  const { app } = await harness({ createAssistantFn });
+  const res = await request(app).post('/api/assistant/config/test').send({ provider: 'anthropic', apiKey: 'sk-test', baseUrl: '', model: 'claude-x' });
+  assert.equal(res.status, 200);
+  assert.deepEqual(res.body, { ok: true });
+  assert.equal(calls[0].apiKey, 'sk-test');
+  assert.equal(calls[0].model, 'claude-x');
+});
+
+test('POST test-connection surfaces an exposed provider error', async () => {
+  const createAssistantFn = () => ({ enabled: true, explainText: async () => { const e = new Error('invalid x-api-key'); e.statusCode = 401; e.expose = true; throw e; } });
+  const { app } = await harness({ createAssistantFn });
+  const res = await request(app).post('/api/assistant/config/test').send({ provider: 'anthropic', apiKey: 'sk-bad' });
+  assert.equal(res.status, 200);
+  assert.deepEqual(res.body, { ok: false, error: 'invalid x-api-key' });
+});
+
+test('POST test-connection masks a non-exposed error', async () => {
+  const createAssistantFn = () => ({ enabled: true, explainText: async () => { throw new Error('ECONNREFUSED'); } });
+  const { app } = await harness({ createAssistantFn });
+  const res = await request(app).post('/api/assistant/config/test').send({ provider: 'anthropic', apiKey: 'sk-x' });
+  assert.equal(res.status, 200);
+  assert.deepEqual(res.body, { ok: false, error: 'connection test failed' });
+});
+
+test('POST test-connection with no apiKey and none stored returns 400', async () => {
+  const { app } = await harness();
+  const res = await request(app).post('/api/assistant/config/test').send({ provider: 'anthropic' });
+  assert.equal(res.status, 400);
+});
+
+test('POST test-connection with no apiKey falls back to the stored, decrypted credential for the same provider', async () => {
+  const calls = [];
+  const createAssistantFn = (opts) => { calls.push(opts); return { enabled: true, explainText: async () => 'ok' }; };
+  const { app } = await harness({ createAssistantFn });
+  await request(app).put('/api/assistant/config').send({ provider: 'anthropic', apiKey: 'sk-stored' });
+  const res = await request(app).post('/api/assistant/config/test').send({ provider: 'anthropic' });
+  assert.equal(res.status, 200);
+  assert.equal(calls[0].apiKey, 'sk-stored');
+});
+
+test('POST test-connection rejects an invalid provider', async () => {
+  const { app } = await harness();
+  const res = await request(app).post('/api/assistant/config/test').send({ provider: 'not-a-real-provider', apiKey: 'x' });
+  assert.equal(res.status, 400);
+});
