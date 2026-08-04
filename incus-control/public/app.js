@@ -3122,7 +3122,8 @@ async function openCenter(kind) {
   $('.topbar .eyebrow').textContent = meta.eyebrow; $('.topbar h1').textContent = meta.title;
   const navId = kind === 'images' ? 'browse-images' : kind === 'health' ? 'health-btn' : `nav-${kind}`; setActiveNav(navId);
   setCenterTab('overview');
-  ['center-overview','center-health','center-resources','center-activity','center-actions'].forEach((id) => { $('#'+id).innerHTML = '<div class="center-empty">Loading workspace…</div>'; });
+  $('#tab-jarvis').classList.toggle('hidden', kind !== 'operations');
+  ['center-overview','center-health','center-resources','center-activity','center-actions','center-jarvis'].forEach((id) => { $('#'+id).innerHTML = '<div class="center-empty">Loading workspace…</div>'; });
   $('#center-health-label').textContent = 'Evaluating'; $('#center-health-score').textContent = '—';
   $('#center-recommendation-title').textContent = 'Reviewing this workspace'; $('#center-recommendation-text').textContent = 'Incus Control is evaluating the available information.';
   $('#center-primary-action').classList.add('hidden');
@@ -3134,7 +3135,7 @@ async function openCenter(kind) {
     else if (kind === 'updates') await loadUpdatesCenter();
     else await loadResourceCenter(kind);
   } catch (e) {
-    ['center-overview','center-health','center-resources'].forEach((id) => $('#'+id).innerHTML = `<div class="center-empty">Unable to load this workspace: ${escapeHtml(e.message)}</div>`);
+    ['center-overview','center-health','center-resources','center-jarvis'].forEach((id) => $('#'+id).innerHTML = `<div class="center-empty">Unable to load this workspace: ${escapeHtml(e.message)}</div>`);
     $('#center-health-label').textContent = 'Unavailable'; $('#center-health-score').textContent = '!';
   }
   if (kind !== 'operations') renderCenterActivity();
@@ -3146,6 +3147,72 @@ function setCenterTab(tab) {
   document.querySelectorAll('.center-panel').forEach((p) => p.classList.toggle('active', p.id === `center-${tab}`));
 }
 function centerMetric(label, value, note='') { return `<article class="center-card"><span class="muted">${escapeHtml(label)}</span><strong class="big">${escapeHtml(value)}</strong><p>${escapeHtml(note)}</p></article>`; }
+async function renderJarvisTab() {
+  const isAdmin = document.body.dataset.role === 'admin';
+  let status = { enabled: false };
+  try { status = await api('GET', '/api/assistant/status'); } catch (_e) { /* leave default */ }
+  let cfg = null;
+  if (isAdmin) {
+    try { cfg = await api('GET', '/api/assistant/config'); } catch (_e) { cfg = null; }
+  }
+  const statusLine = status.enabled
+    ? `<p class="eyebrow">Jarvis AI</p><h3>Enabled${cfg?.provider ? ` — ${escapeHtml(cfg.provider)}` : ''}</h3>`
+    : `<p class="eyebrow">Jarvis AI</p><h3>Not configured</h3>`;
+  if (!isAdmin) {
+    $('#center-jarvis').innerHTML = `<div class="center-grid"><article class="center-card center-wide">${statusLine}<p>Log and error explanations are available wherever this indicator shows Enabled. Ask an administrator to configure a provider.</p></article></div>`;
+    return;
+  }
+  const providerOptions = ['', 'anthropic', 'openai', 'gemini', 'ollama']
+    .map((p) => `<option value="${p}" ${cfg?.provider === p ? 'selected' : ''}>${p === '' ? 'Not configured' : p}</option>`).join('');
+  const needsKey = cfg && ['anthropic', 'openai', 'gemini'].includes(cfg.provider);
+  const needsBaseUrl = cfg && cfg.provider === 'ollama';
+  $('#center-jarvis').innerHTML = `<div class="center-grid">
+    <article class="center-card center-wide">
+      ${statusLine}
+      <form id="jarvis-form" class="jarvis-form">
+        <label>Provider<select id="jarvis-provider">${providerOptions}</select></label>
+        <label id="jarvis-key-row" class="${needsKey ? '' : 'hidden'}">API key<input id="jarvis-apikey" type="password" placeholder="${cfg?.hasCredential ? '(unchanged — leave blank to keep)' : ''}" autocomplete="off" /></label>
+        <label id="jarvis-baseurl-row" class="${needsBaseUrl ? '' : 'hidden'}">Base URL<input id="jarvis-baseurl" type="text" value="${escapeHtml(cfg?.baseUrl || '')}" placeholder="http://ollama.local:11434" /></label>
+        <label>Model override (optional)<input id="jarvis-model" type="text" value="${escapeHtml(cfg?.model || '')}" placeholder="provider default" /></label>
+        <div class="jarvis-actions">
+          <button class="primary" type="submit">Save</button>
+          <button class="ghost" type="button" id="jarvis-test">Test connection</button>
+          <button class="ghost" type="button" id="jarvis-clear">Clear</button>
+        </div>
+        <p id="jarvis-result" class="muted"></p>
+      </form>
+    </article>
+  </div>`;
+  const providerSel = $('#jarvis-provider');
+  providerSel.addEventListener('change', () => {
+    const p = providerSel.value;
+    $('#jarvis-key-row').classList.toggle('hidden', !['anthropic', 'openai', 'gemini'].includes(p));
+    $('#jarvis-baseurl-row').classList.toggle('hidden', p !== 'ollama');
+  });
+  $('#jarvis-form').addEventListener('submit', async (e) => {
+    e.preventDefault();
+    const body = { provider: providerSel.value, baseUrl: $('#jarvis-baseurl').value.trim(), model: $('#jarvis-model').value.trim() };
+    const key = $('#jarvis-apikey').value;
+    if (key) body.apiKey = key;
+    try { await api('PUT', '/api/assistant/config', body); $('#jarvis-result').textContent = 'Saved.'; await renderJarvisTab(); }
+    catch (err) { $('#jarvis-result').textContent = `Save failed: ${err.message}`; }
+  });
+  $('#jarvis-test').addEventListener('click', async () => {
+    const body = { provider: providerSel.value, baseUrl: $('#jarvis-baseurl').value.trim(), model: $('#jarvis-model').value.trim() };
+    const key = $('#jarvis-apikey').value;
+    if (key) body.apiKey = key;
+    $('#jarvis-result').textContent = 'Testing…';
+    try {
+      const res = await api('POST', '/api/assistant/config/test', body);
+      $('#jarvis-result').textContent = res.ok ? 'Connection succeeded.' : `Connection failed: ${res.error}`;
+    } catch (err) { $('#jarvis-result').textContent = `Test failed: ${err.message}`; }
+  });
+  $('#jarvis-clear').addEventListener('click', async () => {
+    if (!confirm('Clear the configured Jarvis AI provider?')) return;
+    try { await api('DELETE', '/api/assistant/config'); await renderJarvisTab(); }
+    catch (err) { $('#jarvis-result').textContent = `Clear failed: ${err.message}`; }
+  });
+}
 async function renderOperationsCenter() {
   const infrastructure = confidenceData.infrastructure;
   const recommendations = infrastructure?.recommendations || [];
@@ -3167,6 +3234,7 @@ async function renderOperationsCenter() {
   const top = recommendations[0];
   $('#center-recommendation-title').textContent = top ? `${top.workload}: ${top.title || top.category}` : 'No urgent action identified';
   $('#center-recommendation-text').textContent = top ? `${top.text} Estimated time ${top.estimatedMinutes || 5} minutes; potential confidence gain +${top.potentialGain}.` : 'The evaluated operational signals do not currently identify a high-value next action.';
+  try { await renderJarvisTab(); } catch (_e) { $('#center-jarvis').innerHTML = '<div class="center-empty">Unable to load Jarvis AI status.</div>'; }
   let runs = [];
   try { ({ runs } = await api('GET', '/api/backup-runs?limit=20')); }
   catch (e) { $('#center-activity-runs').innerHTML = `<div class="center-empty">Unable to load automation runs: ${escapeHtml(e.message)}</div>`; return; }
