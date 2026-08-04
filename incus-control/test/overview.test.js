@@ -46,3 +46,17 @@ test('evaluateServerConfidence returns infrastructure + workloads', async () => 
   assert.ok(r.infrastructure && typeof r.infrastructure.score === 'number');
   assert.equal(r.workloads.length, 1);
 });
+
+test('summarizeServer threads guestUpdatesByInstance into the maintenance factor, matching evaluateServerConfidence/confidence route behavior', async () => {
+  const instances = [{ name: 'a', status: 'Running', type: 'container', config: {}, state: {}, ipv4: '10.0.0.2' }];
+  const resources = { cpu: { total: 4 }, memory: { used: 1, total: 8 } };
+  const client = fakeClient({ instances, resources });
+
+  const withoutData = await summarizeServer(client, 'srv');
+  const withPending = await summarizeServer(client, 'srv', { a: { available: true, pending: 29, os: 'apt' } });
+
+  // Same instance, same everything else — only the guest-update data differs — so the
+  // fleet-overview confidence score must move, exactly like routes/confidence.js's own
+  // per-server score does when guest-update data is supplied.
+  assert.notEqual(withPending.confidence.score, withoutData.confidence.score);
+});

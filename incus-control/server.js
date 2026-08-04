@@ -227,7 +227,7 @@ export function createApp({ configPath, usersPath, serversPath, recoveryMetadata
   app.use(imageRoutes({ getServerStore, clientFactory: resolvedClientFactory, fetchRemoteImages: resolvedFetchRemoteImages }));
   app.use(consoleRoutes({ getServerStore, tickets: consoleTickets }));
   app.use(confidenceRoutes({ getServerStore, clientFactory: resolvedClientFactory, getUpdatesStore: () => updatesStore }));
-  app.use(overviewRoutes({ getServerStore, clientFactory: resolvedClientFactory }));
+  app.use(overviewRoutes({ getServerStore, clientFactory: resolvedClientFactory, getUpdatesStore: () => updatesStore }));
   app.use(clusterRoutes({ getServerStore, clientFactory: resolvedClientFactory, discoverFingerprint: resolvedDiscoverFingerprint }));
   app.use(operationsRoutes({ getOperationalStore: () => operationalStore }));
 

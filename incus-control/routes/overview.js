@@ -2,14 +2,15 @@ import { Router } from 'express';
 import { asyncHandler } from '../lib/asyncHandler.js';
 import { summarizeServer } from '../lib/overview.js';
 
-export function overviewRoutes({ getServerStore, clientFactory }) {
+export function overviewRoutes({ getServerStore, clientFactory, getUpdatesStore }) {
   const router = Router();
   router.get('/api/overview', asyncHandler(async (_req, res) => {
     const servers = await getServerStore().list();
     const summaries = await Promise.all(servers.map(async (s) => {
       try {
         const client = await clientFactory(s);
-        const summary = await summarizeServer(client, s.name);
+        const guestUpdatesByInstance = (await getUpdatesStore().snapshot()).guestUpdates[s.id] || {};
+        const summary = await summarizeServer(client, s.name, guestUpdatesByInstance);
         return { id: s.id, name: s.name, ...summary };
       } catch {
         return { id: s.id, name: s.name, reachable: false };

@@ -25,8 +25,8 @@ export async function evaluateServerConfidence(client, serverName, guestUpdatesB
 }
 
 // Compact per-server summary card for the fleet overview.
-export async function summarizeServer(client, serverName) {
-  const { infrastructure, host, instances } = await evaluateServerConfidence(client, serverName);
+export async function summarizeServer(client, serverName, guestUpdatesByInstance = {}) {
+  const { infrastructure, host, instances } = await evaluateServerConfidence(client, serverName, guestUpdatesByInstance);
   const running = instances.filter((i) => i.status === 'Running').length;
   const poolPcts = (host.pools || []).filter((p) => p.total > 0).map((p) => (p.used / p.total) * 100);
   const worstPoolPct = poolPcts.length ? Math.round(Math.max(...poolPcts)) : null;

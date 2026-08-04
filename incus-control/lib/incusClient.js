@@ -107,7 +107,10 @@ export function createIncusClient({ request }) {
         const e = new Error(json.error || `incus error ${statusCode}`);
         e.statusCode = json.error_code || statusCode || 500; e.expose = true; throw e;
       }
-      const wait = await request({ method: 'GET', path: `${json.operation}/wait` });
+      // Bound the wait — a hung guest command (e.g. a stuck package-manager lock) must not
+      // block this /wait forever, since callers (the daily update scanner) await it
+      // sequentially and a permanent hang would wedge the scanner's re-entrancy guard.
+      const wait = await request({ method: 'GET', path: `${json.operation}/wait?timeout=30` });
       const op = (wait.json && wait.json.metadata) || {};
       const outputPath = op.metadata && op.metadata.output && op.metadata.output['1'];
       let stdout = '';
