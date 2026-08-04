@@ -4,6 +4,9 @@
 
 - Milestone 1 — Modern Foundation (v0.2).
 - Milestone 2 — Instance Workspace (v0.3): dedicated instance workspace, console/terminal, logs with follow/search/download, snapshots & restore, configuration editor with validation, network/storage device views, and instance-level metrics.
+- Milestone 3 — Infrastructure Management (v0.4): storage/network/profile management, image lifecycle, multi-server overview, bulk actions, audit history.
+- Cluster Management (epic): manage and grow an existing cluster (members, evacuate/restore, move, enable, join tokens).
+- Milestone 4 — Operations (v0.5): scheduled backups & retention, notifications/alerts, update awareness, deployment templates, automation run history.
 
 # Incus Control Roadmap
 
@@ -42,14 +45,14 @@
 - Phase A — manage an existing cluster (members view, launch-on-member, evacuate/restore, move) — ✅ Delivered (v0.2.0-alpha.29)
 - Phase B — form/grow clusters (enable, mint join tokens, remove members; join via CLI helper) — ✅ Delivered (v0.2.0-alpha.30)
 
-## Milestone 4 — Operations (v0.5)
+## Milestone 4 — Operations (v0.5) — ✅ Delivered
 
-- Scheduled snapshots and backups
-- Backup targets and retention policies
-- Notifications and alert rules
-- Update awareness
-- Reusable deployment templates
-- Automation run history
+- Scheduled snapshots and backups — ✅ Delivered (:v43-v45)
+- Backup targets and retention policies — ✅ Delivered (:v45)
+- Notifications and alert rules — ✅ Delivered (:v46)
+- Update awareness — ✅ Delivered (:v58-v60)
+- Reusable deployment templates — ✅ Delivered (:v61-v62)
+- Automation run history — ✅ Delivered (:v63)
 
 ## Milestone 5 — Assistant Preview (v0.6)
 
