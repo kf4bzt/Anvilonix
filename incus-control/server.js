@@ -50,12 +50,19 @@ import { fetchLatestIncusVersion as realFetchLatestIncusVersion } from './lib/up
 import { createOperationalStore } from './lib/operationalStore.js';
 import { operationsRoutes } from './routes/operations.js';
 import { assistantRoutes } from './routes/assistant.js';
-import { explainText as realExplainText } from './lib/assistant.js';
+import { createAssistant } from './lib/assistant.js';
 import { isAuditable, classifyAudit, auditActor, buildAuditEntry } from './lib/auditLog.js';
 
 const __dirname = dirname(fileURLToPath(import.meta.url));
 
-export function createApp({ configPath, usersPath, serversPath, templatesPath, recoveryMetadataPath, operationalDataPath, backupDataPath, alertDataPath, updatesDataPath, backupSecret = process.env.BACKUP_SECRET || '', clientFactory, fetchRemoteImages, discoverFingerprint, openBackupStream, makeUploader = realMakeUploader, postWebhook = realPostWebhook, fetchLatestIncusVersion = realFetchLatestIncusVersion, assistantApiKey = process.env.ANTHROPIC_API_KEY || '', explainText = realExplainText } = {}) {
+export function createApp({ configPath, usersPath, serversPath, templatesPath, recoveryMetadataPath, operationalDataPath, backupDataPath, alertDataPath, updatesDataPath, backupSecret = process.env.BACKUP_SECRET || '', clientFactory, fetchRemoteImages, discoverFingerprint, openBackupStream, makeUploader = realMakeUploader, postWebhook = realPostWebhook, fetchLatestIncusVersion = realFetchLatestIncusVersion, assistant = createAssistant({
+  provider: process.env.ASSISTANT_PROVIDER || '',
+  apiKey: process.env.ASSISTANT_PROVIDER === 'openai' ? process.env.OPENAI_API_KEY
+    : process.env.ASSISTANT_PROVIDER === 'gemini' ? process.env.GEMINI_API_KEY
+    : process.env.ANTHROPIC_API_KEY,
+  baseUrl: process.env.OLLAMA_BASE_URL,
+  model: process.env.ASSISTANT_MODEL,
+}) } = {}) {
   const app = express();
   app.locals.configPath = configPath;
   app.use(express.json());
@@ -238,7 +245,7 @@ export function createApp({ configPath, usersPath, serversPath, templatesPath, r
   app.use(overviewRoutes({ getServerStore, clientFactory: resolvedClientFactory, getUpdatesStore: () => updatesStore }));
   app.use(clusterRoutes({ getServerStore, clientFactory: resolvedClientFactory, discoverFingerprint: resolvedDiscoverFingerprint }));
   app.use(operationsRoutes({ getOperationalStore: () => operationalStore }));
-  app.use(assistantRoutes({ getAssistantApiKey: () => assistantApiKey, explainText }));
+  app.use(assistantRoutes({ getAssistant: () => assistant }));
 
   // Force browsers to revalidate the SPA shell/assets so a new deploy is never served stale
   // (ETag/Last-Modified still yield cheap 304s when unchanged).

@@ -3,15 +3,15 @@ import { asyncHandler } from '../lib/asyncHandler.js';
 
 const MAX_TEXT_LENGTH = 12000;
 
-export function assistantRoutes({ getAssistantApiKey, explainText }) {
+export function assistantRoutes({ getAssistant }) {
   const router = Router();
 
   router.get('/api/assistant/status', (_req, res) => {
-    res.json({ enabled: !!getAssistantApiKey() });
+    res.json({ enabled: getAssistant().enabled });
   });
 
   router.post('/api/assistant/explain', asyncHandler(async (req, res) => {
-    if (!getAssistantApiKey()) return res.status(501).json({ error: 'log explanation requires ANTHROPIC_API_KEY' });
+    if (!getAssistant().enabled) return res.status(501).json({ error: 'log explanation requires an assistant provider to be configured (ASSISTANT_PROVIDER)' });
     const { text, kind } = req.body || {};
     if (!text || typeof text !== 'string') return res.status(400).json({ error: 'text is required' });
     // Truncate rather than reject an oversized paste — a partial explanation is
@@ -19,7 +19,7 @@ export function assistantRoutes({ getAssistantApiKey, explainText }) {
     // Keep the TAIL, not the head: for logs, the triggering error and most recent
     // output are almost always at the end, so dropping the head keeps the relevant part.
     const bounded = text.length > MAX_TEXT_LENGTH ? text.slice(-MAX_TEXT_LENGTH) : text;
-    const explanation = await explainText({ apiKey: getAssistantApiKey(), text: bounded, kind });
+    const explanation = await getAssistant().explainText({ text: bounded, kind });
     res.json({ explanation, truncated: text.length > MAX_TEXT_LENGTH });
   }));
 
