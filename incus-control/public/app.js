@@ -13,6 +13,7 @@ const api = async (method, path, body) => {
 let servers = [];
 let currentServer = null;
 let currentInstances = [];
+let imageFreshnessCache = {}; // `${serverId}:${instanceName}` -> {currentSerial, latestSerial, outdated}, populated by loadUpdatesCenter
 const selectedInstances = new Set();
 function updateBulkBar() {
   const bar = $('#bulk-bar'); if (!bar) return;
@@ -1210,6 +1211,8 @@ function openInstanceDrawer(inst) {
   $('#drawer-host').textContent = inst.host || 'Current host';
   $('#drawer-ip').textContent = inst.ipv4 || 'Not assigned';
   $('#drawer-image').textContent = inst.image || 'Unknown';
+  const freshness = imageFreshnessCache[`${currentServer}:${inst.name}`];
+  $('#drawer-image-freshness').textContent = (freshness && freshness.outdated) ? `→ newer build available (${freshness.latestSerial})` : '';
   $('#drawer-created').textContent = fmtDate(inst.createdAt) || 'Unknown';
   const cpu = instanceCpuPct.get(inst.name);
   $('#drawer-cpu').textContent = cpu == null ? 'No sample yet' : `${cpu.toFixed(1)}%`;
@@ -3212,6 +3215,12 @@ async function loadUpdatesCenter() {
     });
   });
   const outdatedImageCount = imageRows.filter((r) => r.outdated === true).length;
+  imageFreshnessCache = {};
+  for (const [serverId, byInstance] of Object.entries(data.images || {})) {
+    for (const [instanceName, entry] of Object.entries(byInstance)) {
+      imageFreshnessCache[`${serverId}:${instanceName}`] = entry;
+    }
+  }
   $('#center-health-label').textContent = (outdatedCount || mismatchedCount) ? 'Attention' : 'Current';
   $('#center-health-score').textContent = (outdatedCount || mismatchedCount) ? `${outdatedCount + mismatchedCount} flagged` : 'Up to date';
   $('#center-recommendation-title').textContent = (outdatedCount || mismatchedCount) ? 'Some servers need attention' : 'Everything is current';

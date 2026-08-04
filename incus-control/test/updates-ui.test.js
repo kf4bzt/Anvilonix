@@ -28,3 +28,10 @@ test('loadUpdatesCenter renders image-freshness data and no longer shows the Pha
   // still mentions the still-unbuilt Phase 3 signal so users aren't misled about what's covered
   assert.match(js, /guest package/i);
 });
+
+test('instance drawer has a freshness badge populated from the Updates-center cache, without making openInstanceDrawer async', () => {
+  assert.match(html, /id="drawer-image-freshness"/);
+  assert.match(js, /let imageFreshnessCache/);
+  assert.match(js, /function openInstanceDrawer\(inst\) \{/); // still synchronous — no "async" prefix
+  assert.match(js, /drawer-image-freshness/);
+});
