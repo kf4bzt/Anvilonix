@@ -6,7 +6,7 @@ export function createUpdatesStore(path) {
 
   async function read() {
     try { return JSON.parse(await readFile(path, 'utf8')); }
-    catch (err) { if (err.code === 'ENOENT') return { latestIncusVersion: null, daemon: {} }; throw err; }
+    catch (err) { if (err.code === 'ENOENT') return { latestIncusVersion: null, daemon: {}, images: {} }; throw err; }
   }
   async function write(data) {
     await mkdir(dirname(path), { recursive: true });
@@ -21,8 +21,9 @@ export function createUpdatesStore(path) {
   }
 
   return {
-    async snapshot() { return read(); },
+    async snapshot() { const d = await read(); return { latestIncusVersion: d.latestIncusVersion ?? null, daemon: d.daemon || {}, images: d.images || {} }; },
     async saveDaemonScan(perServerResults) { return mutate((data) => { data.daemon = perServerResults || {}; }); },
     async saveLatestVersion(versionInfo) { if (!versionInfo) return; return mutate((data) => { data.latestIncusVersion = versionInfo; }); },
+    async saveImageScan(perServerImages) { return mutate((data) => { data.images = perServerImages || {}; }); },
   };
 }

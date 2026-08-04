@@ -8,7 +8,7 @@ test('GET /api/updates is readable by any authenticated role (no secrets in this
   const viewer = await loggedInAgent(app, 'pw', 'val');
   const a = await admin.get('/api/updates');
   assert.equal(a.status, 200);
-  assert.deepEqual(a.body, { latestIncusVersion: null, daemon: {} });
+  assert.deepEqual(a.body, { latestIncusVersion: null, daemon: {}, images: {} });
   const v = await viewer.get('/api/updates');
   assert.equal(v.status, 200);
 });
