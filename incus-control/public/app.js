@@ -3618,14 +3618,6 @@ async function applyTemplate(spec) {
     $('#c-image').value = spec.image || '';
     $('#c-registry').value = spec.imageServer || '';
     $('#c-type').value = 'container';
-    $('#c-ports').replaceChildren();
-    for (const p of (spec.ports || [])) {
-      const row = portRow();
-      row.querySelector('.port-host').value = p.host;
-      row.querySelector('.port-container').value = p.container;
-      row.querySelector('.port-proto').value = p.protocol;
-      $('#c-ports').append(row);
-    }
   } else {
     selectedImage = null;
     $('#c-source').value = 'linux';
@@ -3637,6 +3629,17 @@ async function applyTemplate(spec) {
   $('#c-disk').value = spec.disk || '';
   $('#c-start').checked = spec.start !== false;
   applySourceMode();
+  if ((spec.ports || []).length > 0) {
+    $('#c-ports').replaceChildren();
+    for (const p of spec.ports) {
+      const row = portRow();
+      row.querySelector('.port-host').value = p.host;
+      row.querySelector('.port-container').value = p.container;
+      row.querySelector('.port-proto').value = p.protocol;
+      $('#c-ports').append(row);
+    }
+    $('#c-ports-section').classList.remove('hidden');
+  }
   updateCreateReview();
   for (const checkbox of document.querySelectorAll('#c-profiles input[type="checkbox"]')) {
     checkbox.checked = (spec.profiles || []).includes(checkbox.value);
@@ -3702,10 +3705,11 @@ function collectCreateFields() {
     body.image = $('#c-image').value.trim();
     body.imageServer = $('#c-registry').value.trim() || undefined;
     body.type = 'container';
-    body.ports = collectPorts();
   } else {
     body.image = $('#c-image').value.trim();
   }
+  const ports = collectPorts();
+  if (ports.length) body.ports = ports;
   const profiles = [...document.querySelectorAll('#c-profiles input:checked')].map((c) => c.value);
   if (profiles.length) body.profiles = profiles;
   if ($('#c-network').value) body.network = $('#c-network').value;
