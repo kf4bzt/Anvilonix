@@ -98,6 +98,7 @@ let recoveryHealthLoadedServer = null;
 let confidenceData = { infrastructure: null, workloads: [] };
 const confidenceByInstance = new Map();
 const recommendationStates = new Map();
+let assistantEnabled = false;
 
 function toast(message, kind = 'info', title) {
   const region = $('#toast-region');
@@ -186,6 +187,7 @@ async function showApp(me) {
   logEvent(`User ${me.username} logged in`, 'info');
   await loadServers();
   await loadRecommendationStates();
+  try { ({ enabled: assistantEnabled } = await api('GET', '/api/assistant/status')); } catch { assistantEnabled = false; }
   loadAlerts();
   startDashboardPolling();
 }
@@ -2430,6 +2432,8 @@ async function openLogs(name) {
   logsAccum = '';
   $('#logs-title').textContent = `Logs — ${name}`;
   $('#logs-content').textContent = 'Loading…';
+  $('#logs-explain').classList.toggle('hidden', !assistantEnabled);
+  $('#logs-explanation').classList.add('hidden');
   $('#logs-dialog').showModal();
   const sel = $('#logs-source');
   sel.replaceChildren();
@@ -3830,6 +3834,16 @@ $('#logs-refresh').addEventListener('click', loadLogs);
 $('#logs-source').addEventListener('change', changeLogSource);
 $('#logs-follow-btn').addEventListener('click', toggleFollow);
 $('#logs-dialog').addEventListener('close', stopFollow); // Close button + Escape tear down the socket
+$('#logs-explain')?.addEventListener('click', async () => {
+  const text = $('#logs-content').textContent;
+  const panel = $('#logs-explanation'); const body = $('#logs-explanation-body');
+  panel.classList.remove('hidden');
+  body.textContent = 'Generating explanation…';
+  try {
+    const { explanation } = await api('POST', '/api/assistant/explain', { text, kind: 'log' });
+    body.textContent = explanation;
+  } catch (e) { body.textContent = `Unable to generate an explanation: ${e.message}`; }
+});
 
 $('#config-close').addEventListener('click', () => $('#config-dialog').close());
 $('#cfg-save-profiles').addEventListener('click', saveProfiles);
