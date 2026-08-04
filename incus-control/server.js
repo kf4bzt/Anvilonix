@@ -216,7 +216,7 @@ export function createApp({ configPath, usersPath, serversPath, recoveryMetadata
   app.use(meRoutes({ getUserStore }));
   app.use(userRoutes({ getUserStore }));
   app.use(serverRoutes({ getServerStore }));
-  app.use(instanceRoutes({ getServerStore, clientFactory: resolvedClientFactory }));
+  app.use(instanceRoutes({ getServerStore, clientFactory: resolvedClientFactory, getUpdatesStore: () => updatesStore }));
   app.use(snapshotRoutes({ getServerStore, getRecoveryMetadataStore: () => recoveryMetadataStore, clientFactory: resolvedClientFactory }));
   app.use(backupRoutes({ getServerStore, clientFactory: resolvedClientFactory, openBackupStream: resolvedOpenBackupStream, getBackupStore: () => backupStore }));
   app.use(backupTargetRoutes({ getBackupStore: () => backupStore, getBackupSecret: () => backupSecret, makeUploader }));

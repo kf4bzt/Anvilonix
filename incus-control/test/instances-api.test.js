@@ -489,3 +489,46 @@ test('viewer cannot change profiles or nics (operator only)', async () => {
   assert.equal((await val.post(`${b}/nics`).send({ network: 'br0' })).status, 403);
   assert.equal((await val.delete(`${b}/nics/eth1`)).status, 403);
 });
+
+test('POST .../check-updates runs the probe for a running instance and upserts the store', async () => {
+  const calls = [];
+  const factory = async () => ({
+    getInstance: async (n) => ({ name: n, status: 'Running' }),
+    execNonInteractive: async (name, command) => {
+      calls.push(command);
+      if (command.some((c) => typeof c === 'string' && c.includes('command -v'))) return { returnCode: 0, stdout: '/usr/bin/apt-get\n' };
+      return { returnCode: 0, stdout: '4\n' };
+    },
+  });
+  const { app } = await makeApp({ clientFactory: factory });
+  const ad = await loggedInAgent(app);
+  const srv = await ad.post('/api/servers').send({ name: 'p', apiUrl: 'https://x:8443', fingerprint: 'aa' });
+  const res = await ad.post(`/api/servers/${srv.body.id}/instances/web/check-updates`);
+  assert.equal(res.status, 200);
+  assert.equal(res.body.pending, 4);
+  assert.equal(res.body.available, true);
+  assert.equal(calls.length, 2); // detect + count
+  const updates = await ad.get('/api/updates');
+  assert.equal(updates.body.guestUpdates[srv.body.id].web.pending, 4);
+});
+
+test('POST .../check-updates on a stopped instance returns 400 without executing anything', async () => {
+  const calls = [];
+  const factory = async () => ({ getInstance: async (n) => ({ name: n, status: 'Stopped' }), execNonInteractive: async (...a) => { calls.push(a); return { returnCode: 0, stdout: '' }; } });
+  const { app } = await makeApp({ clientFactory: factory });
+  const ad = await loggedInAgent(app);
+  const srv = await ad.post('/api/servers').send({ name: 'p', apiUrl: 'https://x:8443', fingerprint: 'aa' });
+  const res = await ad.post(`/api/servers/${srv.body.id}/instances/web/check-updates`);
+  assert.equal(res.status, 400);
+  assert.equal(calls.length, 0);
+});
+
+test('POST .../check-updates is operator-role (viewer forbidden)', async () => {
+  const factory = async () => ({ getInstance: async (n) => ({ name: n, status: 'Running' }), execNonInteractive: async () => ({ returnCode: 0, stdout: '' }) });
+  const { app } = await makeApp({ clientFactory: factory, users: [{ username: 'val', role: 'viewer' }] });
+  const ad = await loggedInAgent(app);
+  const srv = await ad.post('/api/servers').send({ name: 'p', apiUrl: 'https://x:8443', fingerprint: 'aa' });
+  const val = await loggedInAgent(app, 'pw', 'val');
+  const res = await val.post(`/api/servers/${srv.body.id}/instances/web/check-updates`);
+  assert.equal(res.status, 403);
+});

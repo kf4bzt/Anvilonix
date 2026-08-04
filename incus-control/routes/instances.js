@@ -6,6 +6,7 @@ import { projectInstance, instancePorts } from '../lib/instanceView.js';
 import { proxyDevicesFromPorts, proxyDeviceEntry } from '../lib/ports.js';
 import { nicDeviceFor, instanceNics } from '../lib/nic.js';
 import { validateConfigEdit, mergeConfig, changedKeys, restartRequired } from '../lib/instanceConfig.js';
+import { detectPackageManagerCommand, packageManagerFromDetectOutput, updateCountCommand, parseUpdateCount } from '../lib/guestUpdateProbe.js';
 
 const ACTIONS = new Set(['start', 'stop', 'restart', 'freeze', 'unfreeze']);
 const LOG_SOURCE_RE = /^[A-Za-z0-9._-]+$/;
@@ -48,7 +49,7 @@ function buildCreateSpec(body) {
   return spec;
 }
 
-export function instanceRoutes({ getServerStore, clientFactory }) {
+export function instanceRoutes({ getServerStore, clientFactory, getUpdatesStore }) {
   const router = Router();
   const operator = requireRole('operator');
 
@@ -77,6 +78,25 @@ export function instanceRoutes({ getServerStore, clientFactory }) {
     if (!ACTIONS.has(action)) return res.status(400).json({ error: 'invalid action' });
     const c = await clientFor(req, res); if (!c) return;
     res.json(await c.instanceAction(req.params.name, action, { force, timeout }));
+  }));
+
+  router.post('/api/servers/:serverId/instances/:name/check-updates', operator, asyncHandler(async (req, res) => {
+    const c = await clientFor(req, res); if (!c) return;
+    const inst = await c.getInstance(req.params.name);
+    if (!inst || inst.status !== 'Running') return res.status(400).json({ error: 'instance is not running' });
+    const nowIso = new Date().toISOString();
+    const detect = await c.execNonInteractive(req.params.name, detectPackageManagerCommand());
+    const pm = packageManagerFromDetectOutput(detect.stdout);
+    let entry;
+    if (!pm) {
+      entry = { checkedAt: nowIso, pending: null, available: false, os: '' };
+    } else {
+      const counted = await c.execNonInteractive(req.params.name, updateCountCommand(pm));
+      const pending = parseUpdateCount(counted.stdout);
+      entry = pending === null ? { checkedAt: nowIso, pending: null, available: false, os: pm } : { checkedAt: nowIso, pending, available: true, os: pm };
+    }
+    await getUpdatesStore().saveGuestUpdateEntry(req.params.serverId, req.params.name, entry);
+    res.json(entry);
   }));
 
   router.post('/api/servers/:serverId/instances', operator, asyncHandler(async (req, res) => {
