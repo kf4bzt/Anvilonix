@@ -2,11 +2,11 @@
 // well-scoped HTTP call, matching this codebase's existing pattern for
 // third-party API calls (see lib/simplestreams.js).
 
-// NOTE: this model identifier could not be verified against Anthropic's live
-// model catalog while writing this code (no real API key available in this
-// environment) — confirm/update it against Anthropic's current model list on
-// first real use.
-const MODEL = 'claude-3-5-haiku-latest';
+// This is a confirmed, current Anthropic Haiku-tier model identifier as of
+// this writing. Model identifiers can change over time (older ones get
+// retired) — if Anthropic API calls start failing with a "model not found"
+// style error, check this against Anthropic's current model list.
+const MODEL = 'claude-haiku-4-5-20251001';
 
 const SYSTEM_PROMPTS = {
   log: 'You are helping a system administrator understand log output from Incus Control, a web-based management platform for Incus containers and virtual machines. Explain what the following log output means in plain language: what happened, whether it indicates a problem, and what (if anything) the administrator should look into. Be concise — a few sentences, not an essay.',

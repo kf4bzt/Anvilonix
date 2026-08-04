@@ -1,6 +1,13 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
+import fs from 'node:fs';
 import { explainText } from '../lib/assistant.js';
+
+test('the configured model identifier is the current Haiku-tier model, not the retired placeholder', () => {
+  const src = fs.readFileSync(new URL('../lib/assistant.js', import.meta.url), 'utf8');
+  assert.match(src, /const MODEL = 'claude-haiku-4-5-20251001';/);
+  assert.doesNotMatch(src, /claude-3-5-haiku-latest/);
+});
 
 test('explainText posts to the Anthropic Messages API with the right headers/body and parses the response text', async () => {
   const calls = [];

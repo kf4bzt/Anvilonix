@@ -16,9 +16,11 @@ export function assistantRoutes({ getAssistantApiKey, explainText }) {
     if (!text || typeof text !== 'string') return res.status(400).json({ error: 'text is required' });
     // Truncate rather than reject an oversized paste — a partial explanation is
     // more useful than a hard failure, and this is just a basic cost/abuse guardrail.
-    const bounded = text.length > MAX_TEXT_LENGTH ? text.slice(0, MAX_TEXT_LENGTH) : text;
+    // Keep the TAIL, not the head: for logs, the triggering error and most recent
+    // output are almost always at the end, so dropping the head keeps the relevant part.
+    const bounded = text.length > MAX_TEXT_LENGTH ? text.slice(-MAX_TEXT_LENGTH) : text;
     const explanation = await explainText({ apiKey: getAssistantApiKey(), text: bounded, kind });
-    res.json({ explanation });
+    res.json({ explanation, truncated: text.length > MAX_TEXT_LENGTH });
   }));
 
   return router;

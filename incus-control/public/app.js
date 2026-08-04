@@ -2433,6 +2433,7 @@ async function openLogs(name) {
   $('#logs-title').textContent = `Logs — ${name}`;
   $('#logs-content').textContent = 'Loading…';
   $('#logs-explain').classList.toggle('hidden', !assistantEnabled);
+  $('#logs-explain-note').classList.toggle('hidden', !assistantEnabled);
   $('#logs-explanation').classList.add('hidden');
   $('#logs-dialog').showModal();
   const sel = $('#logs-source');
@@ -3840,8 +3841,10 @@ $('#logs-explain')?.addEventListener('click', async () => {
   panel.classList.remove('hidden');
   body.textContent = 'Generating explanation…';
   try {
-    const { explanation } = await api('POST', '/api/assistant/explain', { text, kind: 'log' });
-    body.textContent = explanation;
+    const { explanation, truncated } = await api('POST', '/api/assistant/explain', { text, kind: 'log' });
+    body.textContent = truncated
+      ? `Note: only the most recent portion of this log was sent for explanation, since it exceeded the size limit.\n\n${explanation}`
+      : explanation;
   } catch (e) { body.textContent = `Unable to generate an explanation: ${e.message}`; }
 });
 

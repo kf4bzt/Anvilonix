@@ -25,14 +25,22 @@ test('POST /api/assistant/explain returns 501 when unconfigured, and the explana
   assert.equal(res.body.explanation, 'explained(sk-test/log): log line');
 });
 
-test('POST /api/assistant/explain rejects empty text and truncates oversized text before calling explainText', async () => {
+test('POST /api/assistant/explain rejects empty text and truncates oversized text to its tail before calling explainText', async () => {
   let capturedText = null;
   const explainText = async ({ text }) => { capturedText = text; return 'ok'; };
   const { app } = await makeApp({ assistantApiKey: 'sk-test', explainText });
   const ad = await loggedInAgent(app);
   assert.equal((await ad.post('/api/assistant/explain').send({ text: '', kind: 'log' })).status, 400);
-  await ad.post('/api/assistant/explain').send({ text: 'x'.repeat(20000), kind: 'log' });
+
+  const marker = 'END-OF-LOG-MARKER';
+  const oversized = 'x'.repeat(20000) + marker;
+  const res = await ad.post('/api/assistant/explain').send({ text: oversized, kind: 'log' });
   assert.equal(capturedText.length, 12000);
+  assert.ok(capturedText.endsWith(marker), 'truncation should keep the tail of the input, not the head');
+  assert.equal(res.body.truncated, true);
+
+  const normalRes = await ad.post('/api/assistant/explain').send({ text: 'short log line', kind: 'log' });
+  assert.ok(!normalRes.body.truncated);
 });
 
 test('any authenticated role can use the assistant endpoints (not operator/admin-gated)', async () => {
