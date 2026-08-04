@@ -101,6 +101,19 @@ export function createIncusClient({ request }) {
     listLogs: (name) => call('GET', `/1.0/instances/${enc(name)}/logs`),
     getConsoleLog: (name) => callRaw('GET', `/1.0/instances/${enc(name)}/console`),
     getLogFile: (name, file) => callRaw('GET', `/1.0/instances/${enc(name)}/logs/${enc(file)}`),
+    execNonInteractive: async (name, command) => {
+      const { statusCode, json } = await request({ method: 'POST', path: `/1.0/instances/${enc(name)}/exec`, body: { command, 'wait-for-websocket': false, 'record-output': true, environment: { PATH: '/usr/bin:/bin:/usr/sbin:/sbin:/usr/local/bin' } } });
+      if (json.type === 'error') {
+        const e = new Error(json.error || `incus error ${statusCode}`);
+        e.statusCode = json.error_code || statusCode || 500; e.expose = true; throw e;
+      }
+      const wait = await request({ method: 'GET', path: `${json.operation}/wait` });
+      const op = (wait.json && wait.json.metadata) || {};
+      const outputPath = op.metadata && op.metadata.output && op.metadata.output['1'];
+      let stdout = '';
+      if (outputPath) { const out = await request({ method: 'GET', path: outputPath }); stdout = out.raw || ''; }
+      return { returnCode: (op.metadata && op.metadata.return) ?? null, stdout };
+    },
     getInstanceFile: (name, path) => callRaw('GET', `/1.0/instances/${enc(name)}/files?path=${enc(path)}`),
     listInstanceDirectory: async (name, path) => {
       const response = await callRawResponse('GET', `/1.0/instances/${enc(name)}/files?path=${enc(path)}`);

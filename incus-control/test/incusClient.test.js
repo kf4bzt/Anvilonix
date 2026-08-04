@@ -165,3 +165,34 @@ test('serverInfo() with no target is unchanged', async () => {
   await client.serverInfo();
   assert.equal(calls[0].path, '/1.0');
 });
+
+test('execNonInteractive posts a non-interactive exec, waits, and fetches the operation-provided output path directly', async () => {
+  const { request, calls } = fakeTransport({
+    'POST /1.0/instances/web/exec': { statusCode: 202, json: { type: 'async', operation: '/1.0/operations/op1' } },
+    'GET /1.0/operations/op1/wait': { statusCode: 200, json: { type: 'sync', metadata: { status_code: 200, status: 'Success', metadata: { output: { '1': '/1.0/instances/web/logs/exec-output/exec_op1.stdout', '2': '/1.0/instances/web/logs/exec-output/exec_op1.stderr' }, return: 0 } } } },
+    'GET /1.0/instances/web/logs/exec-output/exec_op1.stdout': { statusCode: 200, json: {}, raw: '3\n' },
+  });
+  const client = createIncusClient({ request });
+  const result = await client.execNonInteractive('web', ['sh', '-c', 'echo 3']);
+  assert.deepEqual(result, { returnCode: 0, stdout: '3\n' });
+  // the output path must be fetched EXACTLY as given by the operation, not re-derived/re-encoded
+  assert.equal(calls[2].path, '/1.0/instances/web/logs/exec-output/exec_op1.stdout');
+});
+
+test('execNonInteractive returns empty stdout (not a throw) when the operation reports no output path', async () => {
+  const { request } = fakeTransport({
+    'POST /1.0/instances/web/exec': { statusCode: 202, json: { type: 'async', operation: '/1.0/operations/op2' } },
+    'GET /1.0/operations/op2/wait': { statusCode: 200, json: { type: 'sync', metadata: { status_code: 200, status: 'Success', metadata: { return: 0 } } } },
+  });
+  const client = createIncusClient({ request });
+  const result = await client.execNonInteractive('web', ['true']);
+  assert.deepEqual(result, { returnCode: 0, stdout: '' });
+});
+
+test('execNonInteractive surfaces a sync error envelope the same way other client calls do', async () => {
+  const { request } = fakeTransport({
+    'POST /1.0/instances/web/exec': { statusCode: 404, json: { type: 'error', error: 'not found', error_code: 404 } },
+  });
+  const client = createIncusClient({ request });
+  await assert.rejects(() => client.execNonInteractive('web', ['true']), (e) => e.statusCode === 404 && e.expose === true);
+});
