@@ -35,3 +35,13 @@ test('instance drawer has a freshness badge populated from the Updates-center ca
   assert.match(js, /function openInstanceDrawer\(inst\) \{/); // still synchronous — no "async" prefix
   assert.match(js, /drawer-image-freshness/);
 });
+
+test('loadUpdatesCenter renders guest-update data and the epic\'s last placeholder is gone', () => {
+  assert.match(js, /pending updates/i);
+  assert.doesNotMatch(js, /Guest package update counts will appear here in a later update\./);
+});
+
+test('instance drawer has a "Check now" control wired to the on-demand re-check route', () => {
+  assert.match(js, /check-updates/);
+  assert.match(html, /check.*now/i);
+});

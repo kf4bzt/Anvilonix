@@ -3221,11 +3221,18 @@ async function loadUpdatesCenter() {
       imageFreshnessCache[`${serverId}:${instanceName}`] = entry;
     }
   }
+  const guestUpdateRows = [];
+  Object.entries(data.guestUpdates || {}).forEach(([serverId, byInstance]) => {
+    Object.entries(byInstance || {}).forEach(([instanceName, entry]) => {
+      guestUpdateRows.push({ serverId, instanceName, available: entry.available, pending: entry.pending, packageManager: entry.os });
+    });
+  });
+  const pendingGuestUpdateCount = guestUpdateRows.filter((r) => r.available && r.pending > 0).length;
   $('#center-health-label').textContent = (outdatedCount || mismatchedCount) ? 'Attention' : 'Current';
   $('#center-health-score').textContent = (outdatedCount || mismatchedCount) ? `${outdatedCount + mismatchedCount} flagged` : 'Up to date';
   $('#center-recommendation-title').textContent = (outdatedCount || mismatchedCount) ? 'Some servers need attention' : 'Everything is current';
   $('#center-recommendation-text').textContent = `Latest known Incus release: ${latest}.`;
-  $('#center-overview').innerHTML = `<div class="center-grid">${centerMetric('Latest Incus release', latest, 'From GitHub, checked daily')}${centerMetric('Servers outdated', String(outdatedCount), 'Behind the latest release')}${centerMetric('Version mismatches', String(mismatchedCount), 'Cluster members disagree')}${centerMetric('Images outdated', String(outdatedImageCount), 'Instances running a stale build')}</div>`;
+  $('#center-overview').innerHTML = `<div class="center-grid">${centerMetric('Latest Incus release', latest, 'From GitHub, checked daily')}${centerMetric('Servers outdated', String(outdatedCount), 'Behind the latest release')}${centerMetric('Version mismatches', String(mismatchedCount), 'Cluster members disagree')}${centerMetric('Images outdated', String(outdatedImageCount), 'Instances running a stale build')}${centerMetric('Instances with pending updates', String(pendingGuestUpdateCount), 'Guest package updates available')}</div>`;
   const rows = daemonEntries.map(([serverId, d]) => {
     const name = (servers.find((s) => s.id === serverId) || {}).name || serverId;
     const flags = [d.outdated ? 'outdated' : '', d.mismatched ? 'mismatched' : ''].filter(Boolean).join(', ') || 'current';
@@ -3238,7 +3245,12 @@ async function loadUpdatesCenter() {
     return `<tr><td>${escapeHtml(name)}</td><td>${escapeHtml(r.instanceName)}</td><td>${escapeHtml(r.currentSerial ?? 'unknown')}</td><td>${escapeHtml(r.latestSerial ?? 'unknown')}</td><td>${escapeHtml(status)}</td></tr>`;
   }).join('');
   $('#center-health').innerHTML = `<div class="center-table-wrap"><table><thead><tr><th>Server</th><th>Instance</th><th>Current build</th><th>Available build</th><th>Status</th></tr></thead><tbody>${imageTableRows || '<tr><td colspan="5" class="center-empty">No instances scanned yet.</td></tr>'}</tbody></table></div>`;
-  $('#center-actions').innerHTML = '<div class="center-empty">Guest package update counts will appear here in a later update.</div>';
+  const guestUpdateTableRows = guestUpdateRows.map((r) => {
+    const name = (servers.find((s) => s.id === r.serverId) || {}).name || r.serverId;
+    const status = !r.available ? 'unavailable' : r.pending > 0 ? 'outdated' : 'current';
+    return `<tr><td>${escapeHtml(name)}</td><td>${escapeHtml(r.instanceName)}</td><td>${escapeHtml(r.packageManager || 'unknown')}</td><td>${escapeHtml(r.pending ?? 'unknown')}</td><td>${escapeHtml(status)}</td></tr>`;
+  }).join('');
+  $('#center-actions').innerHTML = `<div class="center-table-wrap"><table><thead><tr><th>Server</th><th>Instance</th><th>Package manager</th><th>Pending</th><th>Status</th></tr></thead><tbody>${guestUpdateTableRows || '<tr><td colspan="5" class="center-empty">No instances scanned yet.</td></tr>'}</tbody></table></div>`;
 }
 
 function renderCenterActivity() {
@@ -3817,6 +3829,20 @@ $('#drawer-snapshot-create')?.addEventListener('submit', createDrawerSnapshot);
 $('#drawer-snapshot-schedule')?.addEventListener('submit', saveDrawerSnapshotSchedule);
 $('#drawer-logs')?.addEventListener('click', () => withSelectedInstance((inst) => openLogs(inst.name)));
 $('#drawer-config')?.addEventListener('click', () => withSelectedInstance((inst) => openConfig(inst.name)));
+$('#drawer-check-updates')?.addEventListener('click', () => withSelectedInstance(async (inst) => {
+  const btn = $('#drawer-check-updates'); const msg = $('#drawer-check-updates-msg');
+  if (msg) msg.textContent = '';
+  btn.disabled = true;
+  try {
+    await api('POST', `/api/servers/${currentServer}/instances/${encodeURIComponent(inst.name)}/check-updates`);
+    await loadConfidence();
+    toast('Guest package updates checked.', 'success');
+  } catch (e) {
+    if (msg) msg.textContent = e.message; else alert(e.message);
+  } finally {
+    btn.disabled = false;
+  }
+}));
 document.addEventListener('keydown', (e) => { if (e.key === 'Escape' && $('#instance-drawer')?.classList.contains('open')) closeInstanceDrawer(); });
 
 $('#drawer-recovery-purpose')?.addEventListener('change', updateRecoveryNamePreview);
