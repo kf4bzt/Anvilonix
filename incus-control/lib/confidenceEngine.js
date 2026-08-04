@@ -28,7 +28,7 @@ function snapshotTime(snapshot) {
   return Number.isFinite(value) ? value : null;
 }
 
-export function calculateWorkloadConfidence({ instance = {}, snapshots = [], host = {}, now = Date.now() } = {}) {
+export function calculateWorkloadConfidence({ instance = {}, snapshots = [], host = {}, guestUpdate, now = Date.now() } = {}) {
   const running = String(instance.status || '').toLowerCase() === 'running';
   const knownStopped = String(instance.status || '').toLowerCase() === 'stopped';
   const state = running
@@ -86,7 +86,17 @@ export function calculateWorkloadConfidence({ instance = {}, snapshots = [], hos
         ? factor('resources', 7, 'Workload is consuming a large share of host memory.', 'Review memory limits and demand.')
         : factor('resources', 10, 'No significant workload resource pressure is visible.');
 
-  const maintenance = factor('maintenance', 6, 'Guest maintenance telemetry is not yet connected; partial credit is used.', 'Connect update and maintenance telemetry.', false);
+  const maintenance = !guestUpdate
+    ? factor('maintenance', 6, 'Guest maintenance telemetry is not yet connected; partial credit is used.', 'Connect update and maintenance telemetry.', false)
+    : !guestUpdate.available
+      ? factor('maintenance', 6, 'Guest maintenance data is unavailable for this workload.', 'Guest package manager could not be determined, or the instance is stopped.', false)
+      : guestUpdate.pending === 0
+        ? factor('maintenance', 10, 'No pending package updates were found.')
+        : guestUpdate.pending < 5
+          ? factor('maintenance', 8, `${guestUpdate.pending} pending package updates were found.`, 'Review and apply pending guest package updates when convenient.')
+          : guestUpdate.pending < 20
+            ? factor('maintenance', 6, `${guestUpdate.pending} pending package updates were found.`, 'Schedule time to apply pending guest package updates.')
+            : factor('maintenance', 3, `${guestUpdate.pending} pending package updates were found.`, 'This workload has a significant backlog of pending guest package updates — plan to apply them.');
   const factors = [state, recovery, hostFactor, storage, network, resourcePressure, maintenance];
   const score = factors.reduce((sum, item) => sum + item.earned, 0);
   const recommendations = buildWorkloadRecommendations(factors, instance.name || 'workload');

@@ -4,7 +4,7 @@ import { calculateInfrastructureConfidence, calculateWorkloadConfidence } from '
 
 // Full confidence evaluation for one server — the orchestration shared by the confidence
 // route and the fleet overview (extracted verbatim from routes/confidence.js).
-export async function evaluateServerConfidence(client, serverName) {
+export async function evaluateServerConfidence(client, serverName, guestUpdatesByInstance = {}) {
   const [rawInstances, rawResources, rawPools] = await Promise.all([
     client.listInstances(),
     client.getResources().catch(() => ({})),
@@ -18,7 +18,7 @@ export async function evaluateServerConfidence(client, serverName) {
   const instances = (Array.isArray(rawInstances) ? rawInstances : []).map((item) => projectInstance(item, serverName));
   const workloads = await Promise.all(instances.map(async (instance) => {
     const snapshots = await client.listSnapshots(instance.name).catch(() => []);
-    const confidence = calculateWorkloadConfidence({ instance, snapshots, host });
+    const confidence = calculateWorkloadConfidence({ instance, snapshots, host, guestUpdate: guestUpdatesByInstance[instance.name] });
     return { name: instance.name, category: instance.category, status: instance.status, confidence };
   }));
   return { infrastructure: calculateInfrastructureConfidence(workloads), workloads, host, instances };
