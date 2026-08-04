@@ -3122,7 +3122,7 @@ async function openCenter(kind) {
   $('#center-recommendation-title').textContent = 'Reviewing this workspace'; $('#center-recommendation-text').textContent = 'Incus Control is evaluating the available information.';
   $('#center-primary-action').classList.add('hidden');
   try {
-    if (kind === 'operations') renderOperationsCenter();
+    if (kind === 'operations') await renderOperationsCenter();
     else if (kind === 'images') await loadImageCenter();
     else if (kind === 'health') await loadHealthCenter();
     else if (kind === 'audit') await loadAuditCenter();
@@ -3141,7 +3141,7 @@ function setCenterTab(tab) {
   document.querySelectorAll('.center-panel').forEach((p) => p.classList.toggle('active', p.id === `center-${tab}`));
 }
 function centerMetric(label, value, note='') { return `<article class="center-card"><span class="muted">${escapeHtml(label)}</span><strong class="big">${escapeHtml(value)}</strong><p>${escapeHtml(note)}</p></article>`; }
-function renderOperationsCenter() {
+async function renderOperationsCenter() {
   const infrastructure = confidenceData.infrastructure;
   const recommendations = infrastructure?.recommendations || [];
   const score = infrastructure?.score;
@@ -3156,12 +3156,22 @@ function renderOperationsCenter() {
   $('#center-health').innerHTML = `<div class="center-grid">${Object.entries(infrastructure?.categories || {}).map(([key, value]) => centerMetric(key.replace(/^./, (c) => c.toUpperCase()), `${value}%`, 'Category confidence')).join('') || '<div class="center-empty center-wide">Confidence categories are not available.</div>'}</div>`;
   $('#center-resources').innerHTML = `<div class="recommendation-list">${recommendations.map((rec) => `<article class="recommendation-card"><header><div><p class="eyebrow priority-${escapeHtml(rec.priority || 'medium')}">${escapeHtml(rec.priority || 'medium')} priority</p><h3>${escapeHtml(rec.title || rec.category)}</h3></div><strong>+${rec.potentialGain}</strong></header><p><b>${escapeHtml(rec.workload)}:</b> ${escapeHtml(rec.text)}</p><div class="recommendation-meta"><span>${escapeHtml(rec.category)}</span><span>≈ ${Number(rec.estimatedMinutes || 5)} min</span><span>Potential confidence gain +${rec.potentialGain}</span></div></article>`).join('') || '<div class="center-empty">No immediate confidence improvements were identified.</div>'}</div>`;
   const timeline = eventsLog.map((event) => `<article class="operations-event ${escapeHtml(event.kind)}"><span class="operations-event-icon">${event.kind === 'error' ? '!' : event.kind === 'success' ? '✓' : '•'}</span><div><strong>${escapeHtml(event.text)}</strong><p>${event.kind === 'error' ? 'Action requires review.' : event.kind === 'success' ? 'Operation completed successfully.' : 'Operational activity recorded.'}</p></div><time>${new Date(event.ts).toLocaleString()}</time></article>`).join('');
-  $('#center-activity').innerHTML = `<div class="operations-timeline">${timeline || '<div class="center-empty">No operational activity has been recorded in this session.</div>'}</div>`;
+  $('#center-activity').innerHTML = `<div class="operations-timeline">${timeline || '<div class="center-empty">No operational activity has been recorded in this session.</div>'}</div><h3>Automation runs</h3><div id="center-activity-runs" class="center-table-wrap"><div class="center-empty">Loading…</div></div>`;
   $('#center-actions').innerHTML = `<div class="center-grid"><article class="center-card center-wide"><p class="eyebrow">Operating principle</p><h3>Observe → Understand → Prioritize → Act → Verify</h3><p>Use recommendations to address the highest-value issue, then refresh confidence to verify improvement.</p><button class="primary" type="button" id="operations-refresh">↻ Refresh operational picture</button></article></div>`;
   $('#operations-refresh')?.addEventListener('click', refreshDashboard);
   const top = recommendations[0];
   $('#center-recommendation-title').textContent = top ? `${top.workload}: ${top.title || top.category}` : 'No urgent action identified';
   $('#center-recommendation-text').textContent = top ? `${top.text} Estimated time ${top.estimatedMinutes || 5} minutes; potential confidence gain +${top.potentialGain}.` : 'The evaluated operational signals do not currently identify a high-value next action.';
+  let runs = [];
+  try { ({ runs } = await api('GET', '/api/backup-runs?limit=20')); }
+  catch (e) { $('#center-activity-runs').innerHTML = `<div class="center-empty">Unable to load automation runs: ${escapeHtml(e.message)}</div>`; return; }
+  const rowsHtml = (runs || []).map((r) => {
+    const serverName = (servers.find((s) => s.id === r.serverId) || {}).name || r.serverId;
+    const cls = r.status === 'failed' ? 'error' : 'muted';
+    const ts = (r.startedAt || r.timestamp || '').replace('T', ' ').slice(0, 19);
+    return `<div class="snap-row"><span class="${cls}">${escapeHtml(r.status)}</span><small class="muted">${escapeHtml(ts)} — ${escapeHtml(serverName)} / ${escapeHtml(r.instance || '')} ${escapeHtml(r.name || r.error || '')}</small></div>`;
+  }).join('');
+  $('#center-activity-runs').innerHTML = rowsHtml || '<div class="center-empty">No automation runs recorded yet.</div>';
 }
 const AUDIT_TYPES = ['auth', 'server', 'user', 'instance', 'snapshot', 'resource', 'recommendation', 'api'];
 async function loadAuditCenter() {
@@ -3254,20 +3264,9 @@ async function loadUpdatesCenter() {
   $('#center-actions').innerHTML = `<div class="center-table-wrap"><table><thead><tr><th>Server</th><th>Instance</th><th>Package manager</th><th>Pending</th><th>Status</th></tr></thead><tbody>${guestUpdateTableRows || '<tr><td colspan="5" class="center-empty">No instances scanned yet.</td></tr>'}</tbody></table></div>`;
 }
 
-async function renderCenterActivity() {
+function renderCenterActivity() {
   const rows = eventsLog.slice(0,8).map((e) => `<article class="center-card"><strong>${escapeHtml(e.text)}</strong><p>${new Date(e.ts).toLocaleString()}</p></article>`).join('');
-  const sessionHtml = `<div class="center-grid">${rows || '<div class="center-empty center-wide">No recent activity in this session.</div>'}</div>`;
-  $('#center-activity').innerHTML = `${sessionHtml}<h3>Automation runs</h3><div id="center-activity-runs" class="center-table-wrap"><div class="center-empty">Loading…</div></div>`;
-  let runs = [];
-  try { ({ runs } = await api('GET', '/api/backup-runs?limit=20')); }
-  catch (e) { $('#center-activity-runs').innerHTML = `<div class="center-empty">Unable to load automation runs: ${escapeHtml(e.message)}</div>`; return; }
-  const rowsHtml = (runs || []).map((r) => {
-    const serverName = (servers.find((s) => s.id === r.serverId) || {}).name || r.serverId;
-    const cls = r.status === 'failed' ? 'error' : 'muted';
-    const ts = (r.startedAt || r.timestamp || '').replace('T', ' ').slice(0, 19);
-    return `<div class="snap-row"><span class="${cls}">${escapeHtml(r.status)}</span><small class="muted">${escapeHtml(ts)} — ${escapeHtml(serverName)} / ${escapeHtml(r.instance || '')} ${escapeHtml(r.name || r.error || '')}</small></div>`;
-  }).join('');
-  $('#center-activity-runs').innerHTML = rowsHtml || '<div class="center-empty">No automation runs recorded yet.</div>';
+  $('#center-activity').innerHTML = `<div class="center-grid">${rows || '<div class="center-empty center-wide">No recent activity in this session.</div>'}</div>`;
 }
 async function loadResourceCenter(kind) {
   resourcesData = await api('GET', `/api/servers/${currentServer}/resources`);
