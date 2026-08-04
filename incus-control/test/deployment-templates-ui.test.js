@@ -30,3 +30,13 @@ test('Manage-templates dialog exists with rename/delete actions', () => {
   assert.match(js, /PUT.*\/api\/templates\/|api\('PUT', `\/api\/templates/);
   assert.match(js, /DELETE.*\/api\/templates\/|api\('DELETE', `\/api\/templates/);
 });
+
+test('instance drawer has a Save-as-template button that derives a spec from the running instance', () => {
+  assert.match(html, /id="drawer-save-template"/);
+  assert.match(js, /template-spec/);
+  assert.match(js, /async function saveAsTemplate/);
+});
+
+test('the New Instance dialog\'s own Save-as-template handler reuses saveAsTemplate, not a separate inline flow', () => {
+  assert.match(js, /saveAsTemplate\(spec\)/);
+});

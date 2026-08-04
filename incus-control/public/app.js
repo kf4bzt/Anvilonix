@@ -3725,15 +3725,19 @@ $('#create-form').addEventListener('submit', async (e) => {
   } catch (err) { $('#create-error').textContent = err.message; }
 });
 
-$('#c-save-template').addEventListener('click', async () => {
+async function saveAsTemplate(spec) {
   const name = prompt('Template name:');
   if (!name || !name.trim()) return;
-  const spec = { ...collectCreateFields(), start: $('#c-start').checked };
   try {
     await api('POST', '/api/templates', { name: name.trim(), spec });
     toast(`Template "${name.trim()}" saved.`, 'success');
     await refreshCreateTemplateOptions();
   } catch (err) { toast(err.message, 'error'); }
+}
+
+$('#c-save-template').addEventListener('click', async () => {
+  const spec = { ...collectCreateFields(), start: $('#c-start').checked };
+  await saveAsTemplate(spec);
 });
 
 async function refreshCreateTemplateOptions() {
@@ -3960,6 +3964,13 @@ $('#drawer-primary-action')?.addEventListener('click', () => withSelectedInstanc
 }));
 $('#drawer-console')?.addEventListener('click', () => withSelectedInstance((inst) => openConsole(inst.name)));
 $('#drawer-restart')?.addEventListener('click', () => withSelectedInstance((inst) => { closeInstanceDrawer(); openProtectedAction(inst.name, 'restart'); }));
+$('#drawer-save-template')?.addEventListener('click', async () => {
+  if (!selectedInstance || !currentServer) return;
+  try {
+    const spec = await api('GET', `/api/servers/${currentServer}/instances/${encodeURIComponent(selectedInstance.name)}/template-spec`);
+    await saveAsTemplate(spec);
+  } catch (e) { toast(e.message, 'error'); }
+});
 $('#drawer-snapshots')?.addEventListener('click', () => setDrawerTab('snapshots'));
 $('#drawer-snapshot-refresh')?.addEventListener('click', () => loadDrawerSnapshots({ force: true }));
 $('#drawer-snapshot-create')?.addEventListener('submit', createDrawerSnapshot);
