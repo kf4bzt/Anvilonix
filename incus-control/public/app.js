@@ -3254,9 +3254,20 @@ async function loadUpdatesCenter() {
   $('#center-actions').innerHTML = `<div class="center-table-wrap"><table><thead><tr><th>Server</th><th>Instance</th><th>Package manager</th><th>Pending</th><th>Status</th></tr></thead><tbody>${guestUpdateTableRows || '<tr><td colspan="5" class="center-empty">No instances scanned yet.</td></tr>'}</tbody></table></div>`;
 }
 
-function renderCenterActivity() {
+async function renderCenterActivity() {
   const rows = eventsLog.slice(0,8).map((e) => `<article class="center-card"><strong>${escapeHtml(e.text)}</strong><p>${new Date(e.ts).toLocaleString()}</p></article>`).join('');
-  $('#center-activity').innerHTML = `<div class="center-grid">${rows || '<div class="center-empty center-wide">No recent activity in this session.</div>'}</div>`;
+  const sessionHtml = `<div class="center-grid">${rows || '<div class="center-empty center-wide">No recent activity in this session.</div>'}</div>`;
+  $('#center-activity').innerHTML = `${sessionHtml}<h3>Automation runs</h3><div id="center-activity-runs" class="center-table-wrap"><div class="center-empty">Loading…</div></div>`;
+  let runs = [];
+  try { ({ runs } = await api('GET', '/api/backup-runs?limit=20')); }
+  catch (e) { $('#center-activity-runs').innerHTML = `<div class="center-empty">Unable to load automation runs: ${escapeHtml(e.message)}</div>`; return; }
+  const rowsHtml = (runs || []).map((r) => {
+    const serverName = (servers.find((s) => s.id === r.serverId) || {}).name || r.serverId;
+    const cls = r.status === 'failed' ? 'error' : 'muted';
+    const ts = (r.startedAt || r.timestamp || '').replace('T', ' ').slice(0, 19);
+    return `<div class="snap-row"><span class="${cls}">${escapeHtml(r.status)}</span><small class="muted">${escapeHtml(ts)} — ${escapeHtml(serverName)} / ${escapeHtml(r.instance || '')} ${escapeHtml(r.name || r.error || '')}</small></div>`;
+  }).join('');
+  $('#center-activity-runs').innerHTML = rowsHtml || '<div class="center-empty">No automation runs recorded yet.</div>';
 }
 async function loadResourceCenter(kind) {
   resourcesData = await api('GET', `/api/servers/${currentServer}/resources`);
