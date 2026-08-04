@@ -12,7 +12,7 @@ export function assistantRoutes({ resolveAssistant }) {
 
   router.post('/api/assistant/explain', asyncHandler(async (req, res) => {
     const assistant = await resolveAssistant();
-    if (!assistant.enabled) return res.status(501).json({ error: 'log explanation requires an assistant provider to be configured (ASSISTANT_PROVIDER)' });
+    if (!assistant.enabled) return res.status(501).json({ error: 'log explanation requires an assistant provider to be configured in the Jarvis AI tab (Operations Center)' });
     const { text, kind } = req.body || {};
     if (!text || typeof text !== 'string') return res.status(400).json({ error: 'text is required' });
     // Truncate rather than reject an oversized paste — a partial explanation is

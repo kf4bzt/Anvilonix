@@ -16,13 +16,13 @@ const DEFAULT_SYSTEM_PROMPT = 'You are helping a system administrator understand
 const DEFAULT_MODELS = {
   anthropic: 'claude-haiku-4-5-20251001',
   // UNVERIFIED placeholder — this plan could not confirm OpenAI's current model
-  // catalog. Override via ASSISTANT_MODEL if this has since changed/retired.
+  // catalog. Override via the Jarvis AI tab's model field if this has since changed/retired.
   openai: 'gpt-4o-mini',
   // UNVERIFIED placeholder — same caveat as openai, for Gemini's catalog.
   gemini: 'gemini-2.0-flash',
   // No universally-correct default exists for a self-hosted Ollama instance —
   // this depends entirely on what the operator has pulled locally. Almost
-  // certainly needs ASSISTANT_MODEL set explicitly for a real deployment.
+  // certainly needs a model override set explicitly (Jarvis AI tab) for a real deployment.
   ollama: 'llama3.1',
 };
 
