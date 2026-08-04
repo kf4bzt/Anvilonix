@@ -84,6 +84,7 @@ let imageCatalogSource = 'remote';
 let imageCatalogWorkload = 'container';
 let selectedImage = null; // { kind:'remote', alias, server, type } | { kind:'local', fingerprint, type }
 let createNameWasEdited = false;
+let createTemplates = []; // fetched when the New Instance dialog opens, for #c-template's change handler
 let selectedInstance = null;
 let selectedDrawerTab = 'overview';
 const drawerCpuHistory = new Map();
@@ -3574,7 +3575,7 @@ $('#remove-server').addEventListener('click', async () => {
   } catch (e) { alert(e.message); }
 });
 
-$('#new-instance').addEventListener('click', () => {
+$('#new-instance').addEventListener('click', async () => {
   selectedImage = null;
   $('#create-form').reset();
   createNameWasEdited = false;
@@ -3588,8 +3589,65 @@ $('#new-instance').addEventListener('click', () => {
   applySourceMode();
   applySuggestedCreateName({ force: true });
   populateCreateOptions();
+  const templateSel = $('#c-template');
+  templateSel.innerHTML = '<option value="">— none —</option>';
+  try {
+    createTemplates = await api('GET', '/api/templates');
+    for (const t of createTemplates) {
+      const o = document.createElement('option');
+      o.value = t.id; o.textContent = t.name;
+      templateSel.append(o);
+    }
+  } catch { createTemplates = []; }
   $('#create-dialog').showModal();
 });
+$('#c-template').addEventListener('change', () => {
+  const id = $('#c-template').value;
+  if (!id) return;
+  const found = createTemplates.find((t) => t.id === id);
+  if (found) applyTemplate(found.spec);
+});
+async function applyTemplate(spec) {
+  if (spec.imageFingerprint) {
+    selectedImage = { kind: 'local', fingerprint: spec.imageFingerprint, type: spec.type };
+    $('#create-image-summary').textContent = `Image from template (local fingerprint ${spec.imageFingerprint.slice(0, 12)}…)`;
+    $('#c-type').value = spec.type;
+  } else if (spec.protocol === 'oci') {
+    selectedImage = null;
+    $('#c-source').value = 'oci';
+    $('#c-image').value = spec.image || '';
+    $('#c-registry').value = spec.imageServer || '';
+    $('#c-type').value = 'container';
+    $('#c-ports').replaceChildren();
+    for (const p of (spec.ports || [])) {
+      const row = portRow();
+      row.querySelector('.port-host').value = p.host;
+      row.querySelector('.port-container').value = p.container;
+      row.querySelector('.port-proto').value = p.protocol;
+      $('#c-ports').append(row);
+    }
+  } else {
+    selectedImage = null;
+    $('#c-source').value = 'linux';
+    $('#c-image').value = spec.image || '';
+    $('#c-type').value = spec.type || 'container';
+  }
+  $('#c-cpu').value = spec.cpu || '';
+  $('#c-mem').value = spec.memory || '';
+  $('#c-disk').value = spec.disk || '';
+  $('#c-start').checked = spec.start !== false;
+  applySourceMode();
+  updateCreateReview();
+  for (const checkbox of document.querySelectorAll('#c-profiles input[type="checkbox"]')) {
+    checkbox.checked = (spec.profiles || []).includes(checkbox.value);
+  }
+  if (spec.network && [...document.querySelectorAll('#c-network option')].some((o) => o.value === spec.network)) {
+    $('#c-network').value = spec.network;
+  }
+  if (!$('#c-target-row').classList.contains('hidden') && spec.target && [...document.querySelectorAll('#c-target option')].some((o) => o.value === spec.target)) {
+    $('#c-target').value = spec.target;
+  }
+}
 $('#c-source').addEventListener('change', () => {
   if ($('#c-source').value === 'oci') selectedImage = null;
   applySourceMode();
