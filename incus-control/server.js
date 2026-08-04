@@ -13,6 +13,8 @@ import { authRoutes } from './routes/auth.js';
 import { meRoutes } from './routes/me.js';
 import { userRoutes } from './routes/users.js';
 import { serverRoutes } from './routes/servers.js';
+import { templateRoutes } from './routes/templates.js';
+import { createTemplateStore } from './lib/templateStore.js';
 import { makeClientFactory } from './lib/clientFactory.js';
 import { instanceRoutes } from './routes/instances.js';
 import { snapshotRoutes } from './routes/snapshots.js';
@@ -51,7 +53,7 @@ import { isAuditable, classifyAudit, auditActor, buildAuditEntry } from './lib/a
 
 const __dirname = dirname(fileURLToPath(import.meta.url));
 
-export function createApp({ configPath, usersPath, serversPath, recoveryMetadataPath, operationalDataPath, backupDataPath, alertDataPath, updatesDataPath, backupSecret = process.env.BACKUP_SECRET || '', clientFactory, fetchRemoteImages, discoverFingerprint, openBackupStream, makeUploader = realMakeUploader, postWebhook = realPostWebhook, fetchLatestIncusVersion = realFetchLatestIncusVersion } = {}) {
+export function createApp({ configPath, usersPath, serversPath, templatesPath, recoveryMetadataPath, operationalDataPath, backupDataPath, alertDataPath, updatesDataPath, backupSecret = process.env.BACKUP_SECRET || '', clientFactory, fetchRemoteImages, discoverFingerprint, openBackupStream, makeUploader = realMakeUploader, postWebhook = realPostWebhook, fetchLatestIncusVersion = realFetchLatestIncusVersion } = {}) {
   const app = express();
   app.locals.configPath = configPath;
   app.use(express.json());
@@ -66,6 +68,9 @@ export function createApp({ configPath, usersPath, serversPath, recoveryMetadata
   const serverStore = createServerStore(serversPath || join(__dirname, 'data', 'servers.json'));
   const getServerStore = () => serverStore;
   app.locals.serverStore = serverStore;
+
+  const templateStore = createTemplateStore(templatesPath || join(__dirname, 'data', 'templates.json'));
+  const getTemplateStore = () => templateStore;
 
   const recoveryMetadataStore = createRecoveryMetadataStore(recoveryMetadataPath || join(__dirname, 'data', 'recovery-metadata.json'));
   app.locals.recoveryMetadataStore = recoveryMetadataStore;
@@ -216,6 +221,7 @@ export function createApp({ configPath, usersPath, serversPath, recoveryMetadata
   app.use(meRoutes({ getUserStore }));
   app.use(userRoutes({ getUserStore }));
   app.use(serverRoutes({ getServerStore }));
+  app.use(templateRoutes({ getTemplateStore }));
   app.use(instanceRoutes({ getServerStore, clientFactory: resolvedClientFactory, getUpdatesStore: () => updatesStore }));
   app.use(snapshotRoutes({ getServerStore, getRecoveryMetadataStore: () => recoveryMetadataStore, clientFactory: resolvedClientFactory }));
   app.use(backupRoutes({ getServerStore, clientFactory: resolvedClientFactory, openBackupStream: resolvedOpenBackupStream, getBackupStore: () => backupStore }));
