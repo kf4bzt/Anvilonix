@@ -30,6 +30,12 @@ test('operator can create/list/update/delete templates; viewer forbidden; valida
   const missing = await op.put('/api/templates/does-not-exist').send({ name: 'x' });
   assert.equal(missing.status, 404);
 
+  assert.equal((await val.put(`/api/templates/${created.body.id}`).send({ name: 'viewer-should-not' })).status, 403);
+  assert.equal((await val.delete(`/api/templates/${created.body.id}`)).status, 403);
+  const stillThere = (await op.get('/api/templates')).body.find((t) => t.id === created.body.id);
+  assert.ok(stillThere, 'viewer-forbidden PUT/DELETE must not have mutated the template');
+  assert.equal(stillThere.name, 'renamed');
+
   assert.equal((await op.delete(`/api/templates/${created.body.id}`)).status, 200);
   assert.equal((await op.delete(`/api/templates/${created.body.id}`)).status, 404);
 });
