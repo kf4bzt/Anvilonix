@@ -30,11 +30,11 @@ test('speakJarvisReply is inserted into the chat submit handler, before the trim
 
 test('turning the toggle off cancels in-progress speech', () => {
   const fnBody = js.slice(js.indexOf("jarvis-voice-toggle')?.addEventListener('click'"), js.indexOf("jarvis-voice-toggle')?.addEventListener('click'") + 400);
-  assert.match(fnBody, /if \(!jarvisVoiceOutputEnabled\) window\.speechSynthesis\?\.cancel\(\);/);
+  assert.match(fnBody, /if \(!jarvisVoiceOutputEnabled\) stopJarvisSpeech\(\);/);
 });
 
-test('speechSynthesis support is feature-detected for the toggle\'s visibility', () => {
-  assert.match(js, /jarvis-voice-toggle['"]\)\?\.classList\.toggle\('hidden', !assistantEnabled \|\| !window\.speechSynthesis\)/);
+test('the toggle\'s visibility depends only on assistantEnabled (server voice needs no speechSynthesis)', () => {
+  assert.match(js, /jarvis-voice-toggle['"]\)\?\.classList\.toggle\('hidden', !assistantEnabled\);/);
 });
 
 test('CSS for the active toggle state exists, reusing --primary', () => {

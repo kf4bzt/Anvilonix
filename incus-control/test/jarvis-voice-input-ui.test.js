@@ -19,9 +19,9 @@ test('the mic button is gated on both assistantEnabled and SpeechRecognition sup
   assert.match(js, /jarvis-mic['"]\)\?\.classList\.toggle\('hidden', !assistantEnabled \|\| !jarvisRecognition\)/);
 });
 
-test('starting to listen cancels any in-progress speech synthesis first', () => {
+test('starting to listen cancels any in-progress speech (browser or server voice) first', () => {
   const fnBody = js.slice(js.indexOf("$('#jarvis-mic')?.addEventListener"), js.indexOf("$('#jarvis-mic')?.addEventListener") + 400);
-  assert.match(fnBody, /speechSynthesis\?\.cancel\(\)/);
+  assert.match(fnBody, /stopJarvisSpeech\(\)/);
 });
 
 test('a recognized transcript is appended to the input value, not overwritten, and never auto-submits the form', () => {

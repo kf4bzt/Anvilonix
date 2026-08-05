@@ -29,7 +29,7 @@ test('a stored voice preference is written to and read from localStorage under t
 });
 
 test('speakJarvisReply applies the resolved voice with a lowered pitch and slightly slower rate', () => {
-  const fnBody = js.slice(js.indexOf('function speakJarvisReply'), js.indexOf('function speakJarvisReply') + 500);
+  const fnBody = js.slice(js.indexOf('function speakJarvisReply'), js.indexOf('function speakJarvisReply') + 1200);
   assert.match(fnBody, /utterance\.voice = voice/);
   assert.match(fnBody, /utterance\.pitch = 0\.85/);
   assert.match(fnBody, /utterance\.rate = 0\.95/);

@@ -190,8 +190,8 @@ async function showApp(me) {
   try { ({ enabled: assistantEnabled } = await api('GET', '/api/assistant/status')); } catch { assistantEnabled = false; }
   $('#jarvis-launcher').classList.toggle('hidden', !assistantEnabled);
   $('#jarvis-mic')?.classList.toggle('hidden', !assistantEnabled || !jarvisRecognition);
-  $('#jarvis-voice-toggle')?.classList.toggle('hidden', !assistantEnabled || !window.speechSynthesis);
-  $('#jarvis-voice-select')?.classList.toggle('hidden', !assistantEnabled || !window.speechSynthesis);
+  $('#jarvis-voice-toggle')?.classList.toggle('hidden', !assistantEnabled);
+  $('#jarvis-voice-select')?.classList.toggle('hidden', !assistantEnabled);
   $('#nav-jarvis')?.classList.toggle('hidden', !assistantEnabled);
   loadAlerts();
   startDashboardPolling();
@@ -4126,27 +4126,50 @@ function populateJarvisVoiceSelect() {
   const select = $('#jarvis-voice-select');
   if (!select) return;
   jarvisVoices = window.speechSynthesis ? window.speechSynthesis.getVoices() : [];
+  const serverOption = '<option value="__server__">Server voice (Jarvis)</option>';
   if (jarvisVoices.length === 0) {
-    select.innerHTML = '<option disabled selected>Loading voices…</option>';
+    select.innerHTML = jarvisSelectedVoiceUri === '__server__'
+      ? `<option value="__server__" selected>Server voice (Jarvis)</option>`
+      : `${serverOption}<option disabled>Loading voices…</option>`;
     return;
   }
-  const storedStillValid = jarvisSelectedVoiceUri && jarvisVoices.some((v) => v.voiceURI === jarvisSelectedVoiceUri);
+  const storedStillValid = jarvisSelectedVoiceUri === '__server__' || (jarvisSelectedVoiceUri && jarvisVoices.some((v) => v.voiceURI === jarvisSelectedVoiceUri));
   if (!storedStillValid) {
     const picked = pickBestJarvisVoice(jarvisVoices);
     jarvisSelectedVoiceUri = picked ? picked.voiceURI : null;
   }
-  select.innerHTML = jarvisVoices.map((v) => `<option value="${escapeHtml(v.voiceURI)}" ${v.voiceURI === jarvisSelectedVoiceUri ? 'selected' : ''}>${escapeHtml(v.name)}</option>`).join('');
+  const browserOptions = jarvisVoices.map((v) => `<option value="${escapeHtml(v.voiceURI)}" ${v.voiceURI === jarvisSelectedVoiceUri ? 'selected' : ''}>${escapeHtml(v.name)}</option>`).join('');
+  select.innerHTML = `<option value="__server__" ${jarvisSelectedVoiceUri === '__server__' ? 'selected' : ''}>Server voice (Jarvis)</option>${browserOptions}`;
 }
 if (window.speechSynthesis) {
   populateJarvisVoiceSelect();
   window.speechSynthesis.addEventListener('voiceschanged', populateJarvisVoiceSelect);
+} else {
+  populateJarvisVoiceSelect();
 }
 
 let jarvisVoiceOutputEnabled = false;
-function speakJarvisReply(text) {
-  if (!jarvisVoiceOutputEnabled || !window.speechSynthesis || !text) return;
-  window.speechSynthesis.cancel();
-  const utterance = new SpeechSynthesisUtterance(stripMarkdownForSpeech(text));
+let jarvisCurrentAudio = null;
+function stopJarvisSpeech() {
+  window.speechSynthesis?.cancel();
+  if (jarvisCurrentAudio) { jarvisCurrentAudio.pause(); jarvisCurrentAudio = null; }
+}
+async function speakJarvisReply(text) {
+  if (!jarvisVoiceOutputEnabled || !text) return;
+  stopJarvisSpeech();
+  const spoken = stripMarkdownForSpeech(text);
+  if (jarvisSelectedVoiceUri === '__server__') {
+    try {
+      const res = await fetch('/api/assistant/speak', { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ text: spoken }) });
+      if (!res.ok) return;
+      const blob = await res.blob();
+      jarvisCurrentAudio = new Audio(URL.createObjectURL(blob));
+      jarvisCurrentAudio.play().catch(() => {});
+    } catch (_e) { /* server voice failed silently — same "voice is a supplement" philosophy as a missing browser voice */ }
+    return;
+  }
+  if (!window.speechSynthesis) return;
+  const utterance = new SpeechSynthesisUtterance(spoken);
   const voice = jarvisVoices.find((v) => v.voiceURI === jarvisSelectedVoiceUri);
   if (voice) { utterance.voice = voice; utterance.pitch = 0.85; utterance.rate = 0.95; }
   window.speechSynthesis.speak(utterance);
@@ -4212,7 +4235,7 @@ $('#jarvis-close')?.addEventListener('click', () => {
 $('#jarvis-mic')?.addEventListener('click', () => {
   if (!jarvisRecognition) return;
   if (jarvisRecognition._jarvisListening) { jarvisRecognition.stop(); return; }
-  window.speechSynthesis?.cancel();
+  stopJarvisSpeech();
   $('#jarvis-voice-note').textContent = '';
   try { jarvisRecognition.start(); } catch (_e) { /* already started; ignore */ }
 });
@@ -4221,7 +4244,7 @@ $('#jarvis-voice-toggle')?.addEventListener('click', () => {
   const btn = $('#jarvis-voice-toggle');
   btn?.classList.toggle('active', jarvisVoiceOutputEnabled);
   if (btn) btn.textContent = jarvisVoiceOutputEnabled ? '🔊' : '🔇';
-  if (!jarvisVoiceOutputEnabled) window.speechSynthesis?.cancel();
+  if (!jarvisVoiceOutputEnabled) stopJarvisSpeech();
 });
 $('#jarvis-voice-select')?.addEventListener('change', (e) => {
   jarvisSelectedVoiceUri = e.target.value;
