@@ -41,8 +41,14 @@ export function assistantRoutes({ resolveAssistant, buildSnapshot }) {
   router.post('/api/assistant/chat', asyncHandler(async (req, res) => {
     const assistant = await resolveAssistant();
     if (!assistant.enabled) return res.status(501).json({ error: 'chat requires an assistant provider to be configured in the Jarvis AI tab (Operations Center)' });
-    const { messages } = req.body || {};
+    let { messages } = req.body || {};
     if (!Array.isArray(messages) || messages.length === 0) return res.status(400).json({ error: 'messages is required' });
+    // Only user/assistant roles are valid provider input (e.g. the Anthropic Messages API
+    // rejects any other role). The client may accumulate stray role:'system' notices (trim
+    // notice, error notice) in its resent conversation history — filter those out here so a
+    // bad role never reaches a provider, regardless of what the client sends.
+    messages = messages.filter((m) => m && (m.role === 'user' || m.role === 'assistant'));
+    if (messages.length === 0) return res.status(400).json({ error: 'messages is required' });
     const snapshot = await buildSnapshot();
     const system = `${JARVIS_PERSONA}\n\n${snapshot}`;
     const { bounded, trimmed } = boundMessages(messages);

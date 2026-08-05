@@ -124,3 +124,25 @@ test('POST /api/assistant/chat never drops the single most recent message, even 
   assert.equal(res.status, 200);
   assert.equal(chatCalls[0].messages.length, 1);
 });
+
+test('POST /api/assistant/chat strips any role:"system" entries (e.g. client-side trim/error notices) before calling the provider', async () => {
+  const chatCalls = [];
+  const resolveAssistant = async () => ({ enabled: true, chat: async (args) => { chatCalls.push(args); return 'ok'; } });
+  const buildSnapshot = async () => 'snapshot';
+  const { app } = await makeApp({ resolveAssistant, buildSnapshot });
+  const agent = await loggedInAgent(app);
+  const first = { role: 'user', content: 'first' };
+  const junk = { role: 'system', content: '(earlier messages were trimmed)' };
+  const second = { role: 'user', content: 'second' };
+  const res = await agent.post('/api/assistant/chat').send({ messages: [first, junk, second] });
+  assert.equal(res.status, 200);
+  assert.deepEqual(chatCalls[0].messages, [first, second]);
+  assert.equal(chatCalls[0].messages.some((m) => m.role === 'system'), false);
+});
+
+test('POST /api/assistant/chat returns 400 when messages contains only system-role junk after filtering', async () => {
+  const { app } = await makeApp({ resolveAssistant: async () => ({ enabled: true, chat: async () => 'unused' }) });
+  const agent = await loggedInAgent(app);
+  const res = await agent.post('/api/assistant/chat').send({ messages: [{ role: 'system', content: 'only junk' }] });
+  assert.equal(res.status, 400);
+});
