@@ -191,6 +191,7 @@ async function showApp(me) {
   $('#jarvis-launcher').classList.toggle('hidden', !assistantEnabled);
   $('#jarvis-mic')?.classList.toggle('hidden', !assistantEnabled || !jarvisRecognition);
   $('#jarvis-voice-toggle')?.classList.toggle('hidden', !assistantEnabled || !window.speechSynthesis);
+  $('#jarvis-voice-select')?.classList.toggle('hidden', !assistantEnabled || !window.speechSynthesis);
   $('#nav-jarvis')?.classList.toggle('hidden', !assistantEnabled);
   loadAlerts();
   startDashboardPolling();
@@ -4100,11 +4101,54 @@ function stripMarkdownForSpeech(text) {
   return spoken.join('. ');
 }
 
+const JARVIS_VOICE_STORAGE_KEY = 'incus-control.jarvis.voiceUri';
+const JARVIS_PREFERRED_VOICE_NAMES = ['daniel', 'uk english male', 'google uk english male', 'george', 'ryan', 'arthur'];
+function pickBestJarvisVoice(voices) {
+  if (!Array.isArray(voices) || voices.length === 0) return null;
+  for (const pref of JARVIS_PREFERRED_VOICE_NAMES) {
+    const match = voices.find((v) => (v.name || '').toLowerCase().includes(pref));
+    if (match) return match;
+  }
+  const gbVoice = voices.find((v) => (v.lang || '').toLowerCase().startsWith('en-gb'));
+  if (gbVoice) return gbVoice;
+  const maleVoice = voices.find((v) => {
+    const n = (v.name || '').toLowerCase();
+    return n.includes('male') && !n.includes('female');
+  });
+  if (maleVoice) return maleVoice;
+  return voices.find((v) => v.default) || voices[0];
+}
+
+let jarvisVoices = [];
+let jarvisSelectedVoiceUri = localStorage.getItem(JARVIS_VOICE_STORAGE_KEY) || null;
+function populateJarvisVoiceSelect() {
+  const select = $('#jarvis-voice-select');
+  if (!select) return;
+  jarvisVoices = window.speechSynthesis ? window.speechSynthesis.getVoices() : [];
+  if (jarvisVoices.length === 0) {
+    select.innerHTML = '<option disabled selected>Loading voices…</option>';
+    return;
+  }
+  const storedStillValid = jarvisSelectedVoiceUri && jarvisVoices.some((v) => v.voiceURI === jarvisSelectedVoiceUri);
+  if (!storedStillValid) {
+    const picked = pickBestJarvisVoice(jarvisVoices);
+    jarvisSelectedVoiceUri = picked ? picked.voiceURI : null;
+  }
+  select.innerHTML = jarvisVoices.map((v) => `<option value="${escapeHtml(v.voiceURI)}" ${v.voiceURI === jarvisSelectedVoiceUri ? 'selected' : ''}>${escapeHtml(v.name)}</option>`).join('');
+}
+if (window.speechSynthesis) {
+  populateJarvisVoiceSelect();
+  window.speechSynthesis.addEventListener('voiceschanged', populateJarvisVoiceSelect);
+}
+
 let jarvisVoiceOutputEnabled = false;
 function speakJarvisReply(text) {
   if (!jarvisVoiceOutputEnabled || !window.speechSynthesis || !text) return;
   window.speechSynthesis.cancel();
-  window.speechSynthesis.speak(new SpeechSynthesisUtterance(stripMarkdownForSpeech(text)));
+  const utterance = new SpeechSynthesisUtterance(stripMarkdownForSpeech(text));
+  const voice = jarvisVoices.find((v) => v.voiceURI === jarvisSelectedVoiceUri);
+  if (voice) { utterance.voice = voice; utterance.pitch = 0.85; utterance.rate = 0.95; }
+  window.speechSynthesis.speak(utterance);
 }
 
 function renderJarvisMarkdown(text) {
@@ -4170,6 +4214,10 @@ $('#jarvis-voice-toggle')?.addEventListener('click', () => {
   btn?.classList.toggle('active', jarvisVoiceOutputEnabled);
   if (btn) btn.textContent = jarvisVoiceOutputEnabled ? '🔊' : '🔇';
   if (!jarvisVoiceOutputEnabled) window.speechSynthesis?.cancel();
+});
+$('#jarvis-voice-select')?.addEventListener('change', (e) => {
+  jarvisSelectedVoiceUri = e.target.value;
+  localStorage.setItem(JARVIS_VOICE_STORAGE_KEY, jarvisSelectedVoiceUri);
 });
 if (jarvisRecognition) {
   jarvisRecognition.addEventListener('start', () => {

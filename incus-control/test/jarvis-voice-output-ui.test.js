@@ -11,7 +11,7 @@ const css = readFileSync(new URL('../public/styles.css', import.meta.url), 'utf8
 // than only checking the source text exists.
 function loadStripMarkdownForSpeech() {
   const start = js.indexOf('function stripMarkdownForSpeech');
-  const end = js.indexOf('\nlet jarvisVoiceOutputEnabled');
+  const end = js.indexOf('\nconst JARVIS_VOICE_STORAGE_KEY');
   const src = js.slice(start, end);
   // eslint-disable-next-line no-new-func
   return new Function(`${src}\nreturn stripMarkdownForSpeech;`)();
