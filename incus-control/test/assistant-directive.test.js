@@ -214,3 +214,15 @@ test('a delete_instance directive missing server or instance is invalid', () => 
   const noInstance = '```jarvis-action\n{"type":"write","tool":"delete_instance","server":"tardis-lab"}\n```';
   assert.equal(parseDirective(noInstance).directive, null);
 });
+
+test('a valid list_images read directive is parsed', () => {
+  const reply = 'Checking images.\n```jarvis-action\n{"type":"read","tool":"list_images","server":"tardis-lab"}\n```';
+  const result = parseDirective(reply);
+  assert.deepEqual(result.directive, { type: 'read', tool: 'list_images', server: 'tardis-lab' });
+  assert.equal(result.visibleText, 'Checking images.');
+});
+
+test('a list_images directive missing server is invalid', () => {
+  const reply = '```jarvis-action\n{"type":"read","tool":"list_images"}\n```';
+  assert.equal(parseDirective(reply).directive, null);
+});

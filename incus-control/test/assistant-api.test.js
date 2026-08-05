@@ -230,6 +230,31 @@ test('POST /api/assistant/chat executes a list_snapshots read directive and fold
   assert.match(toolResultMessage.content, /"expiresAt":null/);
 });
 
+test('POST /api/assistant/chat executes a list_images read directive, formatting size in human units', async () => {
+  const chatCalls = [];
+  const resolveAssistant = async () => ({
+    enabled: true,
+    chat: async (args) => {
+      chatCalls.push(args);
+      if (chatCalls.length === 1) return '```jarvis-action\n{"type":"read","tool":"list_images","server":"tardis-lab"}\n```';
+      return 'tardis-lab has one cached image: debian 12.';
+    },
+  });
+  const buildSnapshot = async () => 'snapshot text';
+  const clientFactory = async () => ({
+    listImages: async () => [{ aliases: [{ name: 'debian12' }], properties: { os: 'Debian', release: '12', description: 'Debian 12' }, architecture: 'x86_64', type: 'container', fingerprint: 'abc123', size: 536870912, cached: true, last_used_at: '', uploaded_at: '2026-08-01T00:00:00Z' }],
+  });
+  const { app } = await makeApp({ resolveAssistant, buildSnapshot, clientFactory });
+  const agent = await loggedInAgent(app);
+  await agent.post('/api/servers').send({ name: 'tardis-lab', apiUrl: 'https://x:8443', fingerprint: 'aa' });
+  const res = await agent.post('/api/assistant/chat').send({ messages: [{ role: 'user', content: 'what images are cached on tardis-lab?' }] });
+  assert.equal(res.status, 200);
+  assert.equal(res.body.reply, 'tardis-lab has one cached image: debian 12.');
+  const toolResultMessage = chatCalls[1].messages.find((m) => m.role === 'user' && m.content.includes('[Tool result]'));
+  assert.match(toolResultMessage.content, /"size":"512\.0 MiB"/);
+  assert.doesNotMatch(toolResultMessage.content, /536870912/);
+});
+
 test('POST /api/assistant/chat treats a list_snapshots directive naming an unknown server as a tool error, not a route failure', async () => {
   const chatCalls = [];
   const resolveAssistant = async () => ({

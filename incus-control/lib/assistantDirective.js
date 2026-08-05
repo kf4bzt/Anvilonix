@@ -28,6 +28,10 @@ function validate(parsed) {
     if (!isNonEmptyString(parsed.server) || !isNonEmptyString(parsed.instance)) return null;
     return { type: 'read', tool: 'list_snapshots', server: parsed.server, instance: parsed.instance };
   }
+  if (parsed.type === 'read' && parsed.tool === 'list_images') {
+    if (!isNonEmptyString(parsed.server)) return null;
+    return { type: 'read', tool: 'list_images', server: parsed.server };
+  }
   if (parsed.type === 'write' && parsed.tool === 'create_instance') {
     if (!isNonEmptyString(parsed.server)) return null;
     const spec = parsed.spec;
