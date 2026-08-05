@@ -18,12 +18,15 @@ async function executeReadTool(directive, { getServerStore, clientFactory }) {
   if (!server) return { error: `unknown server "${directive.server}"` };
   try {
     const client = await clientFactory(server);
-    if (directive.tool === 'list_instances') {
-      const list = await client.listInstances();
-      return (Array.isArray(list) ? list : []).map((i) => projectInstance(i, server.name));
-    }
-    const inst = await client.getInstance(directive.instance);
-    return projectInstance(inst, server.name);
+    // listInstances() uses recursion=2, which is what actually populates live
+    // state (CPU/memory usage, IPs) — getInstance(name) alone does not, so
+    // get_instance reuses the same recursive list and filters, rather than
+    // silently returning zeroed-out metrics via the plain single-instance call.
+    const list = await client.listInstances();
+    const projected = (Array.isArray(list) ? list : []).map((i) => projectInstance(i, server.name));
+    if (directive.tool === 'list_instances') return projected;
+    const match = projected.find((i) => i.name === directive.instance);
+    return match || { error: `unknown instance "${directive.instance}" on "${directive.server}"` };
   } catch (e) {
     return { error: e.expose ? e.message : 'unable to reach that server' };
   }

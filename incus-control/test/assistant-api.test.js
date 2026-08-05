@@ -169,6 +169,51 @@ test('POST /api/assistant/chat executes a list_instances read directive and loop
   assert.equal(chatCalls[1].messages.some((m) => m.role === 'user' && m.content.includes('[Tool result]') && m.content.includes('myapp')), true);
 });
 
+test('POST /api/assistant/chat executes a get_instance read directive via listInstances (not the plain getInstance call), so live state like memory usage is populated', async () => {
+  const chatCalls = [];
+  const resolveAssistant = async () => ({
+    enabled: true,
+    chat: async (args) => {
+      chatCalls.push(args);
+      if (chatCalls.length === 1) return '```jarvis-action\n{"type":"read","tool":"get_instance","server":"tardis-lab","instance":"myapp"}\n```';
+      return 'myapp is using 512MB of memory.';
+    },
+  });
+  const buildSnapshot = async () => 'snapshot text';
+  const clientFactory = async () => ({
+    listInstances: async () => [{ name: 'myapp', status: 'Running', type: 'container', state: { memory: { usage: 536870912 }, cpu: { usage: 1000 } } }],
+    getInstance: async () => { throw new Error('get_instance directive must not call the plain single-instance API — it lacks live state'); },
+  });
+  const { app } = await makeApp({ resolveAssistant, buildSnapshot, clientFactory });
+  const agent = await loggedInAgent(app);
+  await agent.post('/api/servers').send({ name: 'tardis-lab', apiUrl: 'https://x:8443', fingerprint: 'aa' });
+  const res = await agent.post('/api/assistant/chat').send({ messages: [{ role: 'user', content: 'how much memory is myapp using?' }] });
+  assert.equal(res.status, 200);
+  assert.equal(res.body.reply, 'myapp is using 512MB of memory.');
+  assert.equal(chatCalls[1].messages.some((m) => m.role === 'user' && m.content.includes('[Tool result]') && m.content.includes('536870912')), true);
+});
+
+test('POST /api/assistant/chat treats a get_instance directive naming an unknown instance as a tool error, not a route failure', async () => {
+  let secondCallMessages = null;
+  const resolveAssistant = async () => ({
+    enabled: true,
+    chat: async (args) => {
+      if (!secondCallMessages) { secondCallMessages = 'pending'; return '```jarvis-action\n{"type":"read","tool":"get_instance","server":"tardis-lab","instance":"does-not-exist"}\n```'; }
+      secondCallMessages = args.messages;
+      return 'I could not find that instance.';
+    },
+  });
+  const buildSnapshot = async () => 'snapshot';
+  const clientFactory = async () => ({ listInstances: async () => [{ name: 'myapp', status: 'Running', type: 'container' }] });
+  const { app } = await makeApp({ resolveAssistant, buildSnapshot, clientFactory });
+  const agent = await loggedInAgent(app);
+  await agent.post('/api/servers').send({ name: 'tardis-lab', apiUrl: 'https://x:8443', fingerprint: 'aa' });
+  const res = await agent.post('/api/assistant/chat').send({ messages: [{ role: 'user', content: 'q' }] });
+  assert.equal(res.status, 200);
+  assert.equal(res.body.reply, 'I could not find that instance.');
+  assert.equal(secondCallMessages.some((m) => m.content.includes('unknown instance')), true);
+});
+
 test('POST /api/assistant/chat never returns the intermediate tool-loop messages to the client — only the final reply', async () => {
   let calls = 0;
   const resolveAssistant = async () => ({
