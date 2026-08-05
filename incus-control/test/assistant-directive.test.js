@@ -112,3 +112,17 @@ test('a create_snapshot directive with unrecognized extra spec keys strips them,
   const result = parseDirective(reply);
   assert.deepEqual(result.directive.spec, { name: 'before-upgrade' });
 });
+
+test('a valid list_snapshots read directive is parsed', () => {
+  const reply = 'Checking now.\n```jarvis-action\n{"type":"read","tool":"list_snapshots","server":"tardis-lab","instance":"myapp"}\n```';
+  const result = parseDirective(reply);
+  assert.deepEqual(result.directive, { type: 'read', tool: 'list_snapshots', server: 'tardis-lab', instance: 'myapp' });
+  assert.equal(result.visibleText, 'Checking now.');
+});
+
+test('a list_snapshots directive missing server or instance is invalid', () => {
+  const noServer = '```jarvis-action\n{"type":"read","tool":"list_snapshots","instance":"myapp"}\n```';
+  assert.equal(parseDirective(noServer).directive, null);
+  const noInstance = '```jarvis-action\n{"type":"read","tool":"list_snapshots","server":"tardis-lab"}\n```';
+  assert.equal(parseDirective(noInstance).directive, null);
+});

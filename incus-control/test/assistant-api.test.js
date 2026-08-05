@@ -198,6 +198,58 @@ test('POST /api/assistant/chat executes a get_instance read directive via listIn
   assert.doesNotMatch(toolResultMessage.content, /536870912/);
 });
 
+test('POST /api/assistant/chat executes a list_snapshots read directive and folds the normalized result into the reply', async () => {
+  const chatCalls = [];
+  const resolveAssistant = async () => ({
+    enabled: true,
+    chat: async (args) => {
+      chatCalls.push(args);
+      if (chatCalls.length === 1) return '```jarvis-action\n{"type":"read","tool":"list_snapshots","server":"tardis-lab","instance":"myapp"}\n```';
+      return 'myapp has 2 snapshots: before-upgrade and nightly-1.';
+    },
+  });
+  const buildSnapshot = async () => 'snapshot text';
+  const clientFactory = async () => ({
+    listSnapshots: async (name) => {
+      assert.equal(name, 'myapp');
+      return [
+        { name: 'before-upgrade', created_at: '2026-08-01T00:00:00Z', stateful: false, expires_at: '' },
+        { name: 'nightly-1', created_at: '2026-08-05T00:00:00Z', stateful: false, expires_at: '0001-01-01T00:00:00Z' },
+      ];
+    },
+  });
+  const { app } = await makeApp({ resolveAssistant, buildSnapshot, clientFactory });
+  const agent = await loggedInAgent(app);
+  await agent.post('/api/servers').send({ name: 'tardis-lab', apiUrl: 'https://x:8443', fingerprint: 'aa' });
+  const res = await agent.post('/api/assistant/chat').send({ messages: [{ role: 'user', content: 'what snapshots does myapp have?' }] });
+  assert.equal(res.status, 200);
+  assert.equal(res.body.reply, 'myapp has 2 snapshots: before-upgrade and nightly-1.');
+  const toolResultMessage = chatCalls[1].messages.find((m) => m.role === 'user' && m.content.includes('[Tool result]'));
+  assert.match(toolResultMessage.content, /"name":"before-upgrade"/);
+  assert.match(toolResultMessage.content, /"name":"nightly-1"/);
+  assert.match(toolResultMessage.content, /"expiresAt":null/);
+});
+
+test('POST /api/assistant/chat treats a list_snapshots directive naming an unknown server as a tool error, not a route failure', async () => {
+  const chatCalls = [];
+  const resolveAssistant = async () => ({
+    enabled: true,
+    chat: async (args) => {
+      chatCalls.push(args);
+      if (chatCalls.length === 1) return '```jarvis-action\n{"type":"read","tool":"list_snapshots","server":"nonexistent","instance":"myapp"}\n```';
+      return 'Sorry, I could not find that server.';
+    },
+  });
+  const buildSnapshot = async () => 'snapshot text';
+  const clientFactory = async () => ({ listSnapshots: async () => { throw new Error('must not be called'); } });
+  const { app } = await makeApp({ resolveAssistant, buildSnapshot, clientFactory });
+  const agent = await loggedInAgent(app);
+  const res = await agent.post('/api/assistant/chat').send({ messages: [{ role: 'user', content: 'what snapshots does myapp have?' }] });
+  assert.equal(res.status, 200);
+  assert.equal(res.body.reply, 'Sorry, I could not find that server.');
+  assert.equal(chatCalls[1].messages.some((m) => m.role === 'user' && m.content.includes('unknown server')), true);
+});
+
 test('POST /api/assistant/chat formats a list_instances tool result\'s cpu field as a human duration, not a raw nanosecond counter', async () => {
   const chatCalls = [];
   const resolveAssistant = async () => ({
