@@ -66,3 +66,61 @@ test('the real resolveAssistant default decrypts a stored credential via BACKUP_
   const res = await agent.get('/api/assistant/status');
   assert.equal(res.body.enabled, true);
 });
+
+test('POST /api/assistant/chat returns 501 when disabled', async () => {
+  const { app } = await makeApp({ resolveAssistant: async () => ({ enabled: false }) });
+  const agent = await loggedInAgent(app);
+  const res = await agent.post('/api/assistant/chat').send({ messages: [{ role: 'user', content: 'hi' }] });
+  assert.equal(res.status, 501);
+});
+
+test('POST /api/assistant/chat returns 400 when messages is missing or empty', async () => {
+  const { app } = await makeApp({ resolveAssistant: async () => ({ enabled: true, chat: async () => 'unused' }) });
+  const agent = await loggedInAgent(app);
+  const missing = await agent.post('/api/assistant/chat').send({});
+  assert.equal(missing.status, 400);
+  const empty = await agent.post('/api/assistant/chat').send({ messages: [] });
+  assert.equal(empty.status, 400);
+});
+
+test('POST /api/assistant/chat builds the system prompt from the persona + snapshot and returns the reply', async () => {
+  const chatCalls = [];
+  const resolveAssistant = async () => ({ enabled: true, chat: async (args) => { chatCalls.push(args); return 'Jarvis reply text.'; } });
+  const buildSnapshot = async () => 'Fleet snapshot (1 server):\n- tardis-lab: reachable, 2/3 instances running, confidence 90% (excellent), worst storage pool 40%\n\nActive alerts (0):\nNo active alerts.';
+  const { app } = await makeApp({ resolveAssistant, buildSnapshot });
+  const agent = await loggedInAgent(app);
+  const res = await agent.post('/api/assistant/chat').send({ messages: [{ role: 'user', content: 'which servers are unhealthy?' }] });
+  assert.equal(res.status, 200);
+  assert.equal(res.body.reply, 'Jarvis reply text.');
+  assert.equal(res.body.trimmed, false);
+  assert.match(chatCalls[0].system, /tardis-lab: reachable/);
+  assert.deepEqual(chatCalls[0].messages, [{ role: 'user', content: 'which servers are unhealthy?' }]);
+});
+
+test('POST /api/assistant/chat trims the oldest messages when the conversation exceeds the length cap, and reports trimmed:true', async () => {
+  const chatCalls = [];
+  const resolveAssistant = async () => ({ enabled: true, chat: async (args) => { chatCalls.push(args); return 'ok'; } });
+  const buildSnapshot = async () => 'Fleet snapshot (0 servers):\n(no servers registered)\n\nActive alerts (0):\nNo active alerts.';
+  const { app } = await makeApp({ resolveAssistant, buildSnapshot });
+  const agent = await loggedInAgent(app);
+  const oldest = { role: 'user', content: 'x'.repeat(9000) };
+  const middle = { role: 'assistant', content: 'y'.repeat(9000) };
+  const newest = { role: 'user', content: 'the newest question' };
+  const res = await agent.post('/api/assistant/chat').send({ messages: [oldest, middle, newest] });
+  assert.equal(res.status, 200);
+  assert.equal(res.body.trimmed, true);
+  assert.equal(chatCalls[0].messages.some((m) => m === newest || m.content === newest.content), true);
+  assert.equal(chatCalls[0].messages.some((m) => m.content === oldest.content), false);
+});
+
+test('POST /api/assistant/chat never drops the single most recent message, even if it alone exceeds the cap', async () => {
+  const chatCalls = [];
+  const resolveAssistant = async () => ({ enabled: true, chat: async (args) => { chatCalls.push(args); return 'ok'; } });
+  const buildSnapshot = async () => 'snapshot';
+  const { app } = await makeApp({ resolveAssistant, buildSnapshot });
+  const agent = await loggedInAgent(app);
+  const huge = { role: 'user', content: 'z'.repeat(20000) };
+  const res = await agent.post('/api/assistant/chat').send({ messages: [huge] });
+  assert.equal(res.status, 200);
+  assert.equal(chatCalls[0].messages.length, 1);
+});

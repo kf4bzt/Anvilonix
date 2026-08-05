@@ -51,13 +51,14 @@ import { createOperationalStore } from './lib/operationalStore.js';
 import { operationsRoutes } from './routes/operations.js';
 import { assistantRoutes } from './routes/assistant.js';
 import { createAssistant } from './lib/assistant.js';
+import { buildSnapshot as buildFleetSnapshot } from './lib/assistantSnapshot.js';
 import { createAssistantConfigStore } from './lib/assistantConfigStore.js';
 import { assistantConfigRoutes } from './routes/assistantConfig.js';
 import { isAuditable, classifyAudit, auditActor, buildAuditEntry } from './lib/auditLog.js';
 
 const __dirname = dirname(fileURLToPath(import.meta.url));
 
-export function createApp({ configPath, usersPath, serversPath, templatesPath, recoveryMetadataPath, operationalDataPath, backupDataPath, alertDataPath, updatesDataPath, backupSecret = process.env.BACKUP_SECRET || '', clientFactory, fetchRemoteImages, discoverFingerprint, openBackupStream, makeUploader = realMakeUploader, postWebhook = realPostWebhook, fetchLatestIncusVersion = realFetchLatestIncusVersion, assistantConfigDataPath, resolveAssistant } = {}) {
+export function createApp({ configPath, usersPath, serversPath, templatesPath, recoveryMetadataPath, operationalDataPath, backupDataPath, alertDataPath, updatesDataPath, backupSecret = process.env.BACKUP_SECRET || '', clientFactory, fetchRemoteImages, discoverFingerprint, openBackupStream, makeUploader = realMakeUploader, postWebhook = realPostWebhook, fetchLatestIncusVersion = realFetchLatestIncusVersion, assistantConfigDataPath, resolveAssistant, buildSnapshot } = {}) {
   const app = express();
   app.locals.configPath = configPath;
   app.use(express.json());
@@ -163,6 +164,7 @@ export function createApp({ configPath, usersPath, serversPath, templatesPath, r
 
   const updatesStore = createUpdatesStore(updatesDataPath || join(__dirname, 'data', 'updates.json'));
   app.locals.updatesStore = updatesStore;
+  const doBuildSnapshot = buildSnapshot || (() => buildFleetSnapshot({ getServerStore, clientFactory: resolvedClientFactory, getAlertStore: () => alertStore, getUpdatesStore: () => updatesStore }));
   const updateScanner = createUpdateScanner({
     listServers: () => serverStore.list(),
     clientFactory: resolvedClientFactory,
@@ -247,7 +249,7 @@ export function createApp({ configPath, usersPath, serversPath, templatesPath, r
   app.use(overviewRoutes({ getServerStore, clientFactory: resolvedClientFactory, getUpdatesStore: () => updatesStore }));
   app.use(clusterRoutes({ getServerStore, clientFactory: resolvedClientFactory, discoverFingerprint: resolvedDiscoverFingerprint }));
   app.use(operationsRoutes({ getOperationalStore: () => operationalStore }));
-  app.use(assistantRoutes({ resolveAssistant: doResolveAssistant }));
+  app.use(assistantRoutes({ resolveAssistant: doResolveAssistant, buildSnapshot: doBuildSnapshot }));
   app.use(assistantConfigRoutes({ getAssistantConfigStore: () => assistantConfigStore, getBackupSecret: () => backupSecret }));
 
   // Force browsers to revalidate the SPA shell/assets so a new deploy is never served stale
