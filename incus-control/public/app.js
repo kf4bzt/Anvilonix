@@ -188,6 +188,7 @@ async function showApp(me) {
   await loadServers();
   await loadRecommendationStates();
   try { ({ enabled: assistantEnabled } = await api('GET', '/api/assistant/status')); } catch { assistantEnabled = false; }
+  $('#jarvis-launcher').classList.toggle('hidden', !assistantEnabled);
   loadAlerts();
   startDashboardPolling();
 }
@@ -4006,6 +4007,33 @@ $('#bt-type')?.addEventListener('change', () => {
   document.querySelectorAll('#bt-add [data-bt]').forEach((el) => el.classList.toggle('hidden', el.dataset.bt !== t));
 });
 $('#alerts-bell')?.addEventListener('click', openAlerts);
+
+let jarvisMessages = [];
+function renderJarvisMessages() {
+  const list = $('#jarvis-messages');
+  list.innerHTML = jarvisMessages.map((m) => `<div class="jarvis-msg jarvis-msg-${escapeHtml(m.role)}">${escapeHtml(m.content)}</div>`).join('');
+  list.scrollTop = list.scrollHeight;
+}
+$('#jarvis-launcher')?.addEventListener('click', () => { $('#jarvis-panel').classList.add('open'); $('#jarvis-input')?.focus(); });
+$('#jarvis-close')?.addEventListener('click', () => $('#jarvis-panel').classList.remove('open'));
+$('#jarvis-form')?.addEventListener('submit', async (e) => {
+  e.preventDefault();
+  const input = $('#jarvis-input');
+  const text = input.value.trim();
+  if (!text) return;
+  jarvisMessages.push({ role: 'user', content: text });
+  renderJarvisMessages();
+  input.value = '';
+  try {
+    const res = await api('POST', '/api/assistant/chat', { messages: jarvisMessages });
+    jarvisMessages.push({ role: 'assistant', content: res.reply });
+    if (res.trimmed) jarvisMessages.unshift({ role: 'system', content: '(earlier messages were trimmed from this conversation to stay within length limits)' });
+    renderJarvisMessages();
+  } catch (err) {
+    jarvisMessages.push({ role: 'system', content: `Unable to get a response: ${err.message}` });
+    renderJarvisMessages();
+  }
+});
 $('#alerts-close')?.addEventListener('click', () => $('#alerts-dialog').close());
 $('#alerts-config-open')?.addEventListener('click', openAlertConfig);
 $('#ac-close')?.addEventListener('click', () => $('#alert-config-dialog').close());

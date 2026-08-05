@@ -117,6 +117,7 @@
         </label>
         <button id="theme-toggle" class="ghost theme-toggle" type="button" title="Switch visual theme" aria-label="Switch visual theme">Neon</button>
         <button id="alerts-bell" class="topbar-bell ghost" type="button" title="Alerts" aria-label="Alerts">🔔<span id="alerts-badge" class="nav-status-badge hidden">0</span></button>
+        <button id="jarvis-launcher" class="topbar-bell ghost hidden" type="button" title="Jarvis" aria-label="Open Jarvis chat">🧠</button>
         <div class="user-chip topbar-user"><span class="avatar" id="topbar-avatar">U</span><span id="topbar-whoami"></span></div>
       </header>
 
@@ -344,6 +345,18 @@
     </div>
   </div>
 
+
+  <aside id="jarvis-panel" class="jarvis-panel" aria-label="Jarvis chat">
+    <header class="jarvis-panel-head">
+      <h2>Jarvis</h2>
+      <button id="jarvis-close" class="ghost" type="button" aria-label="Close Jarvis chat">×</button>
+    </header>
+    <div id="jarvis-messages" class="jarvis-messages"></div>
+    <form id="jarvis-form" class="jarvis-input-row">
+      <input id="jarvis-input" type="text" placeholder="Ask Jarvis…" autocomplete="off" />
+      <button class="primary" type="submit">Send</button>
+    </form>
+  </aside>
 
   <div id="instance-drawer-backdrop" class="drawer-backdrop hidden" aria-hidden="true"></div>
   <aside id="instance-drawer" class="instance-drawer" aria-hidden="true" aria-label="Instance details">
