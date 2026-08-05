@@ -2,8 +2,14 @@
 // wants to read specific data or propose a write. Anything malformed or
 // unrecognized degrades to "no directive" rather than erroring — this is
 // parsed from model output, which is never fully trustworthy input.
+//
+// Also accepts a plain ```json tag — models occasionally use the generic
+// language tag instead of the custom one even when told otherwise. Content
+// still has to pass strict shape validation either way, so accepting this
+// near-miss doesn't widen what counts as a valid directive, only how
+// forgivingly it's recognized.
 
-const FENCE_RE = /```jarvis-action\s*\n([\s\S]*?)\n```/;
+const FENCE_RE = /```(?:jarvis-action|json)\s*\n([\s\S]*?)\n```/;
 
 function isNonEmptyString(v) { return typeof v === 'string' && v.length > 0; }
 function isStringArray(v) { return Array.isArray(v) && v.every((x) => typeof x === 'string'); }

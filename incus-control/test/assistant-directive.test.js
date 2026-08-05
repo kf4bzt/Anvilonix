@@ -66,3 +66,17 @@ test('a create_instance spec with a non-string cpu or memory field is invalid', 
   const memReply = '```jarvis-action\n{"type":"write","tool":"create_instance","server":"tardis-lab","spec":{"name":"myapp","type":"container","image":"i","memory":512}}\n```';
   assert.equal(parseDirective(memReply).directive, null);
 });
+
+test('a fenced ```json block (instead of ```jarvis-action) is still recognized as a valid directive', () => {
+  const reply = 'Here you go.\n```json\n{"type":"read","tool":"list_instances","server":"tardis-lab"}\n```';
+  const result = parseDirective(reply);
+  assert.deepEqual(result.directive, { type: 'read', tool: 'list_instances', server: 'tardis-lab' });
+  assert.equal(result.visibleText, 'Here you go.');
+});
+
+test('a fenced ```json block whose content does not match a known directive shape is stripped but yields no directive', () => {
+  const reply = 'Example config:\n```json\n{"foo":"bar"}\n```';
+  const result = parseDirective(reply);
+  assert.equal(result.directive, null);
+  assert.equal(result.visibleText, 'Example config:');
+});
