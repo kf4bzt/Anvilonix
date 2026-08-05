@@ -54,11 +54,12 @@ import { createAssistant } from './lib/assistant.js';
 import { buildSnapshot as buildFleetSnapshot } from './lib/assistantSnapshot.js';
 import { createAssistantConfigStore } from './lib/assistantConfigStore.js';
 import { assistantConfigRoutes } from './routes/assistantConfig.js';
+import { synthesizeSpeech as realSynthesizeSpeech } from './lib/piperTts.js';
 import { isAuditable, classifyAudit, auditActor, buildAuditEntry } from './lib/auditLog.js';
 
 const __dirname = dirname(fileURLToPath(import.meta.url));
 
-export function createApp({ configPath, usersPath, serversPath, templatesPath, recoveryMetadataPath, operationalDataPath, backupDataPath, alertDataPath, updatesDataPath, backupSecret = process.env.BACKUP_SECRET || '', clientFactory, fetchRemoteImages, discoverFingerprint, openBackupStream, makeUploader = realMakeUploader, postWebhook = realPostWebhook, fetchLatestIncusVersion = realFetchLatestIncusVersion, assistantConfigDataPath, resolveAssistant, buildSnapshot } = {}) {
+export function createApp({ configPath, usersPath, serversPath, templatesPath, recoveryMetadataPath, operationalDataPath, backupDataPath, alertDataPath, updatesDataPath, backupSecret = process.env.BACKUP_SECRET || '', clientFactory, fetchRemoteImages, discoverFingerprint, openBackupStream, makeUploader = realMakeUploader, postWebhook = realPostWebhook, fetchLatestIncusVersion = realFetchLatestIncusVersion, assistantConfigDataPath, resolveAssistant, buildSnapshot, synthesizeSpeech = realSynthesizeSpeech } = {}) {
   const app = express();
   app.locals.configPath = configPath;
   app.use(express.json());
@@ -252,7 +253,7 @@ export function createApp({ configPath, usersPath, serversPath, templatesPath, r
   app.use(overviewRoutes({ getServerStore, clientFactory: resolvedClientFactory, getUpdatesStore: () => updatesStore }));
   app.use(clusterRoutes({ getServerStore, clientFactory: resolvedClientFactory, discoverFingerprint: resolvedDiscoverFingerprint }));
   app.use(operationsRoutes({ getOperationalStore: () => operationalStore }));
-  app.use(assistantRoutes({ resolveAssistant: doResolveAssistant, buildSnapshot: doBuildSnapshot, getServerStore, clientFactory: resolvedClientFactory, getPendingActionTickets: () => pendingActionTickets }));
+  app.use(assistantRoutes({ resolveAssistant: doResolveAssistant, buildSnapshot: doBuildSnapshot, getServerStore, clientFactory: resolvedClientFactory, getPendingActionTickets: () => pendingActionTickets, synthesizeSpeech }));
   app.use(assistantConfigRoutes({ getAssistantConfigStore: () => assistantConfigStore, getBackupSecret: () => backupSecret }));
 
   // Force browsers to revalidate the SPA shell/assets so a new deploy is never served stale

@@ -360,3 +360,30 @@ test('POST /api/assistant/actions/:id/reject discards the proposal without execu
   const approveAttempt = await viewer.post(`/api/assistant/actions/${id}/approve`);
   assert.equal(approveAttempt.status, 403);
 });
+
+test('POST /api/assistant/speak returns audio/wav bytes from a successful synthesis', async () => {
+  const synthesizeSpeech = async (text) => Buffer.from(`fake-wav-for:${text}`);
+  const { app } = await makeApp({ synthesizeSpeech });
+  const agent = await loggedInAgent(app);
+  const res = await agent.post('/api/assistant/speak').send({ text: 'hello' });
+  assert.equal(res.status, 200);
+  assert.equal(res.headers['content-type'], 'audio/wav');
+  assert.equal(res.body.toString(), 'fake-wav-for:hello');
+});
+
+test('POST /api/assistant/speak returns 400 when text is missing or not a string', async () => {
+  const { app } = await makeApp({ synthesizeSpeech: async () => Buffer.from('') });
+  const agent = await loggedInAgent(app);
+  const missing = await agent.post('/api/assistant/speak').send({});
+  assert.equal(missing.status, 400);
+  const wrongType = await agent.post('/api/assistant/speak').send({ text: 123 });
+  assert.equal(wrongType.status, 400);
+});
+
+test('POST /api/assistant/speak propagates a synthesis failure as the error it threw', async () => {
+  const synthesizeSpeech = async () => { const e = new Error('speech synthesis failed'); e.statusCode = 502; e.expose = true; throw e; };
+  const { app } = await makeApp({ synthesizeSpeech });
+  const agent = await loggedInAgent(app);
+  const res = await agent.post('/api/assistant/speak').send({ text: 'hello' });
+  assert.equal(res.status, 502);
+});

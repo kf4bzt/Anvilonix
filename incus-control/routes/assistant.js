@@ -51,7 +51,7 @@ function boundMessages(messages) {
   return { bounded, trimmed };
 }
 
-export function assistantRoutes({ resolveAssistant, buildSnapshot, getServerStore, clientFactory, getPendingActionTickets }) {
+export function assistantRoutes({ resolveAssistant, buildSnapshot, getServerStore, clientFactory, getPendingActionTickets, synthesizeSpeech }) {
   const router = Router();
 
   router.get('/api/assistant/status', asyncHandler(async (_req, res) => {
@@ -120,6 +120,14 @@ export function assistantRoutes({ resolveAssistant, buildSnapshot, getServerStor
       }
     }
     res.json({ reply: finalVisibleText, trimmed });
+  }));
+
+  router.post('/api/assistant/speak', asyncHandler(async (req, res) => {
+    const { text } = req.body || {};
+    if (!text || typeof text !== 'string') return res.status(400).json({ error: 'text is required' });
+    const audio = await synthesizeSpeech(text);
+    res.setHeader('Content-Type', 'audio/wav');
+    res.send(audio);
   }));
 
   router.post('/api/assistant/actions/:id/approve', requireRole('operator'), asyncHandler(async (req, res) => {
