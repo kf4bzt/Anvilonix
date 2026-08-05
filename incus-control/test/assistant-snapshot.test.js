@@ -23,11 +23,11 @@ test('an empty fleet with no alerts produces a minimal, still-readable snapshot'
   assert.match(snapshot, /No active alerts\./);
 });
 
-test('a reachable server contributes an instance/confidence/storage line', async () => {
+test('a reachable server contributes an instance/confidence/storage line, with its name quoted for unambiguous extraction', async () => {
   const servers = [{ id: 's1', name: 'tardis-lab' }];
   const snapshot = await buildSnapshot(fakeStores({ servers, instancesByServer: {} }));
   assert.match(snapshot, /Fleet snapshot \(1 server\)/);
-  assert.match(snapshot, /tardis-lab: reachable/);
+  assert.match(snapshot, /"tardis-lab": reachable/);
   assert.match(snapshot, /0\/0 instances running/);
 });
 
@@ -40,8 +40,8 @@ test('an unreachable server is isolated and does not break the rest of the snaps
   const getAlertStore = () => ({ snapshot: async () => ({ active: [], history: [] }) });
   const getUpdatesStore = () => ({ snapshot: async () => ({ latestIncusVersion: null, daemon: {}, images: {}, guestUpdates: {} }) });
   const snapshot = await buildSnapshot({ getServerStore, clientFactory, getAlertStore, getUpdatesStore });
-  assert.match(snapshot, /bad-server: unreachable/);
-  assert.match(snapshot, /good-server: reachable/);
+  assert.match(snapshot, /"bad-server": unreachable/);
+  assert.match(snapshot, /"good-server": reachable/);
 });
 
 test('active alerts are summarized by severity and title', async () => {

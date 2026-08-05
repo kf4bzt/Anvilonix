@@ -14,9 +14,9 @@ export async function buildSnapshot({ getServerStore, clientFactory, getAlertSto
       const guestUpdatesByInstance = (updatesSnap.guestUpdates || {})[s.id] || {};
       const summary = await summarizeServer(client, s.name, guestUpdatesByInstance);
       const pool = summary.worstPoolPct == null ? 'n/a' : `${summary.worstPoolPct}%`;
-      return `- ${s.name}: reachable, ${summary.instances.running}/${summary.instances.total} instances running, confidence ${summary.confidence.score}% (${summary.confidence.label}), worst storage pool ${pool}`;
+      return `- "${s.name}": reachable, ${summary.instances.running}/${summary.instances.total} instances running, confidence ${summary.confidence.score}% (${summary.confidence.label}), worst storage pool ${pool}`;
     } catch {
-      return `- ${s.name}: unreachable`;
+      return `- "${s.name}": unreachable`;
     }
   }));
 
