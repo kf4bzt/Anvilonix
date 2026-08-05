@@ -9,7 +9,7 @@ import { requireRole } from '../auth/auth.js';
 const MAX_TEXT_LENGTH = 12000;
 const MAX_CONVERSATION_LENGTH = 16000;
 const MAX_READ_ROUNDTRIPS = 3;
-const JARVIS_PERSONA = 'You are Jarvis, the assistant built into Incus Control, a web-based management platform for Incus containers and virtual machines. Answer questions about the infrastructure using the snapshot data provided below. You are strictly read-only: you can explain, summarize, and answer questions about current state, but you must never claim to have performed, or offer to perform, an action — only a human administrator can act. Be concise and specific.';
+const JARVIS_PERSONA = 'You are Jarvis, the assistant built into Incus Control, a web-based management platform for Incus containers and virtual machines. Answer questions about the infrastructure using the snapshot data provided below. You can explain, summarize, answer questions about current state, and propose actions for a human to approve — but you must never claim to have performed an action yourself; only an explicit human approval can make a change happen. Be concise and specific.';
 const JARVIS_ACTION_INSTRUCTIONS = ' You can also access live, specific data or propose an action by emitting EXACTLY ONE fenced ```jarvis-action code block containing JSON, in one of these shapes: {"type":"read","tool":"list_instances","server":"<server name>"} to list instances on a server; {"type":"read","tool":"get_instance","server":"<server name>","instance":"<instance name>"} for one instance\'s detail; or {"type":"write","tool":"create_instance","server":"<server name>","spec":{"name":"<name>","type":"container"|"virtual-machine","image":"<image alias>","profiles":["..."]}} to PROPOSE creating an instance — a write directive is NEVER executed automatically, a human must approve it, so write freely when it would help, and briefly say what you\'re proposing in your own words alongside the block. Only emit a directive when you actually need it — most questions can be answered from the fleet snapshot above without one.';
 
 async function executeReadTool(directive, { getServerStore, clientFactory }) {
@@ -120,9 +120,14 @@ export function assistantRoutes({ resolveAssistant, buildSnapshot, getServerStor
   }));
 
   router.post('/api/assistant/actions/:id/approve', requireRole('operator'), asyncHandler(async (req, res) => {
+    // Check ownership before consuming — a non-owner's failed attempt must never
+    // burn the proposal for the actual owner (defense-in-depth; the id is a
+    // random secret only the proposing session ever sees, but this costs nothing).
+    const peeked = getPendingActionTickets().peek(req.params.id);
+    if (!peeked) return res.status(404).json({ error: 'this proposal has expired or was already resolved' });
+    if (peeked.userId !== req.session.userId) return res.status(403).json({ error: 'forbidden' });
     const data = getPendingActionTickets().consume(req.params.id);
     if (!data) return res.status(404).json({ error: 'this proposal has expired or was already resolved' });
-    if (data.userId !== req.session.userId) return res.status(403).json({ error: 'forbidden' });
     const server = await getServerStore().get(data.serverId);
     if (!server) return res.status(404).json({ error: 'unknown server' });
     const client = await clientFactory(server);
@@ -131,9 +136,10 @@ export function assistantRoutes({ resolveAssistant, buildSnapshot, getServerStor
   }));
 
   router.post('/api/assistant/actions/:id/reject', asyncHandler(async (req, res) => {
-    const data = getPendingActionTickets().consume(req.params.id);
-    if (!data) return res.status(404).json({ error: 'this proposal has expired or was already resolved' });
-    if (data.userId !== req.session.userId) return res.status(403).json({ error: 'forbidden' });
+    const peeked = getPendingActionTickets().peek(req.params.id);
+    if (!peeked) return res.status(404).json({ error: 'this proposal has expired or was already resolved' });
+    if (peeked.userId !== req.session.userId) return res.status(403).json({ error: 'forbidden' });
+    getPendingActionTickets().consume(req.params.id);
     res.json({ ok: true });
   }));
 

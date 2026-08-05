@@ -10,6 +10,11 @@ export function createTicketStore({ ttlMs = 30000 } = {}) {
       tickets.set(token, { data, exp: now + ttlMs });
       return token;
     },
+    peek(token) {
+      const entry = tickets.get(token);
+      if (!entry) return null;
+      return Date.now() < entry.exp ? entry.data : null;
+    },
     consume(token) {
       const entry = tickets.get(token);
       if (!entry) return null;
