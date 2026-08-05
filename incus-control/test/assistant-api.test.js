@@ -190,7 +190,36 @@ test('POST /api/assistant/chat executes a get_instance read directive via listIn
   const res = await agent.post('/api/assistant/chat').send({ messages: [{ role: 'user', content: 'how much memory is myapp using?' }] });
   assert.equal(res.status, 200);
   assert.equal(res.body.reply, 'myapp is using 512MB of memory.');
-  assert.equal(chatCalls[1].messages.some((m) => m.role === 'user' && m.content.includes('[Tool result]') && m.content.includes('536870912')), true);
+  const toolResultMessage = chatCalls[1].messages.find((m) => m.role === 'user' && m.content.includes('[Tool result]'));
+  // The raw byte count Incus reports must never reach the model directly — it's
+  // reformatted into human units (see lib/formatUsage.js) before the tool result
+  // is serialized, so a reply like this one can only quote a sensible unit.
+  assert.match(toolResultMessage.content, /"memory":"512\.0 MiB"/);
+  assert.doesNotMatch(toolResultMessage.content, /536870912/);
+});
+
+test('POST /api/assistant/chat formats a list_instances tool result\'s cpu field as a human duration, not a raw nanosecond counter', async () => {
+  const chatCalls = [];
+  const resolveAssistant = async () => ({
+    enabled: true,
+    chat: async (args) => {
+      chatCalls.push(args);
+      if (chatCalls.length === 1) return '```jarvis-action\n{"type":"read","tool":"list_instances","server":"tardis-lab"}\n```';
+      return 'myapp has used a bit of CPU time.';
+    },
+  });
+  const buildSnapshot = async () => 'snapshot text';
+  const clientFactory = async () => ({
+    listInstances: async () => [{ name: 'myapp', status: 'Running', type: 'container', state: { memory: { usage: 0 }, cpu: { usage: 8100e9 } } }],
+  });
+  const { app } = await makeApp({ resolveAssistant, buildSnapshot, clientFactory });
+  const agent = await loggedInAgent(app);
+  await agent.post('/api/servers').send({ name: 'tardis-lab', apiUrl: 'https://x:8443', fingerprint: 'aa' });
+  const res = await agent.post('/api/assistant/chat').send({ messages: [{ role: 'user', content: 'how much cpu has myapp used?' }] });
+  assert.equal(res.status, 200);
+  const toolResultMessage = chatCalls[1].messages.find((m) => m.role === 'user' && m.content.includes('[Tool result]'));
+  assert.match(toolResultMessage.content, /"cpuTime":"2h 15m of CPU time \(cumulative since start\)"/);
+  assert.doesNotMatch(toolResultMessage.content, /8100000000000/);
 });
 
 test('POST /api/assistant/chat treats a get_instance directive naming an unknown instance as a tool error, not a route failure', async () => {
