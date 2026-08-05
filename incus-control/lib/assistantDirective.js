@@ -63,6 +63,18 @@ function validate(parsed) {
     if (!isNonEmptyString(parsed.server) || !isNonEmptyString(parsed.instance) || !isNonEmptyString(parsed.snapshot)) return null;
     return { type: 'write', tool: 'restore_snapshot', server: parsed.server, instance: parsed.instance, snapshot: parsed.snapshot };
   }
+  if (parsed.type === 'write' && parsed.tool === 'start_instance') {
+    if (!isNonEmptyString(parsed.server) || !isNonEmptyString(parsed.instance)) return null;
+    return { type: 'write', tool: 'start_instance', server: parsed.server, instance: parsed.instance };
+  }
+  if (parsed.type === 'write' && parsed.tool === 'stop_instance') {
+    if (!isNonEmptyString(parsed.server) || !isNonEmptyString(parsed.instance)) return null;
+    return { type: 'write', tool: 'stop_instance', server: parsed.server, instance: parsed.instance };
+  }
+  if (parsed.type === 'write' && parsed.tool === 'restart_instance') {
+    if (!isNonEmptyString(parsed.server) || !isNonEmptyString(parsed.instance)) return null;
+    return { type: 'write', tool: 'restart_instance', server: parsed.server, instance: parsed.instance };
+  }
   return null;
 }
 

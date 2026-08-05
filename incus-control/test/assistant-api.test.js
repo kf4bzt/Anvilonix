@@ -461,6 +461,58 @@ test('POST /api/assistant/chat proposes a restore_snapshot write directive with 
   assert.equal(restoreCalls.length, 0);
 });
 
+test('POST /api/assistant/chat proposes a start_instance write directive as a pendingAction instead of executing it', async () => {
+  const actionCalls = [];
+  const resolveAssistant = async () => ({
+    enabled: true,
+    chat: async () => 'Starting it up.\n```jarvis-action\n{"type":"write","tool":"start_instance","server":"tardis-lab","instance":"myapp"}\n```',
+  });
+  const buildSnapshot = async () => 'snapshot text';
+  const clientFactory = async () => ({ instanceAction: async (name, action) => { actionCalls.push({ name, action }); return { ok: true }; } });
+  const { app } = await makeApp({ resolveAssistant, buildSnapshot, clientFactory });
+  const agent = await loggedInAgent(app);
+  await agent.post('/api/servers').send({ name: 'tardis-lab', apiUrl: 'https://x:8443', fingerprint: 'aa' });
+  const res = await agent.post('/api/assistant/chat').send({ messages: [{ role: 'user', content: 'start myapp' }] });
+  assert.equal(res.status, 200);
+  assert.equal(res.body.reply, 'Starting it up.');
+  assert.equal(res.body.pendingAction.description, 'Start instance "myapp" on tardis-lab');
+  assert.equal(actionCalls.length, 0);
+});
+
+test('POST /api/assistant/chat proposes a stop_instance write directive as a pendingAction instead of executing it', async () => {
+  const actionCalls = [];
+  const resolveAssistant = async () => ({
+    enabled: true,
+    chat: async () => 'Stopping it.\n```jarvis-action\n{"type":"write","tool":"stop_instance","server":"tardis-lab","instance":"myapp"}\n```',
+  });
+  const buildSnapshot = async () => 'snapshot text';
+  const clientFactory = async () => ({ instanceAction: async (name, action) => { actionCalls.push({ name, action }); return { ok: true }; } });
+  const { app } = await makeApp({ resolveAssistant, buildSnapshot, clientFactory });
+  const agent = await loggedInAgent(app);
+  await agent.post('/api/servers').send({ name: 'tardis-lab', apiUrl: 'https://x:8443', fingerprint: 'aa' });
+  const res = await agent.post('/api/assistant/chat').send({ messages: [{ role: 'user', content: 'stop myapp' }] });
+  assert.equal(res.status, 200);
+  assert.equal(res.body.pendingAction.description, 'Stop instance "myapp" on tardis-lab');
+  assert.equal(actionCalls.length, 0);
+});
+
+test('POST /api/assistant/chat proposes a restart_instance write directive as a pendingAction instead of executing it', async () => {
+  const actionCalls = [];
+  const resolveAssistant = async () => ({
+    enabled: true,
+    chat: async () => 'Restarting it.\n```jarvis-action\n{"type":"write","tool":"restart_instance","server":"tardis-lab","instance":"myapp"}\n```',
+  });
+  const buildSnapshot = async () => 'snapshot text';
+  const clientFactory = async () => ({ instanceAction: async (name, action) => { actionCalls.push({ name, action }); return { ok: true }; } });
+  const { app } = await makeApp({ resolveAssistant, buildSnapshot, clientFactory });
+  const agent = await loggedInAgent(app);
+  await agent.post('/api/servers').send({ name: 'tardis-lab', apiUrl: 'https://x:8443', fingerprint: 'aa' });
+  const res = await agent.post('/api/assistant/chat').send({ messages: [{ role: 'user', content: 'restart myapp' }] });
+  assert.equal(res.status, 200);
+  assert.equal(res.body.pendingAction.description, 'Restart instance "myapp" on tardis-lab');
+  assert.equal(actionCalls.length, 0);
+});
+
 test('POST /api/assistant/actions/:id/approve requires operator role', async () => {
   const resolveAssistant = async () => ({ enabled: true, chat: async () => '```jarvis-action\n{"type":"write","tool":"create_instance","server":"tardis-lab","spec":{"name":"myapp","type":"container","image":"i"}}\n```' });
   const buildSnapshot = async () => 'snapshot';
@@ -557,6 +609,55 @@ test('POST /api/assistant/actions/:id/approve dispatches a restore_snapshot tick
   assert.deepEqual(approveRes.body, { ok: true, name: 'before-upgrade', instance: 'myapp' });
   assert.equal(restoreCalls.length, 1);
   assert.deepEqual(restoreCalls[0], { name: 'myapp', snap: 'before-upgrade' });
+});
+
+test('POST /api/assistant/actions/:id/approve dispatches a start_instance ticket to client.instanceAction with (instance, "start") and returns 200', async () => {
+  const actionCalls = [];
+  const resolveAssistant = async () => ({ enabled: true, chat: async () => '```jarvis-action\n{"type":"write","tool":"start_instance","server":"tardis-lab","instance":"myapp"}\n```' });
+  const buildSnapshot = async () => 'snapshot text';
+  const clientFactory = async () => ({ instanceAction: async (name, action) => { actionCalls.push({ name, action }); return { ok: true }; } });
+  const { app } = await makeApp({ resolveAssistant, buildSnapshot, clientFactory });
+  const agent = await loggedInAgent(app);
+  await agent.post('/api/servers').send({ name: 'tardis-lab', apiUrl: 'https://x:8443', fingerprint: 'aa' });
+  const chatRes = await agent.post('/api/assistant/chat').send({ messages: [{ role: 'user', content: 'start myapp' }] });
+  const id = chatRes.body.pendingAction.id;
+  const approveRes = await agent.post(`/api/assistant/actions/${id}/approve`);
+  assert.equal(approveRes.status, 200);
+  assert.deepEqual(approveRes.body, { ok: true, name: 'myapp', instance: 'myapp' });
+  assert.equal(actionCalls.length, 1);
+  assert.deepEqual(actionCalls[0], { name: 'myapp', action: 'start' });
+});
+
+test('POST /api/assistant/actions/:id/approve dispatches a stop_instance ticket to client.instanceAction with (instance, "stop") and returns 200', async () => {
+  const actionCalls = [];
+  const resolveAssistant = async () => ({ enabled: true, chat: async () => '```jarvis-action\n{"type":"write","tool":"stop_instance","server":"tardis-lab","instance":"myapp"}\n```' });
+  const buildSnapshot = async () => 'snapshot text';
+  const clientFactory = async () => ({ instanceAction: async (name, action) => { actionCalls.push({ name, action }); return { ok: true }; } });
+  const { app } = await makeApp({ resolveAssistant, buildSnapshot, clientFactory });
+  const agent = await loggedInAgent(app);
+  await agent.post('/api/servers').send({ name: 'tardis-lab', apiUrl: 'https://x:8443', fingerprint: 'aa' });
+  const chatRes = await agent.post('/api/assistant/chat').send({ messages: [{ role: 'user', content: 'stop myapp' }] });
+  const id = chatRes.body.pendingAction.id;
+  const approveRes = await agent.post(`/api/assistant/actions/${id}/approve`);
+  assert.equal(approveRes.status, 200);
+  assert.equal(actionCalls.length, 1);
+  assert.deepEqual(actionCalls[0], { name: 'myapp', action: 'stop' });
+});
+
+test('POST /api/assistant/actions/:id/approve dispatches a restart_instance ticket to client.instanceAction with (instance, "restart") and returns 200', async () => {
+  const actionCalls = [];
+  const resolveAssistant = async () => ({ enabled: true, chat: async () => '```jarvis-action\n{"type":"write","tool":"restart_instance","server":"tardis-lab","instance":"myapp"}\n```' });
+  const buildSnapshot = async () => 'snapshot text';
+  const clientFactory = async () => ({ instanceAction: async (name, action) => { actionCalls.push({ name, action }); return { ok: true }; } });
+  const { app } = await makeApp({ resolveAssistant, buildSnapshot, clientFactory });
+  const agent = await loggedInAgent(app);
+  await agent.post('/api/servers').send({ name: 'tardis-lab', apiUrl: 'https://x:8443', fingerprint: 'aa' });
+  const chatRes = await agent.post('/api/assistant/chat').send({ messages: [{ role: 'user', content: 'restart myapp' }] });
+  const id = chatRes.body.pendingAction.id;
+  const approveRes = await agent.post(`/api/assistant/actions/${id}/approve`);
+  assert.equal(approveRes.status, 200);
+  assert.equal(actionCalls.length, 1);
+  assert.deepEqual(actionCalls[0], { name: 'myapp', action: 'restart' });
 });
 
 test('POST /api/assistant/actions/:id/approve still dispatches a create_instance ticket to client.createInstance exactly as before (regression check for the kind-based dispatch)', async () => {
