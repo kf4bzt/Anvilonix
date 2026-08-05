@@ -242,3 +242,15 @@ test('a search_remote_images directive missing server or query is invalid', () =
   const emptyQuery = '```jarvis-action\n{"type":"read","tool":"search_remote_images","server":"tardis-lab","query":""}\n```';
   assert.equal(parseDirective(emptyQuery).directive, null);
 });
+
+test('a valid list_cluster_members read directive is parsed', () => {
+  const reply = 'Checking cluster.\n```jarvis-action\n{"type":"read","tool":"list_cluster_members","server":"tardis-lab"}\n```';
+  const result = parseDirective(reply);
+  assert.deepEqual(result.directive, { type: 'read', tool: 'list_cluster_members', server: 'tardis-lab' });
+  assert.equal(result.visibleText, 'Checking cluster.');
+});
+
+test('a list_cluster_members directive missing server is invalid', () => {
+  const reply = '```jarvis-action\n{"type":"read","tool":"list_cluster_members"}\n```';
+  assert.equal(parseDirective(reply).directive, null);
+});

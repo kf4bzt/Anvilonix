@@ -286,6 +286,55 @@ test('POST /api/assistant/chat executes a search_remote_images read directive, f
   assert.doesNotMatch(toolResultMessage.content, /debian/);
 });
 
+test('POST /api/assistant/chat executes a list_cluster_members read directive on a non-clustered server, returning enabled:false', async () => {
+  const chatCalls = [];
+  const resolveAssistant = async () => ({
+    enabled: true,
+    chat: async (args) => {
+      chatCalls.push(args);
+      if (chatCalls.length === 1) return '```jarvis-action\n{"type":"read","tool":"list_cluster_members","server":"tardis-lab"}\n```';
+      return 'tardis-lab is not part of a cluster.';
+    },
+  });
+  const buildSnapshot = async () => 'snapshot text';
+  const clientFactory = async () => ({ getCluster: async () => ({ enabled: false }) });
+  const { app } = await makeApp({ resolveAssistant, buildSnapshot, clientFactory });
+  const agent = await loggedInAgent(app);
+  await agent.post('/api/servers').send({ name: 'tardis-lab', apiUrl: 'https://x:8443', fingerprint: 'aa' });
+  const res = await agent.post('/api/assistant/chat').send({ messages: [{ role: 'user', content: 'is tardis-lab clustered?' }] });
+  assert.equal(res.status, 200);
+  const toolResultMessage = chatCalls[1].messages.find((m) => m.role === 'user' && m.content.includes('[Tool result]'));
+  assert.match(toolResultMessage.content, /"enabled":false/);
+});
+
+test('POST /api/assistant/chat executes a list_cluster_members read directive on a clustered server, formatting member memory in human units', async () => {
+  const chatCalls = [];
+  const resolveAssistant = async () => ({
+    enabled: true,
+    chat: async (args) => {
+      chatCalls.push(args);
+      if (chatCalls.length === 1) return '```jarvis-action\n{"type":"read","tool":"list_cluster_members","server":"tardis-lab"}\n```';
+      return 'tardis-lab has 2 cluster members.';
+    },
+  });
+  const buildSnapshot = async () => 'snapshot text';
+  const clientFactory = async () => ({
+    getCluster: async () => ({ enabled: true }),
+    listClusterMembers: async () => [{ server_name: 'node1', status: 'Online', roles: ['database-leader'], architecture: 'x86_64' }, { server_name: 'node2', status: 'Online', roles: [], architecture: 'x86_64' }],
+    getClusterMemberState: async () => ({ sysinfo: { total_ram: 17179869184, free_ram: 8589934592, cpu_threads: 8 } }),
+  });
+  const { app } = await makeApp({ resolveAssistant, buildSnapshot, clientFactory });
+  const agent = await loggedInAgent(app);
+  await agent.post('/api/servers').send({ name: 'tardis-lab', apiUrl: 'https://x:8443', fingerprint: 'aa' });
+  const res = await agent.post('/api/assistant/chat').send({ messages: [{ role: 'user', content: 'what are the cluster members on tardis-lab?' }] });
+  assert.equal(res.status, 200);
+  const toolResultMessage = chatCalls[1].messages.find((m) => m.role === 'user' && m.content.includes('[Tool result]'));
+  assert.match(toolResultMessage.content, /"name":"node1"/);
+  assert.match(toolResultMessage.content, /"memoryTotal":"16\.0 GiB"/);
+  assert.match(toolResultMessage.content, /"memoryUsed":"8\.0 GiB"/);
+  assert.doesNotMatch(toolResultMessage.content, /17179869184/);
+});
+
 test('POST /api/assistant/chat treats a list_snapshots directive naming an unknown server as a tool error, not a route failure', async () => {
   const chatCalls = [];
   const resolveAssistant = async () => ({
