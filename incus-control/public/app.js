@@ -4060,7 +4060,7 @@ let jarvisMessages = [];
 function renderJarvisActionCard(m) {
   const pa = m.pendingAction;
   if (!pa) return '';
-  if (pa.resolved === 'approved') return `<div class="jarvis-action-card jarvis-action-resolved">✓ ${escapeHtml(pa.description)} — created.</div>`;
+  if (pa.resolved === 'approved') return `<div class="jarvis-action-card jarvis-action-resolved">✓ Done: ${escapeHtml(pa.description)}</div>`;
   if (pa.resolved === 'rejected') return `<div class="jarvis-action-card jarvis-action-resolved">Declined: ${escapeHtml(pa.description)}</div>`;
   if (pa.resolved === 'expired') return `<div class="jarvis-action-card jarvis-action-resolved">This proposal expired: ${escapeHtml(pa.description)}</div>`;
   if (pa.resolved && pa.resolved.startsWith('error:')) return `<div class="jarvis-action-card jarvis-action-resolved">Failed: ${escapeHtml(pa.description)} (${escapeHtml(pa.resolved.slice(6))})</div>`;

@@ -24,3 +24,12 @@ test('the action card CSS exists and reuses established custom properties, not i
   assert.match(css, /\.jarvis-action-card\{/);
   assert.match(css, /var\(--panel2\)/);
 });
+
+test('the approved-card confirmation is action-agnostic, not hardcoded to "created" — Jarvis proposes 8 different write actions (create/delete/restore snapshots, create/delete/start/stop/restart instances), and a "created" suffix on e.g. a delete_snapshot approval would misleadingly contradict what actually happened', () => {
+  const start = js.indexOf('function renderJarvisActionCard');
+  const fnBody = js.slice(start, start + 800);
+  const approvedLine = fnBody.split('\n').find((l) => l.includes("pa.resolved === 'approved'"));
+  assert.ok(approvedLine, 'expected an approved-branch line in renderJarvisActionCard');
+  assert.doesNotMatch(approvedLine, /created/i);
+  assert.match(approvedLine, /pa\.description/);
+});
