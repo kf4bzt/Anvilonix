@@ -3170,7 +3170,7 @@ async function renderJarvisTab() {
   $('#center-jarvis').innerHTML = `<div class="center-grid">
     <article class="center-card center-wide">
       ${statusLine}
-      <form id="jarvis-form" class="jarvis-form">
+      <form id="jarvis-config-form" class="jarvis-form">
         <label>Provider<select id="jarvis-provider">${providerOptions}</select></label>
         <label id="jarvis-key-row" class="${needsKey ? '' : 'hidden'}">API key<input id="jarvis-apikey" type="password" placeholder="${cfg?.hasCredential ? '(unchanged — leave blank to keep)' : ''}" autocomplete="off" /></label>
         <label id="jarvis-baseurl-row" class="${needsBaseUrl ? '' : 'hidden'}">Base URL<input id="jarvis-baseurl" type="text" value="${escapeHtml(cfg?.baseUrl || '')}" placeholder="http://ollama.local:11434" /></label>
@@ -3190,7 +3190,7 @@ async function renderJarvisTab() {
     $('#jarvis-key-row').classList.toggle('hidden', !['anthropic', 'openai', 'gemini'].includes(p));
     $('#jarvis-baseurl-row').classList.toggle('hidden', p !== 'ollama');
   });
-  $('#jarvis-form').addEventListener('submit', async (e) => {
+  $('#jarvis-config-form').addEventListener('submit', async (e) => {
     e.preventDefault();
     const body = { provider: providerSel.value, baseUrl: $('#jarvis-baseurl').value.trim(), model: $('#jarvis-model').value.trim() };
     const key = $('#jarvis-apikey').value;
