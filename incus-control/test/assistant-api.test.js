@@ -321,6 +321,59 @@ test('POST /api/assistant/chat proposes a create_instance write directive as a p
   assert.equal(createCalls.length, 0); // nothing executed yet
 });
 
+test('POST /api/assistant/chat proposes a create_snapshot write directive (explicit name) as a pendingAction instead of executing it', async () => {
+  const snapshotCalls = [];
+  const resolveAssistant = async () => ({
+    enabled: true,
+    chat: async () => 'I can snapshot that.\n```jarvis-action\n{"type":"write","tool":"create_snapshot","server":"tardis-lab","instance":"myapp","spec":{"name":"before-upgrade"}}\n```',
+  });
+  const buildSnapshot = async () => 'snapshot text';
+  const clientFactory = async () => ({ createSnapshot: async (name, snap, stateful) => { snapshotCalls.push({ name, snap, stateful }); return { ok: true }; } });
+  const { app } = await makeApp({ resolveAssistant, buildSnapshot, clientFactory });
+  const agent = await loggedInAgent(app);
+  await agent.post('/api/servers').send({ name: 'tardis-lab', apiUrl: 'https://x:8443', fingerprint: 'aa' });
+  const res = await agent.post('/api/assistant/chat').send({ messages: [{ role: 'user', content: 'snapshot myapp before I upgrade it, call it before-upgrade' }] });
+  assert.equal(res.status, 200);
+  assert.equal(res.body.reply, 'I can snapshot that.');
+  assert.equal(res.body.pendingAction.description, 'Create snapshot "before-upgrade" of myapp on tardis-lab');
+  assert.equal(snapshotCalls.length, 0);
+});
+
+test('POST /api/assistant/chat proposes a create_snapshot write directive with no name, auto-generating a timestamped one', async () => {
+  const resolveAssistant = async () => ({
+    enabled: true,
+    chat: async () => '```jarvis-action\n{"type":"write","tool":"create_snapshot","server":"tardis-lab","instance":"myapp","spec":{}}\n```',
+  });
+  const buildSnapshot = async () => 'snapshot text';
+  const clientFactory = async () => ({ createSnapshot: async () => ({ ok: true }) });
+  const { app } = await makeApp({ resolveAssistant, buildSnapshot, clientFactory });
+  const agent = await loggedInAgent(app);
+  await agent.post('/api/servers').send({ name: 'tardis-lab', apiUrl: 'https://x:8443', fingerprint: 'aa' });
+  const res = await agent.post('/api/assistant/chat').send({ messages: [{ role: 'user', content: 'snapshot myapp' }] });
+  assert.equal(res.status, 200);
+  assert.match(res.body.pendingAction.description, /^Create snapshot "snapshot-\d{8}-\d{6}" of myapp on tardis-lab$/);
+});
+
+test('POST /api/assistant/chat treats a create_snapshot directive naming an unknown server as a tool error, not a route failure', async () => {
+  const chatCalls = [];
+  const resolveAssistant = async () => ({
+    enabled: true,
+    chat: async (args) => {
+      chatCalls.push(args);
+      if (chatCalls.length === 1) return '```jarvis-action\n{"type":"write","tool":"create_snapshot","server":"nonexistent","instance":"myapp","spec":{}}\n```';
+      return 'Sorry, I could not find that server.';
+    },
+  });
+  const buildSnapshot = async () => 'snapshot text';
+  const clientFactory = async () => ({ createSnapshot: async () => { throw new Error('must not be called'); } });
+  const { app } = await makeApp({ resolveAssistant, buildSnapshot, clientFactory });
+  const agent = await loggedInAgent(app);
+  const res = await agent.post('/api/assistant/chat').send({ messages: [{ role: 'user', content: 'snapshot myapp' }] });
+  assert.equal(res.status, 200);
+  assert.equal(res.body.reply, 'Sorry, I could not find that server.');
+  assert.equal(chatCalls[1].messages.some((m) => m.role === 'user' && m.content.includes('unknown server')), true);
+});
+
 test('POST /api/assistant/actions/:id/approve requires operator role', async () => {
   const resolveAssistant = async () => ({ enabled: true, chat: async () => '```jarvis-action\n{"type":"write","tool":"create_instance","server":"tardis-lab","spec":{"name":"myapp","type":"container","image":"i"}}\n```' });
   const buildSnapshot = async () => 'snapshot';
@@ -366,6 +419,39 @@ test('POST /api/assistant/actions/:id/approve executes the exact spec Jarvis pro
   assert.equal(createCalls[0].source.alias, 'images:debian/12');
   const secondApprove = await agent.post(`/api/assistant/actions/${id}/approve`);
   assert.equal(secondApprove.status, 404);
+});
+
+test('POST /api/assistant/actions/:id/approve dispatches a create_snapshot ticket to client.createSnapshot with (instance, name, false)', async () => {
+  const snapshotCalls = [];
+  const resolveAssistant = async () => ({ enabled: true, chat: async () => '```jarvis-action\n{"type":"write","tool":"create_snapshot","server":"tardis-lab","instance":"myapp","spec":{"name":"before-upgrade"}}\n```' });
+  const buildSnapshot = async () => 'snapshot text';
+  const clientFactory = async () => ({ createSnapshot: async (name, snap, stateful) => { snapshotCalls.push({ name, snap, stateful }); return { ok: true }; } });
+  const { app } = await makeApp({ resolveAssistant, buildSnapshot, clientFactory });
+  const agent = await loggedInAgent(app);
+  await agent.post('/api/servers').send({ name: 'tardis-lab', apiUrl: 'https://x:8443', fingerprint: 'aa' });
+  const chatRes = await agent.post('/api/assistant/chat').send({ messages: [{ role: 'user', content: 'snapshot myapp' }] });
+  const id = chatRes.body.pendingAction.id;
+  const approveRes = await agent.post(`/api/assistant/actions/${id}/approve`);
+  assert.equal(approveRes.status, 201);
+  assert.deepEqual(approveRes.body, { ok: true, name: 'before-upgrade', instance: 'myapp' });
+  assert.equal(snapshotCalls.length, 1);
+  assert.deepEqual(snapshotCalls[0], { name: 'myapp', snap: 'before-upgrade', stateful: false });
+});
+
+test('POST /api/assistant/actions/:id/approve still dispatches a create_instance ticket to client.createInstance exactly as before (regression check for the kind-based dispatch)', async () => {
+  const createCalls = [];
+  const resolveAssistant = async () => ({ enabled: true, chat: async () => '```jarvis-action\n{"type":"write","tool":"create_instance","server":"tardis-lab","spec":{"name":"myapp","type":"container","image":"images:debian/12"}}\n```' });
+  const buildSnapshot = async () => 'snapshot text';
+  const clientFactory = async () => ({ createInstance: async (spec) => { createCalls.push(spec); return { ok: true }; } });
+  const { app } = await makeApp({ resolveAssistant, buildSnapshot, clientFactory });
+  const agent = await loggedInAgent(app);
+  await agent.post('/api/servers').send({ name: 'tardis-lab', apiUrl: 'https://x:8443', fingerprint: 'aa' });
+  const chatRes = await agent.post('/api/assistant/chat').send({ messages: [{ role: 'user', content: 'create myapp' }] });
+  const id = chatRes.body.pendingAction.id;
+  const approveRes = await agent.post(`/api/assistant/actions/${id}/approve`);
+  assert.equal(approveRes.status, 201);
+  assert.equal(createCalls.length, 1);
+  assert.equal(createCalls[0].name, 'myapp');
 });
 
 test('POST /api/assistant/actions/:id/reject discards the proposal without executing it, and does not require operator role', async () => {

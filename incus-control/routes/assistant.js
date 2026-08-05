@@ -5,13 +5,15 @@ import { projectInstance } from '../lib/instanceView.js';
 import { formatBytes, formatCpuTime } from '../lib/formatUsage.js';
 import { buildCreateSpec } from '../lib/createInstanceSpec.js';
 import { isValidInstanceName } from '../lib/validate.js';
+import { isValidSnapshotName } from '../lib/snapshot.js';
+import { snapshotName } from '../lib/snapshotName.js';
 import { requireRole } from '../auth/auth.js';
 
 const MAX_TEXT_LENGTH = 12000;
 const MAX_CONVERSATION_LENGTH = 16000;
 const MAX_READ_ROUNDTRIPS = 3;
 const JARVIS_PERSONA = 'You are Jarvis, the assistant built into Incus Control, a web-based management platform for Incus containers and virtual machines. Answer questions about the infrastructure using the snapshot data provided below. You can explain, summarize, answer questions about current state, and propose actions for a human to approve — but you must never claim to have performed an action yourself; only an explicit human approval can make a change happen. Be concise and specific.';
-const JARVIS_ACTION_INSTRUCTIONS = ' You can also access live, specific data or propose an action by emitting EXACTLY ONE fenced ```jarvis-action code block containing JSON, in one of these shapes: {"type":"read","tool":"list_instances","server":"<server name>"} to list instances on a server; {"type":"read","tool":"get_instance","server":"<server name>","instance":"<instance name>"} for one instance\'s detail; or {"type":"write","tool":"create_instance","server":"<server name>","spec":{"name":"<name>","type":"container"|"virtual-machine","image":"<image alias>"}} to PROPOSE creating an instance — "spec" may also include "profiles" (an array of REAL profile names you already know exist, e.g. from a prior read — never invent or copy a placeholder name), "cpu", and "memory", but OMIT any of these fields entirely rather than filling them with a placeholder value when you don\'t have a real one to use. A write directive is NEVER executed automatically, a human must approve it, so write freely when it would help, and briefly say what you\'re proposing in your own words alongside the block. Only emit a directive when you actually need it — most questions can be answered from the fleet snapshot above without one. The "server" field must be one of the exact, quoted server names already listed in the fleet snapshot above (e.g. if the snapshot shows - "Incus Cluster": reachable, use exactly "Incus Cluster") — the human almost never needs to state the server name themselves when there is only one, or when it is otherwise unambiguous from context; look it up yourself from the snapshot rather than asking. If a tool result reports an unknown server, immediately retry in the SAME turn with the correct name copied from the snapshot instead of telling the human you lack it. IMPORTANT: the fenced code block itself is a hidden mechanism the human never sees directly — it is NOT your answer to them. Once you receive a "[Tool result]" back, respond to the human in plain written language (short prose, a bullet list, or a simple markdown table with headers when there are several items with the same fields) — never paste raw JSON, and never show them the tool result verbatim.';
+const JARVIS_ACTION_INSTRUCTIONS = ' You can also access live, specific data or propose an action by emitting EXACTLY ONE fenced ```jarvis-action code block containing JSON, in one of these shapes: {"type":"read","tool":"list_instances","server":"<server name>"} to list instances on a server; {"type":"read","tool":"get_instance","server":"<server name>","instance":"<instance name>"} for one instance\'s detail; {"type":"write","tool":"create_instance","server":"<server name>","spec":{"name":"<name>","type":"container"|"virtual-machine","image":"<image alias>"}} to PROPOSE creating an instance; or {"type":"write","tool":"create_snapshot","server":"<server name>","instance":"<instance name>","spec":{"name":"<optional snapshot name>"}} to PROPOSE snapshotting an existing instance — "spec" (or "spec.name") may be omitted entirely and a timestamped name will be generated automatically, so only include a name when the human specifies one or a clearly-appropriate one is obvious from context (e.g. "before-upgrade" when the human says they are about to upgrade something); snapshots are always stateless, there is no "stateful" field to set. For "create_instance", "spec" may also include "profiles" (an array of REAL profile names you already know exist, e.g. from a prior read — never invent or copy a placeholder name), "cpu", and "memory", but OMIT any of these fields entirely rather than filling them with a placeholder value when you don\'t have a real one to use. A write directive is NEVER executed automatically, a human must approve it, so write freely when it would help, and briefly say what you\'re proposing in your own words alongside the block. Only emit a directive when you actually need it — most questions can be answered from the fleet snapshot above without one. The "server" field must be one of the exact, quoted server names already listed in the fleet snapshot above (e.g. if the snapshot shows - "Incus Cluster": reachable, use exactly "Incus Cluster") — the human almost never needs to state the server name themselves when there is only one, or when it is otherwise unambiguous from context; look it up yourself from the snapshot rather than asking. If a tool result reports an unknown server, immediately retry in the SAME turn with the correct name copied from the snapshot instead of telling the human you lack it. IMPORTANT: the fenced code block itself is a hidden mechanism the human never sees directly — it is NOT your answer to them. Once you receive a "[Tool result]" back, respond to the human in plain written language (short prose, a bullet list, or a simple markdown table with headers when there are several items with the same fields) — never paste raw JSON, and never show them the tool result verbatim.';
 
 // projectInstance()'s raw memory (bytes) and cpu (cumulative ns) fields exist
 // for the UI's own fmtBytes()/delta-based percent calc — meaningless read
@@ -47,6 +49,10 @@ function describeCreateAction(spec, serverName) {
   const image = spec.image || spec.imageFingerprint;
   const profilesNote = spec.profiles && spec.profiles.length ? ` with profile(s) ${spec.profiles.join(', ')}` : '';
   return `Create ${kind} "${spec.name}" on ${serverName} using ${image}${profilesNote}`;
+}
+
+function describeSnapshotAction(instanceName, snapName, serverName) {
+  return `Create snapshot "${snapName}" of ${instanceName} on ${serverName}`;
 }
 
 function boundMessages(messages) {
@@ -109,13 +115,23 @@ export function assistantRoutes({ resolveAssistant, buildSnapshot, getServerStor
           loopMessages = [...loopMessages, { role: 'assistant', content: rawReply }, { role: 'user', content: `[Tool result] ${JSON.stringify({ error: `unknown server "${directive.server}"` })}` }];
           continue;
         }
+        if (directive.tool === 'create_snapshot') {
+          const snapName = directive.spec.name || snapshotName();
+          if (!isValidSnapshotName(snapName)) {
+            loopMessages = [...loopMessages, { role: 'assistant', content: rawReply }, { role: 'user', content: `[Tool result] ${JSON.stringify({ error: 'invalid snapshot name' })}` }];
+            continue;
+          }
+          const description = describeSnapshotAction(directive.instance, snapName, server.name);
+          const id = getPendingActionTickets().issue({ kind: 'create_snapshot', userId: req.session.userId, serverId: server.id, instance: directive.instance, snapshotName: snapName, description });
+          return res.json({ reply: visibleText, trimmed, pendingAction: { id, description } });
+        }
         if (!isValidInstanceName(directive.spec.name)) {
           loopMessages = [...loopMessages, { role: 'assistant', content: rawReply }, { role: 'user', content: `[Tool result] ${JSON.stringify({ error: 'invalid instance name' })}` }];
           continue;
         }
         const incusSpec = buildCreateSpec(directive.spec);
         const description = describeCreateAction(directive.spec, server.name);
-        const id = getPendingActionTickets().issue({ userId: req.session.userId, serverId: server.id, spec: incusSpec, description });
+        const id = getPendingActionTickets().issue({ kind: 'create_instance', userId: req.session.userId, serverId: server.id, spec: incusSpec, description });
         return res.json({ reply: visibleText, trimmed, pendingAction: { id, description } });
       }
       if (directive.type !== 'read') { finalVisibleText = visibleText; break; }
@@ -155,6 +171,10 @@ export function assistantRoutes({ resolveAssistant, buildSnapshot, getServerStor
     const server = await getServerStore().get(data.serverId);
     if (!server) return res.status(404).json({ error: 'unknown server' });
     const client = await clientFactory(server);
+    if (data.kind === 'create_snapshot') {
+      await client.createSnapshot(data.instance, data.snapshotName, false);
+      return res.status(201).json({ ok: true, name: data.snapshotName, instance: data.instance });
+    }
     await client.createInstance(data.spec);
     res.status(201).json({ ok: true, name: data.spec.name });
   }));
