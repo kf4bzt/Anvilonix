@@ -426,6 +426,41 @@ test('POST /api/assistant/chat treats a create_snapshot directive naming an unkn
   assert.equal(chatCalls[1].messages.some((m) => m.role === 'user' && m.content.includes('unknown server')), true);
 });
 
+test('POST /api/assistant/chat proposes a delete_snapshot write directive as a pendingAction instead of executing it', async () => {
+  const deleteCalls = [];
+  const resolveAssistant = async () => ({
+    enabled: true,
+    chat: async () => 'I can remove that.\n```jarvis-action\n{"type":"write","tool":"delete_snapshot","server":"tardis-lab","instance":"myapp","snapshot":"before-upgrade"}\n```',
+  });
+  const buildSnapshot = async () => 'snapshot text';
+  const clientFactory = async () => ({ deleteSnapshot: async (name, snap) => { deleteCalls.push({ name, snap }); return { ok: true }; } });
+  const { app } = await makeApp({ resolveAssistant, buildSnapshot, clientFactory });
+  const agent = await loggedInAgent(app);
+  await agent.post('/api/servers').send({ name: 'tardis-lab', apiUrl: 'https://x:8443', fingerprint: 'aa' });
+  const res = await agent.post('/api/assistant/chat').send({ messages: [{ role: 'user', content: 'delete the before-upgrade snapshot on myapp' }] });
+  assert.equal(res.status, 200);
+  assert.equal(res.body.reply, 'I can remove that.');
+  assert.equal(res.body.pendingAction.description, 'Delete snapshot "before-upgrade" of myapp on tardis-lab');
+  assert.equal(deleteCalls.length, 0);
+});
+
+test('POST /api/assistant/chat proposes a restore_snapshot write directive with an explicit consequence warning in the description', async () => {
+  const restoreCalls = [];
+  const resolveAssistant = async () => ({
+    enabled: true,
+    chat: async () => 'I can restore that.\n```jarvis-action\n{"type":"write","tool":"restore_snapshot","server":"tardis-lab","instance":"myapp","snapshot":"before-upgrade"}\n```',
+  });
+  const buildSnapshot = async () => 'snapshot text';
+  const clientFactory = async () => ({ restoreSnapshot: async (name, snap) => { restoreCalls.push({ name, snap }); return { ok: true }; } });
+  const { app } = await makeApp({ resolveAssistant, buildSnapshot, clientFactory });
+  const agent = await loggedInAgent(app);
+  await agent.post('/api/servers').send({ name: 'tardis-lab', apiUrl: 'https://x:8443', fingerprint: 'aa' });
+  const res = await agent.post('/api/assistant/chat').send({ messages: [{ role: 'user', content: 'restore myapp to before-upgrade' }] });
+  assert.equal(res.status, 200);
+  assert.equal(res.body.pendingAction.description, 'Restore instance "myapp" to snapshot "before-upgrade" on tardis-lab — this overwrites the instance\'s current state');
+  assert.equal(restoreCalls.length, 0);
+});
+
 test('POST /api/assistant/actions/:id/approve requires operator role', async () => {
   const resolveAssistant = async () => ({ enabled: true, chat: async () => '```jarvis-action\n{"type":"write","tool":"create_instance","server":"tardis-lab","spec":{"name":"myapp","type":"container","image":"i"}}\n```' });
   const buildSnapshot = async () => 'snapshot';
@@ -488,6 +523,40 @@ test('POST /api/assistant/actions/:id/approve dispatches a create_snapshot ticke
   assert.deepEqual(approveRes.body, { ok: true, name: 'before-upgrade', instance: 'myapp' });
   assert.equal(snapshotCalls.length, 1);
   assert.deepEqual(snapshotCalls[0], { name: 'myapp', snap: 'before-upgrade', stateful: false });
+});
+
+test('POST /api/assistant/actions/:id/approve dispatches a delete_snapshot ticket to client.deleteSnapshot and returns 200', async () => {
+  const deleteCalls = [];
+  const resolveAssistant = async () => ({ enabled: true, chat: async () => '```jarvis-action\n{"type":"write","tool":"delete_snapshot","server":"tardis-lab","instance":"myapp","snapshot":"before-upgrade"}\n```' });
+  const buildSnapshot = async () => 'snapshot text';
+  const clientFactory = async () => ({ deleteSnapshot: async (name, snap) => { deleteCalls.push({ name, snap }); return { ok: true }; } });
+  const { app } = await makeApp({ resolveAssistant, buildSnapshot, clientFactory });
+  const agent = await loggedInAgent(app);
+  await agent.post('/api/servers').send({ name: 'tardis-lab', apiUrl: 'https://x:8443', fingerprint: 'aa' });
+  const chatRes = await agent.post('/api/assistant/chat').send({ messages: [{ role: 'user', content: 'delete before-upgrade on myapp' }] });
+  const id = chatRes.body.pendingAction.id;
+  const approveRes = await agent.post(`/api/assistant/actions/${id}/approve`);
+  assert.equal(approveRes.status, 200);
+  assert.deepEqual(approveRes.body, { ok: true, name: 'before-upgrade', instance: 'myapp' });
+  assert.equal(deleteCalls.length, 1);
+  assert.deepEqual(deleteCalls[0], { name: 'myapp', snap: 'before-upgrade' });
+});
+
+test('POST /api/assistant/actions/:id/approve dispatches a restore_snapshot ticket to client.restoreSnapshot and returns 200', async () => {
+  const restoreCalls = [];
+  const resolveAssistant = async () => ({ enabled: true, chat: async () => '```jarvis-action\n{"type":"write","tool":"restore_snapshot","server":"tardis-lab","instance":"myapp","snapshot":"before-upgrade"}\n```' });
+  const buildSnapshot = async () => 'snapshot text';
+  const clientFactory = async () => ({ restoreSnapshot: async (name, snap) => { restoreCalls.push({ name, snap }); return { ok: true }; } });
+  const { app } = await makeApp({ resolveAssistant, buildSnapshot, clientFactory });
+  const agent = await loggedInAgent(app);
+  await agent.post('/api/servers').send({ name: 'tardis-lab', apiUrl: 'https://x:8443', fingerprint: 'aa' });
+  const chatRes = await agent.post('/api/assistant/chat').send({ messages: [{ role: 'user', content: 'restore myapp to before-upgrade' }] });
+  const id = chatRes.body.pendingAction.id;
+  const approveRes = await agent.post(`/api/assistant/actions/${id}/approve`);
+  assert.equal(approveRes.status, 200);
+  assert.deepEqual(approveRes.body, { ok: true, name: 'before-upgrade', instance: 'myapp' });
+  assert.equal(restoreCalls.length, 1);
+  assert.deepEqual(restoreCalls[0], { name: 'myapp', snap: 'before-upgrade' });
 });
 
 test('POST /api/assistant/actions/:id/approve still dispatches a create_instance ticket to client.createInstance exactly as before (regression check for the kind-based dispatch)', async () => {

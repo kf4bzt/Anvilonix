@@ -13,7 +13,7 @@ const MAX_TEXT_LENGTH = 12000;
 const MAX_CONVERSATION_LENGTH = 16000;
 const MAX_READ_ROUNDTRIPS = 3;
 const JARVIS_PERSONA = 'You are Jarvis, the assistant built into Incus Control, a web-based management platform for Incus containers and virtual machines. Answer questions about the infrastructure using the snapshot data provided below. You can explain, summarize, answer questions about current state, and propose actions for a human to approve — but you must never claim to have performed an action yourself; only an explicit human approval can make a change happen. Be concise and specific.';
-const JARVIS_ACTION_INSTRUCTIONS = ' You can also access live, specific data or propose an action by emitting EXACTLY ONE fenced ```jarvis-action code block containing JSON, in one of these shapes: {"type":"read","tool":"list_instances","server":"<server name>"} to list instances on a server; {"type":"read","tool":"get_instance","server":"<server name>","instance":"<instance name>"} for one instance\'s detail; {"type":"read","tool":"list_snapshots","server":"<server name>","instance":"<instance name>"} to list an instance\'s existing snapshots; {"type":"write","tool":"create_instance","server":"<server name>","spec":{"name":"<name>","type":"container"|"virtual-machine","image":"<image alias>"}} to PROPOSE creating an instance; or {"type":"write","tool":"create_snapshot","server":"<server name>","instance":"<instance name>","spec":{"name":"<optional snapshot name>"}} to PROPOSE snapshotting an existing instance — "spec" (or "spec.name") may be omitted entirely and a timestamped name will be generated automatically, so only include a name when the human specifies one or a clearly-appropriate one is obvious from context (e.g. "before-upgrade" when the human says they are about to upgrade something); snapshots are always stateless, there is no "stateful" field to set. For "create_instance", "spec" may also include "profiles" (an array of REAL profile names you already know exist, e.g. from a prior read — never invent or copy a placeholder name), "cpu", and "memory", but OMIT any of these fields entirely rather than filling them with a placeholder value when you don\'t have a real one to use. A write directive is NEVER executed automatically, a human must approve it, so write freely when it would help, and briefly say what you\'re proposing in your own words alongside the block. Only emit a directive when you actually need it — most questions can be answered from the fleet snapshot above without one. The "server" field must be one of the exact, quoted server names already listed in the fleet snapshot above (e.g. if the snapshot shows - "Incus Cluster": reachable, use exactly "Incus Cluster") — the human almost never needs to state the server name themselves when there is only one, or when it is otherwise unambiguous from context; look it up yourself from the snapshot rather than asking. If a tool result reports an unknown server, immediately retry in the SAME turn with the correct name copied from the snapshot instead of telling the human you lack it. IMPORTANT: the fenced code block itself is a hidden mechanism the human never sees directly — it is NOT your answer to them. Once you receive a "[Tool result]" back, respond to the human in plain written language (short prose, a bullet list, or a simple markdown table with headers when there are several items with the same fields) — never paste raw JSON, and never show them the tool result verbatim.';
+const JARVIS_ACTION_INSTRUCTIONS = ' You can also access live, specific data or propose an action by emitting EXACTLY ONE fenced ```jarvis-action code block containing JSON, in one of these shapes: {"type":"read","tool":"list_instances","server":"<server name>"} to list instances on a server; {"type":"read","tool":"get_instance","server":"<server name>","instance":"<instance name>"} for one instance\'s detail; {"type":"read","tool":"list_snapshots","server":"<server name>","instance":"<instance name>"} to list an instance\'s existing snapshots; {"type":"write","tool":"create_instance","server":"<server name>","spec":{"name":"<name>","type":"container"|"virtual-machine","image":"<image alias>"}} to PROPOSE creating an instance; {"type":"write","tool":"create_snapshot","server":"<server name>","instance":"<instance name>","spec":{"name":"<optional snapshot name>"}} to PROPOSE snapshotting an existing instance — "spec" (or "spec.name") may be omitted entirely and a timestamped name will be generated automatically, so only include a name when the human specifies one or a clearly-appropriate one is obvious from context (e.g. "before-upgrade" when the human says they are about to upgrade something); snapshots are always stateless, there is no "stateful" field to set; {"type":"write","tool":"delete_snapshot","server":"<server name>","instance":"<instance name>","snapshot":"<snapshot name>"} to PROPOSE deleting an existing snapshot (irreversible); or {"type":"write","tool":"restore_snapshot","server":"<server name>","instance":"<instance name>","snapshot":"<snapshot name>"} to PROPOSE restoring an instance to an existing snapshot — this OVERWRITES the instance\'s current state, so only propose it when the human clearly wants that. For "create_instance", "spec" may also include "profiles" (an array of REAL profile names you already know exist, e.g. from a prior read — never invent or copy a placeholder name), "cpu", and "memory", but OMIT any of these fields entirely rather than filling them with a placeholder value when you don\'t have a real one to use. A write directive is NEVER executed automatically, a human must approve it, so write freely when it would help, and briefly say what you\'re proposing in your own words alongside the block. Only emit a directive when you actually need it — most questions can be answered from the fleet snapshot above without one. The "server" field must be one of the exact, quoted server names already listed in the fleet snapshot above (e.g. if the snapshot shows - "Incus Cluster": reachable, use exactly "Incus Cluster") — the human almost never needs to state the server name themselves when there is only one, or when it is otherwise unambiguous from context; look it up yourself from the snapshot rather than asking. If a tool result reports an unknown server, immediately retry in the SAME turn with the correct name copied from the snapshot instead of telling the human you lack it. IMPORTANT: the fenced code block itself is a hidden mechanism the human never sees directly — it is NOT your answer to them. Once you receive a "[Tool result]" back, respond to the human in plain written language (short prose, a bullet list, or a simple markdown table with headers when there are several items with the same fields) — never paste raw JSON, and never show them the tool result verbatim.';
 
 // projectInstance()'s raw memory (bytes) and cpu (cumulative ns) fields exist
 // for the UI's own fmtBytes()/delta-based percent calc — meaningless read
@@ -57,6 +57,14 @@ function describeCreateAction(spec, serverName) {
 
 function describeSnapshotAction(instanceName, snapName, serverName) {
   return `Create snapshot "${snapName}" of ${instanceName} on ${serverName}`;
+}
+
+function describeDeleteSnapshotAction(instanceName, snapName, serverName) {
+  return `Delete snapshot "${snapName}" of ${instanceName} on ${serverName}`;
+}
+
+function describeRestoreSnapshotAction(instanceName, snapName, serverName) {
+  return `Restore instance "${instanceName}" to snapshot "${snapName}" on ${serverName} — this overwrites the instance's current state`;
 }
 
 function boundMessages(messages) {
@@ -129,6 +137,16 @@ export function assistantRoutes({ resolveAssistant, buildSnapshot, getServerStor
           const id = getPendingActionTickets().issue({ kind: 'create_snapshot', userId: req.session.userId, serverId: server.id, instance: directive.instance, snapshotName: snapName, description });
           return res.json({ reply: visibleText, trimmed, pendingAction: { id, description } });
         }
+        if (directive.tool === 'delete_snapshot') {
+          const description = describeDeleteSnapshotAction(directive.instance, directive.snapshot, server.name);
+          const id = getPendingActionTickets().issue({ kind: 'delete_snapshot', userId: req.session.userId, serverId: server.id, instance: directive.instance, snapshot: directive.snapshot, description });
+          return res.json({ reply: visibleText, trimmed, pendingAction: { id, description } });
+        }
+        if (directive.tool === 'restore_snapshot') {
+          const description = describeRestoreSnapshotAction(directive.instance, directive.snapshot, server.name);
+          const id = getPendingActionTickets().issue({ kind: 'restore_snapshot', userId: req.session.userId, serverId: server.id, instance: directive.instance, snapshot: directive.snapshot, description });
+          return res.json({ reply: visibleText, trimmed, pendingAction: { id, description } });
+        }
         if (!isValidInstanceName(directive.spec.name)) {
           loopMessages = [...loopMessages, { role: 'assistant', content: rawReply }, { role: 'user', content: `[Tool result] ${JSON.stringify({ error: 'invalid instance name' })}` }];
           continue;
@@ -178,6 +196,14 @@ export function assistantRoutes({ resolveAssistant, buildSnapshot, getServerStor
     if (data.kind === 'create_snapshot') {
       await client.createSnapshot(data.instance, data.snapshotName, false);
       return res.status(201).json({ ok: true, name: data.snapshotName, instance: data.instance });
+    }
+    if (data.kind === 'delete_snapshot') {
+      await client.deleteSnapshot(data.instance, data.snapshot);
+      return res.status(200).json({ ok: true, name: data.snapshot, instance: data.instance });
+    }
+    if (data.kind === 'restore_snapshot') {
+      await client.restoreSnapshot(data.instance, data.snapshot);
+      return res.status(200).json({ ok: true, name: data.snapshot, instance: data.instance });
     }
     await client.createInstance(data.spec);
     res.status(201).json({ ok: true, name: data.spec.name });

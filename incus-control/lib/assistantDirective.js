@@ -55,6 +55,14 @@ function validate(parsed) {
     if (spec && isNonEmptyString(spec.name)) cleanSpec.name = spec.name;
     return { type: 'write', tool: 'create_snapshot', server: parsed.server, instance: parsed.instance, spec: cleanSpec };
   }
+  if (parsed.type === 'write' && parsed.tool === 'delete_snapshot') {
+    if (!isNonEmptyString(parsed.server) || !isNonEmptyString(parsed.instance) || !isNonEmptyString(parsed.snapshot)) return null;
+    return { type: 'write', tool: 'delete_snapshot', server: parsed.server, instance: parsed.instance, snapshot: parsed.snapshot };
+  }
+  if (parsed.type === 'write' && parsed.tool === 'restore_snapshot') {
+    if (!isNonEmptyString(parsed.server) || !isNonEmptyString(parsed.instance) || !isNonEmptyString(parsed.snapshot)) return null;
+    return { type: 'write', tool: 'restore_snapshot', server: parsed.server, instance: parsed.instance, snapshot: parsed.snapshot };
+  }
   return null;
 }
 

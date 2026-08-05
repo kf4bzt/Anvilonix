@@ -113,6 +113,38 @@ test('a create_snapshot directive with unrecognized extra spec keys strips them,
   assert.deepEqual(result.directive.spec, { name: 'before-upgrade' });
 });
 
+test('a valid delete_snapshot write directive is parsed', () => {
+  const reply = 'I can remove that.\n```jarvis-action\n{"type":"write","tool":"delete_snapshot","server":"tardis-lab","instance":"myapp","snapshot":"before-upgrade"}\n```';
+  const result = parseDirective(reply);
+  assert.deepEqual(result.directive, { type: 'write', tool: 'delete_snapshot', server: 'tardis-lab', instance: 'myapp', snapshot: 'before-upgrade' });
+  assert.equal(result.visibleText, 'I can remove that.');
+});
+
+test('a delete_snapshot directive missing server, instance, or snapshot is invalid', () => {
+  const noServer = '```jarvis-action\n{"type":"write","tool":"delete_snapshot","instance":"myapp","snapshot":"before-upgrade"}\n```';
+  assert.equal(parseDirective(noServer).directive, null);
+  const noInstance = '```jarvis-action\n{"type":"write","tool":"delete_snapshot","server":"tardis-lab","snapshot":"before-upgrade"}\n```';
+  assert.equal(parseDirective(noInstance).directive, null);
+  const noSnapshot = '```jarvis-action\n{"type":"write","tool":"delete_snapshot","server":"tardis-lab","instance":"myapp"}\n```';
+  assert.equal(parseDirective(noSnapshot).directive, null);
+});
+
+test('a valid restore_snapshot write directive is parsed', () => {
+  const reply = 'I can restore that.\n```jarvis-action\n{"type":"write","tool":"restore_snapshot","server":"tardis-lab","instance":"myapp","snapshot":"before-upgrade"}\n```';
+  const result = parseDirective(reply);
+  assert.deepEqual(result.directive, { type: 'write', tool: 'restore_snapshot', server: 'tardis-lab', instance: 'myapp', snapshot: 'before-upgrade' });
+  assert.equal(result.visibleText, 'I can restore that.');
+});
+
+test('a restore_snapshot directive missing server, instance, or snapshot is invalid', () => {
+  const noServer = '```jarvis-action\n{"type":"write","tool":"restore_snapshot","instance":"myapp","snapshot":"before-upgrade"}\n```';
+  assert.equal(parseDirective(noServer).directive, null);
+  const noInstance = '```jarvis-action\n{"type":"write","tool":"restore_snapshot","server":"tardis-lab","snapshot":"before-upgrade"}\n```';
+  assert.equal(parseDirective(noInstance).directive, null);
+  const noSnapshot = '```jarvis-action\n{"type":"write","tool":"restore_snapshot","server":"tardis-lab","instance":"myapp"}\n```';
+  assert.equal(parseDirective(noSnapshot).directive, null);
+});
+
 test('a valid list_snapshots read directive is parsed', () => {
   const reply = 'Checking now.\n```jarvis-action\n{"type":"read","tool":"list_snapshots","server":"tardis-lab","instance":"myapp"}\n```';
   const result = parseDirective(reply);
