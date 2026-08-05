@@ -4009,9 +4009,21 @@ $('#bt-type')?.addEventListener('change', () => {
 $('#alerts-bell')?.addEventListener('click', openAlerts);
 
 let jarvisMessages = [];
+function renderJarvisActionCard(m) {
+  const pa = m.pendingAction;
+  if (!pa) return '';
+  if (pa.resolved === 'approved') return `<div class="jarvis-action-card jarvis-action-resolved">✓ ${escapeHtml(pa.description)} — created.</div>`;
+  if (pa.resolved === 'rejected') return `<div class="jarvis-action-card jarvis-action-resolved">Declined: ${escapeHtml(pa.description)}</div>`;
+  if (pa.resolved === 'expired') return `<div class="jarvis-action-card jarvis-action-resolved">This proposal expired: ${escapeHtml(pa.description)}</div>`;
+  if (pa.resolved && pa.resolved.startsWith('error:')) return `<div class="jarvis-action-card jarvis-action-resolved">Failed: ${escapeHtml(pa.description)} (${escapeHtml(pa.resolved.slice(6))})</div>`;
+  return `<div class="jarvis-action-card"><p>${escapeHtml(pa.description)}</p><div class="jarvis-action-buttons"><button class="primary" type="button" data-action-approve="${escapeHtml(pa.id)}">Approve</button><button class="ghost" type="button" data-action-reject="${escapeHtml(pa.id)}">Reject</button></div></div>`;
+}
 function renderJarvisMessages() {
   const list = $('#jarvis-messages');
-  list.innerHTML = jarvisMessages.map((m) => `<div class="jarvis-msg jarvis-msg-${escapeHtml(m.role)}">${escapeHtml(m.content)}</div>`).join('');
+  list.innerHTML = jarvisMessages.map((m) => {
+    const bubble = m.content ? `<div class="jarvis-msg jarvis-msg-${escapeHtml(m.role)}">${escapeHtml(m.content)}</div>` : '';
+    return bubble + renderJarvisActionCard(m);
+  }).join('');
   list.scrollTop = list.scrollHeight;
 }
 $('#jarvis-launcher')?.addEventListener('click', () => { $('#jarvis-panel').classList.add('open'); $('#jarvis-input')?.focus(); });
@@ -4026,13 +4038,30 @@ $('#jarvis-form')?.addEventListener('submit', async (e) => {
   input.value = '';
   try {
     const res = await api('POST', '/api/assistant/chat', { messages: jarvisMessages });
-    jarvisMessages.push({ role: 'assistant', content: res.reply });
+    const assistantMsg = { role: 'assistant', content: res.reply };
+    if (res.pendingAction) assistantMsg.pendingAction = { ...res.pendingAction, resolved: null };
+    jarvisMessages.push(assistantMsg);
     if (res.trimmed) jarvisMessages.unshift({ role: 'system', content: '(earlier messages were trimmed from this conversation to stay within length limits)' });
     renderJarvisMessages();
   } catch (err) {
     jarvisMessages.push({ role: 'system', content: `Unable to get a response: ${err.message}` });
     renderJarvisMessages();
   }
+});
+$('#jarvis-messages')?.addEventListener('click', async (e) => {
+  const approveId = e.target?.dataset?.actionApprove;
+  const rejectId = e.target?.dataset?.actionReject;
+  const id = approveId || rejectId;
+  if (!id) return;
+  const msg = jarvisMessages.find((m) => m.pendingAction && m.pendingAction.id === id);
+  if (!msg) return;
+  try {
+    if (approveId) { await api('POST', `/api/assistant/actions/${id}/approve`); msg.pendingAction.resolved = 'approved'; }
+    else { await api('POST', `/api/assistant/actions/${id}/reject`); msg.pendingAction.resolved = 'rejected'; }
+  } catch (err) {
+    msg.pendingAction.resolved = /expired|already resolved/i.test(err.message) ? 'expired' : `error:${err.message}`;
+  }
+  renderJarvisMessages();
 });
 $('#alerts-close')?.addEventListener('click', () => $('#alerts-dialog').close());
 $('#alerts-config-open')?.addEventListener('click', openAlertConfig);
