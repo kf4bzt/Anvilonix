@@ -3,7 +3,7 @@ import { asyncHandler } from '../lib/asyncHandler.js';
 import { requireRole } from '../auth/auth.js';
 import { isValidInstanceName, isValidMemberName } from '../lib/validate.js';
 import { projectInstance, instancePorts } from '../lib/instanceView.js';
-import { proxyDevicesFromPorts, proxyDeviceEntry } from '../lib/ports.js';
+import { proxyDeviceEntry } from '../lib/ports.js';
 import { nicDeviceFor, instanceNics } from '../lib/nic.js';
 import { validateConfigEdit, mergeConfig, changedKeys, restartRequired } from '../lib/instanceConfig.js';
 import { detectPackageManagerCommand, packageManagerFromDetectOutput, updateCountCommand, parseUpdateCount } from '../lib/guestUpdateProbe.js';
