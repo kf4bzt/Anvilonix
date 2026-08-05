@@ -9,6 +9,7 @@ import { validateConfigEdit, mergeConfig, changedKeys, restartRequired } from '.
 import { detectPackageManagerCommand, packageManagerFromDetectOutput, updateCountCommand, parseUpdateCount } from '../lib/guestUpdateProbe.js';
 import { instanceToTemplateSpec } from '../lib/instanceToTemplateSpec.js';
 import { buildCreateSpec } from '../lib/createInstanceSpec.js';
+import { deleteInstanceWithStop } from '../lib/deleteInstance.js';
 
 const ACTIONS = new Set(['start', 'stop', 'restart', 'freeze', 'unfreeze']);
 const LOG_SOURCE_RE = /^[A-Za-z0-9._-]+$/;
@@ -95,21 +96,7 @@ export function instanceRoutes({ getServerStore, clientFactory, getUpdatesStore 
 
   router.delete('/api/servers/:serverId/instances/:name', operator, asyncHandler(async (req, res) => {
     const c = await clientFor(req, res); if (!c) return;
-    const name = req.params.name;
-    // Incus refuses to delete a running instance; stop it first so Delete works regardless of state.
-    const inst = await c.getInstance(name);
-    if (inst && inst.status === 'Running') {
-      // An OCI/app container whose process has exited can still report status "Running"
-      // while Incus already considers it stopped, so force-stop throws "already stopped".
-      // That's fine — it IS stopped — so swallow that and proceed to delete. Re-throw
-      // anything else (e.g. a genuinely un-stoppable instance).
-      try {
-        await c.instanceAction(name, 'stop', { force: true });
-      } catch (err) {
-        if (!/already stopped/i.test((err && err.message) || '')) throw err;
-      }
-    }
-    res.json(await c.deleteInstance(name));
+    res.json(await deleteInstanceWithStop(c, req.params.name));
   }));
 
   router.get('/api/servers/:serverId/instances/:name/ports', asyncHandler(async (req, res) => {
