@@ -255,6 +255,37 @@ test('POST /api/assistant/chat executes a list_images read directive, formatting
   assert.doesNotMatch(toolResultMessage.content, /536870912/);
 });
 
+test('POST /api/assistant/chat executes a search_remote_images read directive, filtering by query (case-insensitive substring match on alias/os/release)', async () => {
+  const chatCalls = [];
+  const resolveAssistant = async () => ({
+    enabled: true,
+    chat: async (args) => {
+      chatCalls.push(args);
+      if (chatCalls.length === 1) return '```jarvis-action\n{"type":"read","tool":"search_remote_images","server":"tardis-lab","query":"UBUNTU"}\n```';
+      return 'There are Ubuntu Noble and Ubuntu Jammy images available.';
+    },
+  });
+  const buildSnapshot = async () => 'snapshot text';
+  const clientFactory = async () => ({ serverInfo: async () => ({ environment: { architectures: ['x86_64'] } }) });
+  const fetchRemoteImages = async ({ imageServer, arch }) => {
+    assert.equal(arch, 'amd64');
+    return [
+      { alias: 'ubuntu/noble', os: 'Ubuntu', release: 'Noble', releaseRaw: 'noble', serial: '1', variant: 'default', container: true, vm: false },
+      { alias: 'ubuntu/jammy', os: 'Ubuntu', release: 'Jammy', releaseRaw: 'jammy', serial: '1', variant: 'default', container: true, vm: false },
+      { alias: 'debian/12', os: 'Debian', release: '12', releaseRaw: '12', serial: '1', variant: 'default', container: true, vm: false },
+    ];
+  };
+  const { app } = await makeApp({ resolveAssistant, buildSnapshot, clientFactory, fetchRemoteImages });
+  const agent = await loggedInAgent(app);
+  await agent.post('/api/servers').send({ name: 'tardis-lab', apiUrl: 'https://x:8443', fingerprint: 'aa' });
+  const res = await agent.post('/api/assistant/chat').send({ messages: [{ role: 'user', content: 'what ubuntu images are available on tardis-lab?' }] });
+  assert.equal(res.status, 200);
+  const toolResultMessage = chatCalls[1].messages.find((m) => m.role === 'user' && m.content.includes('[Tool result]'));
+  assert.match(toolResultMessage.content, /ubuntu\/noble/);
+  assert.match(toolResultMessage.content, /ubuntu\/jammy/);
+  assert.doesNotMatch(toolResultMessage.content, /debian/);
+});
+
 test('POST /api/assistant/chat treats a list_snapshots directive naming an unknown server as a tool error, not a route failure', async () => {
   const chatCalls = [];
   const resolveAssistant = async () => ({

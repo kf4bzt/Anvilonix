@@ -32,6 +32,10 @@ function validate(parsed) {
     if (!isNonEmptyString(parsed.server)) return null;
     return { type: 'read', tool: 'list_images', server: parsed.server };
   }
+  if (parsed.type === 'read' && parsed.tool === 'search_remote_images') {
+    if (!isNonEmptyString(parsed.server) || !isNonEmptyString(parsed.query)) return null;
+    return { type: 'read', tool: 'search_remote_images', server: parsed.server, query: parsed.query };
+  }
   if (parsed.type === 'write' && parsed.tool === 'create_instance') {
     if (!isNonEmptyString(parsed.server)) return null;
     const spec = parsed.spec;

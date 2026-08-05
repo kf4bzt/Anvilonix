@@ -226,3 +226,19 @@ test('a list_images directive missing server is invalid', () => {
   const reply = '```jarvis-action\n{"type":"read","tool":"list_images"}\n```';
   assert.equal(parseDirective(reply).directive, null);
 });
+
+test('a valid search_remote_images read directive is parsed', () => {
+  const reply = 'Searching now.\n```jarvis-action\n{"type":"read","tool":"search_remote_images","server":"tardis-lab","query":"ubuntu"}\n```';
+  const result = parseDirective(reply);
+  assert.deepEqual(result.directive, { type: 'read', tool: 'search_remote_images', server: 'tardis-lab', query: 'ubuntu' });
+  assert.equal(result.visibleText, 'Searching now.');
+});
+
+test('a search_remote_images directive missing server or query is invalid', () => {
+  const noServer = '```jarvis-action\n{"type":"read","tool":"search_remote_images","query":"ubuntu"}\n```';
+  assert.equal(parseDirective(noServer).directive, null);
+  const noQuery = '```jarvis-action\n{"type":"read","tool":"search_remote_images","server":"tardis-lab"}\n```';
+  assert.equal(parseDirective(noQuery).directive, null);
+  const emptyQuery = '```jarvis-action\n{"type":"read","tool":"search_remote_images","server":"tardis-lab","query":""}\n```';
+  assert.equal(parseDirective(emptyQuery).directive, null);
+});
