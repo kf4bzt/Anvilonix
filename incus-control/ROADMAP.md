@@ -56,12 +56,12 @@
 
 ## Milestone 5 — Assistant Preview (v0.6)
 
-- Read-only assistant
-- Log and error explanation
-- Natural-language inventory queries
+- Read-only assistant, multi-provider (Anthropic/OpenAI/Gemini/Ollama), in-app configured — ✅ Delivered (:v64-v67)
+- Log and error explanation (Logs dialog) — ✅ Delivered (:v64)
+- Natural-language inventory queries — ✅ Delivered via Jarvis Chat (:v67): live fleet-snapshot-aware chat, not a separate query builder
 - Configuration guidance
 - Suggested remediation plans
-- Context-aware “Explain” actions throughout the UI
+- Context-aware “Explain” actions throughout the UI — partial: Logs dialog only; Jarvis Chat (:v67) covers ad hoc questions elsewhere in the app instead of per-surface Explain buttons
 
 ## Milestone 6 — Approved AI Actions (v0.7)
 
