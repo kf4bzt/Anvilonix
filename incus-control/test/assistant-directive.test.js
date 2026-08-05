@@ -47,3 +47,22 @@ test('malformed JSON inside the fence is treated as no directive, and the invali
   assert.equal(result.directive, null);
   assert.equal(result.visibleText, 'Sure, one moment.');
 });
+
+test('a create_instance spec with a non-array profiles field is invalid', () => {
+  const reply = '```jarvis-action\n{"type":"write","tool":"create_instance","server":"tardis-lab","spec":{"name":"myapp","type":"container","image":"i","profiles":"default"}}\n```';
+  const result = parseDirective(reply);
+  assert.equal(result.directive, null);
+});
+
+test('a create_instance spec with a non-string element in profiles is invalid', () => {
+  const reply = '```jarvis-action\n{"type":"write","tool":"create_instance","server":"tardis-lab","spec":{"name":"myapp","type":"container","image":"i","profiles":[1,2,3]}}\n```';
+  const result = parseDirective(reply);
+  assert.equal(result.directive, null);
+});
+
+test('a create_instance spec with a non-string cpu or memory field is invalid', () => {
+  const cpuReply = '```jarvis-action\n{"type":"write","tool":"create_instance","server":"tardis-lab","spec":{"name":"myapp","type":"container","image":"i","cpu":2}}\n```';
+  assert.equal(parseDirective(cpuReply).directive, null);
+  const memReply = '```jarvis-action\n{"type":"write","tool":"create_instance","server":"tardis-lab","spec":{"name":"myapp","type":"container","image":"i","memory":512}}\n```';
+  assert.equal(parseDirective(memReply).directive, null);
+});
