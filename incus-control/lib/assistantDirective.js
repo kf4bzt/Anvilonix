@@ -42,6 +42,15 @@ function validate(parsed) {
     if (spec.memory) cleanSpec.memory = spec.memory;
     return { type: 'write', tool: 'create_instance', server: parsed.server, spec: cleanSpec };
   }
+  if (parsed.type === 'write' && parsed.tool === 'create_snapshot') {
+    if (!isNonEmptyString(parsed.server) || !isNonEmptyString(parsed.instance)) return null;
+    const spec = parsed.spec;
+    if (spec !== undefined && (typeof spec !== 'object' || spec === null)) return null;
+    if (spec && 'name' in spec && !isNonEmptyString(spec.name)) return null;
+    const cleanSpec = {};
+    if (spec && isNonEmptyString(spec.name)) cleanSpec.name = spec.name;
+    return { type: 'write', tool: 'create_snapshot', server: parsed.server, instance: parsed.instance, spec: cleanSpec };
+  }
   return null;
 }
 

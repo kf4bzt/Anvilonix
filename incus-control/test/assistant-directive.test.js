@@ -80,3 +80,35 @@ test('a fenced ```json block whose content does not match a known directive shap
   assert.equal(result.directive, null);
   assert.equal(result.visibleText, 'Example config:');
 });
+
+test('a valid create_snapshot write directive with an explicit name is parsed', () => {
+  const reply = 'Snapshotting now.\n```jarvis-action\n{"type":"write","tool":"create_snapshot","server":"tardis-lab","instance":"myapp","spec":{"name":"before-upgrade"}}\n```';
+  const result = parseDirective(reply);
+  assert.deepEqual(result.directive, { type: 'write', tool: 'create_snapshot', server: 'tardis-lab', instance: 'myapp', spec: { name: 'before-upgrade' } });
+  assert.equal(result.visibleText, 'Snapshotting now.');
+});
+
+test('a create_snapshot directive with no spec.name (or no spec at all) is valid, with an empty spec object', () => {
+  const withEmptySpec = '```jarvis-action\n{"type":"write","tool":"create_snapshot","server":"tardis-lab","instance":"myapp","spec":{}}\n```';
+  assert.deepEqual(parseDirective(withEmptySpec).directive, { type: 'write', tool: 'create_snapshot', server: 'tardis-lab', instance: 'myapp', spec: {} });
+  const withNoSpec = '```jarvis-action\n{"type":"write","tool":"create_snapshot","server":"tardis-lab","instance":"myapp"}\n```';
+  assert.deepEqual(parseDirective(withNoSpec).directive, { type: 'write', tool: 'create_snapshot', server: 'tardis-lab', instance: 'myapp', spec: {} });
+});
+
+test('a create_snapshot directive missing server or instance is invalid', () => {
+  const noServer = '```jarvis-action\n{"type":"write","tool":"create_snapshot","instance":"myapp"}\n```';
+  assert.equal(parseDirective(noServer).directive, null);
+  const noInstance = '```jarvis-action\n{"type":"write","tool":"create_snapshot","server":"tardis-lab"}\n```';
+  assert.equal(parseDirective(noInstance).directive, null);
+});
+
+test('a create_snapshot spec with a non-string name is invalid', () => {
+  const reply = '```jarvis-action\n{"type":"write","tool":"create_snapshot","server":"tardis-lab","instance":"myapp","spec":{"name":42}}\n```';
+  assert.equal(parseDirective(reply).directive, null);
+});
+
+test('a create_snapshot directive with unrecognized extra spec keys strips them, keeping only name', () => {
+  const reply = '```jarvis-action\n{"type":"write","tool":"create_snapshot","server":"tardis-lab","instance":"myapp","spec":{"name":"before-upgrade","stateful":true,"bogus":"x"}}\n```';
+  const result = parseDirective(reply);
+  assert.deepEqual(result.directive.spec, { name: 'before-upgrade' });
+});
