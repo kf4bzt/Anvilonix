@@ -200,3 +200,17 @@ test('a restart_instance directive missing server or instance is invalid', () =>
   const noInstance = '```jarvis-action\n{"type":"write","tool":"restart_instance","server":"tardis-lab"}\n```';
   assert.equal(parseDirective(noInstance).directive, null);
 });
+
+test('a valid delete_instance write directive is parsed', () => {
+  const reply = 'I will remove it.\n```jarvis-action\n{"type":"write","tool":"delete_instance","server":"tardis-lab","instance":"myapp"}\n```';
+  const result = parseDirective(reply);
+  assert.deepEqual(result.directive, { type: 'write', tool: 'delete_instance', server: 'tardis-lab', instance: 'myapp' });
+  assert.equal(result.visibleText, 'I will remove it.');
+});
+
+test('a delete_instance directive missing server or instance is invalid', () => {
+  const noServer = '```jarvis-action\n{"type":"write","tool":"delete_instance","instance":"myapp"}\n```';
+  assert.equal(parseDirective(noServer).directive, null);
+  const noInstance = '```jarvis-action\n{"type":"write","tool":"delete_instance","server":"tardis-lab"}\n```';
+  assert.equal(parseDirective(noInstance).directive, null);
+});

@@ -75,6 +75,10 @@ function validate(parsed) {
     if (!isNonEmptyString(parsed.server) || !isNonEmptyString(parsed.instance)) return null;
     return { type: 'write', tool: 'restart_instance', server: parsed.server, instance: parsed.instance };
   }
+  if (parsed.type === 'write' && parsed.tool === 'delete_instance') {
+    if (!isNonEmptyString(parsed.server) || !isNonEmptyString(parsed.instance)) return null;
+    return { type: 'write', tool: 'delete_instance', server: parsed.server, instance: parsed.instance };
+  }
   return null;
 }
 

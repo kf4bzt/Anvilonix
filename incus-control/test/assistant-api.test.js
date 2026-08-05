@@ -513,6 +513,24 @@ test('POST /api/assistant/chat proposes a restart_instance write directive as a 
   assert.equal(actionCalls.length, 0);
 });
 
+test('POST /api/assistant/chat proposes a delete_instance write directive with a description warning about lost snapshots', async () => {
+  const deleteCalls = [];
+  const resolveAssistant = async () => ({
+    enabled: true,
+    chat: async () => 'I will remove it.\n```jarvis-action\n{"type":"write","tool":"delete_instance","server":"tardis-lab","instance":"myapp"}\n```',
+  });
+  const buildSnapshot = async () => 'snapshot text';
+  const clientFactory = async () => ({ deleteInstance: async (name) => { deleteCalls.push(name); return { ok: true }; } });
+  const { app } = await makeApp({ resolveAssistant, buildSnapshot, clientFactory });
+  const agent = await loggedInAgent(app);
+  await agent.post('/api/servers').send({ name: 'tardis-lab', apiUrl: 'https://x:8443', fingerprint: 'aa' });
+  const res = await agent.post('/api/assistant/chat').send({ messages: [{ role: 'user', content: 'delete myapp' }] });
+  assert.equal(res.status, 200);
+  assert.equal(res.body.reply, 'I will remove it.');
+  assert.equal(res.body.pendingAction.description, 'Delete instance "myapp" on tardis-lab — this permanently destroys the instance and all its snapshots');
+  assert.equal(deleteCalls.length, 0);
+});
+
 test('POST /api/assistant/actions/:id/approve requires operator role', async () => {
   const resolveAssistant = async () => ({ enabled: true, chat: async () => '```jarvis-action\n{"type":"write","tool":"create_instance","server":"tardis-lab","spec":{"name":"myapp","type":"container","image":"i"}}\n```' });
   const buildSnapshot = async () => 'snapshot';
@@ -658,6 +676,28 @@ test('POST /api/assistant/actions/:id/approve dispatches a restart_instance tick
   assert.equal(approveRes.status, 200);
   assert.equal(actionCalls.length, 1);
   assert.deepEqual(actionCalls[0], { name: 'myapp', action: 'restart' });
+});
+
+test('POST /api/assistant/actions/:id/approve dispatches a delete_instance ticket to deleteInstanceWithStop (via the shared function, stopping a running instance first) and returns 200', async () => {
+  const calls = [];
+  const resolveAssistant = async () => ({ enabled: true, chat: async () => '```jarvis-action\n{"type":"write","tool":"delete_instance","server":"tardis-lab","instance":"myapp"}\n```' });
+  const buildSnapshot = async () => 'snapshot text';
+  const clientFactory = async () => ({
+    getInstance: async () => ({ name: 'myapp', status: 'Running' }),
+    instanceAction: async (n, a, o) => { calls.push(['action', n, a, o.force]); return { status: 'Success' }; },
+    deleteInstance: async (n) => { calls.push(['delete', n]); return { status: 'Success' }; },
+  });
+  const { app } = await makeApp({ resolveAssistant, buildSnapshot, clientFactory });
+  const agent = await loggedInAgent(app);
+  await agent.post('/api/servers').send({ name: 'tardis-lab', apiUrl: 'https://x:8443', fingerprint: 'aa' });
+  const chatRes = await agent.post('/api/assistant/chat').send({ messages: [{ role: 'user', content: 'delete myapp' }] });
+  const id = chatRes.body.pendingAction.id;
+  const approveRes = await agent.post(`/api/assistant/actions/${id}/approve`);
+  assert.equal(approveRes.status, 200);
+  assert.deepEqual(approveRes.body, { ok: true, name: 'myapp' });
+  // Proves the approve dispatch goes through the SAME deleteInstanceWithStop logic
+  // (auto-stop-if-running), not a bare client.deleteInstance(name) call.
+  assert.deepEqual(calls, [['action', 'myapp', 'stop', true], ['delete', 'myapp']]);
 });
 
 test('POST /api/assistant/actions/:id/approve still dispatches a create_instance ticket to client.createInstance exactly as before (regression check for the kind-based dispatch)', async () => {
