@@ -190,6 +190,7 @@ async function showApp(me) {
   try { ({ enabled: assistantEnabled } = await api('GET', '/api/assistant/status')); } catch { assistantEnabled = false; }
   $('#jarvis-launcher').classList.toggle('hidden', !assistantEnabled);
   $('#jarvis-mic')?.classList.toggle('hidden', !assistantEnabled || !jarvisRecognition);
+  $('#jarvis-voice-toggle')?.classList.toggle('hidden', !assistantEnabled || !window.speechSynthesis);
   $('#nav-jarvis')?.classList.toggle('hidden', !assistantEnabled);
   loadAlerts();
   startDashboardPolling();
@@ -4071,6 +4072,41 @@ function renderJarvisActionCard(m) {
 // against the already-escaped string. This never re-opens a path for raw
 // HTML/script content to reach the page — none of HTML-escaping's output
 // entities collide with the markdown syntax characters matched below.
+// Speech-friendly plain text for a reply — NOT HTML, never inserted into the
+// DOM, so this does not go through escapeHtml (no XSS surface here; it's
+// only ever passed to SpeechSynthesisUtterance). Table blocks are skipped
+// with a short spoken note rather than read cell-by-cell, since a flattened
+// pipe-delimited table is unintelligible out loud; the visual table is still
+// fully there for reading.
+function stripMarkdownForSpeech(text) {
+  const lines = String(text ?? '').split('\n');
+  const spoken = [];
+  let i = 0;
+  while (i < lines.length) {
+    if (/^\s*$/.test(lines[i])) { i += 1; continue; }
+    if (/^\s*\|.*\|\s*$/.test(lines[i]) && lines[i + 1] && /^\s*\|[\s:|-]+\|\s*$/.test(lines[i + 1])) {
+      spoken.push('See the table above.');
+      i += 2;
+      while (i < lines.length && /^\s*\|.*\|\s*$/.test(lines[i])) i += 1;
+      continue;
+    }
+    const clean = lines[i]
+      .replace(/^\s*[-*]\s+/, '')
+      .replace(/\*\*(.+?)\*\*/g, '$1')
+      .replace(/`([^`]+?)`/g, '$1');
+    spoken.push(clean);
+    i += 1;
+  }
+  return spoken.join('. ');
+}
+
+let jarvisVoiceOutputEnabled = false;
+function speakJarvisReply(text) {
+  if (!jarvisVoiceOutputEnabled || !window.speechSynthesis || !text) return;
+  window.speechSynthesis.cancel();
+  window.speechSynthesis.speak(new SpeechSynthesisUtterance(stripMarkdownForSpeech(text)));
+}
+
 function renderJarvisMarkdown(text) {
   const escaped = escapeHtml(text);
   const inline = (s) => s
@@ -4128,6 +4164,13 @@ $('#jarvis-mic')?.addEventListener('click', () => {
   $('#jarvis-voice-note').textContent = '';
   try { jarvisRecognition.start(); } catch (_e) { /* already started; ignore */ }
 });
+$('#jarvis-voice-toggle')?.addEventListener('click', () => {
+  jarvisVoiceOutputEnabled = !jarvisVoiceOutputEnabled;
+  const btn = $('#jarvis-voice-toggle');
+  btn?.classList.toggle('active', jarvisVoiceOutputEnabled);
+  if (btn) btn.textContent = jarvisVoiceOutputEnabled ? '🔊' : '🔇';
+  if (!jarvisVoiceOutputEnabled) window.speechSynthesis?.cancel();
+});
 if (jarvisRecognition) {
   jarvisRecognition.addEventListener('start', () => {
     jarvisRecognition._jarvisListening = true;
@@ -4165,6 +4208,7 @@ $('#jarvis-form')?.addEventListener('submit', async (e) => {
     const assistantMsg = { role: 'assistant', content: res.reply };
     if (res.pendingAction) assistantMsg.pendingAction = { ...res.pendingAction, resolved: null };
     jarvisMessages.push(assistantMsg);
+    speakJarvisReply(res.reply);
     if (res.trimmed) jarvisMessages.unshift({ role: 'system', content: '(earlier messages were trimmed from this conversation to stay within length limits)' });
     renderJarvisMessages();
   } catch (err) {
