@@ -1,0 +1,50 @@
+// Parses the single fenced ```jarvis-action JSON block Jarvis may emit when it
+// wants to read specific data or propose a write. Anything malformed or
+// unrecognized degrades to "no directive" rather than erroring — this is
+// parsed from model output, which is never fully trustworthy input.
+
+const FENCE_RE = /```jarvis-action\s*\n([\s\S]*?)\n```/;
+
+function isNonEmptyString(v) { return typeof v === 'string' && v.length > 0; }
+function isStringArray(v) { return Array.isArray(v) && v.every((x) => typeof x === 'string'); }
+
+function validate(parsed) {
+  if (!parsed || typeof parsed !== 'object') return null;
+  if (parsed.type === 'read' && parsed.tool === 'list_instances') {
+    if (!isNonEmptyString(parsed.server)) return null;
+    return { type: 'read', tool: 'list_instances', server: parsed.server };
+  }
+  if (parsed.type === 'read' && parsed.tool === 'get_instance') {
+    if (!isNonEmptyString(parsed.server) || !isNonEmptyString(parsed.instance)) return null;
+    return { type: 'read', tool: 'get_instance', server: parsed.server, instance: parsed.instance };
+  }
+  if (parsed.type === 'write' && parsed.tool === 'create_instance') {
+    if (!isNonEmptyString(parsed.server)) return null;
+    const spec = parsed.spec;
+    if (!spec || typeof spec !== 'object') return null;
+    if (!isNonEmptyString(spec.name)) return null;
+    if (spec.type !== 'container' && spec.type !== 'virtual-machine') return null;
+    if (!isNonEmptyString(spec.image) && !isNonEmptyString(spec.imageFingerprint)) return null;
+    if ('profiles' in spec && !isStringArray(spec.profiles)) return null;
+    if ('cpu' in spec && typeof spec.cpu !== 'string') return null;
+    if ('memory' in spec && typeof spec.memory !== 'string') return null;
+    const cleanSpec = { name: spec.name, type: spec.type };
+    if (isNonEmptyString(spec.image)) cleanSpec.image = spec.image;
+    if (isNonEmptyString(spec.imageFingerprint)) cleanSpec.imageFingerprint = spec.imageFingerprint;
+    if (spec.profiles) cleanSpec.profiles = spec.profiles;
+    if (spec.cpu) cleanSpec.cpu = spec.cpu;
+    if (spec.memory) cleanSpec.memory = spec.memory;
+    return { type: 'write', tool: 'create_instance', server: parsed.server, spec: cleanSpec };
+  }
+  return null;
+}
+
+export function parseDirective(replyText) {
+  const match = FENCE_RE.exec(replyText);
+  if (!match) return { directive: null, visibleText: replyText };
+  const visibleText = (replyText.slice(0, match.index) + replyText.slice(match.index + match[0].length)).trim();
+  let parsed;
+  try { parsed = JSON.parse(match[1]); }
+  catch { return { directive: null, visibleText }; }
+  return { directive: validate(parsed), visibleText };
+}
