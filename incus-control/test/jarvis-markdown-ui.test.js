@@ -29,3 +29,18 @@ test('table and message-bubble CSS exists, reusing established custom properties
   assert.match(css, /\.jarvis-msg table\{/);
   assert.match(css, /\.jarvis-msg th,\.jarvis-msg td\{border:1px solid var\(--edge\)/);
 });
+
+test('renderJarvisMarkdown renders a heading as bold text, never the literal # characters', () => {
+  // escapeHtml is defined earlier in the file and referenced by renderJarvisMarkdown,
+  // so it must be included in the extracted/evaluated source.
+  const escapeStart = js.indexOf('function escapeHtml');
+  const escapeSrc = js.slice(escapeStart, js.indexOf('\n', escapeStart) + 1);
+  const start = js.indexOf('function renderJarvisMarkdown');
+  const end = js.indexOf('function renderJarvisMessages');
+  const src = escapeSrc + js.slice(start, end);
+  // eslint-disable-next-line no-new-func
+  const render = new Function(`${src}\nreturn renderJarvisMarkdown;`)();
+  const result = render('### Instance Details');
+  assert.match(result, /<strong>Instance Details<\/strong>/);
+  assert.doesNotMatch(result, /#/);
+});

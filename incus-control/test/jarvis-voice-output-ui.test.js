@@ -58,3 +58,9 @@ test('stripMarkdownForSpeech: a pipe table is replaced with a short spoken note,
   assert.match(result, /See the table above\./);
   assert.doesNotMatch(result, /gitlab-runner/);
 });
+
+test('stripMarkdownForSpeech: heading markers (#, ##, ###) are stripped, only the heading text is spoken', () => {
+  const strip = loadStripMarkdownForSpeech();
+  assert.equal(strip('### Instance Details'), 'Instance Details');
+  assert.equal(strip('# Title\n## Subtitle'), 'Title. Subtitle');
+});

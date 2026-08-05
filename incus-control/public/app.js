@@ -4092,6 +4092,7 @@ function stripMarkdownForSpeech(text) {
       continue;
     }
     const clean = lines[i]
+      .replace(/^\s*#{1,6}\s+/, '')
       .replace(/^\s*[-*]\s+/, '')
       .replace(/\*\*(.+?)\*\*/g, '$1')
       .replace(/`([^`]+?)`/g, '$1');
@@ -4180,9 +4181,16 @@ function renderJarvisMarkdown(text) {
       blocks.push(`<ul>${items.map((it) => `<li>${inline(it)}</li>`).join('')}</ul>`);
       continue;
     }
-    // Paragraph: consecutive non-blank, non-table, non-list lines, joined with <br>.
+    // Heading: a line starting with 1-6 #'s — rendered as a bold line, not shown with the literal #'s.
+    const headingMatch = /^\s*(#{1,6})\s+(.*)$/.exec(lines[i]);
+    if (headingMatch) {
+      blocks.push(`<p><strong>${inline(headingMatch[2])}</strong></p>`);
+      i += 1;
+      continue;
+    }
+    // Paragraph: consecutive non-blank, non-table, non-list, non-heading lines, joined with <br>.
     const para = [];
-    while (i < lines.length && !/^\s*$/.test(lines[i]) && !/^\s*\|.*\|\s*$/.test(lines[i]) && !/^\s*[-*]\s+/.test(lines[i])) { para.push(lines[i]); i += 1; }
+    while (i < lines.length && !/^\s*$/.test(lines[i]) && !/^\s*\|.*\|\s*$/.test(lines[i]) && !/^\s*[-*]\s+/.test(lines[i]) && !/^\s*#{1,6}\s+/.test(lines[i])) { para.push(lines[i]); i += 1; }
     blocks.push(`<p>${inline(para.join('<br>'))}</p>`);
   }
   return blocks.join('');
