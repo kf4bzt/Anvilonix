@@ -189,6 +189,7 @@ async function showApp(me) {
   await loadRecommendationStates();
   try { ({ enabled: assistantEnabled } = await api('GET', '/api/assistant/status')); } catch { assistantEnabled = false; }
   $('#jarvis-launcher').classList.toggle('hidden', !assistantEnabled);
+  $('#jarvis-mic')?.classList.toggle('hidden', !assistantEnabled || !jarvisRecognition);
   $('#nav-jarvis')?.classList.toggle('hidden', !assistantEnabled);
   loadAlerts();
   startDashboardPolling();
@@ -4045,6 +4046,14 @@ function restoreJarvisPanel() {
   $('#jarvis-launcher')?.classList.toggle('hidden', !assistantEnabled);
 }
 
+const jarvisSpeechRecognitionCtor = window.SpeechRecognition || window.webkitSpeechRecognition || null;
+const jarvisRecognition = jarvisSpeechRecognitionCtor ? new jarvisSpeechRecognitionCtor() : null;
+if (jarvisRecognition) {
+  jarvisRecognition.continuous = false;
+  jarvisRecognition.interimResults = false;
+  jarvisRecognition.lang = navigator.language || 'en-US';
+}
+
 let jarvisMessages = [];
 function renderJarvisActionCard(m) {
   const pa = m.pendingAction;
@@ -4112,6 +4121,37 @@ $('#jarvis-close')?.addEventListener('click', () => {
   if (panel?.classList.contains('embedded')) { showDashboard(); return; }
   panel?.classList.remove('open');
 });
+$('#jarvis-mic')?.addEventListener('click', () => {
+  if (!jarvisRecognition) return;
+  if (jarvisRecognition._jarvisListening) { jarvisRecognition.stop(); return; }
+  window.speechSynthesis?.cancel();
+  $('#jarvis-voice-note').textContent = '';
+  try { jarvisRecognition.start(); } catch (_e) { /* already started; ignore */ }
+});
+if (jarvisRecognition) {
+  jarvisRecognition.addEventListener('start', () => {
+    jarvisRecognition._jarvisListening = true;
+    $('#jarvis-mic')?.classList.add('listening');
+  });
+  jarvisRecognition.addEventListener('end', () => {
+    jarvisRecognition._jarvisListening = false;
+    $('#jarvis-mic')?.classList.remove('listening');
+  });
+  jarvisRecognition.addEventListener('result', (e) => {
+    const transcript = e.results[0][0].transcript;
+    const input = $('#jarvis-input');
+    if (!input) return;
+    const existing = input.value.trim();
+    input.value = existing ? `${existing} ${transcript}` : transcript;
+  });
+  jarvisRecognition.addEventListener('error', (e) => {
+    const note = (e.error === 'not-allowed' || e.error === 'permission-denied')
+      ? 'Microphone access was denied — you can still type your question.'
+      : "Didn't catch that — try again or type your question.";
+    const el = $('#jarvis-voice-note');
+    if (el) el.textContent = note;
+  });
+}
 $('#jarvis-form')?.addEventListener('submit', async (e) => {
   e.preventDefault();
   const input = $('#jarvis-input');
