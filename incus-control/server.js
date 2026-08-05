@@ -86,6 +86,9 @@ export function createApp({ configPath, usersPath, serversPath, templatesPath, r
   const consoleTickets = createTicketStore();
   app.locals.consoleTickets = consoleTickets;
 
+  const pendingActionTickets = createTicketStore({ ttlMs: 5 * 60 * 1000 });
+  app.locals.pendingActionTickets = pendingActionTickets;
+
   const resolvedClientFactory = clientFactory || makeClientFactory({ getConfig });
   const resolvedFetchRemoteImages = fetchRemoteImages || createRemoteImages();
   const discoverCredsLoader = makeCredsLoader({ getConfig });
@@ -249,7 +252,7 @@ export function createApp({ configPath, usersPath, serversPath, templatesPath, r
   app.use(overviewRoutes({ getServerStore, clientFactory: resolvedClientFactory, getUpdatesStore: () => updatesStore }));
   app.use(clusterRoutes({ getServerStore, clientFactory: resolvedClientFactory, discoverFingerprint: resolvedDiscoverFingerprint }));
   app.use(operationsRoutes({ getOperationalStore: () => operationalStore }));
-  app.use(assistantRoutes({ resolveAssistant: doResolveAssistant, buildSnapshot: doBuildSnapshot, getServerStore, clientFactory: resolvedClientFactory }));
+  app.use(assistantRoutes({ resolveAssistant: doResolveAssistant, buildSnapshot: doBuildSnapshot, getServerStore, clientFactory: resolvedClientFactory, getPendingActionTickets: () => pendingActionTickets }));
   app.use(assistantConfigRoutes({ getAssistantConfigStore: () => assistantConfigStore, getBackupSecret: () => backupSecret }));
 
   // Force browsers to revalidate the SPA shell/assets so a new deploy is never served stale

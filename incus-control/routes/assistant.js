@@ -2,6 +2,9 @@ import { Router } from 'express';
 import { asyncHandler } from '../lib/asyncHandler.js';
 import { parseDirective } from '../lib/assistantDirective.js';
 import { projectInstance } from '../lib/instanceView.js';
+import { buildCreateSpec } from '../lib/createInstanceSpec.js';
+import { isValidInstanceName } from '../lib/validate.js';
+import { requireRole } from '../auth/auth.js';
 
 const MAX_TEXT_LENGTH = 12000;
 const MAX_CONVERSATION_LENGTH = 16000;
@@ -26,6 +29,13 @@ async function executeReadTool(directive, { getServerStore, clientFactory }) {
   }
 }
 
+function describeCreateAction(spec, serverName) {
+  const kind = spec.type === 'virtual-machine' ? 'virtual machine' : 'container';
+  const image = spec.image || spec.imageFingerprint;
+  const profilesNote = spec.profiles && spec.profiles.length ? ` with profile(s) ${spec.profiles.join(', ')}` : '';
+  return `Create ${kind} "${spec.name}" on ${serverName} using ${image}${profilesNote}`;
+}
+
 function boundMessages(messages) {
   const bounded = [...messages];
   let total = bounded.reduce((sum, m) => sum + (m.content || '').length, 0);
@@ -38,7 +48,7 @@ function boundMessages(messages) {
   return { bounded, trimmed };
 }
 
-export function assistantRoutes({ resolveAssistant, buildSnapshot, getServerStore, clientFactory }) {
+export function assistantRoutes({ resolveAssistant, buildSnapshot, getServerStore, clientFactory, getPendingActionTickets }) {
   const router = Router();
 
   router.get('/api/assistant/status', asyncHandler(async (_req, res) => {
@@ -78,10 +88,24 @@ export function assistantRoutes({ resolveAssistant, buildSnapshot, getServerStor
     for (let i = 0; i < MAX_READ_ROUNDTRIPS; i += 1) {
       const rawReply = await assistant.chat({ messages: loopMessages, system });
       const { directive, visibleText } = parseDirective(rawReply);
-      if (!directive || directive.type !== 'read') {
-        finalVisibleText = visibleText;
-        break;
+      if (!directive) { finalVisibleText = visibleText; break; }
+      if (directive.type === 'write') {
+        const servers = await getServerStore().list();
+        const server = servers.find((s) => s.name === directive.server);
+        if (!server) {
+          loopMessages = [...loopMessages, { role: 'assistant', content: rawReply }, { role: 'user', content: `[Tool result] ${JSON.stringify({ error: `unknown server "${directive.server}"` })}` }];
+          continue;
+        }
+        if (!isValidInstanceName(directive.spec.name)) {
+          loopMessages = [...loopMessages, { role: 'assistant', content: rawReply }, { role: 'user', content: `[Tool result] ${JSON.stringify({ error: 'invalid instance name' })}` }];
+          continue;
+        }
+        const incusSpec = buildCreateSpec(directive.spec);
+        const description = describeCreateAction(directive.spec, server.name);
+        const id = getPendingActionTickets().issue({ userId: req.session.userId, serverId: server.id, spec: incusSpec, description });
+        return res.json({ reply: visibleText, trimmed, pendingAction: { id, description } });
       }
+      if (directive.type !== 'read') { finalVisibleText = visibleText; break; }
       const toolResult = await executeReadTool(directive, { getServerStore, clientFactory });
       loopMessages = [
         ...loopMessages,
@@ -93,6 +117,24 @@ export function assistantRoutes({ resolveAssistant, buildSnapshot, getServerStor
       }
     }
     res.json({ reply: finalVisibleText, trimmed });
+  }));
+
+  router.post('/api/assistant/actions/:id/approve', requireRole('operator'), asyncHandler(async (req, res) => {
+    const data = getPendingActionTickets().consume(req.params.id);
+    if (!data) return res.status(404).json({ error: 'this proposal has expired or was already resolved' });
+    if (data.userId !== req.session.userId) return res.status(403).json({ error: 'forbidden' });
+    const server = await getServerStore().get(data.serverId);
+    if (!server) return res.status(404).json({ error: 'unknown server' });
+    const client = await clientFactory(server);
+    await client.createInstance(data.spec);
+    res.status(201).json({ ok: true, name: data.spec.name });
+  }));
+
+  router.post('/api/assistant/actions/:id/reject', asyncHandler(async (req, res) => {
+    const data = getPendingActionTickets().consume(req.params.id);
+    if (!data) return res.status(404).json({ error: 'this proposal has expired or was already resolved' });
+    if (data.userId !== req.session.userId) return res.status(403).json({ error: 'forbidden' });
+    res.json({ ok: true });
   }));
 
   return router;

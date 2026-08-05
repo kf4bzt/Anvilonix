@@ -60,3 +60,10 @@ test('buildAuditEntry maps status→outcome and never includes body', () => {
   assert.equal(ok.outcome, 'success');
   assert.equal(ok.role, null);
 });
+
+test('classifyAudit recognizes an approved Jarvis action as an instance-create event', () => {
+  const result = classifyAudit('POST', '/api/assistant/actions/abc123/approve');
+  assert.equal(result.type, 'instance');
+  assert.equal(result.action, 'instance.create.viaJarvis');
+  assert.equal(result.resource, 'abc123');
+});

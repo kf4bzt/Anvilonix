@@ -227,3 +227,91 @@ test('POST /api/assistant/chat caps read-tool round-trips at 3 and returns the l
   assert.match(res.body.reply, /still checking/);
   assert.match(res.body.reply, /stopped checking more details/);
 });
+
+test('POST /api/assistant/chat proposes a create_instance write directive as a pendingAction instead of executing it', async () => {
+  const createCalls = [];
+  const resolveAssistant = async () => ({
+    enabled: true,
+    chat: async () => 'I can set that up.\n```jarvis-action\n{"type":"write","tool":"create_instance","server":"tardis-lab","spec":{"name":"myapp","type":"container","image":"images:debian/12"}}\n```',
+  });
+  const buildSnapshot = async () => 'snapshot';
+  const clientFactory = async () => ({ createInstance: async (spec) => { createCalls.push(spec); return { ok: true }; } });
+  const { app } = await makeApp({ resolveAssistant, buildSnapshot, clientFactory });
+  const agent = await loggedInAgent(app);
+  await agent.post('/api/servers').send({ name: 'tardis-lab', apiUrl: 'https://x:8443', fingerprint: 'aa' });
+  const res = await agent.post('/api/assistant/chat').send({ messages: [{ role: 'user', content: 'create a container' }] });
+  assert.equal(res.status, 200);
+  assert.equal(res.body.reply, 'I can set that up.');
+  assert.equal(typeof res.body.pendingAction.id, 'string');
+  assert.match(res.body.pendingAction.description, /myapp/);
+  assert.equal(createCalls.length, 0); // nothing executed yet
+});
+
+test('POST /api/assistant/actions/:id/approve requires operator role', async () => {
+  const resolveAssistant = async () => ({ enabled: true, chat: async () => '```jarvis-action\n{"type":"write","tool":"create_instance","server":"tardis-lab","spec":{"name":"myapp","type":"container","image":"i"}}\n```' });
+  const buildSnapshot = async () => 'snapshot';
+  const clientFactory = async () => ({ createInstance: async () => ({}) });
+  const { app } = await makeApp({ resolveAssistant, buildSnapshot, clientFactory, users: [{ username: 'viewer1', role: 'viewer' }] });
+  const admin = await loggedInAgent(app);
+  await admin.post('/api/servers').send({ name: 'tardis-lab', apiUrl: 'https://x:8443', fingerprint: 'aa' });
+  const proposeRes = await admin.post('/api/assistant/chat').send({ messages: [{ role: 'user', content: 'create' }] });
+  const id = proposeRes.body.pendingAction.id;
+  const viewer = await loggedInAgent(app, 'pw', 'viewer1');
+  const res = await viewer.post(`/api/assistant/actions/${id}/approve`);
+  assert.equal(res.status, 403);
+});
+
+test('POST /api/assistant/actions/:id/approve requires the SAME session that proposed it', async () => {
+  const resolveAssistant = async () => ({ enabled: true, chat: async () => '```jarvis-action\n{"type":"write","tool":"create_instance","server":"tardis-lab","spec":{"name":"myapp","type":"container","image":"i"}}\n```' });
+  const buildSnapshot = async () => 'snapshot';
+  const clientFactory = async () => ({ createInstance: async () => ({}) });
+  const { app } = await makeApp({ resolveAssistant, buildSnapshot, clientFactory, users: [{ username: 'admin2', role: 'admin' }] });
+  const proposer = await loggedInAgent(app);
+  await proposer.post('/api/servers').send({ name: 'tardis-lab', apiUrl: 'https://x:8443', fingerprint: 'aa' });
+  const proposeRes = await proposer.post('/api/assistant/chat').send({ messages: [{ role: 'user', content: 'create' }] });
+  const id = proposeRes.body.pendingAction.id;
+  const otherAdmin = await loggedInAgent(app, 'pw', 'admin2');
+  const res = await otherAdmin.post(`/api/assistant/actions/${id}/approve`);
+  assert.equal(res.status, 403);
+});
+
+test('POST /api/assistant/actions/:id/approve executes the exact spec Jarvis proposed, via the SAME createInstance the direct API uses, then a second approve on the same id 404s', async () => {
+  const createCalls = [];
+  const resolveAssistant = async () => ({ enabled: true, chat: async () => '```jarvis-action\n{"type":"write","tool":"create_instance","server":"tardis-lab","spec":{"name":"myapp","type":"container","image":"images:debian/12"}}\n```' });
+  const buildSnapshot = async () => 'snapshot';
+  const clientFactory = async () => ({ createInstance: async (spec) => { createCalls.push(spec); return { ok: true }; } });
+  const { app } = await makeApp({ resolveAssistant, buildSnapshot, clientFactory });
+  const agent = await loggedInAgent(app);
+  await agent.post('/api/servers').send({ name: 'tardis-lab', apiUrl: 'https://x:8443', fingerprint: 'aa' });
+  const proposeRes = await agent.post('/api/assistant/chat').send({ messages: [{ role: 'user', content: 'create' }] });
+  const id = proposeRes.body.pendingAction.id;
+  const approveRes = await agent.post(`/api/assistant/actions/${id}/approve`);
+  assert.equal(approveRes.status, 201);
+  assert.equal(createCalls.length, 1);
+  assert.equal(createCalls[0].name, 'myapp');
+  assert.equal(createCalls[0].source.alias, 'images:debian/12');
+  const secondApprove = await agent.post(`/api/assistant/actions/${id}/approve`);
+  assert.equal(secondApprove.status, 404);
+});
+
+test('POST /api/assistant/actions/:id/reject discards the proposal without executing it, and does not require operator role', async () => {
+  const createCalls = [];
+  const resolveAssistant = async () => ({ enabled: true, chat: async () => '```jarvis-action\n{"type":"write","tool":"create_instance","server":"tardis-lab","spec":{"name":"myapp","type":"container","image":"i"}}\n```' });
+  const buildSnapshot = async () => 'snapshot';
+  const clientFactory = async () => ({ createInstance: async (spec) => { createCalls.push(spec); return {}; } });
+  const { app } = await makeApp({ resolveAssistant, buildSnapshot, clientFactory, users: [{ username: 'viewer2', role: 'viewer' }] });
+  const admin = await loggedInAgent(app);
+  await admin.post('/api/servers').send({ name: 'tardis-lab', apiUrl: 'https://x:8443', fingerprint: 'aa' });
+  const viewer = await loggedInAgent(app, 'pw', 'viewer2');
+  const proposeRes = await viewer.post('/api/assistant/chat').send({ messages: [{ role: 'user', content: 'create' }] });
+  const id = proposeRes.body.pendingAction.id;
+  const rejectRes = await viewer.post(`/api/assistant/actions/${id}/reject`);
+  assert.equal(rejectRes.status, 200);
+  assert.equal(createCalls.length, 0);
+  // viewer2 lacks the operator role, so requireRole('operator') middleware rejects
+  // the request before the handler ever reaches consume() — 403, not 404. (A 404
+  // for "already consumed" is only observable when the caller does hold operator
+  // rank; see the dedicated 404-on-double-approve test above, which uses an admin.)
+  const approveAttempt = await viewer.post(`/api/assistant/actions/${id}/approve`);
+  assert.equal(approveAttempt.status, 403);
+});

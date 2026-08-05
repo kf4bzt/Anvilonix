@@ -33,6 +33,8 @@ const RULES = [
   { re: new RegExp(`^/api/servers/${S}/(profiles|networks|storage-pools)/${S}$`), type: 'resource', action: (m, x) => `resource.${x[2]}.${m === 'DELETE' ? 'delete' : 'update'}`, serverId: (x) => x[1], resource: (x) => x[3] },
 
   { re: new RegExp(`^/api/operations/recommendations/${S}$`), type: 'recommendation', action: () => 'recommendation.update', resource: (x) => x[1] },
+
+  { re: /^\/api\/assistant\/actions\/([^/]+)\/approve$/, type: 'instance', action: () => 'instance.create.viaJarvis', resource: (x) => x[1] },
 ];
 
 export function classifyAudit(method, path) {
