@@ -2,7 +2,9 @@
 // local Ollama instance reached via the OpenAI-compatible module) at
 // construction time, matching this codebase's established createXStore/
 // createIncusClient factory pattern. kind-based system-prompt selection is
-// provider-agnostic and lives here, not in any individual provider module.
+// provider-agnostic and lives here (for the single-shot explainText only —
+// chat's system prompt is caller-supplied, since it carries live snapshot
+// data this factory has no access to).
 import { send as sendAnthropic } from './assistantProviders/anthropic.js';
 import { send as sendOpenAI } from './assistantProviders/openai.js';
 import { send as sendGemini } from './assistantProviders/gemini.js';
@@ -34,14 +36,25 @@ function requiredCredentialPresent(provider, apiKey, baseUrl) {
 
 export function createAssistant({ provider, apiKey, baseUrl, model } = {}) {
   const enabled = requiredCredentialPresent(provider, apiKey, baseUrl);
+
+  function dispatch({ system, messages, resolvedModel }) {
+    if (provider === 'anthropic') return sendAnthropic({ apiKey, baseUrl, model: resolvedModel, system, messages });
+    if (provider === 'openai') return sendOpenAI({ apiKey, baseUrl, model: resolvedModel, system, messages });
+    if (provider === 'gemini') return sendGemini({ apiKey, baseUrl, model: resolvedModel, system, messages });
+    if (provider === 'ollama') return sendOpenAI({ apiKey: '', baseUrl: `${baseUrl}/v1`, model: resolvedModel, system, messages });
+    throw Object.assign(new Error('no assistant provider configured'), { statusCode: 501, expose: true });
+  }
+
   async function explainText({ text, kind }) {
     const system = SYSTEM_PROMPTS[kind] || DEFAULT_SYSTEM_PROMPT;
     const resolvedModel = model || DEFAULT_MODELS[provider];
-    if (provider === 'anthropic') return sendAnthropic({ apiKey, baseUrl, model: resolvedModel, system, text });
-    if (provider === 'openai') return sendOpenAI({ apiKey, baseUrl, model: resolvedModel, system, text });
-    if (provider === 'gemini') return sendGemini({ apiKey, baseUrl, model: resolvedModel, system, text });
-    if (provider === 'ollama') return sendOpenAI({ apiKey: '', baseUrl: `${baseUrl}/v1`, model: resolvedModel, system, text });
-    throw Object.assign(new Error('no assistant provider configured'), { statusCode: 501, expose: true });
+    return dispatch({ system, messages: [{ role: 'user', content: text }], resolvedModel });
   }
-  return { enabled, explainText };
+
+  async function chat({ messages, system }) {
+    const resolvedModel = model || DEFAULT_MODELS[provider];
+    return dispatch({ system, messages, resolvedModel });
+  }
+
+  return { enabled, explainText, chat };
 }
