@@ -146,3 +146,84 @@ test('POST /api/assistant/chat returns 400 when messages contains only system-ro
   const res = await agent.post('/api/assistant/chat').send({ messages: [{ role: 'system', content: 'only junk' }] });
   assert.equal(res.status, 400);
 });
+
+test('POST /api/assistant/chat executes a list_instances read directive and loops the result back into a follow-up chat() call', async () => {
+  const chatCalls = [];
+  const resolveAssistant = async () => ({
+    enabled: true,
+    chat: async (args) => {
+      chatCalls.push(args);
+      if (chatCalls.length === 1) return '```jarvis-action\n{"type":"read","tool":"list_instances","server":"tardis-lab"}\n```';
+      return 'You have 1 running instance: myapp.';
+    },
+  });
+  const buildSnapshot = async () => 'snapshot text';
+  const clientFactory = async () => ({ listInstances: async () => [{ name: 'myapp', status: 'Running', type: 'container' }] });
+  const { app } = await makeApp({ resolveAssistant, buildSnapshot, clientFactory });
+  const agent = await loggedInAgent(app);
+  await agent.post('/api/servers').send({ name: 'tardis-lab', apiUrl: 'https://x:8443', fingerprint: 'aa' });
+  const res = await agent.post('/api/assistant/chat').send({ messages: [{ role: 'user', content: 'what is running on tardis-lab?' }] });
+  assert.equal(res.status, 200);
+  assert.equal(res.body.reply, 'You have 1 running instance: myapp.');
+  assert.equal(chatCalls.length, 2);
+  assert.equal(chatCalls[1].messages.some((m) => m.role === 'user' && m.content.includes('[Tool result]') && m.content.includes('myapp')), true);
+});
+
+test('POST /api/assistant/chat never returns the intermediate tool-loop messages to the client — only the final reply', async () => {
+  let calls = 0;
+  const resolveAssistant = async () => ({
+    enabled: true,
+    chat: async () => {
+      calls += 1;
+      return calls === 1
+        ? '```jarvis-action\n{"type":"read","tool":"list_instances","server":"tardis-lab"}\n```'
+        : 'Final answer.';
+    },
+  });
+  const buildSnapshot = async () => 'snapshot';
+  const clientFactory = async () => ({ listInstances: async () => [] });
+  const { app } = await makeApp({ resolveAssistant, buildSnapshot, clientFactory });
+  const agent = await loggedInAgent(app);
+  await agent.post('/api/servers').send({ name: 'tardis-lab', apiUrl: 'https://x:8443', fingerprint: 'aa' });
+  const res = await agent.post('/api/assistant/chat').send({ messages: [{ role: 'user', content: 'q' }] });
+  assert.equal(res.status, 200);
+  assert.equal(res.body.reply, 'Final answer.');
+  assert.equal('messages' in res.body, false);
+});
+
+test('POST /api/assistant/chat treats a directive naming an unknown server as a tool error, not a route failure', async () => {
+  let secondCallMessages = null;
+  const resolveAssistant = async () => ({
+    enabled: true,
+    chat: async (args) => {
+      if (!secondCallMessages) { secondCallMessages = 'pending'; return '```jarvis-action\n{"type":"read","tool":"list_instances","server":"does-not-exist"}\n```'; }
+      secondCallMessages = args.messages;
+      return 'I could not find that server.';
+    },
+  });
+  const buildSnapshot = async () => 'snapshot';
+  const { app } = await makeApp({ resolveAssistant, buildSnapshot });
+  const agent = await loggedInAgent(app);
+  const res = await agent.post('/api/assistant/chat').send({ messages: [{ role: 'user', content: 'q' }] });
+  assert.equal(res.status, 200);
+  assert.equal(res.body.reply, 'I could not find that server.');
+  assert.equal(secondCallMessages.some((m) => m.content.includes('unknown server')), true);
+});
+
+test('POST /api/assistant/chat caps read-tool round-trips at 3 and returns the last visible text with a note', async () => {
+  let calls = 0;
+  const resolveAssistant = async () => ({
+    enabled: true,
+    chat: async () => { calls += 1; return `still checking\n\`\`\`jarvis-action\n{"type":"read","tool":"list_instances","server":"tardis-lab"}\n\`\`\``; },
+  });
+  const buildSnapshot = async () => 'snapshot';
+  const clientFactory = async () => ({ listInstances: async () => [] });
+  const { app } = await makeApp({ resolveAssistant, buildSnapshot, clientFactory });
+  const agent = await loggedInAgent(app);
+  await agent.post('/api/servers').send({ name: 'tardis-lab', apiUrl: 'https://x:8443', fingerprint: 'aa' });
+  const res = await agent.post('/api/assistant/chat').send({ messages: [{ role: 'user', content: 'q' }] });
+  assert.equal(res.status, 200);
+  assert.equal(calls, 3);
+  assert.match(res.body.reply, /still checking/);
+  assert.match(res.body.reply, /stopped checking more details/);
+});

@@ -1,9 +1,30 @@
 import { Router } from 'express';
 import { asyncHandler } from '../lib/asyncHandler.js';
+import { parseDirective } from '../lib/assistantDirective.js';
+import { projectInstance } from '../lib/instanceView.js';
 
 const MAX_TEXT_LENGTH = 12000;
 const MAX_CONVERSATION_LENGTH = 16000;
+const MAX_READ_ROUNDTRIPS = 3;
 const JARVIS_PERSONA = 'You are Jarvis, the assistant built into Incus Control, a web-based management platform for Incus containers and virtual machines. Answer questions about the infrastructure using the snapshot data provided below. You are strictly read-only: you can explain, summarize, and answer questions about current state, but you must never claim to have performed, or offer to perform, an action — only a human administrator can act. Be concise and specific.';
+const JARVIS_ACTION_INSTRUCTIONS = ' You can also access live, specific data or propose an action by emitting EXACTLY ONE fenced ```jarvis-action code block containing JSON, in one of these shapes: {"type":"read","tool":"list_instances","server":"<server name>"} to list instances on a server; {"type":"read","tool":"get_instance","server":"<server name>","instance":"<instance name>"} for one instance\'s detail; or {"type":"write","tool":"create_instance","server":"<server name>","spec":{"name":"<name>","type":"container"|"virtual-machine","image":"<image alias>","profiles":["..."]}} to PROPOSE creating an instance — a write directive is NEVER executed automatically, a human must approve it, so write freely when it would help, and briefly say what you\'re proposing in your own words alongside the block. Only emit a directive when you actually need it — most questions can be answered from the fleet snapshot above without one.';
+
+async function executeReadTool(directive, { getServerStore, clientFactory }) {
+  const servers = await getServerStore().list();
+  const server = servers.find((s) => s.name === directive.server);
+  if (!server) return { error: `unknown server "${directive.server}"` };
+  try {
+    const client = await clientFactory(server);
+    if (directive.tool === 'list_instances') {
+      const list = await client.listInstances();
+      return (Array.isArray(list) ? list : []).map((i) => projectInstance(i, server.name));
+    }
+    const inst = await client.getInstance(directive.instance);
+    return projectInstance(inst, server.name);
+  } catch (e) {
+    return { error: e.expose ? e.message : 'unable to reach that server' };
+  }
+}
 
 function boundMessages(messages) {
   const bounded = [...messages];
@@ -17,7 +38,7 @@ function boundMessages(messages) {
   return { bounded, trimmed };
 }
 
-export function assistantRoutes({ resolveAssistant, buildSnapshot }) {
+export function assistantRoutes({ resolveAssistant, buildSnapshot, getServerStore, clientFactory }) {
   const router = Router();
 
   router.get('/api/assistant/status', asyncHandler(async (_req, res) => {
@@ -50,10 +71,28 @@ export function assistantRoutes({ resolveAssistant, buildSnapshot }) {
     messages = messages.filter((m) => m && (m.role === 'user' || m.role === 'assistant'));
     if (messages.length === 0) return res.status(400).json({ error: 'messages is required' });
     const snapshot = await buildSnapshot();
-    const system = `${JARVIS_PERSONA}\n\n${snapshot}`;
+    const system = `${JARVIS_PERSONA}${JARVIS_ACTION_INSTRUCTIONS}\n\n${snapshot}`;
     const { bounded, trimmed } = boundMessages(messages);
-    const reply = await assistant.chat({ messages: bounded, system });
-    res.json({ reply, trimmed });
+    let loopMessages = bounded;
+    let finalVisibleText = '';
+    for (let i = 0; i < MAX_READ_ROUNDTRIPS; i += 1) {
+      const rawReply = await assistant.chat({ messages: loopMessages, system });
+      const { directive, visibleText } = parseDirective(rawReply);
+      if (!directive || directive.type !== 'read') {
+        finalVisibleText = visibleText;
+        break;
+      }
+      const toolResult = await executeReadTool(directive, { getServerStore, clientFactory });
+      loopMessages = [
+        ...loopMessages,
+        { role: 'assistant', content: rawReply },
+        { role: 'user', content: `[Tool result] ${JSON.stringify(toolResult)}` },
+      ];
+      if (i === MAX_READ_ROUNDTRIPS - 1) {
+        finalVisibleText = `${visibleText} (Note: I stopped checking more details to keep this response fast — ask again if you need more.)`.trim();
+      }
+    }
+    res.json({ reply: finalVisibleText, trimmed });
   }));
 
   return router;
