@@ -4126,11 +4126,15 @@ function populateJarvisVoiceSelect() {
   const select = $('#jarvis-voice-select');
   if (!select) return;
   jarvisVoices = window.speechSynthesis ? window.speechSynthesis.getVoices() : [];
-  const serverOption = '<option value="__server__">Server voice (Jarvis)</option>';
   if (jarvisVoices.length === 0) {
+    // No browser voices available yet — either they're still loading (voiceschanged
+    // hasn't fired) or this browser genuinely has none. Only default to the server
+    // voice when there's truly no stored preference to lose; a real stored browser
+    // voiceURI is left alone so it isn't clobbered during the async loading window.
+    if (!jarvisSelectedVoiceUri) jarvisSelectedVoiceUri = '__server__';
     select.innerHTML = jarvisSelectedVoiceUri === '__server__'
-      ? `<option value="__server__" selected>Server voice (Jarvis)</option>`
-      : `${serverOption}<option disabled>Loading voices…</option>`;
+      ? `<option value="__server__" selected>Server voice (Jarvis)</option><option disabled>Loading voices…</option>`
+      : `<option value="__server__">Server voice (Jarvis)</option><option disabled selected>Loading voices…</option>`;
     return;
   }
   const storedStillValid = jarvisSelectedVoiceUri === '__server__' || (jarvisSelectedVoiceUri && jarvisVoices.some((v) => v.voiceURI === jarvisSelectedVoiceUri));
@@ -4150,9 +4154,11 @@ if (window.speechSynthesis) {
 
 let jarvisVoiceOutputEnabled = false;
 let jarvisCurrentAudio = null;
+let jarvisCurrentAudioUrl = null;
 function stopJarvisSpeech() {
   window.speechSynthesis?.cancel();
   if (jarvisCurrentAudio) { jarvisCurrentAudio.pause(); jarvisCurrentAudio = null; }
+  if (jarvisCurrentAudioUrl) { URL.revokeObjectURL(jarvisCurrentAudioUrl); jarvisCurrentAudioUrl = null; }
 }
 async function speakJarvisReply(text) {
   if (!jarvisVoiceOutputEnabled || !text) return;
@@ -4163,7 +4169,9 @@ async function speakJarvisReply(text) {
       const res = await fetch('/api/assistant/speak', { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ text: spoken }) });
       if (!res.ok) return;
       const blob = await res.blob();
-      jarvisCurrentAudio = new Audio(URL.createObjectURL(blob));
+      jarvisCurrentAudioUrl = URL.createObjectURL(blob);
+      jarvisCurrentAudio = new Audio(jarvisCurrentAudioUrl);
+      jarvisCurrentAudio.addEventListener('ended', () => { if (jarvisCurrentAudioUrl) { URL.revokeObjectURL(jarvisCurrentAudioUrl); jarvisCurrentAudioUrl = null; } });
       jarvisCurrentAudio.play().catch(() => {});
     } catch (_e) { /* server voice failed silently — same "voice is a supplement" philosophy as a missing browser voice */ }
     return;
