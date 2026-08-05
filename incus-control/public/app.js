@@ -4055,10 +4055,53 @@ function renderJarvisActionCard(m) {
   if (pa.resolved && pa.resolved.startsWith('error:')) return `<div class="jarvis-action-card jarvis-action-resolved">Failed: ${escapeHtml(pa.description)} (${escapeHtml(pa.resolved.slice(6))})</div>`;
   return `<div class="jarvis-action-card"><p>${escapeHtml(pa.description)}</p><div class="jarvis-action-buttons"><button class="primary" type="button" data-action-approve="${escapeHtml(pa.id)}">Approve</button><button class="ghost" type="button" data-action-reject="${escapeHtml(pa.id)}">Reject</button></div></div>`;
 }
+// Minimal, safe markdown rendering for Jarvis replies. Escapes all text FIRST
+// via the existing escapeHtml(), then converts a small subset of markdown
+// (paragraphs, bold, inline code, bullet lists, pipe tables — the only
+// formatting Jarvis's system prompt asks it to use) into HTML by matching
+// against the already-escaped string. This never re-opens a path for raw
+// HTML/script content to reach the page — none of HTML-escaping's output
+// entities collide with the markdown syntax characters matched below.
+function renderJarvisMarkdown(text) {
+  const escaped = escapeHtml(text);
+  const inline = (s) => s
+    .replace(/\*\*(.+?)\*\*/g, '<strong>$1</strong>')
+    .replace(/`([^`]+?)`/g, '<code>$1</code>');
+  const lines = escaped.split('\n');
+  const blocks = [];
+  let i = 0;
+  while (i < lines.length) {
+    if (/^\s*$/.test(lines[i])) { i += 1; continue; }
+    // Table: a row of pipes, immediately followed by a |---|---| separator row.
+    if (/^\s*\|.*\|\s*$/.test(lines[i]) && lines[i + 1] && /^\s*\|[\s:|-]+\|\s*$/.test(lines[i + 1])) {
+      const splitRow = (row) => row.trim().replace(/^\|/, '').replace(/\|$/, '').split('|').map((c) => c.trim());
+      const header = splitRow(lines[i]);
+      i += 2;
+      const rows = [];
+      while (i < lines.length && /^\s*\|.*\|\s*$/.test(lines[i])) { rows.push(splitRow(lines[i])); i += 1; }
+      const thead = `<thead><tr>${header.map((c) => `<th>${inline(c)}</th>`).join('')}</tr></thead>`;
+      const tbody = `<tbody>${rows.map((r) => `<tr>${r.map((c) => `<td>${inline(c)}</td>`).join('')}</tr>`).join('')}</tbody>`;
+      blocks.push(`<table>${thead}${tbody}</table>`);
+      continue;
+    }
+    // Bullet list: consecutive lines starting with - or *.
+    if (/^\s*[-*]\s+/.test(lines[i])) {
+      const items = [];
+      while (i < lines.length && /^\s*[-*]\s+/.test(lines[i])) { items.push(lines[i].replace(/^\s*[-*]\s+/, '')); i += 1; }
+      blocks.push(`<ul>${items.map((it) => `<li>${inline(it)}</li>`).join('')}</ul>`);
+      continue;
+    }
+    // Paragraph: consecutive non-blank, non-table, non-list lines, joined with <br>.
+    const para = [];
+    while (i < lines.length && !/^\s*$/.test(lines[i]) && !/^\s*\|.*\|\s*$/.test(lines[i]) && !/^\s*[-*]\s+/.test(lines[i])) { para.push(lines[i]); i += 1; }
+    blocks.push(`<p>${inline(para.join('<br>'))}</p>`);
+  }
+  return blocks.join('');
+}
 function renderJarvisMessages() {
   const list = $('#jarvis-messages');
   list.innerHTML = jarvisMessages.map((m) => {
-    const bubble = m.content ? `<div class="jarvis-msg jarvis-msg-${escapeHtml(m.role)}">${escapeHtml(m.content)}</div>` : '';
+    const bubble = m.content ? `<div class="jarvis-msg jarvis-msg-${escapeHtml(m.role)}">${renderJarvisMarkdown(m.content)}</div>` : '';
     return bubble + renderJarvisActionCard(m);
   }).join('');
   list.scrollTop = list.scrollHeight;
