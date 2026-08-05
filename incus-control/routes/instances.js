@@ -8,47 +8,13 @@ import { nicDeviceFor, instanceNics } from '../lib/nic.js';
 import { validateConfigEdit, mergeConfig, changedKeys, restartRequired } from '../lib/instanceConfig.js';
 import { detectPackageManagerCommand, packageManagerFromDetectOutput, updateCountCommand, parseUpdateCount } from '../lib/guestUpdateProbe.js';
 import { instanceToTemplateSpec } from '../lib/instanceToTemplateSpec.js';
+import { buildCreateSpec } from '../lib/createInstanceSpec.js';
 
 const ACTIONS = new Set(['start', 'stop', 'restart', 'freeze', 'unfreeze']);
 const LOG_SOURCE_RE = /^[A-Za-z0-9._-]+$/;
 const VAR_LOG_SOURCE_PREFIX = 'varlog:';
 const VAR_LOG_FILE_RE = /^[A-Za-z0-9._-]+$/;
 const TEXT_LOG_RE = /(?:\.log(?:\.\d+)?|syslog(?:\.\d+)?|messages(?:\.\d+)?|auth\.log(?:\.\d+)?|daemon\.log(?:\.\d+)?|kern\.log(?:\.\d+)?|user\.log(?:\.\d+)?|debug|dmesg|faillog|lastlog|wtmp|btmp)$/i;
-
-// Build the create-instance spec sent to Incus from a small request body.
-function buildCreateSpec(body) {
-  const isOci = body.protocol === 'oci';
-  const spec = {
-    name: body.name,
-    type: isOci ? 'container' : (body.type === 'virtual-machine' ? 'virtual-machine' : 'container'),
-  };
-  if (body.imageFingerprint) {
-    spec.source = { type: 'image', fingerprint: body.imageFingerprint };
-  } else if (isOci) {
-    spec.source = { type: 'image', alias: body.image, server: body.imageServer || 'https://docker.io', protocol: 'oci' };
-  } else {
-    spec.source = {
-      type: 'image',
-      alias: body.image,
-      server: body.imageServer || 'https://images.linuxcontainers.org',
-      protocol: 'simplestreams',
-    };
-  }
-  if (Array.isArray(body.profiles) && body.profiles.length) spec.profiles = body.profiles;
-  const config = {};
-  if (body.cpu) config['limits.cpu'] = String(body.cpu);
-  if (body.memory) config['limits.memory'] = String(body.memory);
-  if (Object.keys(config).length) spec.config = config;
-  const devices = {};
-  if (body.disk) devices.root = { type: 'disk', pool: body.pool || 'default', path: '/', size: String(body.disk) };
-  Object.assign(devices, proxyDevicesFromPorts(body.ports));
-  // VMs require the agent config drive or they refuse to start ("requires an
-  // agent:config disk be added"). The incus CLI adds this automatically; the API
-  // does not, so add it ourselves for VMs unless the caller already defined one.
-  if (spec.type === 'virtual-machine' && !devices.config) devices.config = { source: 'agent:config', type: 'disk' };
-  if (Object.keys(devices).length) spec.devices = devices;
-  return spec;
-}
 
 export function instanceRoutes({ getServerStore, clientFactory, getUpdatesStore }) {
   const router = Router();
