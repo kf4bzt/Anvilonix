@@ -21,7 +21,7 @@ spec:
     spec:
       containers:
       - name: app
-        image: 192.168.1.156:5000/incus-control:v66
+        image: 192.168.1.156:5000/incus-control:v67
         imagePullPolicy: Always
         workingDir: /app
         command: ["node", "server.js"]
