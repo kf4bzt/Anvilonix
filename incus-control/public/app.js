@@ -189,6 +189,7 @@ async function showApp(me) {
   await loadRecommendationStates();
   try { ({ enabled: assistantEnabled } = await api('GET', '/api/assistant/status')); } catch { assistantEnabled = false; }
   $('#jarvis-launcher').classList.toggle('hidden', !assistantEnabled);
+  $('#nav-jarvis')?.classList.toggle('hidden', !assistantEnabled);
   loadAlerts();
   startDashboardPolling();
 }
@@ -2870,7 +2871,9 @@ const centerMeta = {
 };
 function escapeHtml(value) { return String(value ?? '').replace(/[&<>"']/g, (c) => ({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c])); }
 function setActiveNav(id) {
+  const wasJarvis = document.getElementById('nav-jarvis')?.classList.contains('active');
   document.querySelectorAll('.side-nav .nav-item').forEach((el) => el.classList.toggle('active', el.id === id));
+  if (wasJarvis && id !== 'nav-jarvis') restoreJarvisPanel();
 }
 function showDashboard() {
   activeCenter = null;
@@ -3076,6 +3079,23 @@ function showFleet() {
   setActiveNav('nav-fleet');
   window.scrollTo({ top: 0, behavior: 'smooth' });
   loadFleet();
+}
+
+function showJarvisView() {
+  activeCenter = null;
+  const main = document.querySelector('.workspace main');
+  main.classList.remove('center-mode', 'workload-mode', 'recovery-mode');
+  [...main.children].forEach((el) => el.classList.add('hidden'));
+  $('#jarvis-view').classList.remove('hidden');
+  const panel = $('#jarvis-panel');
+  panel.classList.add('embedded', 'open');
+  $('#jarvis-view').appendChild(panel);
+  $('.topbar .eyebrow').textContent = 'Ask Jarvis';
+  $('.topbar h1').textContent = 'Jarvis';
+  setActiveNav('nav-jarvis');
+  $('#jarvis-launcher')?.classList.add('hidden');
+  window.scrollTo({ top: 0, behavior: 'smooth' });
+  $('#jarvis-input')?.focus();
 }
 
 async function loadFleet() {
@@ -3620,6 +3640,7 @@ $('#nav-updates').addEventListener('click', () => openCenter('updates'));
 $('#nav-storage').addEventListener('click', () => openCenter('storage'));
 $('#nav-profiles').addEventListener('click', () => openCenter('profiles'));
 $('#nav-operations')?.addEventListener('click', () => openCenter('operations'));
+$('#nav-jarvis')?.addEventListener('click', () => showJarvisView());
 
 $('#mobile-nav-toggle').addEventListener('click', () => { const app = $('#app'); const open = app.classList.toggle('nav-open'); $('#mobile-nav-toggle').setAttribute('aria-expanded', String(open)); });
 document.querySelectorAll('.side-nav .nav-item, .side-nav .nav-subitem').forEach((button) => {
@@ -4008,6 +4029,22 @@ $('#bt-type')?.addEventListener('change', () => {
 });
 $('#alerts-bell')?.addEventListener('click', openAlerts);
 
+const jarvisPanelHomeParent = document.getElementById('jarvis-panel')?.parentElement || null;
+const jarvisPanelHomeNext = document.getElementById('jarvis-panel')?.nextElementSibling || null;
+function restoreJarvisPanel() {
+  const panel = $('#jarvis-panel');
+  if (!panel || !panel.classList.contains('embedded')) return;
+  panel.classList.remove('embedded');
+  if (jarvisPanelHomeParent) {
+    if (jarvisPanelHomeNext && jarvisPanelHomeNext.parentElement === jarvisPanelHomeParent) {
+      jarvisPanelHomeParent.insertBefore(panel, jarvisPanelHomeNext);
+    } else {
+      jarvisPanelHomeParent.appendChild(panel);
+    }
+  }
+  $('#jarvis-launcher')?.classList.toggle('hidden', !assistantEnabled);
+}
+
 let jarvisMessages = [];
 function renderJarvisActionCard(m) {
   const pa = m.pendingAction;
@@ -4027,7 +4064,11 @@ function renderJarvisMessages() {
   list.scrollTop = list.scrollHeight;
 }
 $('#jarvis-launcher')?.addEventListener('click', () => { $('#jarvis-panel').classList.add('open'); $('#jarvis-input')?.focus(); });
-$('#jarvis-close')?.addEventListener('click', () => $('#jarvis-panel').classList.remove('open'));
+$('#jarvis-close')?.addEventListener('click', () => {
+  const panel = $('#jarvis-panel');
+  if (panel?.classList.contains('embedded')) { showDashboard(); return; }
+  panel?.classList.remove('open');
+});
 $('#jarvis-form')?.addEventListener('submit', async (e) => {
   e.preventDefault();
   const input = $('#jarvis-input');
