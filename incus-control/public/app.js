@@ -1,3 +1,4 @@
+import { cephMigrationBlock } from './cephMigrationBlock.js';
 const $ = (s) => document.querySelector(s);
 const api = async (method, path, body) => {
   const res = await fetch(path, {
@@ -3090,10 +3091,19 @@ async function removeMember(member, force = false) {
   }
 }
 
-function openMove(name) {
+async function openMove(name) {
   const sel = $('#move-target'); sel.innerHTML = '';
   for (const m of clusterMembers) { const o = document.createElement('option'); o.value = m.name; o.textContent = m.name; sel.append(o); }
-  $('#move-msg').textContent = `Move ${name} to another member (stopped instances relocate; running attempt live migration).`;
+  const defaultMsg = `Move ${name} to another member (stopped instances relocate; running attempt live migration).`;
+  $('#move-msg').textContent = defaultMsg;
+  $('#move-go').disabled = false;
+  let health = null;
+  try { health = await api('GET', `/api/servers/${currentServer}/ceph/health`); } catch { health = null; }
+  const block = cephMigrationBlock(health);
+  if (block.blocked) {
+    $('#move-go').disabled = true;
+    $('#move-msg').textContent = block.reason;
+  }
   $('#move-go').onclick = () => doMove(name);
   $('#move-cancel').onclick = () => $('#move-dialog').close();
   $('#move-dialog').showModal();
