@@ -10,6 +10,7 @@
 // forgivingly it's recognized.
 
 import { NETWORK_TYPES } from './networkForm.js';
+import { POOL_DRIVERS } from './storagePoolForm.js';
 
 const FENCE_RE = /```(?:jarvis-action|json)\s*\n([\s\S]*?)\n```/;
 
@@ -119,6 +120,16 @@ function validate(parsed) {
     if ('description' in spec && typeof spec.description !== 'string') return null;
     if ('values' in spec && (typeof spec.values !== 'object' || spec.values === null || Array.isArray(spec.values))) return null;
     return { type: 'write', tool: 'create_network', server: parsed.server, spec: { type: spec.type, name: spec.name, description: spec.description || '', values: spec.values || {} } };
+  }
+  if (parsed.type === 'write' && parsed.tool === 'create_storage_pool') {
+    if (!isNonEmptyString(parsed.server)) return null;
+    const spec = parsed.spec;
+    if (!spec || typeof spec !== 'object') return null;
+    if (!POOL_DRIVERS.includes(spec.driver)) return null;
+    if (!isNonEmptyString(spec.name)) return null;
+    if ('description' in spec && typeof spec.description !== 'string') return null;
+    if ('values' in spec && (typeof spec.values !== 'object' || spec.values === null || Array.isArray(spec.values))) return null;
+    return { type: 'write', tool: 'create_storage_pool', server: parsed.server, spec: { driver: spec.driver, name: spec.name, description: spec.description || '', values: spec.values || {} } };
   }
   return null;
 }

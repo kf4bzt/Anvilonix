@@ -332,3 +332,25 @@ test('a create_network directive defaults description to empty string and values
   const result = parseDirective(reply);
   assert.deepEqual(result.directive.spec, { type: 'bridge', name: 'br-jarvis', description: '', values: {} });
 });
+
+test('a valid create_storage_pool write directive is parsed', () => {
+  const reply = 'I can create that.\n```jarvis-action\n{"type":"write","tool":"create_storage_pool","server":"tardis-lab","spec":{"driver":"dir","name":"pool-jarvis","description":"","values":{}}}\n```';
+  const result = parseDirective(reply);
+  assert.deepEqual(result.directive, { type: 'write', tool: 'create_storage_pool', server: 'tardis-lab', spec: { driver: 'dir', name: 'pool-jarvis', description: '', values: {} } });
+  assert.equal(result.visibleText, 'I can create that.');
+});
+
+test('a create_storage_pool directive with an unknown driver, missing server, or missing spec.name is invalid', () => {
+  const badDriver = '```jarvis-action\n{"type":"write","tool":"create_storage_pool","server":"tardis-lab","spec":{"driver":"nfs","name":"pool-jarvis"}}\n```';
+  assert.equal(parseDirective(badDriver).directive, null);
+  const noServer = '```jarvis-action\n{"type":"write","tool":"create_storage_pool","spec":{"driver":"dir","name":"pool-jarvis"}}\n```';
+  assert.equal(parseDirective(noServer).directive, null);
+  const noName = '```jarvis-action\n{"type":"write","tool":"create_storage_pool","server":"tardis-lab","spec":{"driver":"dir"}}\n```';
+  assert.equal(parseDirective(noName).directive, null);
+});
+
+test('a create_storage_pool directive defaults description to empty string and values to {} when omitted', () => {
+  const reply = '```jarvis-action\n{"type":"write","tool":"create_storage_pool","server":"tardis-lab","spec":{"driver":"dir","name":"pool-jarvis"}}\n```';
+  const result = parseDirective(reply);
+  assert.deepEqual(result.directive.spec, { driver: 'dir', name: 'pool-jarvis', description: '', values: {} });
+});
