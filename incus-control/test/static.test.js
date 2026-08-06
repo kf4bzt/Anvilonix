@@ -50,3 +50,10 @@ test('serves the SPA shell at /', async () => {
   assert.match(res.text, /id="cluster-view"/);
   assert.match(res.text, /id="c-target"/);
 });
+
+test('styles.css defines a warn state for the fleet-dot indicator (used by Ceph health)', async () => {
+  const { app } = await makeApp();
+  const res = await request(app).get('/styles.css');
+  assert.equal(res.status, 200);
+  assert.match(res.text, /\.fleet-dot\.warn/);
+});

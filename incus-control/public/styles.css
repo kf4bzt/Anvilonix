@@ -449,6 +449,7 @@ tr.audit-fail td:last-child{color:#ff8a8a;font-weight:600}
 .fleet-card header h3{margin:0;font-size:15px}
 .fleet-dot{width:10px;height:10px;border-radius:50%}
 .fleet-dot.good{background:#41d18a}
+.fleet-dot.warn{background:var(--warning)}
 .fleet-dot.risk{background:#e0645a}
 .fleet-metrics{display:grid;gap:8px}
 .fleet-metrics div{display:flex;justify-content:space-between;font-size:13px}

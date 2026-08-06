@@ -3205,6 +3205,21 @@ function setCenterTab(tab) {
   document.querySelectorAll('.center-panel').forEach((p) => p.classList.toggle('active', p.id === `center-${tab}`));
 }
 function centerMetric(label, value, note='') { return `<article class="center-card"><span class="muted">${escapeHtml(label)}</span><strong class="big">${escapeHtml(value)}</strong><p>${escapeHtml(note)}</p></article>`; }
+function cephHealthCardHtml(h) {
+  if (!h || !h.configured) return '';
+  if (!h.reachable) {
+    return `<article class="center-card center-wide"><h3>Ceph cluster health</h3><p class="error">Ceph endpoint unreachable: ${escapeHtml(h.error || 'unknown error')}</p></article>`;
+  }
+  const cls = h.overallStatus === 'HEALTH_OK' ? 'good' : h.overallStatus === 'HEALTH_WARN' ? 'warn' : 'risk';
+  const poolRows = (h.pools || []).map((p) =>
+    `<div class="status-row"><span class="status-key">${escapeHtml(p.name)}</span><span class="status-val">${fmtBytes(p.usedBytes)} / ${fmtBytes(p.totalBytes)} · ${p.pgNum} PGs</span></div>`
+  ).join('') || '<p class="muted">No pools reported.</p>';
+  return `<article class="center-card center-wide">
+    <h3><span class="fleet-dot ${cls}"></span> Ceph cluster health — ${escapeHtml(h.overallStatus)}</h3>
+    <div class="center-grid">${centerMetric('OSDs up', `${h.osds.up}/${h.osds.total}`, `${h.osds.in} in the cluster`)}${centerMetric('Placement groups', String(h.pgs.total), `${h.pgs.activeClean} active+clean`)}</div>
+    <div class="status-list">${poolRows}</div>
+  </article>`;
+}
 async function renderJarvisTab() {
   const isAdmin = document.body.dataset.role === 'admin';
   let status = { enabled: false };
@@ -3411,7 +3426,9 @@ async function loadResourceCenter(kind) {
     $('#center-resources').innerHTML = resourceTable(kind,list);
   } else if (kind === 'storage') {
     const total = list.reduce((a,p)=>a+(Number(p.total)||0),0), used=list.reduce((a,p)=>a+(Number(p.used)||0),0), pct=total?Math.round(used/total*100):0;
-    $('#center-overview').innerHTML = `<div class="center-grid">${centerMetric('Storage pools',list.length,'Available to workloads')}${centerMetric('Utilization',`${pct}%`,total?`${fmtBytes(used)} of ${fmtBytes(total)}`:'Capacity not reported')}${centerMetric('Free capacity',total?fmtBytes(Math.max(0,total-used)):'—','Across reported pools')}<article class="center-card center-wide"><h3>Capacity outlook</h3><p>${pct >= 85 ? 'Storage utilization is approaching a critical threshold. Plan expansion or cleanup soon.' : pct >= 70 ? 'Capacity is healthy, but growth should be watched.' : 'Storage capacity is within a comfortable operating range.'}</p></article></div>`;
+    let cephHtml = '';
+    try { cephHtml = cephHealthCardHtml(await api('GET', `/api/servers/${currentServer}/ceph/health`)); } catch { /* no Ceph panel this refresh */ }
+    $('#center-overview').innerHTML = `<div class="center-grid">${centerMetric('Storage pools',list.length,'Available to workloads')}${centerMetric('Utilization',`${pct}%`,total?`${fmtBytes(used)} of ${fmtBytes(total)}`:'Capacity not reported')}${centerMetric('Free capacity',total?fmtBytes(Math.max(0,total-used)):'—','Across reported pools')}<article class="center-card center-wide"><h3>Capacity outlook</h3><p>${pct >= 85 ? 'Storage utilization is approaching a critical threshold. Plan expansion or cleanup soon.' : pct >= 70 ? 'Capacity is healthy, but growth should be watched.' : 'Storage capacity is within a comfortable operating range.'}</p></article>${cephHtml}</div>`;
     $('#center-health-label').textContent = pct>=85?'At risk':pct>=70?'Watch':'Healthy'; $('#center-health-score').textContent = total?`${100-pct}% free`:'Unknown';
     $('#center-recommendation-title').textContent = pct>=85?'Plan storage expansion':pct>=70?'Monitor capacity growth':'No immediate storage action'; $('#center-recommendation-text').textContent = pct>=85?'Reduce usage or expand the affected pool before it reaches full capacity.':pct>=70?'Review growth regularly and identify volumes that can be cleaned up.':'Current reported utilization does not require intervention.';
     $('#center-health').innerHTML = `<div class="center-grid">${list.map(p=>centerMetric(p.name, p.total?`${Math.round((p.used||0)/p.total*100)}% used`:'Usage unknown',p.driver||'storage pool')).join('') || '<div class="center-empty center-wide">No storage pools found.</div>'}</div>`;
