@@ -28,7 +28,9 @@ export function createServerStore(path) {
       const list = await read();
       const s = list.find((x) => x.id === id);
       if (!s) return undefined;
-      for (const k of ['name', 'apiUrl', 'fingerprint']) if (k in patch) s[k] = String(patch[k]).trim();
+      for (const k of ['name', 'apiUrl', 'fingerprint', 'cephUrl', 'cephFingerprint', 'cephApiUser', 'cephApiKey']) {
+        if (k in patch) s[k] = String(patch[k]).trim();
+      }
       await write(list);
       return s;
     },
