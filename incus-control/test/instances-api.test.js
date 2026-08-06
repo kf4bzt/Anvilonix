@@ -363,14 +363,71 @@ test('viewer cannot add or remove ports (operator only)', async () => {
   assert.equal((await val.delete(`${base}/port-tcp-80`)).status, 403);
 });
 
-test('GET logs lists console + log-file basenames', async () => {
-  const factory = async () => ({ listLogs: async () => ['/1.0/instances/k/logs/lxc.log', '/1.0/instances/k/logs/qemu.log'] });
+test('GET logs returns category-specific tabs, including a raw-file tab only when Incus actually reports the file', async () => {
+  const factory = async () => ({
+    getInstance: async () => ({ name: 'k', type: 'container', status: 'Running', config: {} }),
+    listLogs: async () => ['/1.0/instances/k/logs/lxc.log'],
+  });
   const { app } = await makeApp({ clientFactory: factory });
   const ad = await loggedInAgent(app);
   const srv = await ad.post('/api/servers').send({ name: 'p', apiUrl: 'https://x:8443', fingerprint: 'aa' });
   const res = await ad.get(`/api/servers/${srv.body.id}/instances/k/logs`);
   assert.equal(res.status, 200);
-  assert.deepEqual(res.body.sources, ['console', 'lxc.log', 'qemu.log']);
+  assert.deepEqual(res.body, {
+    category: 'container',
+    tabs: [{ source: 'console', label: 'Console output' }, { source: 'lxc.log', label: 'Startup' }],
+  });
+});
+
+test('GET logs omits the startup/hardware tab when Incus has not reported that file yet', async () => {
+  const factory = async () => ({
+    getInstance: async () => ({ name: 'k', type: 'virtual-machine', status: 'Stopped', config: {} }),
+    listLogs: async () => [],
+  });
+  const { app } = await makeApp({ clientFactory: factory });
+  const ad = await loggedInAgent(app);
+  const srv = await ad.post('/api/servers').send({ name: 'p', apiUrl: 'https://x:8443', fingerprint: 'aa' });
+  const res = await ad.get(`/api/servers/${srv.body.id}/instances/k/logs`);
+  assert.deepEqual(res.body, { category: 'vm', tabs: [{ source: 'console', label: 'Boot output' }] });
+});
+
+test('GET logs for a VM lists console + qemu.log tabs when both are reported', async () => {
+  const factory = async () => ({
+    getInstance: async () => ({ name: 'k', type: 'virtual-machine', status: 'Running', config: {} }),
+    listLogs: async () => ['/1.0/instances/k/logs/qemu.log', '/1.0/instances/k/logs/qemu.early.log'],
+  });
+  const { app } = await makeApp({ clientFactory: factory });
+  const ad = await loggedInAgent(app);
+  const srv = await ad.post('/api/servers').send({ name: 'p', apiUrl: 'https://x:8443', fingerprint: 'aa' });
+  const res = await ad.get(`/api/servers/${srv.body.id}/instances/k/logs`);
+  assert.deepEqual(res.body, {
+    category: 'vm',
+    tabs: [{ source: 'console', label: 'Boot output' }, { source: 'qemu.log', label: 'Hardware' }],
+  });
+});
+
+test('GET logs for an OCI instance only offers the combined console tab, even if lxc.log is reported', async () => {
+  const factory = async () => ({
+    getInstance: async () => ({ name: 'k', type: 'container', status: 'Running', config: { 'image.type': 'oci' } }),
+    listLogs: async () => ['/1.0/instances/k/logs/lxc.log'],
+  });
+  const { app } = await makeApp({ clientFactory: factory });
+  const ad = await loggedInAgent(app);
+  const srv = await ad.post('/api/servers').send({ name: 'p', apiUrl: 'https://x:8443', fingerprint: 'aa' });
+  const res = await ad.get(`/api/servers/${srv.body.id}/instances/k/logs`);
+  assert.deepEqual(res.body, { category: 'oci', tabs: [{ source: 'console', label: 'Console (stdout/stderr)' }] });
+});
+
+test('GET logs degrades to a console-only container view when getInstance and listLogs both fail', async () => {
+  const factory = async () => ({
+    getInstance: async () => { throw new Error('boom'); },
+    listLogs: async () => { throw new Error('boom'); },
+  });
+  const { app } = await makeApp({ clientFactory: factory });
+  const ad = await loggedInAgent(app);
+  const srv = await ad.post('/api/servers').send({ name: 'p', apiUrl: 'https://x:8443', fingerprint: 'aa' });
+  const res = await ad.get(`/api/servers/${srv.body.id}/instances/k/logs`);
+  assert.deepEqual(res.body, { category: 'container', tabs: [{ source: 'console', label: 'Console output' }] });
 });
 
 test('GET logs/:source returns console + file content; invalid source 400', async () => {
@@ -384,16 +441,8 @@ test('GET logs/:source returns console + file content; invalid source 400', asyn
   assert.equal((await ad.get(`${base}/bad!source`)).status, 400);
 });
 
-test('logs list degrades to console-only when listLogs fails', async () => {
-  const factory = async () => ({ listLogs: async () => { throw new Error('boom'); } });
-  const { app } = await makeApp({ clientFactory: factory });
-  const ad = await loggedInAgent(app);
-  const srv = await ad.post('/api/servers').send({ name: 'p', apiUrl: 'https://x:8443', fingerprint: 'aa' });
-  assert.deepEqual((await ad.get(`/api/servers/${srv.body.id}/instances/k/logs`)).body.sources, ['console']);
-});
-
 test('viewer cannot read logs (operator only)', async () => {
-  const factory = async () => ({ listLogs: async () => [], getConsoleLog: async () => 'x' });
+  const factory = async () => ({ getInstance: async () => ({ name: 'k', type: 'container', config: {} }), listLogs: async () => [], getConsoleLog: async () => 'x' });
   const { app } = await makeApp({ users: [{ username: 'val', role: 'viewer' }], clientFactory: factory });
   const ad = await loggedInAgent(app);
   const srv = await ad.post('/api/servers').send({ name: 'p', apiUrl: 'https://x:8443', fingerprint: 'aa' });

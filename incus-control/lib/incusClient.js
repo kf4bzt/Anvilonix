@@ -117,14 +117,5 @@ export function createIncusClient({ request }) {
       if (outputPath) { const out = await request({ method: 'GET', path: outputPath }); stdout = out.raw || ''; }
       return { returnCode: (op.metadata && op.metadata.return) ?? null, stdout };
     },
-    getInstanceFile: (name, path) => callRaw('GET', `/1.0/instances/${enc(name)}/files?path=${enc(path)}`),
-    listInstanceDirectory: async (name, path) => {
-      const response = await callRawResponse('GET', `/1.0/instances/${enc(name)}/files?path=${enc(path)}`);
-      let entries = response.json;
-      if (!Array.isArray(entries)) {
-        try { entries = JSON.parse(response.raw || '[]'); } catch { entries = []; }
-      }
-      return Array.isArray(entries) ? entries : [];
-    },
   };
 }

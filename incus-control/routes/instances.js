@@ -3,6 +3,7 @@ import { asyncHandler } from '../lib/asyncHandler.js';
 import { requireRole } from '../auth/auth.js';
 import { isValidInstanceName, isValidMemberName } from '../lib/validate.js';
 import { projectInstance, instancePorts } from '../lib/instanceView.js';
+import { instanceCategory } from '../lib/instanceCategory.js';
 import { proxyDeviceEntry } from '../lib/ports.js';
 import { nicDeviceFor, instanceNics } from '../lib/nic.js';
 import { validateConfigEdit, mergeConfig, changedKeys, restartRequired } from '../lib/instanceConfig.js';
@@ -13,9 +14,15 @@ import { deleteInstanceWithStop } from '../lib/deleteInstance.js';
 
 const ACTIONS = new Set(['start', 'stop', 'restart', 'freeze', 'unfreeze']);
 const LOG_SOURCE_RE = /^[A-Za-z0-9._-]+$/;
-const VAR_LOG_SOURCE_PREFIX = 'varlog:';
-const VAR_LOG_FILE_RE = /^[A-Za-z0-9._-]+$/;
-const TEXT_LOG_RE = /(?:\.log(?:\.\d+)?|syslog(?:\.\d+)?|messages(?:\.\d+)?|auth\.log(?:\.\d+)?|daemon\.log(?:\.\d+)?|kern\.log(?:\.\d+)?|user\.log(?:\.\d+)?|debug|dmesg|faillog|lastlog|wtmp|btmp)$/i;
+
+// Fixed per-category log tabs. The console tab is always offered; a raw-file
+// tab is included in the response only if Incus's listLogs call actually
+// reports that file (see the /logs route below).
+const LOG_TABS = {
+  container: [{ source: 'console', label: 'Console output' }, { source: 'lxc.log', label: 'Startup' }],
+  vm: [{ source: 'console', label: 'Boot output' }, { source: 'qemu.log', label: 'Hardware' }],
+  oci: [{ source: 'console', label: 'Console (stdout/stderr)' }],
+};
 
 export function instanceRoutes({ getServerStore, clientFactory, getUpdatesStore }) {
   const router = Router();
@@ -141,36 +148,23 @@ export function instanceRoutes({ getServerStore, clientFactory, getUpdatesStore 
 
   router.get('/api/servers/:serverId/instances/:name/logs', operator, asyncHandler(async (req, res) => {
     const c = await clientFor(req, res); if (!c) return;
+    let inst = {};
+    try { inst = await c.getInstance(req.params.name); } catch { inst = {}; }
+    const category = instanceCategory(inst);
     let files = [];
     try { files = await c.listLogs(req.params.name); } catch { files = []; }
-    const names = (Array.isArray(files) ? files : []).map((p) => String(p).split('/').pop()).filter(Boolean);
-    let varLog = [];
-    try {
-      const entries = await c.listInstanceDirectory(req.params.name, '/var/log');
-      varLog = entries
-        .map((entry) => typeof entry === 'string' ? entry : (entry && (entry.name || entry.path)))
-        .map((entry) => String(entry || '').split('/').pop())
-        .filter((entry) => VAR_LOG_FILE_RE.test(entry) && TEXT_LOG_RE.test(entry) && !/\.(?:gz|xz|bz2|zip|zst)$/i.test(entry))
-        .sort((a, b) => a.localeCompare(b));
-    } catch { varLog = []; }
-    res.json({ sources: ['console', ...names, ...varLog.map((file) => `${VAR_LOG_SOURCE_PREFIX}${file}`)] });
+    const names = new Set((Array.isArray(files) ? files : []).map((p) => String(p).split('/').pop()).filter(Boolean));
+    const tabs = LOG_TABS[category].filter((tab) => tab.source === 'console' || names.has(tab.source));
+    res.json({ category, tabs });
   }));
 
   router.get('/api/servers/:serverId/instances/:name/logs/:source', operator, asyncHandler(async (req, res) => {
     const { name, source } = req.params;
-    const isVarLog = source.startsWith(VAR_LOG_SOURCE_PREFIX);
-    const varLogFile = isVarLog ? source.slice(VAR_LOG_SOURCE_PREFIX.length) : '';
-    if (source !== 'console' && !isVarLog && (!LOG_SOURCE_RE.test(source) || source.includes('..'))) {
+    if (source !== 'console' && (!LOG_SOURCE_RE.test(source) || source.includes('..'))) {
       return res.status(400).json({ error: 'invalid log source' });
     }
-    if (isVarLog && (!VAR_LOG_FILE_RE.test(varLogFile) || varLogFile.includes('..'))) {
-      return res.status(400).json({ error: 'invalid /var/log file' });
-    }
     const c = await clientFor(req, res); if (!c) return;
-    let content;
-    if (source === 'console') content = await c.getConsoleLog(name);
-    else if (isVarLog) content = await c.getInstanceFile(name, `/var/log/${varLogFile}`);
-    else content = await c.getLogFile(name, source);
+    const content = source === 'console' ? await c.getConsoleLog(name) : await c.getLogFile(name, source);
     res.json({ content: content || '' });
   }));
 
