@@ -16,9 +16,11 @@ import { serverRoutes } from './routes/servers.js';
 import { templateRoutes } from './routes/templates.js';
 import { createTemplateStore } from './lib/templateStore.js';
 import { makeClientFactory } from './lib/clientFactory.js';
+import { makeCephClientFactory } from './lib/cephClientFactory.js';
 import { instanceRoutes } from './routes/instances.js';
 import { snapshotRoutes } from './routes/snapshots.js';
 import { healthRoutes } from './routes/health.js';
+import { cephRoutes } from './routes/ceph.js';
 import { resourceMgmtRoutes } from './routes/resourceMgmt.js';
 import { createRemoteImages } from './lib/simplestreams.js';
 import { imageRoutes } from './routes/images.js';
@@ -59,7 +61,7 @@ import { isAuditable, classifyAudit, auditActor, buildAuditEntry } from './lib/a
 
 const __dirname = dirname(fileURLToPath(import.meta.url));
 
-export function createApp({ configPath, usersPath, serversPath, templatesPath, recoveryMetadataPath, operationalDataPath, backupDataPath, alertDataPath, updatesDataPath, backupSecret = process.env.BACKUP_SECRET || '', clientFactory, fetchRemoteImages, discoverFingerprint, openBackupStream, makeUploader = realMakeUploader, postWebhook = realPostWebhook, fetchLatestIncusVersion = realFetchLatestIncusVersion, assistantConfigDataPath, resolveAssistant, buildSnapshot, synthesizeSpeech = realSynthesizeSpeech } = {}) {
+export function createApp({ configPath, usersPath, serversPath, templatesPath, recoveryMetadataPath, operationalDataPath, backupDataPath, alertDataPath, updatesDataPath, backupSecret = process.env.BACKUP_SECRET || '', clientFactory, cephClientFactory, fetchRemoteImages, discoverFingerprint, openBackupStream, makeUploader = realMakeUploader, postWebhook = realPostWebhook, fetchLatestIncusVersion = realFetchLatestIncusVersion, assistantConfigDataPath, resolveAssistant, buildSnapshot, synthesizeSpeech = realSynthesizeSpeech } = {}) {
   const app = express();
   app.locals.configPath = configPath;
   app.use(express.json());
@@ -91,6 +93,7 @@ export function createApp({ configPath, usersPath, serversPath, templatesPath, r
   app.locals.pendingActionTickets = pendingActionTickets;
 
   const resolvedClientFactory = clientFactory || makeClientFactory({ getConfig });
+  const resolvedCephClientFactory = cephClientFactory || makeCephClientFactory();
   const resolvedFetchRemoteImages = fetchRemoteImages || createRemoteImages();
   const discoverCredsLoader = makeCredsLoader({ getConfig });
   const resolvedDiscoverFingerprint = discoverFingerprint || (async (apiUrl) => {
@@ -246,6 +249,7 @@ export function createApp({ configPath, usersPath, serversPath, templatesPath, r
   app.use(alertRoutes({ getAlertStore: () => alertStore, getBackupSecret: () => backupSecret, postWebhook }));
   app.use(updateRoutes({ getUpdatesStore: () => updatesStore }));
   app.use(healthRoutes({ getServerStore, clientFactory: resolvedClientFactory }));
+  app.use(cephRoutes({ getServerStore, cephClientFactory: resolvedCephClientFactory }));
   app.use(resourceMgmtRoutes({ getServerStore, clientFactory: resolvedClientFactory }));
   app.use(imageRoutes({ getServerStore, clientFactory: resolvedClientFactory, fetchRemoteImages: resolvedFetchRemoteImages }));
   app.use(consoleRoutes({ getServerStore, tickets: consoleTickets }));
