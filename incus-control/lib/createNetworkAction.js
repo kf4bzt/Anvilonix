@@ -3,8 +3,8 @@
 // what was previously inline in routes/resourceMgmt.js.
 import { buildNetworkCluster } from './networkForm.js';
 
-export async function createNetworkWithRollback(client, type, name, sharedValues) {
-  const plan = buildNetworkCluster(type, name, sharedValues, []);
+export async function createNetworkWithRollback(client, type, name, sharedValues, perMember = []) {
+  const plan = buildNetworkCluster(type, name, sharedValues, perMember);
   try {
     for (const step of plan) await client.createNetwork(step.body, step.target);
   } catch (err) {

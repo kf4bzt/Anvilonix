@@ -64,17 +64,7 @@ export function resourceMgmtRoutes({ getServerStore, clientFactory }) {
     const v = validatePoolForm(driver, { name, ...values });
     if (!v.ok) return res.status(400).json({ error: v.errors.join('; ') });
     const c = await clientFor(req, res); if (!c) return;
-    if (Array.isArray(perMember) && perMember.length) {
-      const plan = buildClusterCreate(driver, name, { description, ...values }, perMember);
-      try {
-        for (const step of plan) await c.createStoragePool(step.body, step.target);
-      } catch (err) {
-        await c.deleteStoragePool(name).catch(() => {});
-        throw err;
-      }
-    } else {
-      await createStoragePoolWithRollback(c, driver, name, { description, ...values });
-    }
+    await createStoragePoolWithRollback(c, driver, name, { description, ...values }, Array.isArray(perMember) ? perMember : []);
     res.status(201).json({ ok: true, name });
   }));
 
@@ -100,17 +90,7 @@ export function resourceMgmtRoutes({ getServerStore, clientFactory }) {
     const v = validateNetworkForm(type, { name, ...values }, Array.isArray(perMember) ? perMember : []);
     if (!v.ok) return res.status(400).json({ error: v.errors.join('; ') });
     const c = await clientFor(req, res); if (!c) return;
-    if (Array.isArray(perMember) && perMember.length) {
-      const plan = buildNetworkCluster(type, name, { description, ...values }, perMember);
-      try {
-        for (const step of plan) await c.createNetwork(step.body, step.target);
-      } catch (err) {
-        await c.deleteNetwork(name).catch(() => {});
-        throw err;
-      }
-    } else {
-      await createNetworkWithRollback(c, type, name, { description, ...values });
-    }
+    await createNetworkWithRollback(c, type, name, { description, ...values }, Array.isArray(perMember) ? perMember : []);
     res.status(201).json({ ok: true, name });
   }));
 
