@@ -314,7 +314,7 @@ test('a set_instance_profiles directive missing server or instance, or with an i
 test('a valid create_network write directive is parsed', () => {
   const reply = 'I can create that.\n```jarvis-action\n{"type":"write","tool":"create_network","server":"tardis-lab","spec":{"type":"bridge","name":"br-jarvis","description":"","values":{}}}\n```';
   const result = parseDirective(reply);
-  assert.deepEqual(result.directive, { type: 'write', tool: 'create_network', server: 'tardis-lab', spec: { type: 'bridge', name: 'br-jarvis', description: '', values: {} } });
+  assert.deepEqual(result.directive, { type: 'write', tool: 'create_network', server: 'tardis-lab', spec: { type: 'bridge', name: 'br-jarvis', description: '', values: {}, perMember: {} } });
   assert.equal(result.visibleText, 'I can create that.');
 });
 
@@ -330,13 +330,13 @@ test('a create_network directive with an unknown type, missing server, or missin
 test('a create_network directive defaults description to empty string and values to {} when omitted', () => {
   const reply = '```jarvis-action\n{"type":"write","tool":"create_network","server":"tardis-lab","spec":{"type":"bridge","name":"br-jarvis"}}\n```';
   const result = parseDirective(reply);
-  assert.deepEqual(result.directive.spec, { type: 'bridge', name: 'br-jarvis', description: '', values: {} });
+  assert.deepEqual(result.directive.spec, { type: 'bridge', name: 'br-jarvis', description: '', values: {}, perMember: {} });
 });
 
 test('a valid create_storage_pool write directive is parsed', () => {
   const reply = 'I can create that.\n```jarvis-action\n{"type":"write","tool":"create_storage_pool","server":"tardis-lab","spec":{"driver":"dir","name":"pool-jarvis","description":"","values":{}}}\n```';
   const result = parseDirective(reply);
-  assert.deepEqual(result.directive, { type: 'write', tool: 'create_storage_pool', server: 'tardis-lab', spec: { driver: 'dir', name: 'pool-jarvis', description: '', values: {} } });
+  assert.deepEqual(result.directive, { type: 'write', tool: 'create_storage_pool', server: 'tardis-lab', spec: { driver: 'dir', name: 'pool-jarvis', description: '', values: {}, perMember: {} } });
   assert.equal(result.visibleText, 'I can create that.');
 });
 
@@ -352,7 +352,7 @@ test('a create_storage_pool directive with an unknown driver, missing server, or
 test('a create_storage_pool directive defaults description to empty string and values to {} when omitted', () => {
   const reply = '```jarvis-action\n{"type":"write","tool":"create_storage_pool","server":"tardis-lab","spec":{"driver":"dir","name":"pool-jarvis"}}\n```';
   const result = parseDirective(reply);
-  assert.deepEqual(result.directive.spec, { driver: 'dir', name: 'pool-jarvis', description: '', values: {} });
+  assert.deepEqual(result.directive.spec, { driver: 'dir', name: 'pool-jarvis', description: '', values: {}, perMember: {} });
 });
 
 test('a valid create_profile write directive is parsed', () => {
@@ -378,4 +378,40 @@ test('a create_profile directive defaults description/cpu/memory to empty string
 test('a create_profile directive with a non-array devices field is invalid', () => {
   const reply = '```jarvis-action\n{"type":"write","tool":"create_profile","server":"tardis-lab","spec":{"name":"high-cpu","devices":"nic"}}\n```';
   assert.equal(parseDirective(reply).directive, null);
+});
+
+test('a create_network directive with a valid spec.perMember map is parsed, preserved as-is', () => {
+  const reply = '```jarvis-action\n{"type":"write","tool":"create_network","server":"tardis-lab","spec":{"type":"macvlan","name":"mv0","values":{},"perMember":{"node1":{"parent":"eth0"},"node2":{"parent":"eth1"}}}}\n```';
+  const result = parseDirective(reply);
+  assert.deepEqual(result.directive.spec.perMember, { node1: { parent: 'eth0' }, node2: { parent: 'eth1' } });
+});
+
+test('a create_network directive with no spec.perMember defaults to {}', () => {
+  const reply = '```jarvis-action\n{"type":"write","tool":"create_network","server":"tardis-lab","spec":{"type":"bridge","name":"br0"}}\n```';
+  const result = parseDirective(reply);
+  assert.deepEqual(result.directive.spec.perMember, {});
+});
+
+test('a create_network directive with a malformed spec.perMember is invalid', () => {
+  const notObject = '```jarvis-action\n{"type":"write","tool":"create_network","server":"tardis-lab","spec":{"type":"bridge","name":"br0","perMember":"node1"}}\n```';
+  assert.equal(parseDirective(notObject).directive, null);
+  const memberValueNotObject = '```jarvis-action\n{"type":"write","tool":"create_network","server":"tardis-lab","spec":{"type":"bridge","name":"br0","perMember":{"node1":"eth0"}}}\n```';
+  assert.equal(parseDirective(memberValueNotObject).directive, null);
+});
+
+test('a create_storage_pool directive with a valid spec.perMember map is parsed, preserved as-is', () => {
+  const reply = '```jarvis-action\n{"type":"write","tool":"create_storage_pool","server":"tardis-lab","spec":{"driver":"btrfs","name":"p","values":{},"perMember":{"node1":{"source":"/dev/sdb"}}}}\n```';
+  const result = parseDirective(reply);
+  assert.deepEqual(result.directive.spec.perMember, { node1: { source: '/dev/sdb' } });
+});
+
+test('a create_storage_pool directive with no spec.perMember defaults to {}', () => {
+  const reply = '```jarvis-action\n{"type":"write","tool":"create_storage_pool","server":"tardis-lab","spec":{"driver":"dir","name":"p"}}\n```';
+  const result = parseDirective(reply);
+  assert.deepEqual(result.directive.spec.perMember, {});
+});
+
+test('a create_storage_pool directive with a malformed spec.perMember is invalid', () => {
+  const notObject = '```jarvis-action\n{"type":"write","tool":"create_storage_pool","server":"tardis-lab","spec":{"driver":"dir","name":"p","perMember":["a"]}}\n```';
+  assert.equal(parseDirective(notObject).directive, null);
 });

@@ -16,6 +16,10 @@ const FENCE_RE = /```(?:jarvis-action|json)\s*\n([\s\S]*?)\n```/;
 
 function isNonEmptyString(v) { return typeof v === 'string' && v.length > 0; }
 function isStringArray(v) { return Array.isArray(v) && v.every((x) => typeof x === 'string'); }
+function isPerMemberMap(v) {
+  if (typeof v !== 'object' || v === null || Array.isArray(v)) return false;
+  return Object.values(v).every((mv) => typeof mv === 'object' && mv !== null && !Array.isArray(mv));
+}
 
 function validate(parsed) {
   if (!parsed || typeof parsed !== 'object') return null;
@@ -119,7 +123,8 @@ function validate(parsed) {
     if (!isNonEmptyString(spec.name)) return null;
     if ('description' in spec && typeof spec.description !== 'string') return null;
     if ('values' in spec && (typeof spec.values !== 'object' || spec.values === null || Array.isArray(spec.values))) return null;
-    return { type: 'write', tool: 'create_network', server: parsed.server, spec: { type: spec.type, name: spec.name, description: spec.description || '', values: spec.values || {} } };
+    if ('perMember' in spec && !isPerMemberMap(spec.perMember)) return null;
+    return { type: 'write', tool: 'create_network', server: parsed.server, spec: { type: spec.type, name: spec.name, description: spec.description || '', values: spec.values || {}, perMember: spec.perMember || {} } };
   }
   if (parsed.type === 'write' && parsed.tool === 'create_storage_pool') {
     if (!isNonEmptyString(parsed.server)) return null;
@@ -129,7 +134,8 @@ function validate(parsed) {
     if (!isNonEmptyString(spec.name)) return null;
     if ('description' in spec && typeof spec.description !== 'string') return null;
     if ('values' in spec && (typeof spec.values !== 'object' || spec.values === null || Array.isArray(spec.values))) return null;
-    return { type: 'write', tool: 'create_storage_pool', server: parsed.server, spec: { driver: spec.driver, name: spec.name, description: spec.description || '', values: spec.values || {} } };
+    if ('perMember' in spec && !isPerMemberMap(spec.perMember)) return null;
+    return { type: 'write', tool: 'create_storage_pool', server: parsed.server, spec: { driver: spec.driver, name: spec.name, description: spec.description || '', values: spec.values || {}, perMember: spec.perMember || {} } };
   }
   if (parsed.type === 'write' && parsed.tool === 'create_profile') {
     if (!isNonEmptyString(parsed.server)) return null;
