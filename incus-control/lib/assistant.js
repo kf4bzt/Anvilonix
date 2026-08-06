@@ -10,9 +10,9 @@ import { send as sendOpenAI } from './assistantProviders/openai.js';
 import { send as sendGemini } from './assistantProviders/gemini.js';
 
 const SYSTEM_PROMPTS = {
-  log: 'You are helping a system administrator understand log output from Incus Control, a web-based management platform for Incus containers and virtual machines. Explain what the following log output means in plain language: what happened, whether it indicates a problem, and what (if anything) the administrator should look into. Be concise — a few sentences, not an essay.',
+  log: 'You are helping a system administrator understand log output from Anvilonix, a web-based management platform for Incus containers and virtual machines. Explain what the following log output means in plain language: what happened, whether it indicates a problem, and what (if anything) the administrator should look into. Be concise — a few sentences, not an essay.',
 };
-const DEFAULT_SYSTEM_PROMPT = 'You are helping a system administrator understand output from Incus Control, a web-based management platform for Incus containers and virtual machines. Explain the following in plain language, concisely.';
+const DEFAULT_SYSTEM_PROMPT = 'You are helping a system administrator understand output from Anvilonix, a web-based management platform for Incus containers and virtual machines. Explain the following in plain language, concisely.';
 
 // Anthropic's model ID was already confirmed current as of the prior phase.
 const DEFAULT_MODELS = {

@@ -7,7 +7,7 @@ test('serves the SPA shell at /', async () => {
   const { app } = await makeApp();
   const res = await request(app).get('/');
   assert.equal(res.status, 200);
-  assert.match(res.text, /Incus Control/);
+  assert.match(res.text, /Anvilonix/);
   // Admin server-registry controls must be present so servers can be added from the UI.
   assert.match(res.text, /id="add-server"/);
   assert.match(res.text, /id="configure-ceph"/);

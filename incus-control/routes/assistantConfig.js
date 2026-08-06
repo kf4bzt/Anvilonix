@@ -52,7 +52,7 @@ export function assistantConfigRoutes({ getAssistantConfigStore, getBackupSecret
     }
     const assistant = createAssistantFn({ provider, apiKey: effectiveApiKey, baseUrl: baseUrl || '', model: model || '' });
     try {
-      await assistant.explainText({ text: 'This is a connectivity test from Incus Control.', kind: undefined });
+      await assistant.explainText({ text: 'This is a connectivity test from Anvilonix.', kind: undefined });
       res.json({ ok: true });
     } catch (e) {
       res.json({ ok: false, error: e.expose ? e.message : 'connection test failed' });
