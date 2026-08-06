@@ -131,6 +131,18 @@ function validate(parsed) {
     if ('values' in spec && (typeof spec.values !== 'object' || spec.values === null || Array.isArray(spec.values))) return null;
     return { type: 'write', tool: 'create_storage_pool', server: parsed.server, spec: { driver: spec.driver, name: spec.name, description: spec.description || '', values: spec.values || {} } };
   }
+  if (parsed.type === 'write' && parsed.tool === 'create_profile') {
+    if (!isNonEmptyString(parsed.server)) return null;
+    const spec = parsed.spec;
+    if (!spec || typeof spec !== 'object') return null;
+    if (!isNonEmptyString(spec.name)) return null;
+    if ('description' in spec && typeof spec.description !== 'string') return null;
+    if ('cpu' in spec && typeof spec.cpu !== 'string') return null;
+    if ('memory' in spec && typeof spec.memory !== 'string') return null;
+    if ('config' in spec && (typeof spec.config !== 'object' || spec.config === null || Array.isArray(spec.config))) return null;
+    if ('devices' in spec && !Array.isArray(spec.devices)) return null;
+    return { type: 'write', tool: 'create_profile', server: parsed.server, spec: { name: spec.name, description: spec.description || '', cpu: spec.cpu || '', memory: spec.memory || '', config: spec.config || {}, devices: spec.devices || [] } };
+  }
   return null;
 }
 

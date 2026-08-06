@@ -354,3 +354,28 @@ test('a create_storage_pool directive defaults description to empty string and v
   const result = parseDirective(reply);
   assert.deepEqual(result.directive.spec, { driver: 'dir', name: 'pool-jarvis', description: '', values: {} });
 });
+
+test('a valid create_profile write directive is parsed', () => {
+  const reply = 'I can create that.\n```jarvis-action\n{"type":"write","tool":"create_profile","server":"tardis-lab","spec":{"name":"high-cpu","description":"","cpu":"4","memory":"","config":{},"devices":[]}}\n```';
+  const result = parseDirective(reply);
+  assert.deepEqual(result.directive, { type: 'write', tool: 'create_profile', server: 'tardis-lab', spec: { name: 'high-cpu', description: '', cpu: '4', memory: '', config: {}, devices: [] } });
+  assert.equal(result.visibleText, 'I can create that.');
+});
+
+test('a create_profile directive missing server or spec.name is invalid', () => {
+  const noServer = '```jarvis-action\n{"type":"write","tool":"create_profile","spec":{"name":"high-cpu"}}\n```';
+  assert.equal(parseDirective(noServer).directive, null);
+  const noName = '```jarvis-action\n{"type":"write","tool":"create_profile","server":"tardis-lab","spec":{}}\n```';
+  assert.equal(parseDirective(noName).directive, null);
+});
+
+test('a create_profile directive defaults description/cpu/memory to empty strings and config/devices to {}/[] when omitted', () => {
+  const reply = '```jarvis-action\n{"type":"write","tool":"create_profile","server":"tardis-lab","spec":{"name":"high-cpu"}}\n```';
+  const result = parseDirective(reply);
+  assert.deepEqual(result.directive.spec, { name: 'high-cpu', description: '', cpu: '', memory: '', config: {}, devices: [] });
+});
+
+test('a create_profile directive with a non-array devices field is invalid', () => {
+  const reply = '```jarvis-action\n{"type":"write","tool":"create_profile","server":"tardis-lab","spec":{"name":"high-cpu","devices":"nic"}}\n```';
+  assert.equal(parseDirective(reply).directive, null);
+});

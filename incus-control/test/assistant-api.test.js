@@ -1024,6 +1024,62 @@ test('POST /api/assistant/actions/:id/approve dispatches a create_storage_pool t
   assert.equal(createCalls[0].body.driver, 'dir');
 });
 
+test('POST /api/assistant/chat proposes a create_profile write directive as a pendingAction instead of executing it', async () => {
+  const createCalls = [];
+  const resolveAssistant = async () => ({
+    enabled: true,
+    chat: async () => 'I can create that.\n```jarvis-action\n{"type":"write","tool":"create_profile","server":"tardis-lab","spec":{"name":"high-cpu","description":"","cpu":"4","memory":"","config":{},"devices":[]}}\n```',
+  });
+  const buildSnapshot = async () => 'snapshot text';
+  const clientFactory = async () => ({ createProfile: async (body) => { createCalls.push(body); return {}; } });
+  const { app } = await makeApp({ resolveAssistant, buildSnapshot, clientFactory });
+  const agent = await loggedInAgent(app);
+  await agent.post('/api/servers').send({ name: 'tardis-lab', apiUrl: 'https://x:8443', fingerprint: 'aa' });
+  const res = await agent.post('/api/assistant/chat').send({ messages: [{ role: 'user', content: 'create a high-cpu profile with 4 cores' }] });
+  assert.equal(res.status, 200);
+  assert.equal(res.body.pendingAction.description, 'Create profile "high-cpu" on tardis-lab');
+  assert.equal(createCalls.length, 0);
+});
+
+test('POST /api/assistant/chat treats an invalid create_profile proposal (bad cpu format) as a tool error, not a route failure', async () => {
+  const chatCalls = [];
+  const resolveAssistant = async () => ({
+    enabled: true,
+    chat: async (args) => {
+      chatCalls.push(args);
+      if (chatCalls.length === 1) return '```jarvis-action\n{"type":"write","tool":"create_profile","server":"tardis-lab","spec":{"name":"bad-cpu","cpu":"not-a-number"}}\n```';
+      return 'That CPU value is not valid — how many cores would you like?';
+    },
+  });
+  const buildSnapshot = async () => 'snapshot text';
+  const clientFactory = async () => ({ createProfile: async () => { throw new Error('must not be called'); } });
+  const { app } = await makeApp({ resolveAssistant, buildSnapshot, clientFactory });
+  const agent = await loggedInAgent(app);
+  await agent.post('/api/servers').send({ name: 'tardis-lab', apiUrl: 'https://x:8443', fingerprint: 'aa' });
+  const res = await agent.post('/api/assistant/chat').send({ messages: [{ role: 'user', content: 'create a profile called bad-cpu with weird cpu' }] });
+  assert.equal(res.status, 200);
+  assert.equal(res.body.reply, 'That CPU value is not valid — how many cores would you like?');
+  assert.equal(chatCalls[1].messages.some((m) => m.role === 'user' && m.content.includes('[Tool result]')), true);
+});
+
+test('POST /api/assistant/actions/:id/approve dispatches a create_profile ticket to client.createProfile with merged config and returns 201', async () => {
+  const createCalls = [];
+  const resolveAssistant = async () => ({ enabled: true, chat: async () => '```jarvis-action\n{"type":"write","tool":"create_profile","server":"tardis-lab","spec":{"name":"high-cpu","description":"","cpu":"4","memory":"","config":{},"devices":[]}}\n```' });
+  const buildSnapshot = async () => 'snapshot text';
+  const clientFactory = async () => ({ createProfile: async (body) => { createCalls.push(body); return {}; } });
+  const { app } = await makeApp({ resolveAssistant, buildSnapshot, clientFactory });
+  const agent = await loggedInAgent(app);
+  await agent.post('/api/servers').send({ name: 'tardis-lab', apiUrl: 'https://x:8443', fingerprint: 'aa' });
+  const chatRes = await agent.post('/api/assistant/chat').send({ messages: [{ role: 'user', content: 'create a high-cpu profile with 4 cores' }] });
+  const id = chatRes.body.pendingAction.id;
+  const approveRes = await agent.post(`/api/assistant/actions/${id}/approve`);
+  assert.equal(approveRes.status, 201);
+  assert.deepEqual(approveRes.body, { ok: true, name: 'high-cpu' });
+  assert.equal(createCalls.length, 1);
+  assert.equal(createCalls[0].name, 'high-cpu');
+  assert.equal(createCalls[0].config['limits.cpu'], '4');
+});
+
 test('POST /api/assistant/actions/:id/approve still dispatches a create_instance ticket to client.createInstance exactly as before (regression check for the kind-based dispatch)', async () => {
   const createCalls = [];
   const resolveAssistant = async () => ({ enabled: true, chat: async () => '```jarvis-action\n{"type":"write","tool":"create_instance","server":"tardis-lab","spec":{"name":"myapp","type":"container","image":"images:debian/12"}}\n```' });
