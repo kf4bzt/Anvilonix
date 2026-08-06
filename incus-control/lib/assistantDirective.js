@@ -103,6 +103,11 @@ function validate(parsed) {
     if (!isNonEmptyString(parsed.server) || !isNonEmptyString(parsed.instance)) return null;
     return { type: 'write', tool: 'delete_instance', server: parsed.server, instance: parsed.instance };
   }
+  if (parsed.type === 'write' && parsed.tool === 'set_instance_profiles') {
+    if (!isNonEmptyString(parsed.server) || !isNonEmptyString(parsed.instance)) return null;
+    if (!isStringArray(parsed.profiles) || parsed.profiles.length === 0 || !parsed.profiles.every((p) => p.length > 0)) return null;
+    return { type: 'write', tool: 'set_instance_profiles', server: parsed.server, instance: parsed.instance, profiles: parsed.profiles };
+  }
   return null;
 }
 

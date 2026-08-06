@@ -706,6 +706,24 @@ test('POST /api/assistant/chat proposes a delete_instance write directive with a
   assert.equal(deleteCalls.length, 0);
 });
 
+test('POST /api/assistant/chat proposes a set_instance_profiles write directive as a pendingAction instead of executing it', async () => {
+  const patchCalls = [];
+  const resolveAssistant = async () => ({
+    enabled: true,
+    chat: async () => 'I will set that.\n```jarvis-action\n{"type":"write","tool":"set_instance_profiles","server":"tardis-lab","instance":"myapp","profiles":["default","high-cpu"]}\n```',
+  });
+  const buildSnapshot = async () => 'snapshot text';
+  const clientFactory = async () => ({ patchInstance: async (name, body) => { patchCalls.push({ name, body }); return { ok: true }; } });
+  const { app } = await makeApp({ resolveAssistant, buildSnapshot, clientFactory });
+  const agent = await loggedInAgent(app);
+  await agent.post('/api/servers').send({ name: 'tardis-lab', apiUrl: 'https://x:8443', fingerprint: 'aa' });
+  const res = await agent.post('/api/assistant/chat').send({ messages: [{ role: 'user', content: 'attach high-cpu to myapp' }] });
+  assert.equal(res.status, 200);
+  assert.equal(res.body.reply, 'I will set that.');
+  assert.equal(res.body.pendingAction.description, 'Set profiles for "myapp" to [default, high-cpu] on tardis-lab');
+  assert.equal(patchCalls.length, 0);
+});
+
 test('POST /api/assistant/actions/:id/approve requires operator role', async () => {
   const resolveAssistant = async () => ({ enabled: true, chat: async () => '```jarvis-action\n{"type":"write","tool":"create_instance","server":"tardis-lab","spec":{"name":"myapp","type":"container","image":"i"}}\n```' });
   const buildSnapshot = async () => 'snapshot';
@@ -873,6 +891,23 @@ test('POST /api/assistant/actions/:id/approve dispatches a delete_instance ticke
   // Proves the approve dispatch goes through the SAME deleteInstanceWithStop logic
   // (auto-stop-if-running), not a bare client.deleteInstance(name) call.
   assert.deepEqual(calls, [['action', 'myapp', 'stop', true], ['delete', 'myapp']]);
+});
+
+test('POST /api/assistant/actions/:id/approve dispatches a set_instance_profiles ticket to client.patchInstance and returns 200', async () => {
+  const patchCalls = [];
+  const resolveAssistant = async () => ({ enabled: true, chat: async () => '```jarvis-action\n{"type":"write","tool":"set_instance_profiles","server":"tardis-lab","instance":"myapp","profiles":["default","high-cpu"]}\n```' });
+  const buildSnapshot = async () => 'snapshot text';
+  const clientFactory = async () => ({ patchInstance: async (name, body) => { patchCalls.push({ name, body }); return { ok: true }; } });
+  const { app } = await makeApp({ resolveAssistant, buildSnapshot, clientFactory });
+  const agent = await loggedInAgent(app);
+  await agent.post('/api/servers').send({ name: 'tardis-lab', apiUrl: 'https://x:8443', fingerprint: 'aa' });
+  const chatRes = await agent.post('/api/assistant/chat').send({ messages: [{ role: 'user', content: 'attach high-cpu to myapp' }] });
+  const id = chatRes.body.pendingAction.id;
+  const approveRes = await agent.post(`/api/assistant/actions/${id}/approve`);
+  assert.equal(approveRes.status, 200);
+  assert.deepEqual(approveRes.body, { ok: true, name: 'myapp' });
+  assert.equal(patchCalls.length, 1);
+  assert.deepEqual(patchCalls[0], { name: 'myapp', body: { profiles: ['default', 'high-cpu'] } });
 });
 
 test('POST /api/assistant/actions/:id/approve still dispatches a create_instance ticket to client.createInstance exactly as before (regression check for the kind-based dispatch)', async () => {

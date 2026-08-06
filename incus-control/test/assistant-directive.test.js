@@ -290,3 +290,23 @@ test('a list_profiles directive missing server is invalid', () => {
   const reply = '```jarvis-action\n{"type":"read","tool":"list_profiles"}\n```';
   assert.equal(parseDirective(reply).directive, null);
 });
+
+test('a valid set_instance_profiles write directive is parsed', () => {
+  const reply = 'I will set that.\n```jarvis-action\n{"type":"write","tool":"set_instance_profiles","server":"tardis-lab","instance":"myapp","profiles":["default","high-cpu"]}\n```';
+  const result = parseDirective(reply);
+  assert.deepEqual(result.directive, { type: 'write', tool: 'set_instance_profiles', server: 'tardis-lab', instance: 'myapp', profiles: ['default', 'high-cpu'] });
+  assert.equal(result.visibleText, 'I will set that.');
+});
+
+test('a set_instance_profiles directive missing server or instance, or with an invalid profiles array, is invalid', () => {
+  const noServer = '```jarvis-action\n{"type":"write","tool":"set_instance_profiles","instance":"myapp","profiles":["default"]}\n```';
+  assert.equal(parseDirective(noServer).directive, null);
+  const noInstance = '```jarvis-action\n{"type":"write","tool":"set_instance_profiles","server":"tardis-lab","profiles":["default"]}\n```';
+  assert.equal(parseDirective(noInstance).directive, null);
+  const notArray = '```jarvis-action\n{"type":"write","tool":"set_instance_profiles","server":"tardis-lab","instance":"myapp","profiles":"default"}\n```';
+  assert.equal(parseDirective(notArray).directive, null);
+  const empty = '```jarvis-action\n{"type":"write","tool":"set_instance_profiles","server":"tardis-lab","instance":"myapp","profiles":[]}\n```';
+  assert.equal(parseDirective(empty).directive, null);
+  const badElement = '```jarvis-action\n{"type":"write","tool":"set_instance_profiles","server":"tardis-lab","instance":"myapp","profiles":["default",1]}\n```';
+  assert.equal(parseDirective(badElement).directive, null);
+});
