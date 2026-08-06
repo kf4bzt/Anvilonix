@@ -10,6 +10,8 @@ test('serves the SPA shell at /', async () => {
   assert.match(res.text, /Incus Control/);
   // Admin server-registry controls must be present so servers can be added from the UI.
   assert.match(res.text, /id="add-server"/);
+  assert.match(res.text, /id="configure-ceph"/);
+  assert.match(res.text, /id="ceph-config-dialog"/);
   assert.match(res.text, /id="server-dialog"/);
   assert.match(res.text, /id="browse-images"/);
   assert.match(res.text, /id="images-dialog"/);

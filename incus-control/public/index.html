@@ -31,6 +31,7 @@
         <select id="server-select" title="Incus server"></select>
         <div class="server-actions admin-only">
           <button id="add-server" class="ghost" title="Add an Incus server">Add server</button>
+          <button id="configure-ceph" class="ghost" title="Configure Ceph for the selected server">Configure Ceph</button>
           <button id="remove-server" class="ghost danger" title="Remove the selected server">Remove</button>
         </div>
       </div>
@@ -550,6 +551,21 @@
         <button value="default">Add</button>
       </menu>
       <p id="server-error" class="error"></p>
+    </form>
+  </dialog>
+
+  <dialog id="ceph-config-dialog">
+    <form id="ceph-config-form" method="dialog">
+      <h2>Configure Ceph</h2>
+      <label>Ceph mgr restful URL <input id="ceph-url" placeholder="https://10.0.0.5:8003" required /></label>
+      <label>Cert fingerprint (SHA-256) <input id="ceph-fp" placeholder="ab:cd:ef:… (from openssl … -fingerprint -sha256)" required /></label>
+      <label>API user <input id="ceph-user" placeholder="admin" required /></label>
+      <label>API key <input id="ceph-key" type="password" placeholder="from: ceph restful create-key <user>" required /></label>
+      <menu>
+        <button type="button" id="ceph-config-cancel">Cancel</button>
+        <button value="default">Save</button>
+      </menu>
+      <p id="ceph-config-error" class="error"></p>
     </form>
   </dialog>
 

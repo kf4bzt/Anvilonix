@@ -3717,6 +3717,34 @@ $('#remove-server').addEventListener('click', async () => {
   } catch (e) { alert(e.message); }
 });
 
+$('#configure-ceph').addEventListener('click', () => {
+  if (!currentServer) return;
+  const server = servers.find((s) => s.id === currentServer);
+  $('#ceph-config-error').textContent = '';
+  $('#ceph-url').value = server?.cephUrl || '';
+  $('#ceph-fp').value = server?.cephFingerprint || '';
+  $('#ceph-user').value = server?.cephApiUser || 'admin';
+  $('#ceph-key').value = '';
+  $('#ceph-config-dialog').showModal();
+});
+$('#ceph-config-cancel').addEventListener('click', () => $('#ceph-config-dialog').close());
+$('#ceph-config-form').addEventListener('submit', async (e) => {
+  if (e.submitter && e.submitter.value === 'cancel') return;
+  e.preventDefault();
+  const body = {
+    cephUrl: $('#ceph-url').value.trim(),
+    cephFingerprint: $('#ceph-fp').value.trim(),
+    cephApiUser: $('#ceph-user').value.trim(),
+    cephApiKey: $('#ceph-key').value.trim(),
+  };
+  try {
+    await api('PUT', `/api/servers/${currentServer}`, body);
+    $('#ceph-config-dialog').close();
+    await loadServers(currentServer);
+    toast('Ceph configured for this server.', 'success');
+  } catch (err) { $('#ceph-config-error').textContent = err.message; }
+});
+
 $('#new-instance').addEventListener('click', async () => {
   selectedImage = null;
   $('#create-form').reset();
