@@ -1,4 +1,5 @@
 import { instanceIPv4 } from './instanceIPv4.js';
+import { instanceCategory } from './instanceCategory.js';
 
 // 'tcp:0.0.0.0:8080' -> { proto:'tcp', port:'8080' }
 function endpointPort(str) {
@@ -24,9 +25,7 @@ export function instancePorts(inst) {
 export function projectInstance(inst, serverName) {
   const config = (inst && inst.config) || {};
   const loc = inst && inst.location;
-  const category = inst.type === 'virtual-machine'
-    ? 'vm'
-    : (config['image.type'] === 'oci' ? 'oci' : 'container');
+  const category = instanceCategory(inst);
   return {
     name: inst.name || '',
     type: inst.type || '',
