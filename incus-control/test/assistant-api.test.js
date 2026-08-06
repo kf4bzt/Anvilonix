@@ -967,6 +967,94 @@ test('POST /api/assistant/actions/:id/approve dispatches a create_network ticket
   assert.equal(createCalls[0].body.type, 'bridge');
 });
 
+test('POST /api/assistant/chat resolves a real perMember array from the cluster member list before issuing a create_network ticket (clustered server)', async () => {
+  const resolveAssistant = async () => ({
+    enabled: true,
+    chat: async () => 'I can create that.\n```jarvis-action\n{"type":"write","tool":"create_network","server":"tardis-lab","spec":{"type":"bridge","name":"br-jarvis"}}\n```',
+  });
+  const buildSnapshot = async () => 'snapshot text';
+  const clientFactory = async () => ({
+    getCluster: async () => ({ enabled: true }),
+    listClusterMembers: async () => [{ server_name: 'node1' }, { server_name: 'node2' }],
+    createNetwork: async () => ({}),
+  });
+  const { app } = await makeApp({ resolveAssistant, buildSnapshot, clientFactory });
+  const agent = await loggedInAgent(app);
+  await agent.post('/api/servers').send({ name: 'tardis-lab', apiUrl: 'https://x:8443', fingerprint: 'aa' });
+  const res = await agent.post('/api/assistant/chat').send({ messages: [{ role: 'user', content: 'create a bridge network called br-jarvis' }] });
+  assert.equal(res.status, 200);
+  assert.ok(res.body.pendingAction, 'expected a pendingAction to be proposed, not a validation failure');
+});
+
+test('POST /api/assistant/chat leaves perMember empty for a non-clustered server (regression: single-server path unchanged)', async () => {
+  const createCalls = [];
+  const resolveAssistant = async () => ({
+    enabled: true,
+    chat: async () => '```jarvis-action\n{"type":"write","tool":"create_network","server":"tardis-lab","spec":{"type":"bridge","name":"br-jarvis"}}\n```',
+  });
+  const buildSnapshot = async () => 'snapshot text';
+  const clientFactory = async () => ({
+    getCluster: async () => ({ enabled: false }),
+    createNetwork: async (body, target) => { createCalls.push({ body, target: target || null }); return {}; },
+  });
+  const { app } = await makeApp({ resolveAssistant, buildSnapshot, clientFactory });
+  const agent = await loggedInAgent(app);
+  await agent.post('/api/servers').send({ name: 'tardis-lab', apiUrl: 'https://x:8443', fingerprint: 'aa' });
+  const chatRes = await agent.post('/api/assistant/chat').send({ messages: [{ role: 'user', content: 'create a bridge network called br-jarvis' }] });
+  const id = chatRes.body.pendingAction.id;
+  const approveRes = await agent.post(`/api/assistant/actions/${id}/approve`);
+  assert.equal(approveRes.status, 201);
+  assert.equal(createCalls.length, 1);
+  assert.equal(createCalls[0].target, null);
+});
+
+test('POST /api/assistant/chat treats an incomplete spec.perMember for a network type needing per-member fields as a tool error, not a route failure (clustered server) — macvlan\'s "parent" field is the only currently-schema\'d required-per-member field in this codebase (no pool driver has one), so this uses create_network, not create_storage_pool', async () => {
+  const chatCalls = [];
+  const resolveAssistant = async () => ({
+    enabled: true,
+    chat: async (args) => {
+      chatCalls.push(args);
+      if (chatCalls.length === 1) return '```jarvis-action\n{"type":"write","tool":"create_network","server":"tardis-lab","spec":{"type":"macvlan","name":"mv0","perMember":{"node1":{"parent":"eth0"}}}}\n```';
+      return 'I need a parent interface for node2 as well — which one should I use there?';
+    },
+  });
+  const buildSnapshot = async () => 'snapshot text';
+  const clientFactory = async () => ({
+    getCluster: async () => ({ enabled: true }),
+    listClusterMembers: async () => [{ server_name: 'node1' }, { server_name: 'node2' }],
+    createNetwork: async () => { throw new Error('must not be called'); },
+  });
+  const { app } = await makeApp({ resolveAssistant, buildSnapshot, clientFactory });
+  const agent = await loggedInAgent(app);
+  await agent.post('/api/servers').send({ name: 'tardis-lab', apiUrl: 'https://x:8443', fingerprint: 'aa' });
+  const res = await agent.post('/api/assistant/chat').send({ messages: [{ role: 'user', content: 'create a macvlan network called mv0, parent eth0 on node1' }] });
+  assert.equal(res.status, 200);
+  assert.equal(res.body.reply, 'I need a parent interface for node2 as well — which one should I use there?');
+  assert.equal(chatCalls[1].messages.some((m) => m.role === 'user' && m.content.includes('[Tool result]') && m.content.includes('every member')), true);
+});
+
+test('POST /api/assistant/actions/:id/approve dispatches a create_network ticket with a resolved clustered perMember, producing per-member-then-final calls', async () => {
+  const createCalls = [];
+  const resolveAssistant = async () => ({ enabled: true, chat: async () => '```jarvis-action\n{"type":"write","tool":"create_network","server":"tardis-lab","spec":{"type":"macvlan","name":"mv0","perMember":{"node1":{"parent":"eth0"},"node2":{"parent":"eth1"}}}}\n```' });
+  const buildSnapshot = async () => 'snapshot text';
+  const clientFactory = async () => ({
+    getCluster: async () => ({ enabled: true }),
+    listClusterMembers: async () => [{ server_name: 'node1' }, { server_name: 'node2' }],
+    createNetwork: async (body, target) => { createCalls.push({ body, target: target || null }); return {}; },
+  });
+  const { app } = await makeApp({ resolveAssistant, buildSnapshot, clientFactory });
+  const agent = await loggedInAgent(app);
+  await agent.post('/api/servers').send({ name: 'tardis-lab', apiUrl: 'https://x:8443', fingerprint: 'aa' });
+  const chatRes = await agent.post('/api/assistant/chat').send({ messages: [{ role: 'user', content: 'create a macvlan network called mv0, parent eth0 on node1 and eth1 on node2' }] });
+  const id = chatRes.body.pendingAction.id;
+  const approveRes = await agent.post(`/api/assistant/actions/${id}/approve`);
+  assert.equal(approveRes.status, 201);
+  assert.equal(createCalls.length, 3);
+  assert.deepEqual(createCalls.map((c) => c.target), ['node1', 'node2', null]);
+  assert.equal(createCalls[0].body.config.parent, 'eth0');
+  assert.equal(createCalls[1].body.config.parent, 'eth1');
+});
+
 test('POST /api/assistant/chat proposes a create_storage_pool write directive as a pendingAction instead of executing it', async () => {
   const createCalls = [];
   const resolveAssistant = async () => ({
