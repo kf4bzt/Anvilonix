@@ -910,6 +910,63 @@ test('POST /api/assistant/actions/:id/approve dispatches a set_instance_profiles
   assert.deepEqual(patchCalls[0], { name: 'myapp', body: { profiles: ['default', 'high-cpu'] } });
 });
 
+test('POST /api/assistant/chat proposes a create_network write directive as a pendingAction instead of executing it', async () => {
+  const createCalls = [];
+  const resolveAssistant = async () => ({
+    enabled: true,
+    chat: async () => 'I can create that.\n```jarvis-action\n{"type":"write","tool":"create_network","server":"tardis-lab","spec":{"type":"bridge","name":"br-jarvis","description":"","values":{}}}\n```',
+  });
+  const buildSnapshot = async () => 'snapshot text';
+  const clientFactory = async () => ({ createNetwork: async (body, target) => { createCalls.push({ body, target }); return {}; } });
+  const { app } = await makeApp({ resolveAssistant, buildSnapshot, clientFactory });
+  const agent = await loggedInAgent(app);
+  await agent.post('/api/servers').send({ name: 'tardis-lab', apiUrl: 'https://x:8443', fingerprint: 'aa' });
+  const res = await agent.post('/api/assistant/chat').send({ messages: [{ role: 'user', content: 'create a bridge network called br-jarvis' }] });
+  assert.equal(res.status, 200);
+  assert.equal(res.body.pendingAction.description, 'Create bridge network "br-jarvis" on tardis-lab');
+  assert.equal(createCalls.length, 0);
+});
+
+test('POST /api/assistant/chat treats an invalid create_network proposal (bad values for the driver-specific form) as a tool error, not a route failure', async () => {
+  const chatCalls = [];
+  const resolveAssistant = async () => ({
+    enabled: true,
+    chat: async (args) => {
+      chatCalls.push(args);
+      if (chatCalls.length === 1) return '```jarvis-action\n{"type":"write","tool":"create_network","server":"tardis-lab","spec":{"type":"macvlan","name":"mv0","values":{}}}\n```';
+      return 'That network needs a parent interface — which one should I use?';
+    },
+  });
+  const buildSnapshot = async () => 'snapshot text';
+  const clientFactory = async () => ({ createNetwork: async () => { throw new Error('must not be called'); } });
+  const { app } = await makeApp({ resolveAssistant, buildSnapshot, clientFactory });
+  const agent = await loggedInAgent(app);
+  await agent.post('/api/servers').send({ name: 'tardis-lab', apiUrl: 'https://x:8443', fingerprint: 'aa' });
+  const res = await agent.post('/api/assistant/chat').send({ messages: [{ role: 'user', content: 'create a macvlan network called mv0' }] });
+  assert.equal(res.status, 200);
+  assert.equal(res.body.reply, 'That network needs a parent interface — which one should I use?');
+  assert.equal(chatCalls[1].messages.some((m) => m.role === 'user' && m.content.includes('[Tool result]')), true);
+});
+
+test('POST /api/assistant/actions/:id/approve dispatches a create_network ticket to createNetworkWithRollback and returns 201', async () => {
+  const createCalls = [];
+  const resolveAssistant = async () => ({ enabled: true, chat: async () => '```jarvis-action\n{"type":"write","tool":"create_network","server":"tardis-lab","spec":{"type":"bridge","name":"br-jarvis","description":"","values":{}}}\n```' });
+  const buildSnapshot = async () => 'snapshot text';
+  const clientFactory = async () => ({ createNetwork: async (body, target) => { createCalls.push({ body, target: target || null }); return {}; } });
+  const { app } = await makeApp({ resolveAssistant, buildSnapshot, clientFactory });
+  const agent = await loggedInAgent(app);
+  await agent.post('/api/servers').send({ name: 'tardis-lab', apiUrl: 'https://x:8443', fingerprint: 'aa' });
+  const chatRes = await agent.post('/api/assistant/chat').send({ messages: [{ role: 'user', content: 'create a bridge network called br-jarvis' }] });
+  const id = chatRes.body.pendingAction.id;
+  const approveRes = await agent.post(`/api/assistant/actions/${id}/approve`);
+  assert.equal(approveRes.status, 201);
+  assert.deepEqual(approveRes.body, { ok: true, name: 'br-jarvis' });
+  assert.equal(createCalls.length, 1);
+  assert.equal(createCalls[0].target, null);
+  assert.equal(createCalls[0].body.name, 'br-jarvis');
+  assert.equal(createCalls[0].body.type, 'bridge');
+});
+
 test('POST /api/assistant/actions/:id/approve still dispatches a create_instance ticket to client.createInstance exactly as before (regression check for the kind-based dispatch)', async () => {
   const createCalls = [];
   const resolveAssistant = async () => ({ enabled: true, chat: async () => '```jarvis-action\n{"type":"write","tool":"create_instance","server":"tardis-lab","spec":{"name":"myapp","type":"container","image":"images:debian/12"}}\n```' });

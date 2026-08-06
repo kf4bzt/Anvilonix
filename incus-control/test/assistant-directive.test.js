@@ -310,3 +310,25 @@ test('a set_instance_profiles directive missing server or instance, or with an i
   const badElement = '```jarvis-action\n{"type":"write","tool":"set_instance_profiles","server":"tardis-lab","instance":"myapp","profiles":["default",1]}\n```';
   assert.equal(parseDirective(badElement).directive, null);
 });
+
+test('a valid create_network write directive is parsed', () => {
+  const reply = 'I can create that.\n```jarvis-action\n{"type":"write","tool":"create_network","server":"tardis-lab","spec":{"type":"bridge","name":"br-jarvis","description":"","values":{}}}\n```';
+  const result = parseDirective(reply);
+  assert.deepEqual(result.directive, { type: 'write', tool: 'create_network', server: 'tardis-lab', spec: { type: 'bridge', name: 'br-jarvis', description: '', values: {} } });
+  assert.equal(result.visibleText, 'I can create that.');
+});
+
+test('a create_network directive with an unknown type, missing server, or missing spec.name is invalid', () => {
+  const badType = '```jarvis-action\n{"type":"write","tool":"create_network","server":"tardis-lab","spec":{"type":"vxlan","name":"br-jarvis"}}\n```';
+  assert.equal(parseDirective(badType).directive, null);
+  const noServer = '```jarvis-action\n{"type":"write","tool":"create_network","spec":{"type":"bridge","name":"br-jarvis"}}\n```';
+  assert.equal(parseDirective(noServer).directive, null);
+  const noName = '```jarvis-action\n{"type":"write","tool":"create_network","server":"tardis-lab","spec":{"type":"bridge"}}\n```';
+  assert.equal(parseDirective(noName).directive, null);
+});
+
+test('a create_network directive defaults description to empty string and values to {} when omitted', () => {
+  const reply = '```jarvis-action\n{"type":"write","tool":"create_network","server":"tardis-lab","spec":{"type":"bridge","name":"br-jarvis"}}\n```';
+  const result = parseDirective(reply);
+  assert.deepEqual(result.directive.spec, { type: 'bridge', name: 'br-jarvis', description: '', values: {} });
+});
