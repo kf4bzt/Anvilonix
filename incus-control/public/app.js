@@ -1279,7 +1279,7 @@ function toggleRowMenu(inst, anchorBtn) {
   item('↻ Restart', () => openProtectedAction(inst.name, 'restart'));
   item('Recovery Center', () => openInstanceDrawer(inst) || setDrawerTab('snapshots'));
   if (inst.category === 'oci') item('Ports', () => openPorts(inst.name));
-  item('Logs', () => openLogs(inst.name));
+  item('Logs', () => openLogs(inst));
   item('Backups', () => openBackups(inst.name));
   item('Configure', () => openConfig(inst.name));
   if (clusterMembers.length) item('Move…', () => openMove(inst.name));
@@ -2427,12 +2427,40 @@ async function removePort(key) {
 
 // --- Logs viewer (operator) ----------------------------------------------
 let logsInstance = null;
+let logsTabs = [];
+let logsActiveSource = 'console';
 let logsAccum = ''; // Incus drains the console ring buffer on each read, so we accumulate reads for the console source
 let logsWs = null;
 let followConnecting = false;
 const cleanLog = (s) => String(s).replace(/\x1b\[[0-9;]*[A-Za-z]/g, '').replace(/\r\n?/g, '\n');
 
-async function openLogs(name) {
+// Shared by the main Logs dialog and the drawer's compact log view, so both
+// present the same contextual, per-instance-type tabs.
+function pickDefaultLogTab(tabs, status) {
+  if (!Array.isArray(tabs) || tabs.length <= 1) return (tabs && tabs[0] && tabs[0].source) || 'console';
+  const isFailureState = status === 'Stopped' || status === 'Error';
+  if (isFailureState) {
+    const nonConsole = tabs.find((t) => t.source !== 'console');
+    if (nonConsole) return nonConsole.source;
+  }
+  return 'console';
+}
+
+function renderLogTabs(container, tabs, activeSource, onSelect) {
+  container.replaceChildren();
+  for (const t of tabs) {
+    const btn = document.createElement('button');
+    btn.type = 'button';
+    btn.className = `tab${t.source === activeSource ? ' active' : ''}`;
+    btn.textContent = t.label;
+    btn.dataset.source = t.source;
+    btn.addEventListener('click', () => onSelect(t.source));
+    container.append(btn);
+  }
+}
+
+async function openLogs(inst) {
+  const name = inst.name;
   logsInstance = name;
   logsAccum = '';
   $('#logs-title').textContent = `Logs — ${name}`;
@@ -2441,23 +2469,27 @@ async function openLogs(name) {
   $('#logs-explain-note').classList.toggle('hidden', !assistantEnabled);
   $('#logs-explanation').classList.add('hidden');
   $('#logs-dialog').showModal();
-  const sel = $('#logs-source');
-  sel.replaceChildren();
-  let sources = ['console'];
+  logsTabs = [{ source: 'console', label: 'Console output' }];
   try {
     const r = await api('GET', `/api/servers/${currentServer}/instances/${encodeURIComponent(name)}/logs`);
-    if (Array.isArray(r.sources) && r.sources.length) sources = r.sources;
-  } catch { /* fall back to console */ }
-  for (const s of sources) { const o = document.createElement('option'); o.value = s; o.textContent = s; sel.append(o); }
-  sel.value = 'console';
+    if (Array.isArray(r.tabs) && r.tabs.length) logsTabs = r.tabs;
+  } catch { /* fall back to the single console tab */ }
+  logsActiveSource = pickDefaultLogTab(logsTabs, inst.status);
+  renderLogTabs($('#logs-tabs'), logsTabs, logsActiveSource, selectLogTab);
   await loadLogs();
 }
 
-// Switching source starts a fresh view (console accumulation resets).
-function changeLogSource() { stopFollow(); logsAccum = ''; return loadLogs(); }
+// Switching tabs starts a fresh view (console accumulation resets).
+function selectLogTab(source) {
+  logsActiveSource = source;
+  renderLogTabs($('#logs-tabs'), logsTabs, logsActiveSource, selectLogTab);
+  stopFollow();
+  logsAccum = '';
+  loadLogs();
+}
 
 async function loadLogs() {
-  const source = $('#logs-source').value || 'console';
+  const source = logsActiveSource || 'console';
   const el = $('#logs-content');
   try {
     const r = await api('GET', `/api/servers/${currentServer}/instances/${encodeURIComponent(logsInstance)}/logs/${encodeURIComponent(source)}`);
@@ -3925,7 +3957,6 @@ $('#console-close').addEventListener('click', () => $('#console-dialog').close()
 $('#console-dialog').addEventListener('close', closeConsole); // covers Close button + Escape key
 $('#logs-close').addEventListener('click', () => $('#logs-dialog').close());
 $('#logs-refresh').addEventListener('click', loadLogs);
-$('#logs-source').addEventListener('change', changeLogSource);
 $('#logs-follow-btn').addEventListener('click', toggleFollow);
 $('#logs-dialog').addEventListener('close', stopFollow); // Close button + Escape tear down the socket
 $('#logs-explain')?.addEventListener('click', async () => {
@@ -4386,7 +4417,7 @@ $('#drawer-snapshots')?.addEventListener('click', () => setDrawerTab('snapshots'
 $('#drawer-snapshot-refresh')?.addEventListener('click', () => loadDrawerSnapshots({ force: true }));
 $('#drawer-snapshot-create')?.addEventListener('submit', createDrawerSnapshot);
 $('#drawer-snapshot-schedule')?.addEventListener('submit', saveDrawerSnapshotSchedule);
-$('#drawer-logs')?.addEventListener('click', () => withSelectedInstance((inst) => openLogs(inst.name)));
+$('#drawer-logs')?.addEventListener('click', () => withSelectedInstance((inst) => openLogs(inst)));
 $('#drawer-config')?.addEventListener('click', () => withSelectedInstance((inst) => openConfig(inst.name)));
 $('#drawer-check-updates')?.addEventListener('click', () => withSelectedInstance(async (inst) => {
   const btn = $('#drawer-check-updates'); const msg = $('#drawer-check-updates-msg');
