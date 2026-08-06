@@ -47,7 +47,7 @@ export function alertRoutes({ getAlertStore, getBackupSecret, postWebhook }) {
     const cfg = await getAlertStore().getConfig();
     if (!cfg.webhook) return res.status(400).json({ error: 'no webhook configured' });
     const authValue = cfg.webhook.secretEnc && getBackupSecret() ? decryptSecret(cfg.webhook.secretEnc, getBackupSecret()).token : undefined;
-    await postWebhook({ url: cfg.webhook.url, flavor: cfg.webhook.flavor, authHeader: cfg.webhook.authHeader, authValue }, { severity: 'info', title: 'Test alert', message: 'This is a test from Incus Control.', serverId: '', state: 'firing' });
+    await postWebhook({ url: cfg.webhook.url, flavor: cfg.webhook.flavor, authHeader: cfg.webhook.authHeader, authValue }, { severity: 'info', title: 'Test alert', message: 'This is a test from Anvilonix.', serverId: '', state: 'firing' });
     res.json({ ok: true });
   }));
 

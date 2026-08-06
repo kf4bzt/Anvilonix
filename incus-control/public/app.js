@@ -3193,7 +3193,7 @@ async function openCenter(kind) {
   $('#tab-jarvis').classList.toggle('hidden', kind !== 'operations');
   ['center-overview','center-health','center-resources','center-activity','center-actions','center-jarvis'].forEach((id) => { $('#'+id).innerHTML = '<div class="center-empty">Loading workspace…</div>'; });
   $('#center-health-label').textContent = 'Evaluating'; $('#center-health-score').textContent = '—';
-  $('#center-recommendation-title').textContent = 'Reviewing this workspace'; $('#center-recommendation-text').textContent = 'Incus Control is evaluating the available information.';
+  $('#center-recommendation-title').textContent = 'Reviewing this workspace'; $('#center-recommendation-text').textContent = 'Anvilonix is evaluating the available information.';
   $('#center-primary-action').classList.add('hidden');
   try {
     if (kind === 'operations') await renderOperationsCenter();
