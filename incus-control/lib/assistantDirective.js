@@ -40,6 +40,18 @@ function validate(parsed) {
     if (!isNonEmptyString(parsed.server)) return null;
     return { type: 'read', tool: 'list_cluster_members', server: parsed.server };
   }
+  if (parsed.type === 'read' && parsed.tool === 'list_networks') {
+    if (!isNonEmptyString(parsed.server)) return null;
+    return { type: 'read', tool: 'list_networks', server: parsed.server };
+  }
+  if (parsed.type === 'read' && parsed.tool === 'list_storage_pools') {
+    if (!isNonEmptyString(parsed.server)) return null;
+    return { type: 'read', tool: 'list_storage_pools', server: parsed.server };
+  }
+  if (parsed.type === 'read' && parsed.tool === 'list_profiles') {
+    if (!isNonEmptyString(parsed.server)) return null;
+    return { type: 'read', tool: 'list_profiles', server: parsed.server };
+  }
   if (parsed.type === 'write' && parsed.tool === 'create_instance') {
     if (!isNonEmptyString(parsed.server)) return null;
     const spec = parsed.spec;

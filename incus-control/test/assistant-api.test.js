@@ -335,6 +335,76 @@ test('POST /api/assistant/chat executes a list_cluster_members read directive on
   assert.doesNotMatch(toolResultMessage.content, /17179869184/);
 });
 
+test('POST /api/assistant/chat executes a list_networks read directive', async () => {
+  const chatCalls = [];
+  const resolveAssistant = async () => ({
+    enabled: true,
+    chat: async (args) => {
+      chatCalls.push(args);
+      if (chatCalls.length === 1) return '```jarvis-action\n{"type":"read","tool":"list_networks","server":"tardis-lab"}\n```';
+      return 'tardis-lab has one network: br0 (bridge).';
+    },
+  });
+  const buildSnapshot = async () => 'snapshot text';
+  const clientFactory = async () => ({ listNetworks: async () => [{ name: 'br0', type: 'bridge', managed: true, description: '' }] });
+  const { app } = await makeApp({ resolveAssistant, buildSnapshot, clientFactory });
+  const agent = await loggedInAgent(app);
+  await agent.post('/api/servers').send({ name: 'tardis-lab', apiUrl: 'https://x:8443', fingerprint: 'aa' });
+  const res = await agent.post('/api/assistant/chat').send({ messages: [{ role: 'user', content: 'what networks does tardis-lab have?' }] });
+  assert.equal(res.status, 200);
+  const toolResultMessage = chatCalls[1].messages.find((m) => m.role === 'user' && m.content.includes('[Tool result]'));
+  assert.match(toolResultMessage.content, /"name":"br0"/);
+  assert.match(toolResultMessage.content, /"type":"bridge"/);
+});
+
+test('POST /api/assistant/chat executes a list_storage_pools read directive, formatting used/total in human units', async () => {
+  const chatCalls = [];
+  const resolveAssistant = async () => ({
+    enabled: true,
+    chat: async (args) => {
+      chatCalls.push(args);
+      if (chatCalls.length === 1) return '```jarvis-action\n{"type":"read","tool":"list_storage_pools","server":"tardis-lab"}\n```';
+      return 'tardis-lab has one storage pool: default, using 1.0 GiB of 10.0 GiB.';
+    },
+  });
+  const buildSnapshot = async () => 'snapshot text';
+  const clientFactory = async () => ({
+    listStoragePools: async () => [{ name: 'default', driver: 'dir' }],
+    storagePoolResources: async () => ({ space: { used: 1073741824, total: 10737418240 } }),
+  });
+  const { app } = await makeApp({ resolveAssistant, buildSnapshot, clientFactory });
+  const agent = await loggedInAgent(app);
+  await agent.post('/api/servers').send({ name: 'tardis-lab', apiUrl: 'https://x:8443', fingerprint: 'aa' });
+  const res = await agent.post('/api/assistant/chat').send({ messages: [{ role: 'user', content: 'what storage pools does tardis-lab have?' }] });
+  assert.equal(res.status, 200);
+  const toolResultMessage = chatCalls[1].messages.find((m) => m.role === 'user' && m.content.includes('[Tool result]'));
+  assert.match(toolResultMessage.content, /"used":"1\.0 GiB"/);
+  assert.match(toolResultMessage.content, /"total":"10\.0 GiB"/);
+  assert.doesNotMatch(toolResultMessage.content, /1073741824/);
+});
+
+test('POST /api/assistant/chat executes a list_profiles read directive', async () => {
+  const chatCalls = [];
+  const resolveAssistant = async () => ({
+    enabled: true,
+    chat: async (args) => {
+      chatCalls.push(args);
+      if (chatCalls.length === 1) return '```jarvis-action\n{"type":"read","tool":"list_profiles","server":"tardis-lab"}\n```';
+      return 'tardis-lab has one profile: default, used by 3 instances.';
+    },
+  });
+  const buildSnapshot = async () => 'snapshot text';
+  const clientFactory = async () => ({ listProfiles: async () => [{ name: 'default', description: '', used_by: ['/1.0/instances/a', '/1.0/instances/b', '/1.0/instances/c'] }] });
+  const { app } = await makeApp({ resolveAssistant, buildSnapshot, clientFactory });
+  const agent = await loggedInAgent(app);
+  await agent.post('/api/servers').send({ name: 'tardis-lab', apiUrl: 'https://x:8443', fingerprint: 'aa' });
+  const res = await agent.post('/api/assistant/chat').send({ messages: [{ role: 'user', content: 'what profiles does tardis-lab have?' }] });
+  assert.equal(res.status, 200);
+  const toolResultMessage = chatCalls[1].messages.find((m) => m.role === 'user' && m.content.includes('[Tool result]'));
+  assert.match(toolResultMessage.content, /"name":"default"/);
+  assert.match(toolResultMessage.content, /"usedBy":3/);
+});
+
 test('POST /api/assistant/chat treats a list_snapshots directive naming an unknown server as a tool error, not a route failure', async () => {
   const chatCalls = [];
   const resolveAssistant = async () => ({

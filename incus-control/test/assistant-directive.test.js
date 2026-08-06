@@ -254,3 +254,39 @@ test('a list_cluster_members directive missing server is invalid', () => {
   const reply = '```jarvis-action\n{"type":"read","tool":"list_cluster_members"}\n```';
   assert.equal(parseDirective(reply).directive, null);
 });
+
+test('a valid list_networks read directive is parsed', () => {
+  const reply = 'Checking networks.\n```jarvis-action\n{"type":"read","tool":"list_networks","server":"tardis-lab"}\n```';
+  const result = parseDirective(reply);
+  assert.deepEqual(result.directive, { type: 'read', tool: 'list_networks', server: 'tardis-lab' });
+  assert.equal(result.visibleText, 'Checking networks.');
+});
+
+test('a list_networks directive missing server is invalid', () => {
+  const reply = '```jarvis-action\n{"type":"read","tool":"list_networks"}\n```';
+  assert.equal(parseDirective(reply).directive, null);
+});
+
+test('a valid list_storage_pools read directive is parsed', () => {
+  const reply = 'Checking pools.\n```jarvis-action\n{"type":"read","tool":"list_storage_pools","server":"tardis-lab"}\n```';
+  const result = parseDirective(reply);
+  assert.deepEqual(result.directive, { type: 'read', tool: 'list_storage_pools', server: 'tardis-lab' });
+  assert.equal(result.visibleText, 'Checking pools.');
+});
+
+test('a list_storage_pools directive missing server is invalid', () => {
+  const reply = '```jarvis-action\n{"type":"read","tool":"list_storage_pools"}\n```';
+  assert.equal(parseDirective(reply).directive, null);
+});
+
+test('a valid list_profiles read directive is parsed', () => {
+  const reply = 'Checking profiles.\n```jarvis-action\n{"type":"read","tool":"list_profiles","server":"tardis-lab"}\n```';
+  const result = parseDirective(reply);
+  assert.deepEqual(result.directive, { type: 'read', tool: 'list_profiles', server: 'tardis-lab' });
+  assert.equal(result.visibleText, 'Checking profiles.');
+});
+
+test('a list_profiles directive missing server is invalid', () => {
+  const reply = '```jarvis-action\n{"type":"read","tool":"list_profiles"}\n```';
+  assert.equal(parseDirective(reply).directive, null);
+});
