@@ -1102,34 +1102,36 @@ function setDrawerLogState(text) {
   if (state) state.textContent = text;
 }
 
+let drawerLogTabs = [];
+let drawerLogActiveSource = 'console';
+
 async function loadDrawerLogSources() {
   if (!selectedInstance || !currentServer) return;
   const key = `${currentServer}:${selectedInstance.name}`;
-  if (drawerLogSourcesLoadedFor === key && $('#drawer-log-source')?.options.length) return;
-  const select = $('#drawer-log-source');
-  select.replaceChildren();
-  let sources = ['console'];
+  if (drawerLogSourcesLoadedFor === key && drawerLogTabs.length) return;
+  drawerLogTabs = [{ source: 'console', label: 'Console output' }];
   try {
     const result = await api('GET', `/api/servers/${currentServer}/instances/${encodeURIComponent(selectedInstance.name)}/logs`);
-    if (Array.isArray(result.sources) && result.sources.length) sources = [...new Set(result.sources)];
+    if (Array.isArray(result.tabs) && result.tabs.length) drawerLogTabs = result.tabs;
   } catch { /* keep console fallback */ }
-  const incusGroup = document.createElement('optgroup'); incusGroup.label = 'Incus';
-  const varLogGroup = document.createElement('optgroup'); varLogGroup.label = 'Instance /var/log';
-  for (const source of sources) {
-    const option = document.createElement('option'); option.value = source;
-    option.textContent = source.startsWith('varlog:') ? `/var/log/${source.slice(7)}` : source;
-    (source.startsWith('varlog:') ? varLogGroup : incusGroup).append(option);
-  }
-  if (incusGroup.children.length) select.append(incusGroup);
-  if (varLogGroup.children.length) select.append(varLogGroup);
-  select.value = 'console';
+  drawerLogActiveSource = pickDefaultLogTab(drawerLogTabs, selectedInstance.status);
+  renderLogTabs($('#drawer-log-tabs'), drawerLogTabs, drawerLogActiveSource, selectDrawerLogTab);
   drawerLogSourcesLoadedFor = key;
+}
+
+// Switching tabs starts a fresh view, mirroring the main Logs dialog's selectLogTab.
+function selectDrawerLogTab(source) {
+  drawerLogActiveSource = source;
+  renderLogTabs($('#drawer-log-tabs'), drawerLogTabs, drawerLogActiveSource, selectDrawerLogTab);
+  stopDrawerLogFollow();
+  drawerLogText = '';
+  loadDrawerLogs();
 }
 
 async function loadDrawerLogs({ append = false } = {}) {
   if (!selectedInstance || !currentServer) return;
   const instanceName = selectedInstance.name;
-  const source = $('#drawer-log-source')?.value || 'console';
+  const source = drawerLogActiveSource || 'console';
   setDrawerLogState('Loading…');
   $('#drawer-log-refresh').disabled = true;
   try {
@@ -1192,7 +1194,7 @@ async function toggleDrawerLogFollow() {
 
 function downloadDrawerLogs() {
   if (!selectedInstance) return;
-  const source = $('#drawer-log-source')?.value || 'console';
+  const source = drawerLogActiveSource || 'console';
   const blob = new Blob([drawerLogText], { type: 'text/plain;charset=utf-8' });
   const link = document.createElement('a');
   link.href = URL.createObjectURL(blob);
@@ -4386,9 +4388,8 @@ $('#drawer-recommendation-primary')?.addEventListener('click', () => { if (activ
 $('#drawer-recommendation-resolve')?.addEventListener('click', () => closeRecommendationReview('resolved'));
 $('#drawer-recommendation-dismiss')?.addEventListener('click', () => closeRecommendationReview('dismissed'));
 
-$('#drawer-log-source')?.addEventListener('change', () => { stopDrawerLogFollow(); drawerLogText = ''; loadDrawerLogs(); });
 $('#drawer-log-search')?.addEventListener('input', renderDrawerLogText);
-$('#drawer-log-refresh')?.addEventListener('click', () => loadDrawerLogs({ append: ($('#drawer-log-source')?.value || 'console') === 'console' }));
+$('#drawer-log-refresh')?.addEventListener('click', () => loadDrawerLogs({ append: (drawerLogActiveSource || 'console') === 'console' }));
 $('#drawer-log-follow')?.addEventListener('click', toggleDrawerLogFollow);
 $('#drawer-log-download')?.addEventListener('click', downloadDrawerLogs);
 
