@@ -15,6 +15,10 @@ let servers = [];
 let currentServer = null;
 let currentInstances = [];
 let imageFreshnessCache = {}; // `${serverId}:${instanceName}` -> {currentSerial, latestSerial, outdated}, populated by loadUpdatesCenter
+let lastAuditRows = []; // most recently fetched audit rows, indexed for the Explain click handler in refreshAudit
+let lastDaemonEntries = []; // [serverId, {version, outdated, mismatched}] pairs from the latest loadUpdatesCenter fetch
+let lastImageRows = [];
+let lastGuestUpdateRows = [];
 const selectedInstances = new Set();
 function updateBulkBar() {
   const bar = $('#bulk-bar'); if (!bar) return;
@@ -225,18 +229,34 @@ async function refreshDashboard() {
 }
 
 let alertsActiveCount = 0;
+let alertsByKey = new Map(); // key -> alert object, refreshed by loadAlerts, used by the Explain click handler below
 
 async function loadAlerts() {
   try {
     const { active, history } = await api('GET', '/api/alerts');
     alertsActiveCount = active.length;
+    alertsByKey = new Map([...active, ...history].map((a) => [a.key, a]));
     const badge = $('#alerts-badge');
     if (badge) { badge.textContent = String(active.length); badge.classList.toggle('hidden', active.length === 0); }
-    const renderRow = (a) => `<div class="snap-row alert-${escapeHtml(a.severity)}"><div><strong>${escapeHtml(a.title)}</strong><small class="muted"> ${escapeHtml(a.message)}</small></div>${a.state !== 'resolved' && ['operator', 'admin'].includes(document.body.dataset.role) ? `<button class="ghost compact" data-ack="${escapeHtml(a.key)}" type="button">Ack</button>` : ''}</div>`;
+    const renderRow = (a) => `<div class="snap-row alert-${escapeHtml(a.severity)}"><div><strong>${escapeHtml(a.title)}</strong><small class="muted"> ${escapeHtml(a.message)}</small></div>${a.state !== 'resolved' ? `${['operator', 'admin'].includes(document.body.dataset.role) ? `<button class="ghost compact" data-ack="${escapeHtml(a.key)}" type="button">Ack</button>` : ''}${assistantEnabled ? `<button class="ghost compact" data-explain-alert="${escapeHtml(a.key)}" type="button">Explain</button>` : ''}` : ''}</div>`;
     const act = $('#alerts-active'); if (act) act.innerHTML = active.length ? active.map(renderRow).join('') : '<p class="events-empty">No active alerts.</p>';
     const his = $('#alerts-history'); if (his) his.innerHTML = history.length ? history.slice(0, 30).map(renderRow).join('') : '<p class="events-empty">—</p>';
     act?.querySelectorAll('[data-ack]').forEach((b) => b.addEventListener('click', () => ackAlert(b.dataset.ack)));
+    act?.querySelectorAll('[data-explain-alert]').forEach((b) => b.addEventListener('click', () => {
+      const alert = alertsByKey.get(b.dataset.explainAlert);
+      if (alert) openExplainDialog(formatAlertForExplain(alert), 'alert', alert.title);
+    }));
+    his?.querySelectorAll('[data-ack]').forEach((b) => b.addEventListener('click', () => ackAlert(b.dataset.ack)));
+    his?.querySelectorAll('[data-explain-alert]').forEach((b) => b.addEventListener('click', () => {
+      const alert = alertsByKey.get(b.dataset.explainAlert);
+      if (alert) openExplainDialog(formatAlertForExplain(alert), 'alert', alert.title);
+    }));
+    $('#alerts-explain-note')?.classList.toggle('hidden', !assistantEnabled);
   } catch { /* feed unavailable; leave badge as-is */ }
+}
+
+function formatAlertForExplain(a) {
+  return `Alert: ${a.title}\nSeverity: ${a.severity}\nMessage: ${a.message}`;
 }
 
 function openAlerts() { $('#alerts-dialog').showModal(); loadAlerts(); }
@@ -329,6 +349,8 @@ function renderDrawerConfidence(inst) {
     $('#drawer-confidence-score').textContent = '—'; $('#drawer-confidence-label').textContent = 'Unavailable';
     $('#drawer-confidence-reason').textContent = 'Confidence data is not available for this workload.';
     $('#drawer-confidence-factors').innerHTML = ''; $('#drawer-confidence-recommendations').innerHTML = '';
+    $('#drawer-confidence-explain')?.classList.add('hidden');
+    $('#drawer-confidence-explain-note')?.classList.add('hidden');
     return;
   }
   $('#drawer-confidence-score').textContent = String(data.score);
@@ -340,6 +362,16 @@ function renderDrawerConfidence(inst) {
   $('#drawer-confidence-recommendations').innerHTML = data.recommendations.length
     ? `<h4>Recommended next actions</h4>${data.recommendations.map((rec) => `<p><b>${escapeHtml(rec.title || rec.category)}</b>: ${escapeHtml(rec.text)} <span class="confidence-gain">+${rec.potentialGain} · ≈${rec.estimatedMinutes || 5} min</span></p>`).join('')}`
     : '<h4>Recommended next actions</h4><p>No action is currently required.</p>';
+  const showExplain = assistantEnabled && confidenceClass(data.score) !== 'excellent';
+  const explainBtn = $('#drawer-confidence-explain');
+  explainBtn?.classList.toggle('hidden', !showExplain);
+  $('#drawer-confidence-explain-note')?.classList.toggle('hidden', !showExplain);
+  if (explainBtn) explainBtn.onclick = () => openExplainDialog(formatConfidenceForExplain(inst.name, data), 'confidence', inst.name);
+}
+
+function formatConfidenceForExplain(name, data) {
+  const factorLines = data.factors.map((f) => `- ${f.label}: ${f.earned}/${f.maximum} — ${f.reason}`).join('\n');
+  return `Workload: ${name}\nConfidence score: ${data.score}/100 (${data.label})\nFactor breakdown:\n${factorLines}`;
 }
 
 async function loadInstances({ background = false } = {}) {
@@ -3343,8 +3375,9 @@ async function loadAuditCenter() {
       <select id="audit-outcome"><option value="">Any outcome</option><option value="success">success</option><option value="failure">failure</option></select>
       <button type="button" id="audit-refresh">Refresh</button>
     </div>
+    ${assistantEnabled ? '<p class="muted">Explanations are generated by the configured AI provider\'s API — the selected audit entry is sent for processing.</p>' : ''}
     <div class="center-table-wrap">
-      <table><thead><tr><th>Time</th><th>User</th><th>Role</th><th>Action</th><th>Resource</th><th>Result</th></tr></thead><tbody id="audit-rows"></tbody></table>
+      <table><thead><tr><th>Time</th><th>User</th><th>Role</th><th>Action</th><th>Resource</th><th>Result</th><th></th></tr></thead><tbody id="audit-rows"></tbody></table>
     </div>`;
   $('#audit-refresh').addEventListener('click', refreshAudit);
   $('#audit-type').addEventListener('change', refreshAudit);
@@ -3360,8 +3393,17 @@ async function refreshAudit() {
   if (outcome) qs.set('outcome', outcome);
   let rows;
   try { rows = await api('GET', `/api/operations/audit?${qs.toString()}`); }
-  catch (e) { $('#audit-rows').innerHTML = `<tr><td colspan="6" class="center-empty">${escapeHtml(e.message)}</td></tr>`; return; }
-  $('#audit-rows').innerHTML = (Array.isArray(rows) ? rows : []).map((e) => `<tr class="${e.outcome === 'failure' ? 'audit-fail' : ''}"><td>${escapeHtml(new Date(e.timestamp).toLocaleString())}</td><td>${escapeHtml(e.username)}</td><td>${escapeHtml(e.role || '')}</td><td>${escapeHtml(e.action)}</td><td>${escapeHtml(e.resource || '')}</td><td>${escapeHtml(e.outcome)} (${escapeHtml(String(e.status))})</td></tr>`).join('') || '<tr><td colspan="6" class="center-empty">No audit events match.</td></tr>';
+  catch (e) { $('#audit-rows').innerHTML = `<tr><td colspan="7" class="center-empty">${escapeHtml(e.message)}</td></tr>`; return; }
+  lastAuditRows = Array.isArray(rows) ? rows : [];
+  $('#audit-rows').innerHTML = lastAuditRows.map((e, i) => `<tr class="${e.outcome === 'failure' ? 'audit-fail' : ''}"><td>${escapeHtml(new Date(e.timestamp).toLocaleString())}</td><td>${escapeHtml(e.username)}</td><td>${escapeHtml(e.role || '')}</td><td>${escapeHtml(e.action)}</td><td>${escapeHtml(e.resource || '')}</td><td>${escapeHtml(e.outcome)} (${escapeHtml(String(e.status))})</td><td>${e.outcome === 'failure' && assistantEnabled ? `<button class="ghost compact" data-explain-audit="${i}" type="button">Explain</button>` : ''}</td></tr>`).join('') || '<tr><td colspan="7" class="center-empty">No audit events match.</td></tr>';
+  $('#audit-rows').querySelectorAll('[data-explain-audit]').forEach((b) => b.addEventListener('click', () => {
+    const entry = lastAuditRows[Number(b.dataset.explainAudit)];
+    if (entry) openExplainDialog(formatAuditEntryForExplain(entry), 'audit', entry.action);
+  }));
+}
+
+function formatAuditEntryForExplain(e) {
+  return `Action: ${e.action}\nUser: ${e.username} (${e.role || 'unknown role'})\nResource: ${e.resource || 'n/a'}\nOutcome: ${e.outcome} (status ${e.status})\nTime: ${new Date(e.timestamp).toLocaleString()}`;
 }
 async function loadUpdatesCenter() {
   let data;
@@ -3372,6 +3414,7 @@ async function loadUpdatesCenter() {
     return;
   }
   const daemonEntries = Object.entries(data.daemon || {});
+  lastDaemonEntries = daemonEntries;
   const outdatedCount = daemonEntries.filter(([, d]) => d.outdated).length;
   const mismatchedCount = daemonEntries.filter(([, d]) => d.mismatched).length;
   const latest = data.latestIncusVersion ? data.latestIncusVersion.version : 'unknown';
@@ -3381,6 +3424,7 @@ async function loadUpdatesCenter() {
       imageRows.push({ serverId, instanceName, currentSerial: img.currentSerial, latestSerial: img.latestSerial, outdated: img.outdated });
     });
   });
+  lastImageRows = imageRows;
   const outdatedImageCount = imageRows.filter((r) => r.outdated === true).length;
   imageFreshnessCache = {};
   for (const [serverId, byInstance] of Object.entries(data.images || {})) {
@@ -3394,30 +3438,59 @@ async function loadUpdatesCenter() {
       guestUpdateRows.push({ serverId, instanceName, available: entry.available, pending: entry.pending, packageManager: entry.os });
     });
   });
+  lastGuestUpdateRows = guestUpdateRows;
   const pendingGuestUpdateCount = guestUpdateRows.filter((r) => r.available && r.pending > 0).length;
   $('#center-health-label').textContent = (outdatedCount || mismatchedCount) ? 'Attention' : 'Current';
   $('#center-health-score').textContent = (outdatedCount || mismatchedCount) ? `${outdatedCount + mismatchedCount} flagged` : 'Up to date';
   $('#center-recommendation-title').textContent = (outdatedCount || mismatchedCount) ? 'Some servers need attention' : 'Everything is current';
   $('#center-recommendation-text').textContent = `Latest known Incus release: ${latest}.`;
-  $('#center-overview').innerHTML = `<div class="center-grid">${centerMetric('Latest Incus release', latest, 'From GitHub, checked daily')}${centerMetric('Servers outdated', String(outdatedCount), 'Behind the latest release')}${centerMetric('Version mismatches', String(mismatchedCount), 'Cluster members disagree')}${centerMetric('Images outdated', String(outdatedImageCount), 'Instances running a stale build')}${centerMetric('Instances with pending updates', String(pendingGuestUpdateCount), 'Guest package updates available')}</div>`;
-  const rows = daemonEntries.map(([serverId, d]) => {
+  $('#center-overview').innerHTML = `<div class="center-grid">${centerMetric('Latest Incus release', latest, 'From GitHub, checked daily')}${centerMetric('Servers outdated', String(outdatedCount), 'Behind the latest release')}${centerMetric('Version mismatches', String(mismatchedCount), 'Cluster members disagree')}${centerMetric('Images outdated', String(outdatedImageCount), 'Instances running a stale build')}${centerMetric('Instances with pending updates', String(pendingGuestUpdateCount), 'Guest package updates available')}</div>${assistantEnabled ? '<p class="muted">Explanations are generated by the configured AI provider\'s API — the selected row is sent for processing.</p>' : ''}`;
+  const rows = daemonEntries.map(([serverId, d], i) => {
     const name = (servers.find((s) => s.id === serverId) || {}).name || serverId;
     const flags = [d.outdated ? 'outdated' : '', d.mismatched ? 'mismatched' : ''].filter(Boolean).join(', ') || 'current';
-    return `<tr><td>${escapeHtml(name)}</td><td>${escapeHtml(d.version || 'unknown')}</td><td>${escapeHtml(flags)}</td></tr>`;
+    const explain = (d.outdated || d.mismatched) && assistantEnabled ? `<button class="ghost compact" data-explain-daemon="${i}" type="button">Explain</button>` : '';
+    return `<tr><td>${escapeHtml(name)}</td><td>${escapeHtml(d.version || 'unknown')}</td><td>${escapeHtml(flags)}</td><td>${explain}</td></tr>`;
   }).join('');
-  $('#center-resources').innerHTML = `<div class="center-table-wrap"><table><thead><tr><th>Server</th><th>Version</th><th>Status</th></tr></thead><tbody>${rows || '<tr><td colspan="3" class="center-empty">No servers scanned yet.</td></tr>'}</tbody></table></div>`;
-  const imageTableRows = imageRows.map((r) => {
+  $('#center-resources').innerHTML = `<div class="center-table-wrap"><table><thead><tr><th>Server</th><th>Version</th><th>Status</th><th></th></tr></thead><tbody>${rows || '<tr><td colspan="4" class="center-empty">No servers scanned yet.</td></tr>'}</tbody></table></div>`;
+  $('#center-resources').querySelectorAll('[data-explain-daemon]').forEach((b) => b.addEventListener('click', () => {
+    const entry = lastDaemonEntries[Number(b.dataset.explainDaemon)];
+    if (!entry) return;
+    const [serverId, d] = entry;
+    const name = (servers.find((s) => s.id === serverId) || {}).name || serverId;
+    openExplainDialog(formatUpdateRowForExplain('daemon', { name, ...d, latest }), 'update', name);
+  }));
+  const imageTableRows = imageRows.map((r, i) => {
     const name = (servers.find((s) => s.id === r.serverId) || {}).name || r.serverId;
     const status = r.outdated ? 'outdated' : 'current';
-    return `<tr><td>${escapeHtml(name)}</td><td>${escapeHtml(r.instanceName)}</td><td>${escapeHtml(r.currentSerial ?? 'unknown')}</td><td>${escapeHtml(r.latestSerial ?? 'unknown')}</td><td>${escapeHtml(status)}</td></tr>`;
+    const explain = r.outdated && assistantEnabled ? `<button class="ghost compact" data-explain-image="${i}" type="button">Explain</button>` : '';
+    return `<tr><td>${escapeHtml(name)}</td><td>${escapeHtml(r.instanceName)}</td><td>${escapeHtml(r.currentSerial ?? 'unknown')}</td><td>${escapeHtml(r.latestSerial ?? 'unknown')}</td><td>${escapeHtml(status)}</td><td>${explain}</td></tr>`;
   }).join('');
-  $('#center-health').innerHTML = `<div class="center-table-wrap"><table><thead><tr><th>Server</th><th>Instance</th><th>Current build</th><th>Available build</th><th>Status</th></tr></thead><tbody>${imageTableRows || '<tr><td colspan="5" class="center-empty">No instances scanned yet.</td></tr>'}</tbody></table></div>`;
-  const guestUpdateTableRows = guestUpdateRows.map((r) => {
+  $('#center-health').innerHTML = `<div class="center-table-wrap"><table><thead><tr><th>Server</th><th>Instance</th><th>Current build</th><th>Available build</th><th>Status</th><th></th></tr></thead><tbody>${imageTableRows || '<tr><td colspan="6" class="center-empty">No instances scanned yet.</td></tr>'}</tbody></table></div>`;
+  $('#center-health').querySelectorAll('[data-explain-image]').forEach((b) => b.addEventListener('click', () => {
+    const r = lastImageRows[Number(b.dataset.explainImage)];
+    if (!r) return;
+    const name = (servers.find((s) => s.id === r.serverId) || {}).name || r.serverId;
+    openExplainDialog(formatUpdateRowForExplain('image', { name, ...r }), 'update', `${name} / ${r.instanceName}`);
+  }));
+  const guestUpdateTableRows = guestUpdateRows.map((r, i) => {
     const name = (servers.find((s) => s.id === r.serverId) || {}).name || r.serverId;
     const status = !r.available ? 'unavailable' : r.pending > 0 ? 'outdated' : 'current';
-    return `<tr><td>${escapeHtml(name)}</td><td>${escapeHtml(r.instanceName)}</td><td>${escapeHtml(r.packageManager || 'unknown')}</td><td>${escapeHtml(r.pending ?? 'unknown')}</td><td>${escapeHtml(status)}</td></tr>`;
+    const explain = r.available && r.pending > 0 && assistantEnabled ? `<button class="ghost compact" data-explain-guest="${i}" type="button">Explain</button>` : '';
+    return `<tr><td>${escapeHtml(name)}</td><td>${escapeHtml(r.instanceName)}</td><td>${escapeHtml(r.packageManager || 'unknown')}</td><td>${escapeHtml(r.pending ?? 'unknown')}</td><td>${escapeHtml(status)}</td><td>${explain}</td></tr>`;
   }).join('');
-  $('#center-actions').innerHTML = `<div class="center-table-wrap"><table><thead><tr><th>Server</th><th>Instance</th><th>Package manager</th><th>Pending</th><th>Status</th></tr></thead><tbody>${guestUpdateTableRows || '<tr><td colspan="5" class="center-empty">No instances scanned yet.</td></tr>'}</tbody></table></div>`;
+  $('#center-actions').innerHTML = `<div class="center-table-wrap"><table><thead><tr><th>Server</th><th>Instance</th><th>Package manager</th><th>Pending</th><th>Status</th><th></th></tr></thead><tbody>${guestUpdateTableRows || '<tr><td colspan="6" class="center-empty">No instances scanned yet.</td></tr>'}</tbody></table></div>`;
+  $('#center-actions').querySelectorAll('[data-explain-guest]').forEach((b) => b.addEventListener('click', () => {
+    const r = lastGuestUpdateRows[Number(b.dataset.explainGuest)];
+    if (!r) return;
+    const name = (servers.find((s) => s.id === r.serverId) || {}).name || r.serverId;
+    openExplainDialog(formatUpdateRowForExplain('guest', { name, ...r }), 'update', `${name} / ${r.instanceName}`);
+  }));
+}
+
+function formatUpdateRowForExplain(type, row) {
+  if (type === 'daemon') return `Server: ${row.name}\nCurrent Incus version: ${row.version || 'unknown'}\nLatest known release: ${row.latest}\nOutdated: ${row.outdated ? 'yes' : 'no'}\nVersion mismatch across cluster members: ${row.mismatched ? 'yes' : 'no'}`;
+  if (type === 'image') return `Server: ${row.name}\nInstance: ${row.instanceName}\nCurrent image build (serial): ${row.currentSerial ?? 'unknown'}\nAvailable image build (serial): ${row.latestSerial ?? 'unknown'}`;
+  return `Server: ${row.name}\nInstance: ${row.instanceName}\nPackage manager: ${row.packageManager || 'unknown'}\nPending guest OS package updates: ${row.pending ?? 'unknown'}`;
 }
 
 function renderCenterActivity() {
@@ -4016,17 +4089,29 @@ $('#logs-close').addEventListener('click', () => $('#logs-dialog').close());
 $('#logs-refresh').addEventListener('click', loadLogs);
 $('#logs-follow-btn').addEventListener('click', toggleFollow);
 $('#logs-dialog').addEventListener('close', stopFollow); // Close button + Escape tear down the socket
+async function explainRequest(text, kind) {
+  try {
+    const { explanation, truncated } = await api('POST', '/api/assistant/explain', { text, kind });
+    return truncated
+      ? `Note: only the most recent portion of this content was sent for explanation, since it exceeded the size limit.\n\n${explanation}`
+      : explanation;
+  } catch (e) { return `Unable to generate an explanation: ${e.message}`; }
+}
+
+async function openExplainDialog(text, kind, contextLabel) {
+  $('#explain-title').textContent = contextLabel ? `Explain — ${contextLabel}` : 'Explain';
+  $('#explain-body').textContent = 'Generating explanation…';
+  $('#explain-dialog').showModal();
+  $('#explain-body').textContent = await explainRequest(text, kind);
+}
+$('#explain-close')?.addEventListener('click', () => $('#explain-dialog').close());
+
 $('#logs-explain')?.addEventListener('click', async () => {
   const text = $('#logs-content').textContent;
   const panel = $('#logs-explanation'); const body = $('#logs-explanation-body');
   panel.classList.remove('hidden');
   body.textContent = 'Generating explanation…';
-  try {
-    const { explanation, truncated } = await api('POST', '/api/assistant/explain', { text, kind: 'log' });
-    body.textContent = truncated
-      ? `Note: only the most recent portion of this log was sent for explanation, since it exceeded the size limit.\n\n${explanation}`
-      : explanation;
-  } catch (e) { body.textContent = `Unable to generate an explanation: ${e.message}`; }
+  body.textContent = await explainRequest(text, 'log');
 });
 
 $('#config-close').addEventListener('click', () => $('#config-dialog').close());
