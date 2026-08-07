@@ -111,3 +111,16 @@ test('explainText resolves a distinct system prompt for each of the alert/confid
     assert.equal(new Set(systems).size, 5);
   } finally { globalThis.fetch = originalFetch; }
 });
+
+test('explainText resolves a distinct system prompt for the createInstance kind, reviewing a proposed spec rather than an existing one', async () => {
+  const originalFetch = globalThis.fetch;
+  let capturedSystem;
+  globalThis.fetch = async (_url, opts) => { capturedSystem = JSON.parse(opts.body).system; return { ok: true, json: async () => ({ content: [{ text: 'ok' }] }) }; };
+  try {
+    const assistant = createAssistant({ provider: 'anthropic', apiKey: 'k' });
+    await assistant.explainText({ text: 'x', kind: 'createInstance' });
+    assert.match(capturedSystem, /proposed/i);
+    // must not collide with any of the five prompts added in the prior phase
+    assert.doesNotMatch(capturedSystem, /\balert\b|\bconfidence\b|\baudit\b|\bupdate\b/i);
+  } finally { globalThis.fetch = originalFetch; }
+});
