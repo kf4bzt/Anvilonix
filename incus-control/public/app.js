@@ -345,6 +345,8 @@ function renderDrawerConfidence(inst) {
     $('#drawer-confidence-score').textContent = '—'; $('#drawer-confidence-label').textContent = 'Unavailable';
     $('#drawer-confidence-reason').textContent = 'Confidence data is not available for this workload.';
     $('#drawer-confidence-factors').innerHTML = ''; $('#drawer-confidence-recommendations').innerHTML = '';
+    $('#drawer-confidence-explain')?.classList.add('hidden');
+    $('#drawer-confidence-explain-note')?.classList.add('hidden');
     return;
   }
   $('#drawer-confidence-score').textContent = String(data.score);
@@ -356,6 +358,16 @@ function renderDrawerConfidence(inst) {
   $('#drawer-confidence-recommendations').innerHTML = data.recommendations.length
     ? `<h4>Recommended next actions</h4>${data.recommendations.map((rec) => `<p><b>${escapeHtml(rec.title || rec.category)}</b>: ${escapeHtml(rec.text)} <span class="confidence-gain">+${rec.potentialGain} · ≈${rec.estimatedMinutes || 5} min</span></p>`).join('')}`
     : '<h4>Recommended next actions</h4><p>No action is currently required.</p>';
+  const showExplain = assistantEnabled && confidenceClass(data.score) !== 'excellent';
+  const explainBtn = $('#drawer-confidence-explain');
+  explainBtn?.classList.toggle('hidden', !showExplain);
+  $('#drawer-confidence-explain-note')?.classList.toggle('hidden', !showExplain);
+  if (explainBtn) explainBtn.onclick = () => openExplainDialog(formatConfidenceForExplain(inst.name, data), 'confidence', inst.name);
+}
+
+function formatConfidenceForExplain(name, data) {
+  const factorLines = data.factors.map((f) => `- ${f.label}: ${f.earned}/${f.maximum} — ${f.reason}`).join('\n');
+  return `Workload: ${name}\nConfidence score: ${data.score}/100 (${data.label})\nFactor breakdown:\n${factorLines}`;
 }
 
 async function loadInstances({ background = false } = {}) {
