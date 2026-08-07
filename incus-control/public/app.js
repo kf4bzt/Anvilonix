@@ -4016,17 +4016,29 @@ $('#logs-close').addEventListener('click', () => $('#logs-dialog').close());
 $('#logs-refresh').addEventListener('click', loadLogs);
 $('#logs-follow-btn').addEventListener('click', toggleFollow);
 $('#logs-dialog').addEventListener('close', stopFollow); // Close button + Escape tear down the socket
+async function explainRequest(text, kind) {
+  try {
+    const { explanation, truncated } = await api('POST', '/api/assistant/explain', { text, kind });
+    return truncated
+      ? `Note: only the most recent portion of this content was sent for explanation, since it exceeded the size limit.\n\n${explanation}`
+      : explanation;
+  } catch (e) { return `Unable to generate an explanation: ${e.message}`; }
+}
+
+async function openExplainDialog(text, kind, contextLabel) {
+  $('#explain-title').textContent = contextLabel ? `Explain — ${contextLabel}` : 'Explain';
+  $('#explain-body').textContent = 'Generating explanation…';
+  $('#explain-dialog').showModal();
+  $('#explain-body').textContent = await explainRequest(text, kind);
+}
+$('#explain-close')?.addEventListener('click', () => $('#explain-dialog').close());
+
 $('#logs-explain')?.addEventListener('click', async () => {
   const text = $('#logs-content').textContent;
   const panel = $('#logs-explanation'); const body = $('#logs-explanation-body');
   panel.classList.remove('hidden');
   body.textContent = 'Generating explanation…';
-  try {
-    const { explanation, truncated } = await api('POST', '/api/assistant/explain', { text, kind: 'log' });
-    body.textContent = truncated
-      ? `Note: only the most recent portion of this log was sent for explanation, since it exceeded the size limit.\n\n${explanation}`
-      : explanation;
-  } catch (e) { body.textContent = `Unable to generate an explanation: ${e.message}`; }
+  body.textContent = await explainRequest(text, 'log');
 });
 
 $('#config-close').addEventListener('click', () => $('#config-dialog').close());
