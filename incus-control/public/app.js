@@ -242,6 +242,11 @@ async function loadAlerts() {
       const alert = alertsByKey.get(b.dataset.explainAlert);
       if (alert) openExplainDialog(formatAlertForExplain(alert), 'alert', alert.title);
     }));
+    his?.querySelectorAll('[data-ack]').forEach((b) => b.addEventListener('click', () => ackAlert(b.dataset.ack)));
+    his?.querySelectorAll('[data-explain-alert]').forEach((b) => b.addEventListener('click', () => {
+      const alert = alertsByKey.get(b.dataset.explainAlert);
+      if (alert) openExplainDialog(formatAlertForExplain(alert), 'alert', alert.title);
+    }));
     $('#alerts-explain-note')?.classList.toggle('hidden', !assistantEnabled);
   } catch { /* feed unavailable; leave badge as-is */ }
 }
