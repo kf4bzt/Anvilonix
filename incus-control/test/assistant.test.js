@@ -91,3 +91,23 @@ test('the ollama provider dispatches chat through the openai module, with apiKey
     assert.equal('Authorization' in calls[0].opts.headers, false);
   } finally { globalThis.fetch = originalFetch; }
 });
+
+test('explainText resolves a distinct system prompt for each of the alert/confidence/audit/update kinds, and an unrecognized kind still falls back to the default', async () => {
+  const originalFetch = globalThis.fetch;
+  const systems = [];
+  globalThis.fetch = async (_url, opts) => { systems.push(JSON.parse(opts.body).system); return { ok: true, json: async () => ({ content: [{ text: 'ok' }] }) }; };
+  try {
+    const assistant = createAssistant({ provider: 'anthropic', apiKey: 'k' });
+    for (const kind of ['alert', 'confidence', 'audit', 'update', 'not-a-real-kind']) {
+      await assistant.explainText({ text: 'x', kind });
+    }
+    const [alertSys, confSys, auditSys, updateSys, fallbackSys] = systems;
+    assert.match(alertSys, /alert/i);
+    assert.match(confSys, /confidence/i);
+    assert.match(auditSys, /audit/i);
+    assert.match(updateSys, /update/i);
+    assert.doesNotMatch(fallbackSys, /alert|confidence|audit log entry|flagged update/i);
+    // all five system strings actually sent over the wire must be genuinely distinct
+    assert.equal(new Set(systems).size, 5);
+  } finally { globalThis.fetch = originalFetch; }
+});
