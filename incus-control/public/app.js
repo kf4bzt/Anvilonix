@@ -225,18 +225,29 @@ async function refreshDashboard() {
 }
 
 let alertsActiveCount = 0;
+let alertsByKey = new Map(); // key -> alert object, refreshed by loadAlerts, used by the Explain click handler below
 
 async function loadAlerts() {
   try {
     const { active, history } = await api('GET', '/api/alerts');
     alertsActiveCount = active.length;
+    alertsByKey = new Map([...active, ...history].map((a) => [a.key, a]));
     const badge = $('#alerts-badge');
     if (badge) { badge.textContent = String(active.length); badge.classList.toggle('hidden', active.length === 0); }
-    const renderRow = (a) => `<div class="snap-row alert-${escapeHtml(a.severity)}"><div><strong>${escapeHtml(a.title)}</strong><small class="muted"> ${escapeHtml(a.message)}</small></div>${a.state !== 'resolved' && ['operator', 'admin'].includes(document.body.dataset.role) ? `<button class="ghost compact" data-ack="${escapeHtml(a.key)}" type="button">Ack</button>` : ''}</div>`;
+    const renderRow = (a) => `<div class="snap-row alert-${escapeHtml(a.severity)}"><div><strong>${escapeHtml(a.title)}</strong><small class="muted"> ${escapeHtml(a.message)}</small></div>${a.state !== 'resolved' ? `${['operator', 'admin'].includes(document.body.dataset.role) ? `<button class="ghost compact" data-ack="${escapeHtml(a.key)}" type="button">Ack</button>` : ''}${assistantEnabled ? `<button class="ghost compact" data-explain-alert="${escapeHtml(a.key)}" type="button">Explain</button>` : ''}` : ''}</div>`;
     const act = $('#alerts-active'); if (act) act.innerHTML = active.length ? active.map(renderRow).join('') : '<p class="events-empty">No active alerts.</p>';
     const his = $('#alerts-history'); if (his) his.innerHTML = history.length ? history.slice(0, 30).map(renderRow).join('') : '<p class="events-empty">—</p>';
     act?.querySelectorAll('[data-ack]').forEach((b) => b.addEventListener('click', () => ackAlert(b.dataset.ack)));
+    act?.querySelectorAll('[data-explain-alert]').forEach((b) => b.addEventListener('click', () => {
+      const alert = alertsByKey.get(b.dataset.explainAlert);
+      if (alert) openExplainDialog(formatAlertForExplain(alert), 'alert', alert.title);
+    }));
+    $('#alerts-explain-note')?.classList.toggle('hidden', !assistantEnabled);
   } catch { /* feed unavailable; leave badge as-is */ }
+}
+
+function formatAlertForExplain(a) {
+  return `Alert: ${a.title}\nSeverity: ${a.severity}\nMessage: ${a.message}`;
 }
 
 function openAlerts() { $('#alerts-dialog').showModal(); loadAlerts(); }

@@ -53,6 +53,7 @@ test('serves the SPA shell at /', async () => {
   assert.match(res.text, /id="nav-cluster"/);
   assert.match(res.text, /id="cluster-view"/);
   assert.match(res.text, /id="c-target"/);
+  assert.match(res.text, /id="alerts-explain-note"/);
 });
 
 test('styles.css defines a warn state for the fleet-dot indicator (used by Ceph health)', async () => {
