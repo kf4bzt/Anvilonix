@@ -4478,14 +4478,9 @@ if (jarvisRecognition) {
     if (el) el.textContent = note;
   });
 }
-$('#jarvis-form')?.addEventListener('submit', async (e) => {
-  e.preventDefault();
-  const input = $('#jarvis-input');
-  const text = input.value.trim();
-  if (!text) return;
+async function sendJarvisMessage(text) {
   jarvisMessages.push({ role: 'user', content: text });
   renderJarvisMessages();
-  input.value = '';
   try {
     const res = await api('POST', '/api/assistant/chat', { messages: jarvisMessages });
     const assistantMsg = { role: 'assistant', content: res.reply };
@@ -4498,6 +4493,21 @@ $('#jarvis-form')?.addEventListener('submit', async (e) => {
     jarvisMessages.push({ role: 'system', content: `Unable to get a response: ${err.message}` });
     renderJarvisMessages();
   }
+}
+
+function askJarvisAbout(promptText) {
+  $('#jarvis-panel')?.classList.add('open');
+  $('#jarvis-input')?.focus();
+  sendJarvisMessage(promptText);
+}
+
+$('#jarvis-form')?.addEventListener('submit', async (e) => {
+  e.preventDefault();
+  const input = $('#jarvis-input');
+  const text = input.value.trim();
+  if (!text) return;
+  input.value = '';
+  await sendJarvisMessage(text);
 });
 $('#jarvis-messages')?.addEventListener('click', async (e) => {
   const approveId = e.target?.dataset?.actionApprove;
