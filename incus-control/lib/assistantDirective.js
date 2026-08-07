@@ -59,6 +59,18 @@ function validate(parsed) {
     if (!isNonEmptyString(parsed.server)) return null;
     return { type: 'read', tool: 'list_profiles', server: parsed.server };
   }
+  if (parsed.type === 'read' && parsed.tool === 'get_confidence') {
+    if (!isNonEmptyString(parsed.server)) return null;
+    return { type: 'read', tool: 'get_confidence', server: parsed.server };
+  }
+  if (parsed.type === 'read' && parsed.tool === 'get_updates') {
+    if (!isNonEmptyString(parsed.server)) return null;
+    return { type: 'read', tool: 'get_updates', server: parsed.server };
+  }
+  if (parsed.type === 'read' && parsed.tool === 'get_backups') {
+    if (!isNonEmptyString(parsed.server) || !isNonEmptyString(parsed.instance)) return null;
+    return { type: 'read', tool: 'get_backups', server: parsed.server, instance: parsed.instance };
+  }
   if (parsed.type === 'write' && parsed.tool === 'create_instance') {
     if (!isNonEmptyString(parsed.server)) return null;
     const spec = parsed.spec;

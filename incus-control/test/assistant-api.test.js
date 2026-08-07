@@ -335,6 +335,85 @@ test('POST /api/assistant/chat executes a list_cluster_members read directive on
   assert.doesNotMatch(toolResultMessage.content, /17179869184/);
 });
 
+test('POST /api/assistant/chat executes a get_confidence read directive, returning infrastructure + per-workload confidence', async () => {
+  const chatCalls = [];
+  const resolveAssistant = async () => ({
+    enabled: true,
+    chat: async (args) => {
+      chatCalls.push(args);
+      if (chatCalls.length === 1) return '```jarvis-action\n{"type":"read","tool":"get_confidence","server":"tardis-lab"}\n```';
+      return 'The workload "web" has a confidence score reflecting its current state.';
+    },
+  });
+  const buildSnapshot = async () => 'snapshot text';
+  const clientFactory = async () => ({
+    listInstances: async () => [{ name: 'web', status: 'Running' }],
+    getResources: async () => ({}),
+    listStoragePools: async () => [],
+    listSnapshots: async () => [],
+  });
+  const { app } = await makeApp({ resolveAssistant, buildSnapshot, clientFactory });
+  const agent = await loggedInAgent(app);
+  await agent.post('/api/servers').send({ name: 'tardis-lab', apiUrl: 'https://x:8443', fingerprint: 'aa' });
+  const res = await agent.post('/api/assistant/chat').send({ messages: [{ role: 'user', content: 'why does web have a low confidence score on tardis-lab?' }] });
+  assert.equal(res.status, 200);
+  const toolResultMessage = chatCalls[1].messages.find((m) => m.role === 'user' && m.content.includes('[Tool result]'));
+  assert.match(toolResultMessage.content, /"name":"web"/);
+  assert.match(toolResultMessage.content, /infrastructure/);
+});
+
+test('POST /api/assistant/chat executes a get_updates read directive, scoped to the requested server only', async () => {
+  const { createUpdatesStore } = await import('../lib/updatesStore.js');
+  const chatCalls = [];
+  const resolveAssistant = async () => ({
+    enabled: true,
+    chat: async (args) => {
+      chatCalls.push(args);
+      if (chatCalls.length === 1) return '```jarvis-action\n{"type":"read","tool":"get_updates","server":"tardis-lab"}\n```';
+      return 'tardis-lab is running an outdated Incus version.';
+    },
+  });
+  const buildSnapshot = async () => 'snapshot text';
+  const clientFactory = async () => ({});
+  const { app, dir } = await makeApp({ resolveAssistant, buildSnapshot, clientFactory });
+  const agent = await loggedInAgent(app);
+  const serverId = (await agent.post('/api/servers').send({ name: 'tardis-lab', apiUrl: 'https://x:8443', fingerprint: 'aa' })).body.id;
+  const otherId = 'some-other-server-id';
+  const updatesStore = createUpdatesStore(`${dir}/updates.json`);
+  await updatesStore.saveDaemonScan({ [serverId]: { version: '7.0.1', outdated: true, mismatched: false }, [otherId]: { version: '7.3.0', outdated: false, mismatched: false } });
+  const res = await agent.post('/api/assistant/chat').send({ messages: [{ role: 'user', content: 'is tardis-lab up to date?' }] });
+  assert.equal(res.status, 200);
+  const toolResultMessage = chatCalls[1].messages.find((m) => m.role === 'user' && m.content.includes('[Tool result]'));
+  assert.match(toolResultMessage.content, /"outdated":true/);
+  assert.doesNotMatch(toolResultMessage.content, /7\.3\.0/);
+});
+
+test('POST /api/assistant/chat executes a get_backups read directive, combining backup list and schedule', async () => {
+  const chatCalls = [];
+  const resolveAssistant = async () => ({
+    enabled: true,
+    chat: async (args) => {
+      chatCalls.push(args);
+      if (chatCalls.length === 1) return '```jarvis-action\n{"type":"read","tool":"get_backups","server":"tardis-lab","instance":"web"}\n```';
+      return 'web has one backup and a daily schedule.';
+    },
+  });
+  const buildSnapshot = async () => 'snapshot text';
+  const clientFactory = async () => ({
+    listBackups: async () => [{ name: 'backup-1', created_at: '2026-08-01T00:00:00Z', expires_at: '', instance_only: false, optimized_storage: false }],
+  });
+  const { app } = await makeApp({ resolveAssistant, buildSnapshot, clientFactory });
+  const agent = await loggedInAgent(app);
+  const serverId = (await agent.post('/api/servers').send({ name: 'tardis-lab', apiUrl: 'https://x:8443', fingerprint: 'aa' })).body.id;
+  const admin = agent;
+  await admin.put(`/api/servers/${serverId}/instances/web/backup-schedule`).send({ enabled: true, kind: 'daily', hour: 3, minute: 0, keepLast: 5 });
+  const res = await agent.post('/api/assistant/chat').send({ messages: [{ role: 'user', content: 'what backups exist for web on tardis-lab?' }] });
+  assert.equal(res.status, 200);
+  const toolResultMessage = chatCalls[1].messages.find((m) => m.role === 'user' && m.content.includes('[Tool result]'));
+  assert.match(toolResultMessage.content, /backup-1/);
+  assert.match(toolResultMessage.content, /daily/);
+});
+
 test('POST /api/assistant/chat executes a list_networks read directive', async () => {
   const chatCalls = [];
   const resolveAssistant = async () => ({
