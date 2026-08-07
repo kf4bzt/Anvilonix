@@ -198,6 +198,7 @@ async function showApp(me) {
   $('#jarvis-voice-toggle')?.classList.toggle('hidden', !assistantEnabled);
   $('#jarvis-voice-select')?.classList.toggle('hidden', !assistantEnabled);
   $('#nav-jarvis')?.classList.toggle('hidden', !assistantEnabled);
+  $('#c-suggest')?.classList.toggle('hidden', !assistantEnabled);
   loadAlerts();
   startDashboardPolling();
 }
@@ -4012,6 +4013,28 @@ async function saveAsTemplate(spec) {
 $('#c-save-template').addEventListener('click', async () => {
   const spec = { ...collectCreateFields(), start: $('#c-start').checked };
   await saveAsTemplate(spec);
+});
+
+function formatCreateSpecForGuidance(spec, name) {
+  const lines = [];
+  if (name) lines.push(`Proposed name: ${name}`);
+  lines.push(`Workload type: ${spec.type || 'container'}`);
+  if (spec.image) lines.push(`Image: ${spec.image}`);
+  if (spec.imageFingerprint) lines.push(`Local image fingerprint: ${spec.imageFingerprint}`);
+  if (spec.cpu) lines.push(`CPU: ${spec.cpu}`);
+  if (spec.memory) lines.push(`Memory: ${spec.memory}`);
+  if (spec.disk) lines.push(`Disk: ${spec.disk}`);
+  if (spec.profiles?.length) lines.push(`Profiles: ${spec.profiles.join(', ')}`);
+  if (spec.network) lines.push(`Network: ${spec.network}`);
+  if (spec.ports?.length) lines.push(`Port forwards: ${spec.ports.map((p) => `${p.host}->${p.container}/${p.protocol}`).join(', ')}`);
+  if (spec.target) lines.push(`Target cluster member: ${spec.target}`);
+  return lines.join('\n');
+}
+
+$('#c-suggest')?.addEventListener('click', () => {
+  const name = $('#c-name').value.trim();
+  const spec = collectCreateFields();
+  openExplainDialog(formatCreateSpecForGuidance(spec, name), 'createInstance', name || 'New instance');
 });
 
 async function refreshCreateTemplateOptions() {
