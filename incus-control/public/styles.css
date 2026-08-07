@@ -3,7 +3,7 @@
 
 /* Sidebar */
 .sidebar{position:sticky;top:0;height:100vh;overflow-y:auto;background:var(--sidebar);border-right:1px solid var(--edge);padding:22px 16px;display:flex;flex-direction:column;gap:16px}
-.brand-block{display:flex;align-items:center;gap:12px;padding:0 8px}.brand-block strong{display:block;font-size:21px}
+.brand-block{display:flex;align-items:center;gap:12px;padding:0 8px}.brand-block strong{display:block;font-size:26px;font-weight:800;line-height:1.15}
 .brand-mark{width:38px;height:38px;border-radius:11px;display:grid;place-items:center;background:linear-gradient(135deg,var(--primary),#786cff);font-weight:800;box-shadow:0 8px 24px #4f8cff40}
 .server-picker{padding:14px;border:1px solid var(--edge);border-radius:14px;background:#111a2a}.server-picker label{display:block;color:var(--muted);font-size:11px;text-transform:uppercase;letter-spacing:.1em;margin-bottom:7px}.server-picker select{width:100%}.server-actions{display:grid;grid-template-columns:1fr 1fr;gap:6px;margin-top:8px}
 .side-nav{display:flex;flex-direction:column;gap:3px}
