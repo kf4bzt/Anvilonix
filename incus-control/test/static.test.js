@@ -55,6 +55,7 @@ test('serves the SPA shell at /', async () => {
   assert.match(res.text, /id="c-target"/);
   assert.match(res.text, /id="alerts-explain-note"/);
   assert.match(res.text, /id="drawer-confidence-explain"/);
+  assert.match(res.text, /id="drawer-confidence-suggest"/);
   assert.match(res.text, /id="drawer-confidence-explain-note"/);
   assert.match(res.text, /id="c-suggest"/);
 });

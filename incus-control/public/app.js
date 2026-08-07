@@ -239,7 +239,7 @@ async function loadAlerts() {
     alertsByKey = new Map([...active, ...history].map((a) => [a.key, a]));
     const badge = $('#alerts-badge');
     if (badge) { badge.textContent = String(active.length); badge.classList.toggle('hidden', active.length === 0); }
-    const renderRow = (a) => `<div class="snap-row alert-${escapeHtml(a.severity)}"><div><strong>${escapeHtml(a.title)}</strong><small class="muted"> ${escapeHtml(a.message)}</small></div>${a.state !== 'resolved' ? `${['operator', 'admin'].includes(document.body.dataset.role) ? `<button class="ghost compact" data-ack="${escapeHtml(a.key)}" type="button">Ack</button>` : ''}${assistantEnabled ? `<button class="ghost compact" data-explain-alert="${escapeHtml(a.key)}" type="button">Explain</button>` : ''}` : ''}</div>`;
+    const renderRow = (a) => `<div class="snap-row alert-${escapeHtml(a.severity)}"><div><strong>${escapeHtml(a.title)}</strong><small class="muted"> ${escapeHtml(a.message)}</small></div>${a.state !== 'resolved' ? `${['operator', 'admin'].includes(document.body.dataset.role) ? `<button class="ghost compact" data-ack="${escapeHtml(a.key)}" type="button">Ack</button>` : ''}${assistantEnabled ? `<button class="ghost compact" data-explain-alert="${escapeHtml(a.key)}" type="button">Explain</button><button class="ghost compact" data-fix-alert="${escapeHtml(a.key)}" type="button">Suggest a fix</button>` : ''}` : ''}</div>`;
     const act = $('#alerts-active'); if (act) act.innerHTML = active.length ? active.map(renderRow).join('') : '<p class="events-empty">No active alerts.</p>';
     const his = $('#alerts-history'); if (his) his.innerHTML = history.length ? history.slice(0, 30).map(renderRow).join('') : '<p class="events-empty">—</p>';
     act?.querySelectorAll('[data-ack]').forEach((b) => b.addEventListener('click', () => ackAlert(b.dataset.ack)));
@@ -251,6 +251,14 @@ async function loadAlerts() {
     his?.querySelectorAll('[data-explain-alert]').forEach((b) => b.addEventListener('click', () => {
       const alert = alertsByKey.get(b.dataset.explainAlert);
       if (alert) openExplainDialog(formatAlertForExplain(alert), 'alert', alert.title);
+    }));
+    act?.querySelectorAll('[data-fix-alert]').forEach((b) => b.addEventListener('click', () => {
+      const alert = alertsByKey.get(b.dataset.fixAlert);
+      if (alert) askJarvisAbout(`Suggest a fix for this alert:\n${formatAlertForExplain(alert)}`);
+    }));
+    his?.querySelectorAll('[data-fix-alert]').forEach((b) => b.addEventListener('click', () => {
+      const alert = alertsByKey.get(b.dataset.fixAlert);
+      if (alert) askJarvisAbout(`Suggest a fix for this alert:\n${formatAlertForExplain(alert)}`);
     }));
     $('#alerts-explain-note')?.classList.toggle('hidden', !assistantEnabled);
   } catch { /* feed unavailable; leave badge as-is */ }
@@ -351,6 +359,7 @@ function renderDrawerConfidence(inst) {
     $('#drawer-confidence-reason').textContent = 'Confidence data is not available for this workload.';
     $('#drawer-confidence-factors').innerHTML = ''; $('#drawer-confidence-recommendations').innerHTML = '';
     $('#drawer-confidence-explain')?.classList.add('hidden');
+    $('#drawer-confidence-suggest')?.classList.add('hidden');
     $('#drawer-confidence-explain-note')?.classList.add('hidden');
     return;
   }
@@ -368,6 +377,9 @@ function renderDrawerConfidence(inst) {
   explainBtn?.classList.toggle('hidden', !showExplain);
   $('#drawer-confidence-explain-note')?.classList.toggle('hidden', !showExplain);
   if (explainBtn) explainBtn.onclick = () => openExplainDialog(formatConfidenceForExplain(inst.name, data), 'confidence', inst.name);
+  const suggestBtn = $('#drawer-confidence-suggest');
+  suggestBtn?.classList.toggle('hidden', !showExplain);
+  if (suggestBtn) suggestBtn.onclick = () => askJarvisAbout(`Suggest how to improve this workload's confidence score:\n${formatConfidenceForExplain(inst.name, data)}`);
 }
 
 function formatConfidenceForExplain(name, data) {
@@ -3449,7 +3461,7 @@ async function loadUpdatesCenter() {
   const rows = daemonEntries.map(([serverId, d], i) => {
     const name = (servers.find((s) => s.id === serverId) || {}).name || serverId;
     const flags = [d.outdated ? 'outdated' : '', d.mismatched ? 'mismatched' : ''].filter(Boolean).join(', ') || 'current';
-    const explain = (d.outdated || d.mismatched) && assistantEnabled ? `<button class="ghost compact" data-explain-daemon="${i}" type="button">Explain</button>` : '';
+    const explain = (d.outdated || d.mismatched) && assistantEnabled ? `<button class="ghost compact" data-explain-daemon="${i}" type="button">Explain</button><button class="ghost compact" data-fix-daemon="${i}" type="button">Suggest a fix</button>` : '';
     return `<tr><td>${escapeHtml(name)}</td><td>${escapeHtml(d.version || 'unknown')}</td><td>${escapeHtml(flags)}</td><td>${explain}</td></tr>`;
   }).join('');
   $('#center-resources').innerHTML = `<div class="center-table-wrap"><table><thead><tr><th>Server</th><th>Version</th><th>Status</th><th></th></tr></thead><tbody>${rows || '<tr><td colspan="4" class="center-empty">No servers scanned yet.</td></tr>'}</tbody></table></div>`;
@@ -3460,10 +3472,17 @@ async function loadUpdatesCenter() {
     const name = (servers.find((s) => s.id === serverId) || {}).name || serverId;
     openExplainDialog(formatUpdateRowForExplain('daemon', { name, ...d, latest }), 'update', name);
   }));
+  $('#center-resources').querySelectorAll('[data-fix-daemon]').forEach((b) => b.addEventListener('click', () => {
+    const entry = lastDaemonEntries[Number(b.dataset.fixDaemon)];
+    if (!entry) return;
+    const [serverId, d] = entry;
+    const name = (servers.find((s) => s.id === serverId) || {}).name || serverId;
+    askJarvisAbout(`Suggest how to address this:\n${formatUpdateRowForExplain('daemon', { name, ...d, latest })}`);
+  }));
   const imageTableRows = imageRows.map((r, i) => {
     const name = (servers.find((s) => s.id === r.serverId) || {}).name || r.serverId;
     const status = r.outdated ? 'outdated' : 'current';
-    const explain = r.outdated && assistantEnabled ? `<button class="ghost compact" data-explain-image="${i}" type="button">Explain</button>` : '';
+    const explain = r.outdated && assistantEnabled ? `<button class="ghost compact" data-explain-image="${i}" type="button">Explain</button><button class="ghost compact" data-fix-image="${i}" type="button">Suggest a fix</button>` : '';
     return `<tr><td>${escapeHtml(name)}</td><td>${escapeHtml(r.instanceName)}</td><td>${escapeHtml(r.currentSerial ?? 'unknown')}</td><td>${escapeHtml(r.latestSerial ?? 'unknown')}</td><td>${escapeHtml(status)}</td><td>${explain}</td></tr>`;
   }).join('');
   $('#center-health').innerHTML = `<div class="center-table-wrap"><table><thead><tr><th>Server</th><th>Instance</th><th>Current build</th><th>Available build</th><th>Status</th><th></th></tr></thead><tbody>${imageTableRows || '<tr><td colspan="6" class="center-empty">No instances scanned yet.</td></tr>'}</tbody></table></div>`;
@@ -3473,10 +3492,16 @@ async function loadUpdatesCenter() {
     const name = (servers.find((s) => s.id === r.serverId) || {}).name || r.serverId;
     openExplainDialog(formatUpdateRowForExplain('image', { name, ...r }), 'update', `${name} / ${r.instanceName}`);
   }));
+  $('#center-health').querySelectorAll('[data-fix-image]').forEach((b) => b.addEventListener('click', () => {
+    const r = lastImageRows[Number(b.dataset.fixImage)];
+    if (!r) return;
+    const name = (servers.find((s) => s.id === r.serverId) || {}).name || r.serverId;
+    askJarvisAbout(`Suggest how to address this:\n${formatUpdateRowForExplain('image', { name, ...r })}`);
+  }));
   const guestUpdateTableRows = guestUpdateRows.map((r, i) => {
     const name = (servers.find((s) => s.id === r.serverId) || {}).name || r.serverId;
     const status = !r.available ? 'unavailable' : r.pending > 0 ? 'outdated' : 'current';
-    const explain = r.available && r.pending > 0 && assistantEnabled ? `<button class="ghost compact" data-explain-guest="${i}" type="button">Explain</button>` : '';
+    const explain = r.available && r.pending > 0 && assistantEnabled ? `<button class="ghost compact" data-explain-guest="${i}" type="button">Explain</button><button class="ghost compact" data-fix-guest="${i}" type="button">Suggest a fix</button>` : '';
     return `<tr><td>${escapeHtml(name)}</td><td>${escapeHtml(r.instanceName)}</td><td>${escapeHtml(r.packageManager || 'unknown')}</td><td>${escapeHtml(r.pending ?? 'unknown')}</td><td>${escapeHtml(status)}</td><td>${explain}</td></tr>`;
   }).join('');
   $('#center-actions').innerHTML = `<div class="center-table-wrap"><table><thead><tr><th>Server</th><th>Instance</th><th>Package manager</th><th>Pending</th><th>Status</th><th></th></tr></thead><tbody>${guestUpdateTableRows || '<tr><td colspan="6" class="center-empty">No instances scanned yet.</td></tr>'}</tbody></table></div>`;
@@ -3485,6 +3510,12 @@ async function loadUpdatesCenter() {
     if (!r) return;
     const name = (servers.find((s) => s.id === r.serverId) || {}).name || r.serverId;
     openExplainDialog(formatUpdateRowForExplain('guest', { name, ...r }), 'update', `${name} / ${r.instanceName}`);
+  }));
+  $('#center-actions').querySelectorAll('[data-fix-guest]').forEach((b) => b.addEventListener('click', () => {
+    const r = lastGuestUpdateRows[Number(b.dataset.fixGuest)];
+    if (!r) return;
+    const name = (servers.find((s) => s.id === r.serverId) || {}).name || r.serverId;
+    askJarvisAbout(`Suggest how to address this:\n${formatUpdateRowForExplain('guest', { name, ...r })}`);
   }));
 }
 
