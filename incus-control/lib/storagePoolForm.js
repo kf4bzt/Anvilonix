@@ -6,6 +6,9 @@ const SCHEMAS = {
   dir: { perMember: ['source'], fields: [
     { key: 'source', label: 'Source (host path)', type: 'text', immutable: true, perMember: true, help: 'e.g. an NFS mountpoint; blank = Incus-managed directory' },
   ] },
+  nfs: { perMember: ['source'], fields: [
+    { key: 'source', label: 'Source (host path)', type: 'text', immutable: true, perMember: true, required: true, help: 'The local path where this host already has the NFS export mounted — mount it on each cluster member BEFORE creating this pool. See checklists/nfs-incus-setup.md.' },
+  ] },
   btrfs: { perMember: ['source', 'size'], fields: [
     { key: 'source', label: 'Source (device/subvol)', type: 'text', immutable: true, perMember: true, help: 'blank = loop file' },
     { key: 'size', label: 'Size (loop)', type: 'text', immutable: true, perMember: true, help: 'e.g. 30GiB (only when no source)' },
@@ -33,8 +36,14 @@ const SCHEMAS = {
   ] },
 };
 
-export const POOL_DRIVERS = ['dir', 'btrfs', 'zfs', 'lvm', 'ceph'];
+export const POOL_DRIVERS = ['dir', 'nfs', 'btrfs', 'zfs', 'lvm', 'ceph'];
 const NAME_RE = /^[A-Za-z0-9][A-Za-z0-9._-]{0,62}$/;
+
+// Incus has no native "nfs" driver — the nfs form option is a friendlier UI alias for a
+// dir pool pointed at an already-mounted NFS export (checklists/nfs-incus-setup.md).
+// Every real Incus API call must use the actual driver name, never the form-level alias.
+const API_DRIVER = { nfs: 'dir' };
+function driverForApi(driver) { return API_DRIVER[driver] || driver; }
 
 export function poolFormSchema(driver) {
   const s = SCHEMAS[driver];
@@ -57,7 +66,7 @@ export function buildPoolConfig(driver, values, opts = {}) {
     config[f.key] = coerce(f, v);
   }
   const body = { config, description: values.description ?? (existing && existing.description) ?? '' };
-  if (!edit) { body.name = values.name; body.driver = driver; }
+  if (!edit) { body.name = values.name; body.driver = driverForApi(driver); }
   return body;
 }
 
@@ -84,7 +93,7 @@ export function buildClusterCreate(driver, name, sharedValues, perMember = []) {
       const v = m.values && m.values[k];
       if (v !== undefined && v !== null && v !== '') cfg[k] = String(v);
     }
-    calls.push({ target: m.target, body: { name, driver, config: cfg } });
+    calls.push({ target: m.target, body: { name, driver: driverForApi(driver), config: cfg } });
   }
   const finalValues = { ...sharedValues };
   for (const k of schema.perMember) delete finalValues[k];

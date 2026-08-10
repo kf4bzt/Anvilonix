@@ -23,7 +23,7 @@ test('schema route serves the Phase-1 drivers', async () => {
   const agent = await loggedInAgent(app);
   const res = await agent.get('/api/storage-pool-schemas');
   assert.equal(res.status, 200);
-  assert.deepEqual(res.body.drivers, ['dir', 'btrfs', 'zfs', 'lvm', 'ceph']);
+  assert.deepEqual(res.body.drivers, ['dir', 'nfs', 'btrfs', 'zfs', 'lvm', 'ceph']);
   assert.ok(res.body.schemas.ceph.perMember.length === 0);
 });
 

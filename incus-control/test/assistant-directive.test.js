@@ -341,7 +341,7 @@ test('a valid create_storage_pool write directive is parsed', () => {
 });
 
 test('a create_storage_pool directive with an unknown driver, missing server, or missing spec.name is invalid', () => {
-  const badDriver = '```jarvis-action\n{"type":"write","tool":"create_storage_pool","server":"tardis-lab","spec":{"driver":"nfs","name":"pool-jarvis"}}\n```';
+  const badDriver = '```jarvis-action\n{"type":"write","tool":"create_storage_pool","server":"tardis-lab","spec":{"driver":"unknowndriver","name":"pool-jarvis"}}\n```';
   assert.equal(parseDirective(badDriver).directive, null);
   const noServer = '```jarvis-action\n{"type":"write","tool":"create_storage_pool","spec":{"driver":"dir","name":"pool-jarvis"}}\n```';
   assert.equal(parseDirective(noServer).directive, null);

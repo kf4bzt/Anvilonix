@@ -3,9 +3,10 @@ import assert from 'node:assert/strict';
 import { POOL_DRIVERS, poolFormSchema, buildPoolConfig, validatePoolForm, buildClusterCreate } from '../lib/storagePoolForm.js';
 
 test('schemas exist for all Phase-1 drivers with per-member metadata', () => {
-  assert.deepEqual(POOL_DRIVERS, ['dir', 'btrfs', 'zfs', 'lvm', 'ceph']);
+  assert.deepEqual(POOL_DRIVERS, ['dir', 'nfs', 'btrfs', 'zfs', 'lvm', 'ceph']);
   assert.deepEqual(poolFormSchema('btrfs').perMember, ['source', 'size']);
   assert.deepEqual(poolFormSchema('ceph').perMember, []);
+  assert.deepEqual(poolFormSchema('nfs').perMember, ['source']);
   assert.equal(poolFormSchema('nope'), null);
 });
 
@@ -47,4 +48,22 @@ test('buildClusterCreate: local driver -> per-member pending + final; ceph/stand
 
   const single = buildClusterCreate('ceph', 'c', { 'ceph.osd.pool_name': 'incus' }, []);
   assert.equal(single.length, 1); assert.equal(single[0].target, null);
+});
+
+test('buildPoolConfig translates the nfs form-driver to Incus\'s real dir driver in the API body', () => {
+  const b = buildPoolConfig('nfs', { name: 'shared', source: '/mnt/nfs-incus' });
+  assert.equal(b.driver, 'dir'); // never the literal 'nfs' — Incus has no such driver
+  assert.equal(b.config.source, '/mnt/nfs-incus');
+});
+
+test('buildClusterCreate translates nfs to dir in both per-member and final call bodies', () => {
+  const calls = buildClusterCreate('nfs', 'shared', {}, [
+    { target: 'n1', values: { source: '/mnt/nfs-incus' } },
+    { target: 'n2', values: { source: '/mnt/nfs-incus' } },
+  ]);
+  assert.equal(calls.length, 3);
+  assert.equal(calls[0].body.driver, 'dir');
+  assert.equal(calls[1].body.driver, 'dir');
+  assert.equal(calls[2].target, null);
+  assert.equal(calls[2].body.driver, 'dir'); // final cluster-wide call, via buildPoolConfig internally
 });
