@@ -5,7 +5,7 @@ import { normalizeMember } from '../lib/clusterView.js';
 import { isValidMemberName, isValidHostPort } from '../lib/validate.js';
 import { buildJoinToken } from '../lib/clusterToken.js';
 
-export function clusterRoutes({ getServerStore, clientFactory, discoverFingerprint }) {
+export function clusterRoutes({ getServerStore, clientFactory, discoverFingerprint, getUpdatesStore }) {
   const router = Router();
   const admin = requireRole('admin');
 
@@ -20,10 +20,11 @@ export function clusterRoutes({ getServerStore, clientFactory, discoverFingerpri
     const cluster = await c.getCluster().catch(() => ({ enabled: false }));
     if (!cluster || !cluster.enabled) return res.json({ enabled: false });
     const raw = await c.listClusterMembers().catch(() => []);
+    const memberVersions = (await getUpdatesStore().snapshot()).daemon[req.params.serverId]?.members || {};
     const members = await Promise.all((Array.isArray(raw) ? raw : []).map(async (m) => {
       const name = m.server_name || m.name;
       const state = await c.getClusterMemberState(name).catch(() => null);
-      return normalizeMember(m, state);
+      return normalizeMember(m, state, memberVersions[name]);
     }));
     res.json({ enabled: true, members });
   }));
