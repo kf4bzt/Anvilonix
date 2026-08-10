@@ -33,3 +33,10 @@ test('normalizeMember flags availability from status (Online only)', () => {
   assert.equal(normalizeMember({ server_name: 'c', status: 'Offline' }).available, false);
   assert.equal(normalizeMember({ server_name: 'd' }).available, false); // Unknown default
 });
+
+test('normalizeMember includes incusVersion when provided, empty string when not', () => {
+  const withVersion = normalizeMember({ server_name: 'node-a', status: 'Online' }, null, '7.3.0');
+  assert.equal(withVersion.incusVersion, '7.3.0');
+  const withoutVersion = normalizeMember({ server_name: 'node-b', status: 'Online' }, null);
+  assert.equal(withoutVersion.incusVersion, '');
+});

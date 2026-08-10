@@ -18,10 +18,10 @@ function fakeFactory() {
 
 async function seeded(users) {
   const factory = fakeFactory();
-  const { app } = await makeApp({ users, clientFactory: factory });
+  const { app, dir } = await makeApp({ users, clientFactory: factory });
   const admin = await loggedInAgent(app);
   const srv = await admin.post('/api/servers').send({ name: 'c', apiUrl: 'https://a:8443', fingerprint: 'aa' });
-  return { app, factory, serverId: srv.body.id };
+  return { app, factory, serverId: srv.body.id, dir };
 }
 
 test('GET cluster lists members, isolates an offline member, any-authed', async () => {
@@ -35,6 +35,29 @@ test('GET cluster lists members, isolates an offline member, any-authed', async 
   assert.equal(a.cpuThreads, 8);
   assert.equal(b.status, 'Offline');
   assert.equal(b.cpuThreads, 0); // state fetch failed -> isolated, zeros
+});
+
+test('GET cluster includes each member\'s cached Incus version from the updates snapshot', async () => {
+  const { createUpdatesStore } = await import('../lib/updatesStore.js');
+  const { app, dir, serverId } = await seeded([{ username: 'val', role: 'viewer' }]);
+  const updatesStore = createUpdatesStore(`${dir}/updates.json`);
+  await updatesStore.saveDaemonScan({ [serverId]: { version: '7.0.1', outdated: true, mismatched: false, members: { 'node-a': '7.0.1', 'node-b': '7.3.0' } } });
+  const viewer = await loggedInAgent(app, 'pw', 'val');
+  const res = await viewer.get(`/api/servers/${serverId}/cluster`);
+  assert.equal(res.status, 200);
+  const a = res.body.members.find((m) => m.name === 'node-a');
+  const b = res.body.members.find((m) => m.name === 'node-b');
+  assert.equal(a.incusVersion, '7.0.1');
+  assert.equal(b.incusVersion, '7.3.0');
+});
+
+test('GET cluster tolerates no cached version data at all (scanner has not run yet)', async () => {
+  const { app, serverId } = await seeded([{ username: 'val', role: 'viewer' }]);
+  const viewer = await loggedInAgent(app, 'pw', 'val');
+  const res = await viewer.get(`/api/servers/${serverId}/cluster`);
+  assert.equal(res.status, 200);
+  const a = res.body.members.find((m) => m.name === 'node-a');
+  assert.equal(a.incusVersion, '');
 });
 
 test('evacuate/restore are admin-only and call through', async () => {
