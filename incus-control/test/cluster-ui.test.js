@@ -13,4 +13,5 @@ test('cluster view + target + move are wired', async () => {
   assert.match(js, /\/cluster`/);
   assert.match(js, /\/instances\/\$\{encodeURIComponent\([^)]+\)\}\/move/);
   assert.match(js, /el\.id === 'operations-center' \|\| el\.id === 'dashboard-loading' \|\| el\.id === 'fleet-view' \|\| el\.id === 'cluster-view'/);
+  assert.match(js, /Incus version/);
 });
