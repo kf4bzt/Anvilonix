@@ -45,3 +45,9 @@ test('instance drawer has a "Check now" control wired to the on-demand re-check 
   assert.match(js, /check-updates/);
   assert.match(html, /check.*now/i);
 });
+
+test('Updates center has a "Rescan now" control wired to the on-demand rescan route, gated to operator/admin', () => {
+  assert.match(js, /id="updates-rescan"/);
+  assert.match(js, /\/api\/updates\/rescan/);
+  assert.match(js, /\['operator', 'admin'\]\.includes\(document\.body\.dataset\.role\)/);
+});
