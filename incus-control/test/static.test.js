@@ -16,6 +16,7 @@ test('serves the SPA shell at /', async () => {
   assert.match(res.text, /id="browse-images"/);
   assert.match(res.text, /id="images-dialog"/);
   assert.match(res.text, /id="instances-tbody"/);
+  assert.match(res.text, /id="instances-cards"/);
   assert.match(res.text, /Virtual Machines/);
   assert.match(res.text, /id="c-source"/);
   assert.match(res.text, /id="c-registry"/);

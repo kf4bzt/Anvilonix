@@ -398,6 +398,7 @@ async function loadInstances({ background = false } = {}) {
     serverOnline = false;
     $('#instances-tbody').innerHTML = '';
     $('.instances-table-wrap')?.classList.add('hidden');
+    $('#instances-cards')?.classList.add('hidden');
     const isAdmin = document.body.dataset.role === 'admin';
     $('#empty').textContent = servers.length === 0
       ? (isAdmin ? 'No servers yet — click “Add server” to add one.' : 'No servers registered. Ask an admin to add one.')
@@ -423,6 +424,7 @@ async function loadInstances({ background = false } = {}) {
     currentInstances = [];
     serverOnline = false;
     $('.instances-table-wrap')?.classList.add('hidden');
+    $('#instances-cards')?.classList.add('hidden');
     $('#empty').textContent = `Error: ${e.message}`;
     $('#empty').classList.remove('hidden');
     updateStatCards([]);
@@ -472,6 +474,7 @@ function renderInstances() {
   const clusterOpen = $('#cluster-view') ? !$('#cluster-view').classList.contains('hidden') : false;
   const fullView = main?.classList.contains('center-mode') || main?.classList.contains('recovery-mode') || fleetOpen || clusterOpen;
   if (!fullView) $('.instances-table-wrap')?.classList.remove('hidden');
+  if (!fullView) $('#instances-cards')?.classList.remove('hidden');
   $('#empty').classList.add('hidden');
   const query = ($('#instance-search')?.value || '').trim().toLowerCase();
   const statusFilter = $('#instance-status-filter')?.value || 'all';
@@ -484,6 +487,7 @@ function renderInstances() {
     return matchesStatus && matchesCat && (!query || haystack.includes(query));
   }), $('#instance-sort')?.value || 'name-asc');
   $('#instance-result-count').textContent = `${filtered.length} shown`;
+  renderInstanceCards(filtered);
 
   // Drop any placeholder (non-instance) row left from a prior empty state.
   [...tbody.children].forEach((tr) => { if (!tr.dataset.instanceName) tr.remove(); });
@@ -806,6 +810,72 @@ function instanceRow(inst) {
     if ((e.key === 'Enter' || e.key === ' ') && !e.target.closest('button') && e.target.tagName !== 'INPUT') { e.preventDefault(); openInstanceDrawer(current()); }
   });
   return tr;
+}
+
+function instanceCard(inst) {
+  const card = document.createElement('div');
+  card.className = 'instance-card';
+  card.dataset.instanceName = inst.name;
+  const current = () => currentInstances.find((i) => i.name === inst.name) || inst;
+
+  const head = document.createElement('div'); head.className = 'instance-card-head';
+  const cb = document.createElement('input');
+  cb.type = 'checkbox'; cb.className = 'row-check';
+  cb.checked = selectedInstances.has(inst.name);
+  cb.setAttribute('aria-label', `Select ${inst.name}`);
+  cb.addEventListener('click', (e) => e.stopPropagation());
+  cb.addEventListener('change', () => { if (cb.checked) selectedInstances.add(inst.name); else selectedInstances.delete(inst.name); updateBulkBar(); });
+
+  const icon = document.createElement('div'); icon.className = `inst-icon cat-${inst.category}`;
+  icon.textContent = inst.category === 'vm' ? 'VM' : inst.category === 'oci' ? 'OC' : 'CT';
+
+  const nameBox = document.createElement('div'); nameBox.className = 'instance-card-name';
+  const nm = document.createElement('span'); nm.className = 'inst-name'; nm.textContent = inst.name;
+  const host = document.createElement('span'); host.className = 'inst-host'; host.textContent = inst.host || '';
+  nameBox.append(nm, host);
+
+  const actionsWrap = document.createElement('div'); actionsWrap.className = 'actions-cell';
+  const menuBtn = document.createElement('button');
+  menuBtn.type = 'button'; menuBtn.className = 'row-menu-btn op-only'; menuBtn.textContent = '⋮'; menuBtn.title = 'Actions';
+  menuBtn.addEventListener('click', (e) => { e.stopPropagation(); toggleRowMenu(current(), menuBtn); });
+  actionsWrap.append(menuBtn);
+
+  head.append(cb, icon, nameBox, actionsWrap);
+
+  const pillsRow = document.createElement('div'); pillsRow.className = 'instance-card-pills';
+  const statusPill = document.createElement('span'); applyStatusPill(statusPill, inst);
+  const confidencePill = document.createElement('button'); confidencePill.type = 'button';
+  applyConfidencePill(confidencePill, inst);
+  confidencePill.addEventListener('click', (event) => { event.stopPropagation(); openInstanceDrawer(current()); });
+  pillsRow.append(statusPill, confidencePill);
+
+  const metricsRow = document.createElement('div'); metricsRow.className = 'instance-card-metrics';
+  const cpuWrap = document.createElement('div'); cpuWrap.className = 'metric-cell'; cpuWrap.append(cpuMetricEl(inst));
+  const memWrap = document.createElement('div'); memWrap.className = 'metric-cell'; memWrap.append(memMetricEl(inst));
+  metricsRow.append(cpuWrap, memWrap);
+
+  card.append(head, pillsRow, metricsRow);
+  card.tabIndex = 0;
+  card.setAttribute('role', 'button');
+  card.setAttribute('aria-label', `Open details for ${inst.name}`);
+  card.addEventListener('click', (e) => { if (!e.target.closest('button')) openInstanceDrawer(current()); });
+  card.addEventListener('keydown', (e) => {
+    if ((e.key === 'Enter' || e.key === ' ') && !e.target.closest('button') && e.target.tagName !== 'INPUT') { e.preventDefault(); openInstanceDrawer(current()); }
+  });
+  return card;
+}
+
+function renderInstanceCards(filtered) {
+  const container = $('#instances-cards');
+  if (!container) return;
+  container.replaceChildren();
+  if (!filtered.length) {
+    const empty = document.createElement('p'); empty.className = 'muted'; empty.style.textAlign = 'center'; empty.style.padding = '28px';
+    empty.textContent = currentInstances.length === 0 ? 'No instances on this server yet.' : 'No matching instances.';
+    container.append(empty);
+    return;
+  }
+  for (const inst of filtered) container.append(instanceCard(inst));
 }
 
 function cpuMetricEl(inst) {
@@ -1332,7 +1402,7 @@ function toggleRowMenu(inst, anchorBtn) {
   item('Configure', () => openConfig(inst.name));
   if (clusterMembers.length) item('Move…', () => openMove(inst.name));
   item('Delete', () => openProtectedAction(inst.name, 'delete'), 'danger');
-  anchorBtn.closest('td').append(menu);
+  anchorBtn.parentElement.append(menu);
   openMenuFor = inst.name; openMenuEl = menu;
 }
 document.addEventListener('click', (e) => {
