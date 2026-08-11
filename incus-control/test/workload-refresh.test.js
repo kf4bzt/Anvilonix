@@ -17,6 +17,7 @@ test('instance list refreshes rows in place, not by full rebuild', async () => {
   const js = await readFile(new URL('../public/app.js', import.meta.url), 'utf8');
   assert.match(js, /function updateInstanceRow\(/);            // in-place cell updater
   assert.match(js, /tbody\.insertBefore\(tr, ref\)/);          // minimal reorder/insert
-  assert.match(js, /loadInstances\(\{ background: currentInstances\.length > 0 \}\)/); // warm refresh skips skeleton; cold load shows it
+  assert.match(js, /api\('GET', `\/api\/servers\/\$\{currentServer\}\/dashboard`\)/); // one coherent dashboard snapshot per refresh
+  assert.match(js, /if \(dashboardRefreshInFlight\) return/); // slow refreshes cannot overlap
   assert.match(js, /const current = \(\) => currentInstances\.find/); // handlers read fresh data
 });

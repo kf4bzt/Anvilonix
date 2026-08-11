@@ -26,6 +26,7 @@ import { createRemoteImages } from './lib/simplestreams.js';
 import { imageRoutes } from './routes/images.js';
 import { consoleRoutes } from './routes/console.js';
 import { confidenceRoutes } from './routes/confidence.js';
+import { dashboardRoutes } from './routes/dashboard.js';
 import { overviewRoutes } from './routes/overview.js';
 import { clusterRoutes } from './routes/cluster.js';
 import { attachConsole } from './lib/consoleWs.js';
@@ -254,6 +255,7 @@ export function createApp({ configPath, usersPath, serversPath, templatesPath, r
   app.use(imageRoutes({ getServerStore, clientFactory: resolvedClientFactory, fetchRemoteImages: resolvedFetchRemoteImages }));
   app.use(consoleRoutes({ getServerStore, tickets: consoleTickets }));
   app.use(confidenceRoutes({ getServerStore, clientFactory: resolvedClientFactory, getUpdatesStore: () => updatesStore }));
+  app.use(dashboardRoutes({ getServerStore, clientFactory: resolvedClientFactory, getUpdatesStore: () => updatesStore }));
   app.use(overviewRoutes({ getServerStore, clientFactory: resolvedClientFactory, getUpdatesStore: () => updatesStore }));
   app.use(clusterRoutes({ getServerStore, clientFactory: resolvedClientFactory, discoverFingerprint: resolvedDiscoverFingerprint, getUpdatesStore: () => updatesStore }));
   app.use(operationsRoutes({ getOperationalStore: () => operationalStore }));

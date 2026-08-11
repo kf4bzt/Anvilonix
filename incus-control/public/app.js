@@ -223,10 +223,78 @@ async function loadServers(selectId) {
 }
 
 // --- Dashboard-wide data (instances + health + resource counts + images) --
+let dashboardRefreshInFlight = false;
+
 async function refreshDashboard() {
-  // Cold load (no rows yet) shows the skeleton; once rows exist, refreshes reconcile in place.
-  await Promise.all([loadInstances({ background: currentInstances.length > 0 }), pollHealthAndResources(), loadConfidence()]);
-  loadAlerts();
+  if (dashboardRefreshInFlight) return;
+  dashboardRefreshInFlight = true;
+  const coldLoad = currentInstances.length === 0;
+  const refresh = $('#refresh-instances');
+  if (coldLoad) setDashboardLoading(true);
+  if (refresh) { refresh.disabled = true; refresh.classList.add('is-loading'); }
+
+  try {
+    if (!currentServer) {
+      await Promise.all([loadInstances({ background: !coldLoad }), pollHealthAndResources(), loadConfidence()]);
+      return;
+    }
+
+    const snapshot = await api('GET', `/api/servers/${currentServer}/dashboard`);
+    currentInstances = snapshot.instances || [];
+    serverOnline = true;
+    dashboardHealth = snapshot.health || null;
+    resourcesData = snapshot.resources || { networks: [], pools: [], profiles: [] };
+    dashboardResourcesCount = {
+      networks: (resourcesData.networks || []).length,
+      pools: (resourcesData.pools || []).length,
+    };
+    localImagesCount = snapshot.localImagesCount || 0;
+    confidenceData = snapshot.confidence || { infrastructure: null, workloads: [] };
+    confidenceByInstance.clear();
+    for (const item of (confidenceData.workloads || [])) confidenceByInstance.set(item.name, item.confidence);
+
+    const h = dashboardHealth;
+    if (h) {
+      const memPct = h.memoryTotal > 0 ? (h.memoryUsed / h.memoryTotal) * 100 : 0;
+      const totalStorage = (h.pools || []).reduce((sum, pool) => sum + (pool.total || 0), 0);
+      const usedStorage = (h.pools || []).reduce((sum, pool) => sum + (pool.used || 0), 0);
+      pushSample(memHistory, memPct);
+      pushSample(storageHistory, totalStorage > 0 ? (usedStorage / totalStorage) * 100 : 0);
+    }
+
+    $('#last-refreshed').textContent = `Updated ${new Date().toLocaleTimeString([], { hour: 'numeric', minute: '2-digit' })}`;
+    recordCpuSample(currentInstances);
+    renderInstances();
+    renderConfidence();
+    renderResourceUsage();
+    renderStatus();
+    updateStatCards(currentInstances);
+    renderTodaysFocus();
+    if (selectedInstance) renderDrawerConfidence(selectedInstance);
+
+    if (recoveryHealthLoadedServer !== currentServer) {
+      recoveryHealthLoadedServer = currentServer;
+      loadGlobalRecoveryCenter().catch(() => { recoveryHealthLoadedServer = null; });
+    }
+  } catch (e) {
+    currentInstances = [];
+    serverOnline = false;
+    dashboardHealth = null;
+    confidenceData = { infrastructure: null, workloads: [] };
+    confidenceByInstance.clear();
+    $('.instances-table-wrap')?.classList.add('hidden');
+    $('#instances-cards')?.classList.add('hidden');
+    $('#empty').textContent = `Error: ${e.message}`;
+    $('#empty').classList.remove('hidden');
+    updateStatCards([]);
+    renderConfidence();
+    renderStatus();
+  } finally {
+    setDashboardLoading(false);
+    if (refresh) { refresh.disabled = false; refresh.classList.remove('is-loading'); }
+    dashboardRefreshInFlight = false;
+    loadAlerts();
+  }
 }
 
 let alertsActiveCount = 0;
@@ -1669,8 +1737,26 @@ async function pollHealthAndResources() {
   renderTodaysFocus();
 }
 
-function startDashboardPolling() { if (!metricsTimer) metricsTimer = setInterval(refreshDashboard, 10000); }
-function stopDashboardPolling() { if (metricsTimer) { clearInterval(metricsTimer); metricsTimer = null; } }
+function scheduleDashboardPoll() {
+  if (metricsTimer) clearTimeout(metricsTimer);
+  const delay = document.visibilityState === 'hidden' ? 60000 : 10000;
+  metricsTimer = setTimeout(async () => {
+    metricsTimer = null;
+    await refreshDashboard();
+    scheduleDashboardPoll();
+  }, delay);
+}
+
+function startDashboardPolling() { if (!metricsTimer) scheduleDashboardPoll(); }
+function stopDashboardPolling() { if (metricsTimer) { clearTimeout(metricsTimer); metricsTimer = null; } }
+
+document.addEventListener('visibilitychange', () => {
+  if (!metricsTimer) return;
+  clearTimeout(metricsTimer);
+  metricsTimer = null;
+  if (document.visibilityState === 'visible') refreshDashboard().finally(scheduleDashboardPoll);
+  else scheduleDashboardPoll();
+});
 
 function sparklinePoints(values, w, h) {
   const n = values.length;
