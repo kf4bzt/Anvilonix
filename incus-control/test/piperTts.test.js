@@ -1,8 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { mkdtemp, writeFile, rm } from 'node:fs/promises';
-import { tmpdir } from 'node:os';
-import { join } from 'node:path';
+import { writeFile } from 'node:fs/promises';
 import { synthesizeSpeech } from '../lib/piperTts.js';
 
 // A minimal, valid 44-byte WAV header (0 data bytes) — enough for the test

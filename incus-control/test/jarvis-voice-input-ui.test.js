@@ -4,7 +4,6 @@ import { readFileSync } from 'node:fs';
 
 const html = readFileSync(new URL('../public/index.html', import.meta.url), 'utf8');
 const js = readFileSync(new URL('../public/app.js', import.meta.url), 'utf8');
-const css = readFileSync(new URL('../public/styles.css', import.meta.url), 'utf8');
 
 test('the mic button and voice note element exist in the markup, mic starts hidden', () => {
   assert.match(html, /id="jarvis-mic" class="ghost hidden"/);

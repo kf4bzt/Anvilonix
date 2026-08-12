@@ -267,7 +267,7 @@ test('POST /api/assistant/chat executes a search_remote_images read directive, f
   });
   const buildSnapshot = async () => 'snapshot text';
   const clientFactory = async () => ({ serverInfo: async () => ({ environment: { architectures: ['x86_64'] } }) });
-  const fetchRemoteImages = async ({ imageServer, arch }) => {
+  const fetchRemoteImages = async ({ imageServer: _imageServer, arch }) => {
     assert.equal(arch, 'amd64');
     return [
       { alias: 'ubuntu/noble', os: 'Ubuntu', release: 'Noble', releaseRaw: 'noble', serial: '1', variant: 'default', container: true, vm: false },

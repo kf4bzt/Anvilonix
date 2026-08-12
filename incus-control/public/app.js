@@ -11,6 +11,51 @@ const api = async (method, path, body) => {
   return json;
 };
 
+// In-app replacements for window.confirm/alert: native blocking dialogs are
+// suppressed in some embedded/automated browser contexts (e.g. preview panes),
+// which silently no-ops every destructive action gated behind confirm(). These
+// use <dialog>.showModal(), which is not a blocking call and works everywhere.
+function confirmDialog(message, { title = 'Confirm', okLabel = 'Confirm', danger = true } = {}) {
+  const dlg = $('#confirm-dialog');
+  $('#confirm-dialog-title').textContent = title;
+  $('#confirm-dialog-message').textContent = message;
+  const okBtn = $('#confirm-dialog-ok');
+  okBtn.textContent = okLabel;
+  okBtn.classList.toggle('danger', danger);
+  okBtn.classList.toggle('primary', !danger);
+  dlg.showModal();
+  return new Promise((resolve) => {
+    dlg.addEventListener('close', () => resolve(dlg.returnValue === 'ok'), { once: true });
+  });
+}
+$('#confirm-dialog-ok').addEventListener('click', () => $('#confirm-dialog').close('ok'));
+$('#confirm-dialog-cancel').addEventListener('click', () => $('#confirm-dialog').close('cancel'));
+
+function alertDialog(message, { title = 'Notice' } = {}) {
+  const dlg = $('#alert-dialog');
+  $('#alert-dialog-title').textContent = title;
+  $('#alert-dialog-message').textContent = message;
+  dlg.showModal();
+  return new Promise((resolve) => {
+    dlg.addEventListener('close', () => resolve(), { once: true });
+  });
+}
+$('#alert-dialog-ok').addEventListener('click', () => $('#alert-dialog').close());
+
+function promptDialog(message, { title = 'Enter a value', type = 'text', value = '' } = {}) {
+  const dlg = $('#prompt-dialog');
+  $('#prompt-dialog-title').textContent = message || title;
+  const input = $('#prompt-dialog-input');
+  input.type = type;
+  input.value = value;
+  dlg.showModal();
+  input.focus();
+  return new Promise((resolve) => {
+    dlg.addEventListener('close', () => resolve(dlg.returnValue === 'ok' ? input.value : null), { once: true });
+  });
+}
+$('#prompt-dialog-cancel').addEventListener('click', () => $('#prompt-dialog').close('cancel'));
+
 let servers = [];
 let currentServer = null;
 let currentInstances = [];
@@ -83,7 +128,6 @@ function runBulk(action) {
 }
 let serverOnline = false;
 let categoryFilter = 'all';
-let imagesTab = 'remote';
 let imagesCache = { remote: [], local: [] };
 let imageCatalogSource = 'remote';
 let imageCatalogWorkload = 'container';
@@ -229,13 +273,11 @@ async function refreshDashboard() {
   loadAlerts();
 }
 
-let alertsActiveCount = 0;
 let alertsByKey = new Map(); // key -> alert object, refreshed by loadAlerts, used by the Explain click handler below
 
 async function loadAlerts() {
   try {
     const { active, history } = await api('GET', '/api/alerts');
-    alertsActiveCount = active.length;
     alertsByKey = new Map([...active, ...history].map((a) => [a.key, a]));
     const badge = $('#alerts-badge');
     if (badge) { badge.textContent = String(active.length); badge.classList.toggle('hidden', active.length === 0); }
@@ -318,7 +360,7 @@ async function loadConfidence() {
     confidenceData = await api('GET', `/api/servers/${currentServer}/confidence`);
     confidenceByInstance.clear();
     for (const item of (confidenceData.workloads || [])) confidenceByInstance.set(item.name, item.confidence);
-  } catch (error) {
+  } catch (_e) {
     confidenceData = { infrastructure: null, workloads: [] };
     confidenceByInstance.clear();
   }
@@ -1173,7 +1215,7 @@ async function restoreDrawerSnapshot(snapshot) {
 }
 
 async function deleteDrawerSnapshot(snapshot) {
-  if (!selectedInstance || !confirm(`Delete recovery point "${snapshot}"?`)) return;
+  if (!selectedInstance || !(await confirmDialog(`Delete recovery point "${snapshot}"?`))) return;
   try {
     await api('DELETE', `/api/servers/${currentServer}/instances/${encodeURIComponent(selectedInstance.name)}/snapshots/${encodeURIComponent(snapshot)}`);
     logEvent(`${selectedInstance.name}: deleted recovery point ${snapshot}`, 'success');
@@ -1435,12 +1477,12 @@ async function runProtectedAction(withRecovery) {
     $('#protected-action-dialog').close();
     pendingProtectedAction = null;
     if (pending.action === 'delete') await del(pending.name, { confirmed: true });
-    else await act(pending.name, pending.action, { protectedFlow: true });
+    else await act(pending.name, pending.action);
   } catch (e) { toast(e.message, 'error'); }
   finally { primary.disabled = anyway.disabled = false; }
 }
 
-async function act(name, action, { protectedFlow = false } = {}) {
+async function act(name, action) {
   setInstanceBusy(name, true);
   try {
     await api('POST', `/api/servers/${currentServer}/instances/${name}/action`, { action });
@@ -1456,7 +1498,7 @@ async function act(name, action, { protectedFlow = false } = {}) {
 }
 
 async function del(name, { confirmed = false } = {}) {
-  if (!confirmed && !confirm(`Delete instance "${name}"? If it's running it will be stopped first. This cannot be undone.`)) return;
+  if (!confirmed && !(await confirmDialog(`Delete instance "${name}"? If it's running it will be stopped first. This cannot be undone.`))) return;
   setInstanceBusy(name, true);
   try {
     await api('DELETE', `/api/servers/${currentServer}/instances/${name}`);
@@ -1477,7 +1519,7 @@ async function openConsole(name) {
   consoleOpen = true;
   let ticket;
   try { ({ ticket } = await api('POST', `/api/servers/${currentServer}/instances/${name}/console`)); }
-  catch (e) { consoleOpen = false; alert(e.message); return; }
+  catch (e) { consoleOpen = false; await alertDialog(e.message); return; }
   const proto = location.protocol === 'https:' ? 'wss' : 'ws';
   consoleWs = new WebSocket(`${proto}://${location.host}/console?ticket=${ticket}`);
   consoleWs.binaryType = 'arraybuffer';
@@ -1734,7 +1776,7 @@ function renderStatus() {
 let resourcesData = { networks: [], pools: [], profiles: [] };
 let rtab = 'networks';
 async function openResources(tab = 'networks') {
-  if (!currentServer) { alert('Select a server first.'); return; }
+  if (!currentServer) { alertDialog('Select a server first.'); return; }
   rtab = tab; setRtab();
   $('#resources-dialog').showModal();
   $('#resources-status').textContent = 'Loading…';
@@ -1820,7 +1862,7 @@ async function savePool() {
       const v = el && el.value.trim();
       if (v && v.startsWith('/dev/')) devs.push(`${row.dataset.member}: ${v}`);
     });
-    if (devs.length && !confirm(`This will ERASE and reformat these block devices — all data on them will be lost:\n\n${devs.join('\n')}\n\nContinue?`)) return;
+    if (devs.length && !(await confirmDialog(`This will ERASE and reformat these block devices — all data on them will be lost:\n\n${devs.join('\n')}\n\nContinue?`))) return;
   }
   try {
     if (mode === 'edit') {
@@ -2009,7 +2051,7 @@ async function editResource(type, name) {
   if (type === 'profiles') return openProfileEditor('edit', name);
   let obj;
   try { obj = await api('GET', `/api/servers/${currentServer}/${type}/${encodeURIComponent(name)}`); }
-  catch (e) { alert(e.message); return; }
+  catch (e) { await alertDialog(e.message); return; }
   const edit = { description: obj.description || '', config: obj.config || {} };
   if (type === 'profiles') edit.devices = obj.devices || {};
   openResourceEditor(type, 'edit', name, edit);
@@ -2027,9 +2069,9 @@ async function saveResource() {
   } catch (e) { $('#reditor-error').textContent = e.message; }
 }
 async function deleteResource(type, name) {
-  if (!confirm(`Delete ${TYPE_LABEL[type]} "${name}"? This cannot be undone.`)) return;
+  if (!(await confirmDialog(`Delete ${TYPE_LABEL[type]} "${name}"? This cannot be undone.`))) return;
   try { await api('DELETE', `/api/servers/${currentServer}/${type}/${encodeURIComponent(name)}`); await reloadResources(); }
-  catch (e) { alert(e.message); }
+  catch (e) { await alertDialog(e.message); }
 }
 async function reloadResources() {
   try { resourcesData = await api('GET', `/api/servers/${currentServer}/resources`); }
@@ -2127,7 +2169,7 @@ async function testBackupTarget(id) {
 }
 
 async function deleteBackupTarget(id) {
-  if (!confirm('Delete this target?')) return;
+  if (!(await confirmDialog('Delete this target?'))) return;
   try { await api('DELETE', `/api/backup-targets/${encodeURIComponent(id)}`); toast('Target deleted', 'success'); await loadBackupTargets(); }
   catch (e) { toast(e.message, 'error'); }
 }
@@ -2188,135 +2230,13 @@ async function createBackup() {
 }
 
 async function deleteBackup(instance, backup) {
-  if (!confirm(`Delete backup "${backup}"?`)) return;
+  if (!(await confirmDialog(`Delete backup "${backup}"?`))) return;
   try { await api('DELETE', `/api/servers/${currentServer}/instances/${encodeURIComponent(instance)}/backups/${encodeURIComponent(backup)}`); toast('Backup deleted', 'success'); await loadBackups(); }
   catch (e) { toast(e.message, 'error'); }
 }
 
-async function openSnapshots(name) {
-  $('#snap-title').textContent = `Snapshots — ${name}`;
-  $('#snap-error').textContent = '';
-  $('#snap-name').value = '';
-  $('#snapshots-dialog').dataset.instance = name;
-  $('#snapshots-dialog').showModal();
-  await loadSnapshots();
-}
-
-async function loadSnapshots() {
-  const name = $('#snapshots-dialog').dataset.instance;
-  const tbody = $('#snap-table tbody');
-  tbody.innerHTML = '';
-  let data;
-  try { data = await api('GET', `/api/servers/${currentServer}/instances/${name}/snapshots`); }
-  catch (e) { $('#snap-error').textContent = e.message; return; }
-  for (const s of data.snapshots) {
-    const tr = document.createElement('tr');
-    tr.append(cell(s.name), cell(fmtDate(s.createdAt)), cell(s.stateful ? 'yes' : ''), cell(s.expiresAt ? fmtDate(s.expiresAt) : ''));
-    const act = document.createElement('td');
-    act.className = 'op-only';
-    act.append(useBtn('Restore', () => restoreSnap(name, s.name)));
-    act.append(useBtn('Delete', () => deleteSnap(name, s.name)));
-    tr.append(act);
-    tbody.append(tr);
-  }
-  $('#sch-schedule').value = data.schedule.schedule || '';
-  $('#sch-expiry').value = data.schedule.expiry || '';
-  $('#sch-pattern').value = data.schedule.pattern || '';
-}
-
-async function restoreSnap(name, snap) {
-  if (!confirm(`Restore "${name}" to snapshot "${snap}"? The instance's current state will be lost.`)) return;
-  try { await api('POST', `/api/servers/${currentServer}/instances/${name}/snapshots/${encodeURIComponent(snap)}/restore`); await loadSnapshots(); }
-  catch (e) { alert(e.message); }
-}
-
-async function deleteSnap(name, snap) {
-  if (!confirm(`Delete snapshot "${snap}"?`)) return;
-  try { await api('DELETE', `/api/servers/${currentServer}/instances/${name}/snapshots/${encodeURIComponent(snap)}`); await loadSnapshots(); }
-  catch (e) { alert(e.message); }
-}
-
-async function openImages() {
-  if (!currentServer) { alert('Select a server first.'); return; }
-  imagesTab = 'remote';
-  setTab();
-  $('#images-dialog').showModal();
-  await loadImages();
-}
-
-function setTab() {
-  $('#tab-remote').classList.toggle('active', imagesTab === 'remote');
-  $('#tab-local').classList.toggle('active', imagesTab === 'local');
-}
-
-async function loadImages() {
-  const tab = imagesTab; // capture: a later tab switch must not store results under the wrong slot
-  const status = $('#images-status');
-  status.textContent = 'Loading…';
-  try {
-    const data = await api('GET', `/api/servers/${currentServer}/images/${tab}`);
-    if (tab !== imagesTab) return; // superseded by a newer tab switch
-    imagesCache[tab] = data;
-    status.textContent = `${data.length} images`;
-  } catch (e) {
-    if (tab !== imagesTab) return;
-    status.textContent = `Error: ${e.message}`; imagesCache[tab] = [];
-  }
-  renderImages();
-}
-
-function renderImages() {
-  const q = $('#img-search').value.trim().toLowerCase();
-  const typeFilter = $('#img-type-filter').value;
-  const thead = $('#images-table thead');
-  const tbody = $('#images-table tbody');
-  tbody.innerHTML = '';
-  const rows = imagesCache[imagesTab].filter((i) => {
-    const hay = `${i.alias} ${i.os} ${i.release} ${i.variant || ''}`.toLowerCase();
-    if (q && !hay.includes(q)) return false;
-    if (!typeFilter) return true;
-    if (imagesTab === 'remote') return typeFilter === 'container' ? i.container : i.vm;
-    return typeFilter === 'container' ? i.type === 'container' : i.type === 'virtual-machine';
-  });
-  if (imagesTab === 'remote') {
-    thead.innerHTML = '<tr><th>Alias</th><th>OS</th><th>Release</th><th>Variant</th><th>Types</th><th></th></tr>';
-    for (const i of rows) tbody.append(remoteRow(i, typeFilter));
-  } else {
-    thead.innerHTML = '<tr><th>Alias</th><th>OS</th><th>Release</th><th>Type</th><th></th></tr>';
-    for (const i of rows) tbody.append(localRow(i));
-  }
-}
-
 function cell(text) { const td = document.createElement('td'); td.textContent = text || ''; return td; }
 function useBtn(label, fn) { const b = document.createElement('button'); b.className = 'act'; b.textContent = label; b.onclick = fn; return b; }
-
-function remoteRow(i, typeFilter) {
-  const tr = document.createElement('tr');
-  tr.append(cell(i.alias), cell(i.os), cell(i.release), cell(i.variant));
-  // With a type filter active, show only that type's badge + Use button.
-  const showC = !typeFilter || typeFilter === 'container';
-  const showV = !typeFilter || typeFilter === 'vm';
-  const types = document.createElement('td');
-  let badges = '';
-  if (showC) badges += `<span class="badge ${i.container ? 'on' : ''}">Container</span>`;
-  if (showV) badges += `<span class="badge ${i.vm ? 'on' : ''}">VM</span>`;
-  types.innerHTML = badges;
-  tr.append(types);
-  const act = document.createElement('td');
-  if (showC && i.container) act.append(useBtn('Use · Container', () => pickRemote(i.alias, 'container')));
-  if (showV && i.vm) act.append(useBtn('Use · VM', () => pickRemote(i.alias, 'virtual-machine')));
-  tr.append(act);
-  return tr;
-}
-
-function localRow(i) {
-  const tr = document.createElement('tr');
-  tr.append(cell(i.alias), cell(i.os), cell(i.release), cell(i.type));
-  const act = document.createElement('td');
-  act.append(useBtn('Use', () => pickLocal(i.fingerprint, i.type)));
-  tr.append(act);
-  return tr;
-}
 
 // --- OCI port mappings (create dialog) -----------------------------------
 function portRow() {
@@ -2368,30 +2288,6 @@ function applySourceMode() {
   $('#c-image').placeholder = oci ? 'e.g. nginx or nginx:alpine' : 'e.g. debian/12';
   const type = $('#c-type');
   if (oci) { type.value = 'container'; type.disabled = true; } else { type.disabled = false; }
-}
-
-function pickRemote(alias, type) {
-  selectedImage = { kind: 'remote' }; // alias is read live from #c-image at submit (editable)
-  $('#c-image').value = alias;
-  $('#c-type').value = type;
-  $('#images-dialog').close();
-  $('#create-error').textContent = '';
-  $('#c-source').value = 'linux';
-  applySourceMode();
-  populateCreateOptions();
-  $('#create-dialog').showModal();
-}
-
-function pickLocal(fingerprint, type) {
-  selectedImage = { kind: 'local', fingerprint, type };
-  $('#c-image').value = `(local) ${fingerprint.slice(0, 12)}`;
-  $('#c-type').value = type;
-  $('#images-dialog').close();
-  $('#create-error').textContent = '';
-  $('#c-source').value = 'linux';
-  applySourceMode();
-  populateCreateOptions();
-  $('#create-dialog').showModal();
 }
 
 // --- Users management (admin only) ---------------------------------------
@@ -2469,21 +2365,21 @@ async function createUser(e) {
 
 async function changeUserRole(id, role) {
   try { await api('PUT', `/api/users/${id}`, { role }); }
-  catch (e) { alert(e.message); }
+  catch (e) { await alertDialog(e.message); }
   await loadUsers(); // reflect truth (snaps select back on failure)
 }
 
 async function resetUserPassword(id, username) {
-  const pw = prompt(`New password for "${username}":`);
+  const pw = await promptDialog(`New password for "${username}":`, { type: 'password' });
   if (!pw) return;
-  try { await api('PUT', `/api/users/${id}`, { password: pw }); alert('Password reset.'); }
-  catch (e) { alert(e.message); }
+  try { await api('PUT', `/api/users/${id}`, { password: pw }); await alertDialog('Password reset.'); }
+  catch (e) { await alertDialog(e.message); }
 }
 
 async function deleteUser(id, username) {
-  if (!confirm(`Delete user "${username}"? This cannot be undone.`)) return;
+  if (!(await confirmDialog(`Delete user "${username}"? This cannot be undone.`))) return;
   try { await api('DELETE', `/api/users/${id}`); await loadUsers(); }
-  catch (e) { alert(e.message); }
+  catch (e) { await alertDialog(e.message); }
 }
 
 // --- Port mappings manager (operator) ------------------------------------
@@ -2535,12 +2431,12 @@ async function addPort(e) {
 }
 
 async function removePort(key) {
-  if (!confirm(`Remove port mapping "${key}"?`)) return;
+  if (!(await confirmDialog(`Remove port mapping "${key}"?`))) return;
   try {
     await api('DELETE', `/api/servers/${currentServer}/instances/${encodeURIComponent(portsInstance)}/ports/${encodeURIComponent(key)}`);
     await loadPorts();
     await loadInstances();
-  } catch (e) { alert(e.message); }
+  } catch (e) { await alertDialog(e.message); }
 }
 
 // --- Logs viewer (operator) ----------------------------------------------
@@ -2550,6 +2446,7 @@ let logsActiveSource = 'console';
 let logsAccum = ''; // Incus drains the console ring buffer on each read, so we accumulate reads for the console source
 let logsWs = null;
 let followConnecting = false;
+// eslint-disable-next-line no-control-regex -- strips ANSI escape codes from log output
 const cleanLog = (s) => String(s).replace(/\x1b\[[0-9;]*[A-Za-z]/g, '').replace(/\r\n?/g, '\n');
 
 // Shared by the main Logs dialog and the drawer's compact log view, so both
@@ -2638,7 +2535,7 @@ async function toggleFollow() {
   followConnecting = true;
   let ticket;
   try { ({ ticket } = await api('POST', `/api/servers/${currentServer}/instances/${encodeURIComponent(logsInstance)}/logs/follow`)); }
-  catch (e) { followConnecting = false; alert(e.message); return; }
+  catch (e) { followConnecting = false; await alertDialog(e.message); return; }
   if (!$('#logs-dialog').open) { followConnecting = false; return; } // dialog closed during the await
   const proto = location.protocol === 'https:' ? 'wss' : 'ws';
   const ws = new WebSocket(`${proto}://${location.host}/logs-follow?ticket=${ticket}`);
@@ -2794,11 +2691,11 @@ async function addNic(e) {
 }
 
 async function removeNic(key) {
-  if (!confirm(`Remove interface "${key}"?`)) return;
+  if (!(await confirmDialog(`Remove interface "${key}"?`))) return;
   try {
     await api('DELETE', `/api/servers/${currentServer}/instances/${encodeURIComponent(configInstance)}/nics/${encodeURIComponent(key)}`);
     await loadConfig(); await loadInstances();
-  } catch (e) { alert(e.message); }
+  } catch (e) { await alertDialog(e.message); }
 }
 
 
@@ -2895,7 +2792,6 @@ async function loadGlobalRecoveryCenter() {
 
   const total = globalRecoveryRows.length;
   const protectedCount = globalRecoveryRows.filter((r) => r.health.score >= 80).length;
-  const riskCount = globalRecoveryRows.filter((r) => r.health.score < 45).length;
   const attentionCount = total - protectedCount;
   const points = globalRecoveryRows.reduce((sum, r) => sum + r.snapshots.length, 0);
   const average = total ? Math.round(globalRecoveryRows.reduce((sum, r) => sum + r.health.score, 0) / total) : 0;
@@ -2930,7 +2826,7 @@ async function loadGlobalRecoveryCenter() {
 }
 
 function openGlobalRecoveryCenter() {
-  if (!currentServer) { alert('Select a server first.'); return; }
+  if (!currentServer) { alertDialog('Select a server first.'); return; }
   activeCenter = 'recovery';
   const main = document.querySelector('.workspace main');
   main.classList.remove('workload-mode', 'center-mode');
@@ -3011,7 +2907,6 @@ initializeNavigationGroups();
 
 // --- Alpha 12: full operational workspaces ---------------------------------
 let activeCenter = null;
-let activeCenterTab = 'overview';
 const centerMeta = {
   images: { title: 'Image Center', eyebrow: 'Infrastructure workspace', description: 'Discover, evaluate, and launch trusted workload images.' },
   networks: { title: 'Network Center', eyebrow: 'Connectivity workspace', description: 'Understand managed networks, connectivity, and configuration at a glance.' },
@@ -3047,7 +2942,7 @@ function showDashboard() {
 
 let clusterMembers = [];
 function showCluster() {
-  if (!currentServer) { alert('Select a server first.'); return; }
+  if (!currentServer) { alertDialog('Select a server first.'); return; }
   activeCenter = null;
   const main = document.querySelector('.workspace main');
   main.classList.remove('center-mode', 'workload-mode', 'recovery-mode');
@@ -3107,7 +3002,7 @@ async function loadCluster() {
 async function memberAction(member, action) {
   if (action === 'evacuate' && isLastAvailableMember(member)) {
     if (!(await confirmEvacuateLastMember(member))) return;
-  } else if (!confirm(`${action === 'evacuate' ? 'Evacuate' : 'Restore'} member ${member}?`)) {
+  } else if (!(await confirmDialog(`${action === 'evacuate' ? 'Evacuate' : 'Restore'} member ${member}?`))) {
     return;
   }
   try { await api('POST', `/api/servers/${currentServer}/cluster/members/${encodeURIComponent(member)}/${action}`); toast(`${member} ${action} requested.`, 'success'); await loadCluster(); }
@@ -3171,7 +3066,7 @@ async function doEnableCluster() {
 }
 
 async function refreshFingerprint() {
-  if (!confirm('Re-read this environment’s certificate fingerprint and update the pinned value? Only do this if you trust the current network path to the host.')) return;
+  if (!(await confirmDialog('Re-read this environment’s certificate fingerprint and update the pinned value? Only do this if you trust the current network path to the host.'))) return;
   try {
     const r = await api('POST', `/api/servers/${currentServer}/refresh-fingerprint`);
     toast(`Fingerprint refreshed (${r.fingerprint.slice(0, 12)}…).`, 'success');
@@ -3179,8 +3074,8 @@ async function refreshFingerprint() {
     await loadCluster();
   } catch (e) { toast(e.message, 'error'); }
 }
-function openAddMember() {
-  const name = prompt('New member name (the host that will join):');
+async function openAddMember() {
+  const name = await promptDialog('New member name (the host that will join):');
   if (!name) return;
   doAddMember(name.trim());
 }
@@ -3195,14 +3090,14 @@ async function doAddMember(name) {
   } catch (e) { toast(e.message, 'error'); }
 }
 async function removeMember(member, force = false) {
-  const prompt = force
+  const message = force
     ? `Force-remove member ${member}? This does NOT evacuate its instances and can lose data on that member.`
     : `Remove member ${member} from the cluster? Evacuate it first if it still runs instances.`;
-  if (!confirm(prompt)) return;
+  if (!(await confirmDialog(message))) return;
   const url = `/api/servers/${currentServer}/cluster/members/${encodeURIComponent(member)}${force ? '?force=1' : ''}`;
   try { await api('DELETE', url); toast(`${member} removed.`, 'success'); await loadCluster(); }
   catch (e) {
-    if (!force && confirm(`${e.message}\n\nForce-remove ${member} anyway? (skips evacuation)`)) return removeMember(member, true);
+    if (!force && (await confirmDialog(`${e.message}\n\nForce-remove ${member} anyway? (skips evacuation)`))) return removeMember(member, true);
     toast(e.message, 'error');
   }
 }
@@ -3292,8 +3187,8 @@ async function selectFleetServer(id) {
 }
 
 async function openCenter(kind) {
-  if (kind !== 'audit' && kind !== 'updates' && !currentServer) { alert('Select a server first.'); return; }
-  activeCenter = kind; activeCenterTab = 'overview';
+  if (kind !== 'audit' && kind !== 'updates' && !currentServer) { alertDialog('Select a server first.'); return; }
+  activeCenter = kind;
   const meta = centerMeta[kind];
   const main = document.querySelector('.workspace main');
   // Centers are focused operational workspaces. Dashboard workload summaries and
@@ -3326,7 +3221,6 @@ async function openCenter(kind) {
   window.scrollTo({ top: 0, behavior: 'smooth' });
 }
 function setCenterTab(tab) {
-  activeCenterTab = tab;
   document.querySelectorAll('[data-center-tab]').forEach((b) => b.classList.toggle('active', b.dataset.centerTab === tab));
   document.querySelectorAll('.center-panel').forEach((p) => p.classList.toggle('active', p.id === `center-${tab}`));
 }
@@ -3407,7 +3301,7 @@ async function renderJarvisTab() {
     } catch (err) { $('#jarvis-result').textContent = `Test failed: ${err.message}`; }
   });
   $('#jarvis-clear').addEventListener('click', async () => {
-    if (!confirm('Clear the configured Jarvis AI provider?')) return;
+    if (!(await confirmDialog('Clear the configured Jarvis AI provider?'))) return;
     try { await api('DELETE', '/api/assistant/config'); await renderJarvisTab(); }
     catch (err) { $('#jarvis-result').textContent = `Clear failed: ${err.message}`; }
   });
@@ -3539,7 +3433,7 @@ async function loadUpdatesCenter() {
       toast('Update scan refreshed.', 'success');
       await loadUpdatesCenter();
     } catch (e) {
-      if (msg) msg.textContent = e.message; else alert(e.message);
+      if (msg) msg.textContent = e.message; else await alertDialog(e.message);
     } finally {
       const stillThere = $('#updates-rescan'); if (stillThere) stillThere.disabled = false;
     }
@@ -3753,7 +3647,7 @@ async function reloadLocalImages() {
 }
 
 async function deleteLocalImage(fingerprint) {
-  if (!fingerprint || !confirm('Delete this local image? It can be re-downloaded later if still available upstream.')) return;
+  if (!fingerprint || !(await confirmDialog('Delete this local image? It can be re-downloaded later if still available upstream.'))) return;
   try {
     await api('DELETE', `/api/servers/${currentServer}/images/${encodeURIComponent(fingerprint)}`);
     toast('Image deleted.', 'success');
@@ -3762,7 +3656,7 @@ async function deleteLocalImage(fingerprint) {
 }
 
 async function pruneImages() {
-  if (!confirm('Remove all cached images that are not currently in use?')) return;
+  if (!(await confirmDialog('Remove all cached images that are not currently in use?'))) return;
   try {
     const r = await api('POST', `/api/servers/${currentServer}/images/prune`);
     toast(`${r.removed} removed · ${fmtBytes(r.freed)} freed · ${r.skipped} in use skipped`, 'success');
@@ -3927,12 +3821,12 @@ $('#server-form').addEventListener('submit', async (e) => {
 $('#remove-server').addEventListener('click', async () => {
   if (!currentServer) return;
   const name = servers.find((s) => s.id === currentServer)?.name || 'this server';
-  if (!confirm(`Remove server "${name}" from the registry? (Instances on it are not affected.)`)) return;
+  if (!(await confirmDialog(`Remove server "${name}" from the registry? (Instances on it are not affected.)`))) return;
   try {
     await api('DELETE', `/api/servers/${currentServer}`);
     currentServer = null;
     await loadServers();
-  } catch (e) { alert(e.message); }
+  } catch (e) { await alertDialog(e.message); }
 });
 
 $('#configure-ceph').addEventListener('click', () => {
@@ -4118,7 +4012,7 @@ $('#create-form').addEventListener('submit', async (e) => {
 });
 
 async function saveAsTemplate(spec) {
-  const name = prompt('Template name:');
+  const name = await promptDialog('Template name:');
   if (!name || !name.trim()) return;
   try {
     await api('POST', '/api/templates', { name: name.trim(), spec });
@@ -4196,7 +4090,7 @@ function renderTemplatesList(templates) {
 }
 
 async function renameTemplate(t) {
-  const name = prompt(`New name for template "${t.name}":`);
+  const name = await promptDialog(`New name for template "${t.name}":`, { value: t.name });
   if (!name || !name.trim()) return;
   try {
     await api('PUT', `/api/templates/${encodeURIComponent(t.id)}`, { name: name.trim() });
@@ -4207,7 +4101,7 @@ async function renameTemplate(t) {
 }
 
 async function deleteTemplate(t) {
-  if (!confirm(`Delete template "${t.name}"?`)) return;
+  if (!(await confirmDialog(`Delete template "${t.name}"?`))) return;
   try {
     await api('DELETE', `/api/templates/${encodeURIComponent(t.id)}`);
     toast('Template deleted.', 'success');
@@ -4217,11 +4111,6 @@ async function deleteTemplate(t) {
 }
 
 $('#browse-images').addEventListener('click', () => openCenter('images'));
-$('#images-close').addEventListener('click', () => $('#images-dialog').close());
-$('#tab-remote').addEventListener('click', () => { imagesTab = 'remote'; setTab(); loadImages(); });
-$('#tab-local').addEventListener('click', () => { imagesTab = 'local'; setTab(); loadImages(); });
-$('#img-search').addEventListener('input', renderImages);
-$('#img-type-filter').addEventListener('change', renderImages);
 
 $('#console-close').addEventListener('click', () => $('#console-dialog').close());
 $('#console-dialog').addEventListener('close', closeConsole); // covers Close button + Escape key
@@ -4265,8 +4154,6 @@ $('#cfg-config-add').addEventListener('submit', (e) => {
 $('#cfg-nic-add').addEventListener('submit', addNic);
 
 $('#health-btn').addEventListener('click', () => openCenter('health'));
-$('#health-close').addEventListener('click', () => $('#health-dialog').close());
-$('#health-dialog').addEventListener('close', closeHealth);
 $('#resources-close').addEventListener('click', () => $('#resources-dialog').close());
 $('#rtab-networks').addEventListener('click', () => { rtab = 'networks'; setRtab(); renderResources(); });
 $('#rtab-storage').addEventListener('click', () => { rtab = 'storage'; setRtab(); renderResources(); });
@@ -4294,45 +4181,11 @@ $('#prof-ed-devices')?.addEventListener('change', (e) => {
   card.outerHTML = renderDeviceCard(card.querySelector('.dev-name').value, e.target.value, {});
 });
 
-let healthTimer = null;
-async function openHealth() {
-  if (!currentServer) { alert('Select a server first.'); return; }
-  $('#health-dialog').showModal();
-  await refreshHealth();
-  // Only arm the poll if the dialog is still open — it may have been closed
-  // (Escape/Close) during the await, in which case no 'close' event will clear a timer.
-  if ($('#health-dialog').open) healthTimer = setInterval(refreshHealth, 5000);
-}
-async function refreshHealth() {
-  let h;
-  try { h = await api('GET', `/api/servers/${currentServer}/health`); }
-  catch (e) { $('#health-status').textContent = `Error: ${e.message}`; return; }
-  $('#health-status').textContent = '';
-  const body = $('#health-body'); body.innerHTML = '';
-  const overview = document.createElement('div'); overview.className = 'health-overview';
-  const metric = (label, value, note) => {
-    const card = document.createElement('article'); card.className = 'health-metric';
-    const l = document.createElement('span'); l.textContent = label;
-    const v = document.createElement('strong'); v.textContent = value;
-    const n = document.createElement('small'); n.textContent = note;
-    card.append(l, v, n); return card;
-  };
-  const memPct = h.memoryTotal > 0 ? Math.round((h.memoryUsed / h.memoryTotal) * 100) : 0;
-  overview.append(metric('CPU capacity', `${h.cpuThreads}`, 'logical threads'), metric('Memory used', `${memPct}%`, `${fmtBytes(h.memoryUsed)} of ${fmtBytes(h.memoryTotal)}`), metric('Storage pools', `${h.pools.length}`, 'available to workloads'));
-  body.append(overview);
-  const utilization = document.createElement('section'); utilization.className = 'health-utilization';
-  const heading = document.createElement('h3'); heading.textContent = 'Utilization'; utilization.append(heading);
-  utilization.append(barEl('Memory', h.memoryUsed, h.memoryTotal));
-  for (const p of h.pools) utilization.append(barEl(`Storage · ${p.name} (${p.driver})`, p.used, p.total));
-  body.append(utilization);
-}
-function closeHealth() { if (healthTimer) { clearInterval(healthTimer); healthTimer = null; } }
 
 $('#users-btn').addEventListener('click', openUsers);
 $('#users-close').addEventListener('click', () => $('#users-dialog').close());
 $('#new-user-form').addEventListener('submit', createUser);
 
-$('#snap-close').addEventListener('click', () => $('#snapshots-dialog').close());
 $('#backups-close')?.addEventListener('click', () => $('#backups-dialog').close());
 $('#backups-create')?.addEventListener('click', createBackup);
 $('#bk-sched-save')?.addEventListener('click', saveBackupSchedule);
@@ -4648,28 +4501,6 @@ $('#ac-save')?.addEventListener('click', saveAlertConfig);
 $('#ac-test')?.addEventListener('click', testAlertWebhook);
 $('#ports-close').addEventListener('click', () => $('#ports-dialog').close());
 $('#ports-add').addEventListener('submit', addPort);
-$('#snap-create').addEventListener('submit', async (e) => {
-  e.preventDefault();
-  const name = $('#snapshots-dialog').dataset.instance;
-  const snapName = $('#snap-name').value.trim();
-  try {
-    await api('POST', `/api/servers/${currentServer}/instances/${name}/snapshots`, { name: snapName });
-    logEvent(`Snapshot "${snapName}" created for ${name}`, 'success');
-    $('#snap-name').value = '';
-    await loadSnapshots();
-  } catch (err) { $('#snap-error').textContent = err.message; }
-});
-$('#sch-save').addEventListener('click', async () => {
-  const name = $('#snapshots-dialog').dataset.instance;
-  try {
-    await api('PUT', `/api/servers/${currentServer}/instances/${name}/snapshot-schedule`, {
-      schedule: $('#sch-schedule').value.trim(), expiry: $('#sch-expiry').value.trim(), pattern: $('#sch-pattern').value.trim(),
-    });
-    $('#sch-status').textContent = 'Saved.';
-    setTimeout(() => { $('#sch-status').textContent = ''; }, 2000);
-  } catch (e) { $('#sch-status').textContent = e.message; }
-});
-
 renderEvents();
 
 // Instance details drawer controls
@@ -4719,7 +4550,7 @@ $('#drawer-check-updates')?.addEventListener('click', () => withSelectedInstance
     await loadConfidence();
     toast('Guest package updates checked.', 'success');
   } catch (e) {
-    if (msg) msg.textContent = e.message; else alert(e.message);
+    if (msg) msg.textContent = e.message; else await alertDialog(e.message);
   } finally {
     btn.disabled = false;
   }

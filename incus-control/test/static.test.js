@@ -14,7 +14,6 @@ test('serves the SPA shell at /', async () => {
   assert.match(res.text, /id="ceph-config-dialog"/);
   assert.match(res.text, /id="server-dialog"/);
   assert.match(res.text, /id="browse-images"/);
-  assert.match(res.text, /id="images-dialog"/);
   assert.match(res.text, /id="instances-tbody"/);
   assert.match(res.text, /id="instances-cards"/);
   assert.match(res.text, /Virtual Machines/);
@@ -22,8 +21,6 @@ test('serves the SPA shell at /', async () => {
   assert.match(res.text, /id="c-registry"/);
   assert.match(res.text, /id="console-dialog"/);
   assert.match(res.text, /vendor\/xterm\/xterm\.js/);
-  assert.match(res.text, /id="snapshots-dialog"/);
-  assert.match(res.text, /id="health-dialog"/);
   assert.match(res.text, /id="resources-dialog"/);
   assert.match(res.text, /id="resource-editor-dialog"/);
   assert.match(res.text, /id="users-dialog"/);

@@ -59,12 +59,12 @@ export function createBackupStore(path) {
     async addTarget(record) {
       const id = randomUUID();
       await mutate((data) => { data.targets ||= {}; data.targets[id] = { id, ...record }; return data.targets[id]; });
-      const { secretEnc, ...safe } = { id, ...record };
+      const { secretEnc: _secretEnc, ...safe } = { id, ...record };
       return safe;
     },
     async listTargets() {
       const d = await read();
-      return Object.values(d.targets || {}).map(({ secretEnc, ...safe }) => safe);
+      return Object.values(d.targets || {}).map(({ secretEnc: _secretEnc, ...safe }) => safe);
     },
     async getTarget(id) { const d = await read(); return (d.targets || {})[id] || null; },
     async updateTarget(id, patch) {
@@ -74,7 +74,7 @@ export function createBackupStore(path) {
         return data.targets[id];
       });
       if (!updated) return null;
-      const { secretEnc, ...safe } = updated;
+      const { secretEnc: _secretEnc, ...safe } = updated;
       return safe;
     },
     async deleteTarget(id) { return mutate((data) => { if (data.targets) delete data.targets[id]; return true; }); },

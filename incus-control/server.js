@@ -268,7 +268,6 @@ export function createApp({ configPath, usersPath, serversPath, templatesPath, r
     },
   }));
 
-  // eslint-disable-next-line no-unused-vars
   app.use((err, _req, res, _next) => {
     const code = err.statusCode && err.statusCode >= 400 && err.statusCode < 600 ? err.statusCode : 500;
     // Log genuine internal faults; upstream (Incus) errors are expected and carry a safe message.

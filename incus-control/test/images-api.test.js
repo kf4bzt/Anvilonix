@@ -12,7 +12,7 @@ function fakeFactory() {
 
 async function seeded() {
   // fake fetcher asserts it receives the mapped arch and returns a canned list
-  const fetchRemoteImages = async ({ imageServer, arch }) => {
+  const fetchRemoteImages = async ({ imageServer: _imageServer, arch }) => {
     assert.equal(arch, 'amd64');
     return [{ alias: 'debian/12', os: 'Debian', release: 'bookworm', variant: 'default', container: true, vm: true }];
   };
