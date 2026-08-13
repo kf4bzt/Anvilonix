@@ -3033,7 +3033,9 @@ $('#cluster-recovery-dialog')?.addEventListener('click', (e) => {
   const btn = e.target.closest('[data-copy-target]');
   if (!btn) return;
   const pre = document.getElementById(btn.dataset.copyTarget);
-  if (pre && navigator.clipboard) navigator.clipboard.writeText(pre.textContent).then(() => toast('Copied', 'success')).catch(() => {});
+  if (!pre) return;
+  if (!navigator.clipboard) { toast('Your browser blocked clipboard access — select and copy manually.', 'error'); return; }
+  navigator.clipboard.writeText(pre.textContent).then(() => toast('Copied', 'success')).catch(() => toast('Your browser blocked clipboard access — select and copy manually.', 'error'));
 });
 
 function openEnableCluster() {
@@ -3077,7 +3079,10 @@ async function doAddMember(name) {
     const res = await api('POST', `/api/servers/${currentServer}/cluster/members`, { serverName: name });
     const token = typeof res.token === 'string' ? res.token : JSON.stringify(res.token, null, 2);
     $('#cluster-join-token').value = token;
-    $('#cluster-join-copy').onclick = () => { navigator.clipboard?.writeText(token); toast('Token copied.', 'success'); };
+    $('#cluster-join-copy').onclick = async () => {
+      try { await navigator.clipboard.writeText(token); toast('Token copied.', 'success'); }
+      catch { toast('Your browser blocked clipboard access — select and copy the token manually.', 'error'); }
+    };
     $('#cluster-join-close').onclick = () => $('#cluster-join-dialog').close();
     $('#cluster-join-dialog').showModal();
   } catch (e) { toast(e.message, 'error'); }
