@@ -1,6 +1,6 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { isAuditable, classifyAudit, auditActor, buildAuditEntry } from '../lib/auditLog.js';
+import { isAuditable, classifyAudit, auditActor, buildAuditEntry, classifyJarvisAction } from '../lib/auditLog.js';
 
 test('isAuditable: mutations on /api and auth paths only', () => {
   assert.equal(isAuditable('GET', '/api/servers'), false);
@@ -61,9 +61,40 @@ test('buildAuditEntry maps status→outcome and never includes body', () => {
   assert.equal(ok.role, null);
 });
 
-test('classifyAudit recognizes an approved Jarvis action as an instance-create event', () => {
+test('classifyAudit falls back to an unresolved Jarvis event when the ticket kind is unknown', () => {
   const result = classifyAudit('POST', '/api/assistant/actions/abc123/approve');
-  assert.equal(result.type, 'instance');
-  assert.equal(result.action, 'instance.create.viaJarvis');
+  assert.equal(result.type, 'assistant');
+  assert.equal(result.action, 'jarvis.action.unresolved');
   assert.equal(result.resource, 'abc123');
+});
+
+test('classifyJarvisAction maps each pending-action ticket kind to its real audit event', () => {
+  assert.deepEqual(
+    classifyJarvisAction({ kind: 'create_snapshot', instance: 'web', serverId: 's1' }),
+    { type: 'snapshot', action: 'snapshot.create.viaJarvis', resource: 'web', serverId: 's1' },
+  );
+  assert.equal(classifyJarvisAction({ kind: 'delete_snapshot', instance: 'web', serverId: 's1' }).action, 'snapshot.delete.viaJarvis');
+  assert.equal(classifyJarvisAction({ kind: 'restore_snapshot', instance: 'web', serverId: 's1' }).action, 'snapshot.restore.viaJarvis');
+  assert.equal(classifyJarvisAction({ kind: 'start_instance', instance: 'web', serverId: 's1' }).action, 'instance.action.viaJarvis');
+  assert.equal(classifyJarvisAction({ kind: 'delete_instance', instance: 'web', serverId: 's1' }).action, 'instance.delete.viaJarvis');
+  assert.equal(classifyJarvisAction({ kind: 'set_instance_profiles', instance: 'web', serverId: 's1' }).action, 'instance.profiles.viaJarvis');
+  assert.deepEqual(
+    classifyJarvisAction({ kind: 'create_network', spec: { name: 'net0' }, serverId: 's1' }),
+    { type: 'resource', action: 'resource.networks.create.viaJarvis', resource: 'net0', serverId: 's1' },
+  );
+  assert.equal(classifyJarvisAction({ kind: 'create_storage_pool', spec: { name: 'pool0' }, serverId: 's1' }).action, 'resource.storage-pools.create.viaJarvis');
+  assert.equal(classifyJarvisAction({ kind: 'create_profile', spec: { name: 'prof0' }, serverId: 's1' }).action, 'resource.profiles.create.viaJarvis');
+  assert.deepEqual(
+    classifyJarvisAction({ kind: 'create_instance', spec: { name: 'web2' }, serverId: 's1' }),
+    { type: 'instance', action: 'instance.create.viaJarvis', resource: 'web2', serverId: 's1' },
+  );
+});
+
+test('buildAuditEntry prefers req.jarvisAudit over the path-based classification', () => {
+  const req = { path: '/api/assistant/actions/abc123/approve', method: 'POST', session: { role: 'operator' }, jarvisAudit: { type: 'snapshot', action: 'snapshot.delete.viaJarvis', resource: 'web', serverId: 's1' } };
+  const entry = buildAuditEntry(req, { statusCode: 200 }, 'op1', classifyAudit('POST', req.path));
+  assert.equal(entry.type, 'snapshot');
+  assert.equal(entry.action, 'snapshot.delete.viaJarvis');
+  assert.equal(entry.resource, 'web');
+  assert.equal(entry.serverId, 's1');
 });

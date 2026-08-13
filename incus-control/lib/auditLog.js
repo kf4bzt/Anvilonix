@@ -34,8 +34,35 @@ const RULES = [
 
   { re: new RegExp(`^/api/operations/recommendations/${S}$`), type: 'recommendation', action: () => 'recommendation.update', resource: (x) => x[1] },
 
-  { re: /^\/api\/assistant\/actions\/([^/]+)\/approve$/, type: 'instance', action: () => 'instance.create.viaJarvis', resource: (x) => x[1] },
+  // Fallback only — used when the route handler couldn't resolve the ticket (e.g. it
+  // had already expired), so the real action kind is never known here. When the ticket
+  // does resolve, the handler sets req.jarvisAudit and buildAuditEntry prefers that.
+  { re: /^\/api\/assistant\/actions\/([^/]+)\/approve$/, type: 'assistant', action: () => 'jarvis.action.unresolved', resource: (x) => x[1] },
 ];
+
+// Maps a resolved pending-action ticket (see lib/wsTickets.js) to an audit entry.
+// Mirrors the per-kind branches in the /api/assistant/actions/:id/approve handler
+// so an action approved via Jarvis is attributed to what it actually did, not a
+// generic "create" label.
+const JARVIS_KIND_MAP = {
+  create_snapshot: { type: 'snapshot', action: 'snapshot.create.viaJarvis', resource: (d) => d.instance },
+  delete_snapshot: { type: 'snapshot', action: 'snapshot.delete.viaJarvis', resource: (d) => d.instance },
+  restore_snapshot: { type: 'snapshot', action: 'snapshot.restore.viaJarvis', resource: (d) => d.instance },
+  start_instance: { type: 'instance', action: 'instance.action.viaJarvis', resource: (d) => d.instance },
+  stop_instance: { type: 'instance', action: 'instance.action.viaJarvis', resource: (d) => d.instance },
+  restart_instance: { type: 'instance', action: 'instance.action.viaJarvis', resource: (d) => d.instance },
+  delete_instance: { type: 'instance', action: 'instance.delete.viaJarvis', resource: (d) => d.instance },
+  set_instance_profiles: { type: 'instance', action: 'instance.profiles.viaJarvis', resource: (d) => d.instance },
+  create_network: { type: 'resource', action: 'resource.networks.create.viaJarvis', resource: (d) => d.spec.name },
+  create_storage_pool: { type: 'resource', action: 'resource.storage-pools.create.viaJarvis', resource: (d) => d.spec.name },
+  create_profile: { type: 'resource', action: 'resource.profiles.create.viaJarvis', resource: (d) => d.spec.name },
+  create_instance: { type: 'instance', action: 'instance.create.viaJarvis', resource: (d) => d.spec.name },
+};
+
+export function classifyJarvisAction(data) {
+  const entry = JARVIS_KIND_MAP[data.kind] || JARVIS_KIND_MAP.create_instance;
+  return { type: entry.type, action: entry.action, resource: entry.resource(data), serverId: data.serverId };
+}
 
 export function classifyAudit(method, path) {
   for (const rule of RULES) {
@@ -59,11 +86,14 @@ export function auditActor(req) {
 }
 
 export function buildAuditEntry(req, res, actor, classification) {
+  // A route handler that resolved a Jarvis pending-action ticket sets req.jarvisAudit
+  // with the real action kind before responding — prefer it over the path-based guess.
+  const c = req.jarvisAudit || classification;
   return {
-    type: classification.type,
-    action: classification.action,
-    resource: classification.resource,
-    serverId: classification.serverId,
+    type: c.type,
+    action: c.action,
+    resource: c.resource,
+    serverId: c.serverId,
     path: req.path,
     method: req.method,
     status: res.statusCode,

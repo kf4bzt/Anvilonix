@@ -1,6 +1,7 @@
 import { Router } from 'express';
 import { asyncHandler } from '../lib/asyncHandler.js';
 import { parseDirective } from '../lib/assistantDirective.js';
+import { classifyJarvisAction } from '../lib/auditLog.js';
 import { projectInstance } from '../lib/instanceView.js';
 import { formatBytes, formatCpuTime } from '../lib/formatUsage.js';
 import { buildCreateSpec } from '../lib/createInstanceSpec.js';
@@ -361,9 +362,10 @@ export function assistantRoutes({ resolveAssistant, buildSnapshot, getServerStor
     // random secret only the proposing session ever sees, but this costs nothing).
     const peeked = getPendingActionTickets().peek(req.params.id);
     if (!peeked) return res.status(404).json({ error: 'this proposal has expired or was already resolved' });
-    if (peeked.userId !== req.session.userId) return res.status(403).json({ error: 'forbidden' });
+    if (peeked.userId !== req.session.userId) { req.jarvisAudit = classifyJarvisAction(peeked); return res.status(403).json({ error: 'forbidden' }); }
     const data = getPendingActionTickets().consume(req.params.id);
     if (!data) return res.status(404).json({ error: 'this proposal has expired or was already resolved' });
+    req.jarvisAudit = classifyJarvisAction(data);
     const server = await getServerStore().get(data.serverId);
     if (!server) return res.status(404).json({ error: 'unknown server' });
     const client = await clientFactory(server);
