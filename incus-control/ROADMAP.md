@@ -7,6 +7,7 @@
 - Milestone 3 — Infrastructure Management (v0.4): storage/network/profile management, image lifecycle, multi-server overview, bulk actions, audit history.
 - Cluster Management (epic): manage and grow an existing cluster (members, evacuate/restore, move, enable, join tokens).
 - Milestone 4 — Operations (v0.5): scheduled backups & retention, notifications/alerts, update awareness, deployment templates, automation run history.
+- Cluster-aware Operations (epic): per-member alerts, placement-skew advisory, Fleet Overview rollup, cluster-aware instance/network/storage-pool placement in both the UI and Jarvis.
 - Monitoring Integrations (epic): unauthenticated Prometheus `/metrics` endpoint — server reachability, active alerts (total and per-server/rule breakdown), backup run outcomes, confidence scores, and build/runtime info.
 
 # Incus Control Roadmap
@@ -73,7 +74,7 @@
 - Safer rollback guidance — ✅ Delivered: every proposed action carries a rollback note — how to undo it, or an honest statement that it can't be (delete, restore) — shown before and after approval
 - Policy controls for allowed operations — ✅ Delivered: admins can disable individual write tools from the Jarvis AI tab; enforced both when Jarvis proposes an action and again at approval time
 
-## Cluster-aware Operations (epic)
+## Cluster-aware Operations (epic) — ✅ Delivered
 
 - Per-member Incus version and IP address on cluster member cards — ✅ Delivered (:v103): reuses the daily update-scanner cache and cluster member URL, no new Incus API calls
 - Per-cluster-member memory pressure alerts — ✅ Delivered (:v111)
@@ -83,7 +84,7 @@
 - Cluster-aware instance placement picker — ✅ Delivered (:v112): create-instance target picker shows per-member load, or auto-place
 - Cluster-aware network/storage pool create & edit — ✅ Delivered: per-member-required field validation for driver/types that need it (e.g. macvlan/physical parent interface, dir/nfs/btrfs/zfs/lvm device path)
 - Jarvis `create_network`/`create_storage_pool` cluster-aware `perMember` support — ✅ Delivered: Jarvis resolves a real per-member spec at proposal time on a clustered server, same validated path as the direct UI
-- Jarvis `create_instance` target-member placement — not yet delivered: the write directive has no `target` field, so Jarvis can't propose placing an instance on a specific cluster member the way the UI's placement picker (:v112) lets a human do
+- Jarvis `create_instance` target-member placement — ✅ Delivered (:v118): the write directive gains an optional `target` field, resolved against the real cluster member list at proposal time
 
 ## Monitoring Integrations (epic) — ✅ Delivered
 
@@ -95,7 +96,6 @@
 
 ## Future
 
-- Jarvis `create_instance` target-member placement (see Cluster-aware Operations above)
 - GitOps deployment workflows
 - Plugin/extension model
 - Mobile-focused administration experience
