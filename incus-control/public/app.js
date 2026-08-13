@@ -11,6 +11,12 @@ const api = async (method, path, body) => {
   return json;
 };
 
+// localStorage can throw (private browsing, storage-access-blocked embeds, restrictive
+// permissions policies) — a throw at module top-level would halt every subsequent line
+// of this file from ever running, so every access goes through these.
+const storageGet = (key) => { try { return localStorage.getItem(key); } catch { return null; } };
+const storageSet = (key, value) => { try { localStorage.setItem(key, value); } catch { /* best-effort */ } };
+
 // In-app replacements for window.confirm/alert: native blocking dialogs are
 // suppressed in some embedded/automated browser contexts (e.g. preview panes),
 // which silently no-ops every destructive action gated behind confirm(). These
@@ -214,7 +220,7 @@ async function boot() {
 function applyTheme(theme) {
   const selected = theme === 'standard' ? 'standard' : 'neon';
   document.body.dataset.theme = selected;
-  localStorage.setItem('incus-control-theme', selected);
+  storageSet('incus-control-theme', selected);
   const button = $('#theme-toggle');
   if (button) { button.textContent = selected === 'neon' ? 'Neon' : 'Standard'; button.setAttribute('aria-pressed', String(selected === 'neon')); }
 }
@@ -226,7 +232,7 @@ async function loadRecommendationStates() {
 }
 
 async function showApp(me) {
-  applyTheme(localStorage.getItem('incus-control-theme') || 'standard');
+  applyTheme(storageGet('incus-control-theme') || 'standard');
   $('#login').classList.add('hidden');
   $('#app').classList.remove('hidden');
   document.body.dataset.role = me.role;
@@ -2882,7 +2888,7 @@ function initializeNavigationGroups() {
   document.querySelectorAll('.nav-group').forEach((group) => {
     const name = group.dataset.navGroup;
     const toggle = group.querySelector('.nav-group-toggle');
-    const saved = localStorage.getItem(`incus-control.nav.${name}`);
+    const saved = storageGet(`incus-control.nav.${name}`);
     const open = saved === null ? group.dataset.open !== 'false' : saved !== 'false';
     group.dataset.open = String(open);
     toggle?.setAttribute('aria-expanded', String(open));
@@ -2890,7 +2896,7 @@ function initializeNavigationGroups() {
       const next = group.dataset.open === 'false';
       group.dataset.open = String(next);
       toggle.setAttribute('aria-expanded', String(next));
-      localStorage.setItem(`incus-control.nav.${name}`, String(next));
+      storageSet(`incus-control.nav.${name}`, String(next));
     });
   });
 }
@@ -4285,7 +4291,7 @@ function pickBestJarvisVoice(voices) {
 }
 
 let jarvisVoices = [];
-let jarvisSelectedVoiceUri = localStorage.getItem(JARVIS_VOICE_STORAGE_KEY) || null;
+let jarvisSelectedVoiceUri = storageGet(JARVIS_VOICE_STORAGE_KEY) || null;
 function populateJarvisVoiceSelect() {
   const select = $('#jarvis-voice-select');
   if (!select) return;
@@ -4420,7 +4426,7 @@ $('#jarvis-voice-toggle')?.addEventListener('click', () => {
 });
 $('#jarvis-voice-select')?.addEventListener('change', (e) => {
   jarvisSelectedVoiceUri = e.target.value;
-  localStorage.setItem(JARVIS_VOICE_STORAGE_KEY, jarvisSelectedVoiceUri);
+  storageSet(JARVIS_VOICE_STORAGE_KEY, jarvisSelectedVoiceUri);
 });
 if (jarvisRecognition) {
   jarvisRecognition.addEventListener('start', () => {

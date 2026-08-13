@@ -19,5 +19,5 @@ test('sidebar uses true responsibility-based navigation groups', () => {
 test('navigation groups collapse and remember state', () => {
   assert.match(css, /\.nav-group\[data-open="false"\] \.nav-group-items/);
   assert.match(js, /initializeNavigationGroups/);
-  assert.match(js, /localStorage\.setItem\(`incus-control\.nav\./);
+  assert.match(js, /storageSet\(`incus-control\.nav\./);
 });

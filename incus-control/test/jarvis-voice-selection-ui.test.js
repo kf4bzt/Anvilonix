@@ -23,8 +23,8 @@ test('voices are loaded both immediately and via voiceschanged, to handle async 
 });
 
 test('a stored voice preference is written to and read from localStorage under the established key-naming convention', () => {
-  assert.match(js, /localStorage\.getItem\(JARVIS_VOICE_STORAGE_KEY\)/);
-  assert.match(js, /localStorage\.setItem\(JARVIS_VOICE_STORAGE_KEY, jarvisSelectedVoiceUri\)/);
+  assert.match(js, /storageGet\(JARVIS_VOICE_STORAGE_KEY\)/);
+  assert.match(js, /storageSet\(JARVIS_VOICE_STORAGE_KEY, jarvisSelectedVoiceUri\)/);
   assert.match(js, /const JARVIS_VOICE_STORAGE_KEY = 'incus-control\.jarvis\.voiceUri';/);
 });
 
