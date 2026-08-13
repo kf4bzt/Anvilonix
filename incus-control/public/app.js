@@ -3270,6 +3270,7 @@ const JARVIS_ACTION_LABELS = [
   ['restart_instance', 'Restart instance'],
   ['delete_instance', 'Delete instance'],
   ['set_instance_profiles', 'Change instance profiles'],
+  ['update_instance_config', 'Update instance configuration'],
   ['create_network', 'Create network'],
   ['create_storage_pool', 'Create storage pool'],
   ['create_profile', 'Create profile'],

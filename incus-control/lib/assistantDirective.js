@@ -28,6 +28,7 @@ export const WRITE_TOOLS = [
   { kind: 'restart_instance', label: 'Restart instance' },
   { kind: 'delete_instance', label: 'Delete instance' },
   { kind: 'set_instance_profiles', label: 'Change instance profiles' },
+  { kind: 'update_instance_config', label: 'Update instance configuration' },
   { kind: 'create_network', label: 'Create network' },
   { kind: 'create_storage_pool', label: 'Create storage pool' },
   { kind: 'create_profile', label: 'Create profile' },
@@ -148,6 +149,23 @@ function validate(parsed) {
     if (!isNonEmptyString(parsed.server) || !isNonEmptyString(parsed.instance)) return null;
     if (!isStringArray(parsed.profiles) || parsed.profiles.length === 0 || !parsed.profiles.every((p) => p.length > 0)) return null;
     return { type: 'write', tool: 'set_instance_profiles', server: parsed.server, instance: parsed.instance, profiles: parsed.profiles };
+  }
+  if (parsed.type === 'write' && parsed.tool === 'update_instance_config') {
+    if (!isNonEmptyString(parsed.server) || !isNonEmptyString(parsed.instance)) return null;
+    const spec = parsed.spec;
+    if (!spec || typeof spec !== 'object') return null;
+    if ('cpu' in spec && typeof spec.cpu !== 'string') return null;
+    if ('memory' in spec && typeof spec.memory !== 'string') return null;
+    if ('description' in spec && typeof spec.description !== 'string') return null;
+    // Only the curated limits + description — not the advanced key/value table, which is
+    // open-ended low-level Incus config a model shouldn't freely edit. At least one field
+    // must actually be present, or there's nothing to propose.
+    if (!('cpu' in spec) && !('memory' in spec) && !('description' in spec)) return null;
+    const cleanSpec = {};
+    if ('cpu' in spec) cleanSpec.cpu = spec.cpu;
+    if ('memory' in spec) cleanSpec.memory = spec.memory;
+    if ('description' in spec) cleanSpec.description = spec.description;
+    return { type: 'write', tool: 'update_instance_config', server: parsed.server, instance: parsed.instance, spec: cleanSpec };
   }
   if (parsed.type === 'write' && parsed.tool === 'create_network') {
     if (!isNonEmptyString(parsed.server)) return null;

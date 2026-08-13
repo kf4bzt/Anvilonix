@@ -61,7 +61,7 @@
 - Read-only assistant, multi-provider (Anthropic/OpenAI/Gemini/Ollama), in-app configured — ✅ Delivered (:v64-v67)
 - Log and error explanation (Logs dialog) — ✅ Delivered (:v64)
 - Natural-language inventory queries — ✅ Delivered via Jarvis Chat (:v67): live fleet-snapshot-aware chat, not a separate query builder
-- Configuration guidance
+- Configuration guidance — ✅ Delivered (:v120): `get_instance`/`list_instances` surface each instance's real CPU/memory limits and profiles, so Jarvis can give specific advice instead of vague suggestions, and propose the fix directly via a new `update_instance_config` write tool (same validated path as the direct Config dialog)
 - Suggested remediation plans
 - Context-aware “Explain” actions throughout the UI — partial: Logs dialog only; Jarvis Chat (:v67) covers ad hoc questions elsewhere in the app instead of per-surface Explain buttons
 

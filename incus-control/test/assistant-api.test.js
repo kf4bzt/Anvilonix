@@ -198,6 +198,143 @@ test('POST /api/assistant/chat executes a get_instance read directive via listIn
   assert.doesNotMatch(toolResultMessage.content, /536870912/);
 });
 
+test('POST /api/assistant/chat surfaces cpuLimit, memoryLimit, and profiles on a get_instance read, so Jarvis can give specific configuration guidance', async () => {
+  const chatCalls = [];
+  const resolveAssistant = async () => ({
+    enabled: true,
+    chat: async (args) => {
+      chatCalls.push(args);
+      if (chatCalls.length === 1) return '```jarvis-action\n{"type":"read","tool":"get_instance","server":"tardis-lab","instance":"myapp"}\n```';
+      return 'myapp has a 2GiB memory limit and no CPU limit, with profile "default".';
+    },
+  });
+  const buildSnapshot = async () => 'snapshot text';
+  const clientFactory = async () => ({
+    listInstances: async () => [{
+      name: 'myapp', status: 'Running', type: 'container', profiles: ['default'],
+      config: { 'limits.memory': '2GiB' },
+      state: { memory: { usage: 0 }, cpu: { usage: 0 } },
+    }],
+  });
+  const { app } = await makeApp({ resolveAssistant, buildSnapshot, clientFactory });
+  const agent = await loggedInAgent(app);
+  await agent.post('/api/servers').send({ name: 'tardis-lab', apiUrl: 'https://x:8443', fingerprint: 'aa' });
+  const res = await agent.post('/api/assistant/chat').send({ messages: [{ role: 'user', content: 'what is myapp configured with?' }] });
+  assert.equal(res.status, 200);
+  const toolResultMessage = chatCalls[1].messages.find((m) => m.role === 'user' && m.content.includes('[Tool result]'));
+  assert.match(toolResultMessage.content, /"cpuLimit":""/);
+  assert.match(toolResultMessage.content, /"memoryLimit":"2GiB"/);
+  assert.match(toolResultMessage.content, /"profiles":\["default"\]/);
+});
+
+test('POST /api/assistant/chat proposes update_instance_config as a pendingAction, describing only the field Jarvis actually specified', async () => {
+  const resolveAssistant = async () => ({
+    enabled: true,
+    chat: async () => 'Raising the memory limit.\n```jarvis-action\n{"type":"write","tool":"update_instance_config","server":"tardis-lab","instance":"myapp","spec":{"memory":"1GiB"}}\n```',
+  });
+  const buildSnapshot = async () => 'snapshot text';
+  const putCalls = [];
+  const clientFactory = async () => ({
+    getInstance: async () => ({ name: 'myapp', type: 'container', status: 'Stopped', description: '', config: { 'limits.cpu': '2' } }),
+    putInstance: async (name, body) => { putCalls.push({ name, body }); return {}; },
+  });
+  const { app } = await makeApp({ resolveAssistant, buildSnapshot, clientFactory });
+  const agent = await loggedInAgent(app);
+  await agent.post('/api/servers').send({ name: 'tardis-lab', apiUrl: 'https://x:8443', fingerprint: 'aa' });
+  const res = await agent.post('/api/assistant/chat').send({ messages: [{ role: 'user', content: 'raise memory to 1GiB on myapp' }] });
+  assert.equal(res.status, 200);
+  assert.equal(typeof res.body.pendingAction.id, 'string');
+  assert.equal(res.body.pendingAction.description, 'Update "myapp" on tardis-lab: set memory limit to 1GiB');
+  assert.equal(putCalls.length, 0); // nothing executed yet
+});
+
+test('POST /api/assistant/chat -> approve for update_instance_config preserves the existing CPU limit when Jarvis only specified memory (regression: omitted fields must not be cleared)', async () => {
+  const resolveAssistant = async () => ({
+    enabled: true,
+    chat: async () => '```jarvis-action\n{"type":"write","tool":"update_instance_config","server":"tardis-lab","instance":"myapp","spec":{"memory":"1GiB"}}\n```',
+  });
+  const buildSnapshot = async () => 'snapshot text';
+  const putCalls = [];
+  const clientFactory = async () => ({
+    getInstance: async () => ({ name: 'myapp', type: 'container', status: 'Running', description: 'web server', architecture: 'x86_64', devices: {}, profiles: ['default'], config: { 'limits.cpu': '2', 'user.note': 'keep me' } }),
+    putInstance: async (name, body) => { putCalls.push({ name, body }); return {}; },
+  });
+  const { app } = await makeApp({ resolveAssistant, buildSnapshot, clientFactory });
+  const agent = await loggedInAgent(app);
+  await agent.post('/api/servers').send({ name: 'tardis-lab', apiUrl: 'https://x:8443', fingerprint: 'aa' });
+  const chatRes = await agent.post('/api/assistant/chat').send({ messages: [{ role: 'user', content: 'raise memory to 1GiB on myapp' }] });
+  const id = chatRes.body.pendingAction.id;
+  const approveRes = await agent.post(`/api/assistant/actions/${id}/approve`);
+  assert.equal(approveRes.status, 200);
+  assert.equal(putCalls.length, 1);
+  const { config, description, profiles, architecture } = putCalls[0].body;
+  assert.equal(config['limits.cpu'], '2'); // untouched, not cleared
+  assert.equal(config['limits.memory'], '1GiB');
+  assert.equal(config['user.note'], 'keep me'); // advanced key untouched, not wiped
+  assert.equal(description, 'web server'); // untouched
+  assert.deepEqual(profiles, ['default']);
+  assert.equal(architecture, 'x86_64');
+});
+
+test('POST /api/assistant/chat treats an invalid update_instance_config memory value as a tool error, not a pendingAction', async () => {
+  const chatCalls = [];
+  const resolveAssistant = async () => ({
+    enabled: true,
+    chat: async (args) => {
+      chatCalls.push(args);
+      if (chatCalls.length === 1) return '```jarvis-action\n{"type":"write","tool":"update_instance_config","server":"tardis-lab","instance":"myapp","spec":{"memory":"not-a-size"}}\n```';
+      return 'That is not a valid memory size — how much would you like?';
+    },
+  });
+  const buildSnapshot = async () => 'snapshot text';
+  const clientFactory = async () => ({
+    getInstance: async () => ({ name: 'myapp', type: 'container', status: 'Stopped', description: '', config: {} }),
+    putInstance: async () => { throw new Error('must not be called'); },
+  });
+  const { app } = await makeApp({ resolveAssistant, buildSnapshot, clientFactory });
+  const agent = await loggedInAgent(app);
+  await agent.post('/api/servers').send({ name: 'tardis-lab', apiUrl: 'https://x:8443', fingerprint: 'aa' });
+  const res = await agent.post('/api/assistant/chat').send({ messages: [{ role: 'user', content: 'set memory to garbage on myapp' }] });
+  assert.equal(res.status, 200);
+  assert.equal(res.body.pendingAction, undefined);
+  assert.equal(chatCalls[1].messages.some((m) => m.role === 'user' && m.content.includes('[Tool result]') && m.content.includes('Memory limit must be')), true);
+});
+
+test('POST /api/assistant/chat treats an update_instance_config for an unknown instance as a tool error', async () => {
+  const chatCalls = [];
+  const resolveAssistant = async () => ({
+    enabled: true,
+    chat: async (args) => {
+      chatCalls.push(args);
+      if (chatCalls.length === 1) return '```jarvis-action\n{"type":"write","tool":"update_instance_config","server":"tardis-lab","instance":"does-not-exist","spec":{"memory":"1GiB"}}\n```';
+      return 'I could not find that instance.';
+    },
+  });
+  const buildSnapshot = async () => 'snapshot text';
+  const clientFactory = async () => ({ getInstance: async () => { throw new Error('not found'); } });
+  const { app } = await makeApp({ resolveAssistant, buildSnapshot, clientFactory });
+  const agent = await loggedInAgent(app);
+  await agent.post('/api/servers').send({ name: 'tardis-lab', apiUrl: 'https://x:8443', fingerprint: 'aa' });
+  const res = await agent.post('/api/assistant/chat').send({ messages: [{ role: 'user', content: 'update does-not-exist' }] });
+  assert.equal(res.status, 200);
+  assert.equal(res.body.pendingAction, undefined);
+  assert.equal(chatCalls[1].messages.some((m) => m.role === 'user' && m.content.includes('[Tool result]') && m.content.includes('unknown instance')), true);
+});
+
+test('POST /api/assistant/chat update_instance_config notes when a restart is required (running VM)', async () => {
+  const resolveAssistant = async () => ({
+    enabled: true,
+    chat: async () => '```jarvis-action\n{"type":"write","tool":"update_instance_config","server":"tardis-lab","instance":"myvm","spec":{"cpu":"4"}}\n```',
+  });
+  const buildSnapshot = async () => 'snapshot text';
+  const clientFactory = async () => ({ getInstance: async () => ({ name: 'myvm', type: 'virtual-machine', status: 'Running', description: '', config: { 'limits.cpu': '2' } }) });
+  const { app } = await makeApp({ resolveAssistant, buildSnapshot, clientFactory });
+  const agent = await loggedInAgent(app);
+  await agent.post('/api/servers').send({ name: 'tardis-lab', apiUrl: 'https://x:8443', fingerprint: 'aa' });
+  const res = await agent.post('/api/assistant/chat').send({ messages: [{ role: 'user', content: 'raise myvm cpu to 4' }] });
+  assert.match(res.body.pendingAction.description, /requires a restart/);
+});
+
 test('POST /api/assistant/chat executes a list_snapshots read directive and folds the normalized result into the reply', async () => {
   const chatCalls = [];
   const resolveAssistant = async () => ({

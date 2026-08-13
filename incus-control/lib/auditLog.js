@@ -53,6 +53,7 @@ const JARVIS_KIND_MAP = {
   restart_instance: { type: 'instance', action: 'instance.action.viaJarvis', resource: (d) => d.instance },
   delete_instance: { type: 'instance', action: 'instance.delete.viaJarvis', resource: (d) => d.instance },
   set_instance_profiles: { type: 'instance', action: 'instance.profiles.viaJarvis', resource: (d) => d.instance },
+  update_instance_config: { type: 'instance', action: 'instance.config.viaJarvis', resource: (d) => d.instance },
   create_network: { type: 'resource', action: 'resource.networks.create.viaJarvis', resource: (d) => d.spec.name },
   create_storage_pool: { type: 'resource', action: 'resource.storage-pools.create.viaJarvis', resource: (d) => d.spec.name },
   create_profile: { type: 'resource', action: 'resource.profiles.create.viaJarvis', resource: (d) => d.spec.name },

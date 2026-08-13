@@ -428,3 +428,32 @@ test('a create_storage_pool directive with a malformed spec.perMember is invalid
   const notObject = '```jarvis-action\n{"type":"write","tool":"create_storage_pool","server":"tardis-lab","spec":{"driver":"dir","name":"p","perMember":["a"]}}\n```';
   assert.equal(parseDirective(notObject).directive, null);
 });
+
+test('a valid update_instance_config directive with only memory specified is parsed, leaving cpu/description out entirely', () => {
+  const reply = '```jarvis-action\n{"type":"write","tool":"update_instance_config","server":"tardis-lab","instance":"myapp","spec":{"memory":"1GiB"}}\n```';
+  const result = parseDirective(reply);
+  assert.deepEqual(result.directive, { type: 'write', tool: 'update_instance_config', server: 'tardis-lab', instance: 'myapp', spec: { memory: '1GiB' } });
+});
+
+test('a valid update_instance_config directive with cpu, memory, and description is parsed', () => {
+  const reply = '```jarvis-action\n{"type":"write","tool":"update_instance_config","server":"tardis-lab","instance":"myapp","spec":{"cpu":"2","memory":"2GiB","description":"prod web"}}\n```';
+  const result = parseDirective(reply);
+  assert.deepEqual(result.directive.spec, { cpu: '2', memory: '2GiB', description: 'prod web' });
+});
+
+test('an update_instance_config directive with an empty spec (nothing to change) is invalid', () => {
+  const reply = '```jarvis-action\n{"type":"write","tool":"update_instance_config","server":"tardis-lab","instance":"myapp","spec":{}}\n```';
+  assert.equal(parseDirective(reply).directive, null);
+});
+
+test('an update_instance_config directive with a non-string cpu/memory/description field is invalid', () => {
+  assert.equal(parseDirective('```jarvis-action\n{"type":"write","tool":"update_instance_config","server":"tardis-lab","instance":"myapp","spec":{"cpu":2}}\n```').directive, null);
+  assert.equal(parseDirective('```jarvis-action\n{"type":"write","tool":"update_instance_config","server":"tardis-lab","instance":"myapp","spec":{"memory":1024}}\n```').directive, null);
+  assert.equal(parseDirective('```jarvis-action\n{"type":"write","tool":"update_instance_config","server":"tardis-lab","instance":"myapp","spec":{"description":5}}\n```').directive, null);
+});
+
+test('an update_instance_config directive allows an explicit empty-string memory/cpu (removing a limit)', () => {
+  const reply = '```jarvis-action\n{"type":"write","tool":"update_instance_config","server":"tardis-lab","instance":"myapp","spec":{"memory":""}}\n```';
+  const result = parseDirective(reply);
+  assert.deepEqual(result.directive.spec, { memory: '' });
+});
