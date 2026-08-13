@@ -15,6 +15,16 @@ test('formatPrometheusMetrics with no servers, alerts, or backup runs', () => {
   assert.equal(text.includes('incus_control_backup_last_run_timestamp_seconds{'), false);
 });
 
+test('formatPrometheusMetrics defaults the build info gauge to "unknown" when no buildInfo is given', () => {
+  const text = formatPrometheusMetrics({});
+  assert.match(text, /^incus_control_build_info\{version="unknown",node_version="unknown"\} 1$/m);
+});
+
+test('formatPrometheusMetrics reports the build info gauge from the given version and node version', () => {
+  const text = formatPrometheusMetrics({ buildInfo: { version: '0.2.0-alpha.30', nodeVersion: 'v22.11.0' } });
+  assert.match(text, /^incus_control_build_info\{version="0\.2\.0-alpha\.30",node_version="v22\.11\.0"\} 1$/m);
+});
+
 test('formatPrometheusMetrics reports one gauge per registered server, reachable=1 by default', () => {
   const text = formatPrometheusMetrics({ servers: [{ id: 's1', name: 'tardis-lab' }, { id: 's2', name: 'blue-box' }] });
   assert.match(text, /^incus_control_servers_total 2$/m);

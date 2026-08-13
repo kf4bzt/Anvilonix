@@ -4,6 +4,7 @@
 // tight Prometheus scrape interval can't add load to the fleet it's monitoring.
 const HELP = {
   up: '# HELP incus_control_up Whether the incus-control process is running (always 1 if this endpoint responded).\n# TYPE incus_control_up gauge',
+  buildInfo: '# HELP incus_control_build_info Build/runtime info for the running process; value is always 1, the version and node_version are in the labels.\n# TYPE incus_control_build_info gauge',
   servers: '# HELP incus_control_servers_total Number of Incus servers registered in this instance.\n# TYPE incus_control_servers_total gauge',
   reachable: '# HELP incus_control_server_reachable Whether the last alert-evaluation cycle could reach this server (1) or not (0).\n# TYPE incus_control_server_reachable gauge',
   alerts: '# HELP incus_control_alerts_active Number of currently active (unresolved) alerts, by severity.\n# TYPE incus_control_alerts_active gauge',
@@ -31,7 +32,8 @@ function unixSeconds(iso) {
   return Number.isFinite(ms) ? Math.round(ms / 1000) : null;
 }
 
-export function formatPrometheusMetrics({ servers = [], activeAlerts = [], backupRuns = [], confidenceByServerId = {} } = {}) {
+export function formatPrometheusMetrics({ servers = [], activeAlerts = [], backupRuns = [], confidenceByServerId = {}, buildInfo = {} } = {}) {
+  const { version = 'unknown', nodeVersion = 'unknown' } = buildInfo;
   const unreachableServerIds = new Set(activeAlerts.filter((a) => a.rule === 'server-unreachable').map((a) => a.serverId));
   const severities = ['critical', 'warning'];
   const alertCounts = Object.fromEntries(severities.map((s) => [s, 0]));
@@ -72,6 +74,9 @@ export function formatPrometheusMetrics({ servers = [], activeAlerts = [], backu
   const lines = [
     HELP.up,
     'incus_control_up 1',
+    '',
+    HELP.buildInfo,
+    `incus_control_build_info{version="${escapeLabelValue(version)}",node_version="${escapeLabelValue(nodeVersion)}"} 1`,
     '',
     HELP.servers,
     `incus_control_servers_total ${servers.length}`,

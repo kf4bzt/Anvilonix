@@ -1,4 +1,5 @@
 import http from 'node:http';
+import { readFileSync } from 'node:fs';
 import express from 'express';
 import cookieSession from 'cookie-session';
 import { fileURLToPath } from 'node:url';
@@ -62,6 +63,7 @@ import { synthesizeSpeech as realSynthesizeSpeech } from './lib/piperTts.js';
 import { isAuditable, classifyAudit, auditActor, buildAuditEntry } from './lib/auditLog.js';
 
 const __dirname = dirname(fileURLToPath(import.meta.url));
+const appVersion = JSON.parse(readFileSync(join(__dirname, 'package.json'), 'utf8')).version;
 
 export function createApp({ configPath, usersPath, serversPath, templatesPath, recoveryMetadataPath, operationalDataPath, backupDataPath, alertDataPath, updatesDataPath, backupSecret = process.env.BACKUP_SECRET || '', clientFactory, cephClientFactory, fetchRemoteImages, discoverFingerprint, openBackupStream, makeUploader = realMakeUploader, postWebhook = realPostWebhook, fetchLatestIncusVersion = realFetchLatestIncusVersion, assistantConfigDataPath, resolveAssistant, buildSnapshot, synthesizeSpeech = realSynthesizeSpeech } = {}) {
   const app = express();
@@ -207,7 +209,7 @@ export function createApp({ configPath, usersPath, serversPath, templatesPath, r
     try {
       const [servers, { active }, backupRuns] = await Promise.all([serverStore.list(), alertStore.getEvaluatorInputs(), backupStore.listRuns({ limit: 500 })]);
       res.set('Content-Type', 'text/plain; version=0.0.4; charset=utf-8');
-      res.send(formatPrometheusMetrics({ servers, activeAlerts: Object.values(active || {}), backupRuns, confidenceByServerId: confidenceCache.all() }));
+      res.send(formatPrometheusMetrics({ servers, activeAlerts: Object.values(active || {}), backupRuns, confidenceByServerId: confidenceCache.all(), buildInfo: { version: appVersion, nodeVersion: process.version } }));
     } catch (err) { res.status(500).send(`# error gathering metrics: ${err.message}\n`); }
   });
 
