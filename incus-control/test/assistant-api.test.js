@@ -608,6 +608,60 @@ test('POST /api/assistant/chat caps read-tool round-trips at 3 and returns the l
   assert.match(res.body.reply, /stopped checking more details/);
 });
 
+test('POST /api/assistant/chat nudges the model to retry when it describes a proposal without emitting the fenced block, then proposes normally on the retry', async () => {
+  const chatCalls = [];
+  const resolveAssistant = async () => ({
+    enabled: true,
+    chat: async (args) => {
+      chatCalls.push(args);
+      if (chatCalls.length === 1) return 'I will propose deleting "myapp". Here\'s the proposal:\n\nPlease confirm to proceed.';
+      return 'Deleting it now.\n```jarvis-action\n{"type":"write","tool":"delete_instance","server":"tardis-lab","instance":"myapp"}\n```';
+    },
+  });
+  const buildSnapshot = async () => 'snapshot';
+  const clientFactory = async () => ({});
+  const { app } = await makeApp({ resolveAssistant, buildSnapshot, clientFactory });
+  const agent = await loggedInAgent(app);
+  await agent.post('/api/servers').send({ name: 'tardis-lab', apiUrl: 'https://x:8443', fingerprint: 'aa' });
+  const res = await agent.post('/api/assistant/chat').send({ messages: [{ role: 'user', content: 'delete myapp' }] });
+  assert.equal(res.status, 200);
+  assert.equal(chatCalls.length, 2);
+  assert.ok(res.body.pendingAction, 'expected the retry to actually produce a pendingAction');
+  assert.match(res.body.pendingAction.description, /myapp/);
+  assert.equal(chatCalls[1].messages.some((m) => m.role === 'user' && m.content.includes('did not include the fenced')), true);
+});
+
+test('POST /api/assistant/chat only nudges once, then returns the dead-end prose as-is if the model still does not emit a block', async () => {
+  let calls = 0;
+  const resolveAssistant = async () => ({
+    enabled: true,
+    chat: async () => { calls += 1; return `I will propose this again (attempt ${calls}). Here's the proposal:`; },
+  });
+  const buildSnapshot = async () => 'snapshot';
+  const { app } = await makeApp({ resolveAssistant, buildSnapshot });
+  const agent = await loggedInAgent(app);
+  const res = await agent.post('/api/assistant/chat').send({ messages: [{ role: 'user', content: 'do something' }] });
+  assert.equal(res.status, 200);
+  assert.equal(calls, 2); // one original reply + exactly one nudge retry, not looping further
+  assert.equal(res.body.pendingAction, undefined);
+  assert.match(res.body.reply, /attempt 2/);
+});
+
+test('POST /api/assistant/chat does not nudge a directive-less reply that never mentions proposing anything', async () => {
+  let calls = 0;
+  const resolveAssistant = async () => ({
+    enabled: true,
+    chat: async () => { calls += 1; return 'tardis-lab has 3 running instances and 1 stopped.'; },
+  });
+  const buildSnapshot = async () => 'snapshot';
+  const { app } = await makeApp({ resolveAssistant, buildSnapshot });
+  const agent = await loggedInAgent(app);
+  const res = await agent.post('/api/assistant/chat').send({ messages: [{ role: 'user', content: 'how many instances' }] });
+  assert.equal(res.status, 200);
+  assert.equal(calls, 1); // plain informational answer, no retry triggered
+  assert.equal(res.body.reply, 'tardis-lab has 3 running instances and 1 stopped.');
+});
+
 test('POST /api/assistant/chat proposes a create_instance write directive as a pendingAction instead of executing it', async () => {
   const createCalls = [];
   const resolveAssistant = async () => ({
