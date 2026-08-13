@@ -35,6 +35,19 @@ test('a create_instance directive missing both image and imageFingerprint is inv
   assert.equal(result.directive, null);
 });
 
+test('a create_instance directive with a target member is parsed', () => {
+  const reply = '```jarvis-action\n{"type":"write","tool":"create_instance","server":"tardis-lab","spec":{"name":"myapp","type":"container","image":"i","target":"node1"}}\n```';
+  const result = parseDirective(reply);
+  assert.deepEqual(result.directive, { type: 'write', tool: 'create_instance', server: 'tardis-lab', spec: { name: 'myapp', type: 'container', image: 'i', target: 'node1' } });
+});
+
+test('a create_instance spec with a non-string or empty target field is invalid', () => {
+  const numReply = '```jarvis-action\n{"type":"write","tool":"create_instance","server":"tardis-lab","spec":{"name":"myapp","type":"container","image":"i","target":1}}\n```';
+  assert.equal(parseDirective(numReply).directive, null);
+  const emptyReply = '```jarvis-action\n{"type":"write","tool":"create_instance","server":"tardis-lab","spec":{"name":"myapp","type":"container","image":"i","target":""}}\n```';
+  assert.equal(parseDirective(emptyReply).directive, null);
+});
+
 test('an unknown tool name is invalid', () => {
   const reply = '```jarvis-action\n{"type":"read","tool":"delete_everything","server":"tardis-lab"}\n```';
   const result = parseDirective(reply);

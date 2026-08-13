@@ -1406,6 +1406,81 @@ test('POST /api/assistant/actions/:id/approve still dispatches a create_instance
   assert.equal(createCalls[0].name, 'myapp');
 });
 
+test('POST /api/assistant/chat resolves a create_instance target member against the real cluster member list, then approval passes it through to client.createInstance', async () => {
+  const createCalls = [];
+  const resolveAssistant = async () => ({
+    enabled: true,
+    chat: async () => 'Placing it on node2.\n```jarvis-action\n{"type":"write","tool":"create_instance","server":"tardis-lab","spec":{"name":"myapp","type":"container","image":"i","target":"node2"}}\n```',
+  });
+  const buildSnapshot = async () => 'snapshot text';
+  const clientFactory = async () => ({
+    getCluster: async () => ({ enabled: true }),
+    listClusterMembers: async () => [{ server_name: 'node1' }, { server_name: 'node2' }],
+    createInstance: async (spec, target) => { createCalls.push({ spec, target }); return { ok: true }; },
+  });
+  const { app } = await makeApp({ resolveAssistant, buildSnapshot, clientFactory });
+  const agent = await loggedInAgent(app);
+  await agent.post('/api/servers').send({ name: 'tardis-lab', apiUrl: 'https://x:8443', fingerprint: 'aa' });
+  const chatRes = await agent.post('/api/assistant/chat').send({ messages: [{ role: 'user', content: 'create myapp on node2' }] });
+  assert.equal(chatRes.status, 200);
+  assert.match(chatRes.body.pendingAction.description, /member node2/);
+  const id = chatRes.body.pendingAction.id;
+  const approveRes = await agent.post(`/api/assistant/actions/${id}/approve`);
+  assert.equal(approveRes.status, 201);
+  assert.equal(createCalls.length, 1);
+  assert.equal(createCalls[0].target, 'node2');
+  assert.equal(createCalls[0].spec.name, 'myapp');
+});
+
+test('POST /api/assistant/chat treats an unknown create_instance target member as a tool error, not a pendingAction (clustered server)', async () => {
+  const chatCalls = [];
+  const resolveAssistant = async () => ({
+    enabled: true,
+    chat: async (args) => {
+      chatCalls.push(args);
+      if (chatCalls.length === 1) return '```jarvis-action\n{"type":"write","tool":"create_instance","server":"tardis-lab","spec":{"name":"myapp","type":"container","image":"i","target":"node9"}}\n```';
+      return 'node9 does not exist — did you mean node1 or node2?';
+    },
+  });
+  const buildSnapshot = async () => 'snapshot text';
+  const clientFactory = async () => ({
+    getCluster: async () => ({ enabled: true }),
+    listClusterMembers: async () => [{ server_name: 'node1' }, { server_name: 'node2' }],
+    createInstance: async () => { throw new Error('must not be called'); },
+  });
+  const { app } = await makeApp({ resolveAssistant, buildSnapshot, clientFactory });
+  const agent = await loggedInAgent(app);
+  await agent.post('/api/servers').send({ name: 'tardis-lab', apiUrl: 'https://x:8443', fingerprint: 'aa' });
+  const res = await agent.post('/api/assistant/chat').send({ messages: [{ role: 'user', content: 'create myapp on node9' }] });
+  assert.equal(res.status, 200);
+  assert.equal(res.body.pendingAction, undefined);
+  assert.equal(chatCalls[1].messages.some((m) => m.role === 'user' && m.content.includes('[Tool result]') && m.content.includes('unknown cluster member') && m.content.includes('node9')), true);
+});
+
+test('POST /api/assistant/chat rejects a create_instance target member on a non-clustered server as a tool error', async () => {
+  const chatCalls = [];
+  const resolveAssistant = async () => ({
+    enabled: true,
+    chat: async (args) => {
+      chatCalls.push(args);
+      if (chatCalls.length === 1) return '```jarvis-action\n{"type":"write","tool":"create_instance","server":"tardis-lab","spec":{"name":"myapp","type":"container","image":"i","target":"node1"}}\n```';
+      return 'This server is not clustered, so I cannot target a specific member.';
+    },
+  });
+  const buildSnapshot = async () => 'snapshot text';
+  const clientFactory = async () => ({
+    getCluster: async () => ({ enabled: false }),
+    createInstance: async () => { throw new Error('must not be called'); },
+  });
+  const { app } = await makeApp({ resolveAssistant, buildSnapshot, clientFactory });
+  const agent = await loggedInAgent(app);
+  await agent.post('/api/servers').send({ name: 'tardis-lab', apiUrl: 'https://x:8443', fingerprint: 'aa' });
+  const res = await agent.post('/api/assistant/chat').send({ messages: [{ role: 'user', content: 'create myapp on node1' }] });
+  assert.equal(res.status, 200);
+  assert.equal(res.body.pendingAction, undefined);
+  assert.equal(chatCalls[1].messages.some((m) => m.role === 'user' && m.content.includes('[Tool result]') && m.content.includes('not part of a cluster')), true);
+});
+
 test('POST /api/assistant/actions/:id/reject discards the proposal without executing it, and does not require operator role', async () => {
   const createCalls = [];
   const resolveAssistant = async () => ({ enabled: true, chat: async () => '```jarvis-action\n{"type":"write","tool":"create_instance","server":"tardis-lab","spec":{"name":"myapp","type":"container","image":"i"}}\n```' });

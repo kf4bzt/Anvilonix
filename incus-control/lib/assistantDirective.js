@@ -101,12 +101,14 @@ function validate(parsed) {
     if ('profiles' in spec && !isStringArray(spec.profiles)) return null;
     if ('cpu' in spec && typeof spec.cpu !== 'string') return null;
     if ('memory' in spec && typeof spec.memory !== 'string') return null;
+    if ('target' in spec && !isNonEmptyString(spec.target)) return null;
     const cleanSpec = { name: spec.name, type: spec.type };
     if (isNonEmptyString(spec.image)) cleanSpec.image = spec.image;
     if (isNonEmptyString(spec.imageFingerprint)) cleanSpec.imageFingerprint = spec.imageFingerprint;
     if (spec.profiles) cleanSpec.profiles = spec.profiles;
     if (spec.cpu) cleanSpec.cpu = spec.cpu;
     if (spec.memory) cleanSpec.memory = spec.memory;
+    if (isNonEmptyString(spec.target)) cleanSpec.target = spec.target;
     return { type: 'write', tool: 'create_instance', server: parsed.server, spec: cleanSpec };
   }
   if (parsed.type === 'write' && parsed.tool === 'create_snapshot') {
