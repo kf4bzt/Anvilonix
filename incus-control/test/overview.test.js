@@ -2,13 +2,20 @@ import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { summarizeServer, evaluateServerConfidence } from '../lib/overview.js';
 
-function fakeClient({ instances = [], resources = {}, pools = [], poolSpace = {}, snapshots = [] } = {}) {
-  return {
+function fakeClient({ instances = [], resources = {}, pools = [], poolSpace = {}, snapshots = [], cluster = null } = {}) {
+  const base = {
     listInstances: async () => instances,
     getResources: async () => resources,
     listStoragePools: async () => pools,
     storagePoolResources: async () => poolSpace,
     listSnapshots: async () => snapshots,
+  };
+  if (!cluster) return base; // omits getCluster entirely — summarizeCluster must tolerate that, not just a rejection
+  return {
+    ...base,
+    getCluster: async () => ({ enabled: true }),
+    listClusterMembers: async () => cluster.members,
+    getClusterMemberState: async (name) => cluster.states[name] ?? null,
   };
 }
 
@@ -38,6 +45,43 @@ test('summarizeServer worstPoolPct is null with no pools', async () => {
   const s = await summarizeServer(client, 'srv');
   assert.equal(s.worstPoolPct, null);
   assert.deepEqual(s.instances, { total: 0, running: 0 });
+});
+
+test('summarizeServer.cluster is {enabled:false} for a standalone server, even when the client has no getCluster at all', async () => {
+  const client = fakeClient({ instances: [], resources: { cpu: { total: 4 }, memory: { used: 1, total: 8 } } });
+  const s = await summarizeServer(client, 'srv');
+  assert.deepEqual(s.cluster, { enabled: false });
+});
+
+test('summarizeServer.cluster rolls up member count, availability, and worst member memory pressure', async () => {
+  const client = fakeClient({
+    instances: [],
+    resources: { cpu: { total: 4 }, memory: { used: 1, total: 8 } },
+    cluster: {
+      members: [
+        { server_name: 'node-a', status: 'Online' },
+        { server_name: 'node-b', status: 'Online' },
+        { server_name: 'node-c', status: 'Offline' },
+      ],
+      states: {
+        'node-a': { sysinfo: { total_ram: 100, free_ram: 10 } }, // 90% used
+        'node-b': { sysinfo: { total_ram: 100, free_ram: 80 } }, // 20% used
+        // node-c: no state (offline) — memoryTotal stays 0, excluded from the worst-pct calc
+      },
+    },
+  });
+  const s = await summarizeServer(client, 'srv');
+  assert.deepEqual(s.cluster, { enabled: true, memberCount: 3, availableCount: 2, worstMemberMemoryPct: 90 });
+});
+
+test('summarizeServer.cluster.worstMemberMemoryPct is null when no member has usable memory data', async () => {
+  const client = fakeClient({
+    instances: [],
+    resources: { cpu: { total: 4 }, memory: { used: 1, total: 8 } },
+    cluster: { members: [{ server_name: 'node-a', status: 'Offline' }], states: {} },
+  });
+  const s = await summarizeServer(client, 'srv');
+  assert.deepEqual(s.cluster, { enabled: true, memberCount: 1, availableCount: 0, worstMemberMemoryPct: null });
 });
 
 test('evaluateServerConfidence returns infrastructure + workloads', async () => {

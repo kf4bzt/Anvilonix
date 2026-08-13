@@ -17,9 +17,13 @@ export function overviewRoutes({ getServerStore, clientFactory, getUpdatesStore 
       }
     }));
     const totals = summaries.reduce((acc, s) => {
-      if (s.reachable) { acc.instances += s.instances.total; acc.running += s.instances.running; }
+      if (s.reachable) {
+        acc.instances += s.instances.total;
+        acc.running += s.instances.running;
+        if (s.cluster?.enabled) acc.clusters += 1;
+      }
       return acc;
-    }, { servers: summaries.length, instances: 0, running: 0 });
+    }, { servers: summaries.length, instances: 0, running: 0, clusters: 0 });
     res.json({ totals, servers: summaries });
   }));
   return router;

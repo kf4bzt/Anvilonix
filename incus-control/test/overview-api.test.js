@@ -44,3 +44,33 @@ test('viewer can read the overview', async () => {
   const viewer = await loggedInAgent(app, 'pw', 'val');
   assert.equal((await viewer.get('/api/overview')).status, 200);
 });
+
+test('overview rolls up cluster membership per server and counts clustered servers in totals', async () => {
+  const clientFactory = () => async (server) => {
+    const base = {
+      listInstances: async () => [],
+      getResources: async () => ({ cpu: { total: 4 }, memory: { used: 1, total: 8 } }),
+      listStoragePools: async () => [],
+      storagePoolResources: async () => ({}),
+      listSnapshots: async () => [],
+    };
+    if (server.name === 'standalone') return base;
+    return {
+      ...base,
+      getCluster: async () => ({ enabled: true }),
+      listClusterMembers: async () => [{ server_name: 'node-a', status: 'Online' }, { server_name: 'node-b', status: 'Offline' }],
+      getClusterMemberState: async (name) => (name === 'node-a' ? { sysinfo: { total_ram: 100, free_ram: 20 } } : null),
+    };
+  };
+  const { app } = await makeApp({ clientFactory: clientFactory() });
+  const admin = await loggedInAgent(app);
+  await admin.post('/api/servers').send({ name: 'standalone', apiUrl: 'https://x:8443', fingerprint: 'aa' });
+  await admin.post('/api/servers').send({ name: 'clustered', apiUrl: 'https://y:8443', fingerprint: 'bb' });
+  const res = await admin.get('/api/overview');
+  assert.equal(res.status, 200);
+  assert.equal(res.body.totals.clusters, 1);
+  const standalone = res.body.servers.find((s) => s.name === 'standalone');
+  const clustered = res.body.servers.find((s) => s.name === 'clustered');
+  assert.deepEqual(standalone.cluster, { enabled: false });
+  assert.deepEqual(clustered.cluster, { enabled: true, memberCount: 2, availableCount: 1, worstMemberMemoryPct: 80 });
+});

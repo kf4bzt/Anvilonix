@@ -1,6 +1,30 @@
 import { normalizeHostResources, normalizePool } from './health.js';
 import { projectInstance } from './instanceView.js';
 import { calculateInfrastructureConfidence, calculateWorkloadConfidence } from './confidenceEngine.js';
+import { normalizeMember } from './clusterView.js';
+
+// Compact cluster rollup for the fleet overview card — reuses the same normalizeMember()
+// the Cluster view and alert signal gathering already use, rather than a new per-member
+// shape. try/catch (not just .catch on the call) because a fake/partial client in tests
+// may not implement getCluster at all, which throws synchronously, not as a rejection.
+async function summarizeCluster(client) {
+  let cluster;
+  try { cluster = await client.getCluster(); } catch { cluster = { enabled: false }; }
+  if (!cluster || !cluster.enabled) return { enabled: false };
+  const raw = await client.listClusterMembers().catch(() => []);
+  const members = await Promise.all((Array.isArray(raw) ? raw : []).map(async (m) => {
+    const name = m.server_name || m.name;
+    const state = await client.getClusterMemberState(name).catch(() => null);
+    return normalizeMember(m, state);
+  }));
+  const memoryPcts = members.filter((m) => m.memoryTotal > 0).map((m) => (m.memoryUsed / m.memoryTotal) * 100);
+  return {
+    enabled: true,
+    memberCount: members.length,
+    availableCount: members.filter((m) => m.available).length,
+    worstMemberMemoryPct: memoryPcts.length ? Math.round(Math.max(...memoryPcts)) : null,
+  };
+}
 
 // Full confidence evaluation for one server — the orchestration shared by the confidence
 // route and the fleet overview (extracted verbatim from routes/confidence.js).
@@ -30,6 +54,7 @@ export async function summarizeServer(client, serverName, guestUpdatesByInstance
   const running = instances.filter((i) => i.status === 'Running').length;
   const poolPcts = (host.pools || []).filter((p) => p.total > 0).map((p) => (p.used / p.total) * 100);
   const worstPoolPct = poolPcts.length ? Math.round(Math.max(...poolPcts)) : null;
+  const cluster = await summarizeCluster(client);
   return {
     reachable: true,
     instances: { total: instances.length, running },
@@ -38,5 +63,6 @@ export async function summarizeServer(client, serverName, guestUpdatesByInstance
     memoryTotal: host.memoryTotal,
     worstPoolPct,
     confidence: { score: infrastructure.score, label: infrastructure.label },
+    cluster,
   };
 }
