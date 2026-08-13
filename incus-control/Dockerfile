@@ -22,4 +22,12 @@ ENV CONFIG_PATH=/app/config.json
 ENV PIPER_PYTHON=/opt/piper-venv/bin/python3
 ENV PIPER_MODEL=/app/piper-voices/en_GB-alan-medium.onnx
 EXPOSE 8080
+
+# Explicit, fixed UID/GID (not the base image's built-in `node` user) so the
+# k8s manifest's securityContext.runAsUser/fsGroup can reference a known,
+# self-defined value rather than an assumption about the base image.
+RUN groupadd --gid 10001 appuser \
+    && useradd --uid 10001 --gid appuser --no-create-home --shell /usr/sbin/nologin appuser
+USER appuser
+
 CMD ["node", "server.js"]

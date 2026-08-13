@@ -19,12 +19,43 @@ spec:
       labels:
         app: incus-control
     spec:
+      # appuser is 10001:10001 (see Dockerfile). fsGroup sets that as the PVC's
+      # group ownership on mount, but that depends on the CSI driver's
+      # fsGroupPolicy support — the fix-data-perms initContainer below is a
+      # CSI-independent guarantee for the *existing* (previously root-owned)
+      # data, since this deployment ran as root before this change.
+      securityContext:
+        runAsNonRoot: true
+        runAsUser: 10001
+        runAsGroup: 10001
+        fsGroup: 10001
+        seccompProfile:
+          type: RuntimeDefault
+      initContainers:
+      - name: fix-data-perms
+        image: 192.168.1.156:5000/incus-control:v109
+        command: ["chown", "-R", "10001:10001", "/app/data"]
+        securityContext:
+          runAsUser: 0
+          runAsNonRoot: false
+          allowPrivilegeEscalation: false
+          capabilities:
+            drop: ["ALL"]
+          seccompProfile:
+            type: RuntimeDefault
+        volumeMounts:
+        - name: data
+          mountPath: /app/data
       containers:
       - name: app
         image: 192.168.1.156:5000/incus-control:v109
         imagePullPolicy: Always
         workingDir: /app
         command: ["node", "server.js"]
+        securityContext:
+          allowPrivilegeEscalation: false
+          capabilities:
+            drop: ["ALL"]
         ports:
         - containerPort: 8080
           name: http
