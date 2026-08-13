@@ -39,8 +39,11 @@ spec:
           runAsUser: 0
           runAsNonRoot: false
           allowPrivilegeEscalation: false
+          # chown needs CAP_CHOWN even as root — the Linux capability model still
+          # enforces it. Everything else stays dropped.
           capabilities:
             drop: ["ALL"]
+            add: ["CHOWN"]
           seccompProfile:
             type: RuntimeDefault
         volumeMounts:
