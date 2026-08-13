@@ -63,14 +63,14 @@
 - Suggested remediation plans
 - Context-aware “Explain” actions throughout the UI — partial: Logs dialog only; Jarvis Chat (:v67) covers ad hoc questions elsewhere in the app instead of per-surface Explain buttons
 
-## Milestone 6 — Approved AI Actions (v0.7)
+## Milestone 6 — Approved AI Actions (v0.7) — ✅ Delivered
 
-- Structured action plans
-- Permission checks
-- Human confirmation before execution
-- Action audit trail
-- Safer rollback guidance
-- Policy controls for allowed operations
+- Structured action plans — ✅ Delivered: Jarvis proposes a typed write directive (create/delete instance, snapshots, networks, storage pools, profiles, power actions, etc.), never executed inline
+- Permission checks — ✅ Delivered: approving a proposal requires operator role, and only the session that proposed it may approve or reject it
+- Human confirmation before execution — ✅ Delivered: every write is issued as a short-lived pending-action ticket; nothing runs until a human explicitly approves it
+- Action audit trail — ✅ Delivered: approved Jarvis actions are attributed to their real event (e.g. `snapshot.delete.viaJarvis`), not a generic label, so the Audit center reflects what actually happened
+- Safer rollback guidance — ✅ Delivered: every proposed action carries a rollback note — how to undo it, or an honest statement that it can't be (delete, restore) — shown before and after approval
+- Policy controls for allowed operations — ✅ Delivered: admins can disable individual write tools from the Jarvis AI tab; enforced both when Jarvis proposes an action and again at approval time
 
 ## Future
 
