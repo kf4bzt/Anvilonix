@@ -7,6 +7,7 @@
 - Milestone 3 — Infrastructure Management (v0.4): storage/network/profile management, image lifecycle, multi-server overview, bulk actions, audit history.
 - Cluster Management (epic): manage and grow an existing cluster (members, evacuate/restore, move, enable, join tokens).
 - Milestone 4 — Operations (v0.5): scheduled backups & retention, notifications/alerts, update awareness, deployment templates, automation run history.
+- Monitoring Integrations (epic): unauthenticated Prometheus `/metrics` endpoint — server reachability, active alerts (total and per-server/rule breakdown), backup run outcomes, confidence scores, and build/runtime info.
 
 # Incus Control Roadmap
 
@@ -72,10 +73,17 @@
 - Safer rollback guidance — ✅ Delivered: every proposed action carries a rollback note — how to undo it, or an honest statement that it can't be (delete, restore) — shown before and after approval
 - Policy controls for allowed operations — ✅ Delivered: admins can disable individual write tools from the Jarvis AI tab; enforced both when Jarvis proposes an action and again at approval time
 
+## Monitoring Integrations (epic) — ✅ Delivered
+
+- Prometheus `/metrics` endpoint — ✅ Delivered (:v113): unauthenticated scrape target, built entirely from data already computed on the normal alert-evaluation cycle; never triggers a live call to a registered Incus server
+- Backup run outcomes — ✅ Delivered (:v114): `incus_control_backup_runs_recorded` and per-server/instance last-run success + timestamp gauges
+- Confidence scores — ✅ Delivered (:v115): `incus_control_confidence_score` via the opportunistic confidence cache
+- Per-server alert breakdown by rule — ✅ Delivered (:v116): `incus_control_alerts_active_by_rule`, so Prometheus can alert on which server/rule is firing, not just a global severity total
+- Version/build info gauge — ✅ Delivered (:v117): `incus_control_build_info{version,node_version}`
+
 ## Future
 
 - Cluster-aware operations
-- Advanced monitoring integrations
 - GitOps deployment workflows
 - Plugin/extension model
 - Mobile-focused administration experience
