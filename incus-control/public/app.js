@@ -388,6 +388,7 @@ function renderConfidence() {
   if (!data) {
     scoreEl.textContent = '—'; $('#confidence-label').textContent = 'Unavailable';
     $('#confidence-summary').textContent = 'Operational confidence could not be evaluated for this environment.';
+    $('#confidence-placement-risk')?.classList.add('hidden');
     return;
   }
   scoreEl.textContent = String(data.score);
@@ -402,6 +403,12 @@ function renderConfidence() {
   $('#confidence-advisor').innerHTML = top
     ? `<strong>Confidence Advisor</strong><p><b>${escapeHtml(top.workload)}:</b> ${escapeHtml(top.title || top.category)} — ${escapeHtml(top.text)} <span class="confidence-gain">Potential +${top.potentialGain} · ≈${top.estimatedMinutes || 5} min</span></p>`
     : '<strong>Confidence Advisor</strong><p>No immediate confidence improvements were identified.</p>';
+  // Placement skew is a cluster-wide HA risk, not a scored factor — rebalancing instances
+  // across members doesn't move the infrastructure score above, so it's surfaced as its
+  // own advisory rather than folded into the Confidence Advisor recommendation.
+  const risk = data.placementRisk;
+  $('#confidence-placement-risk')?.classList.toggle('hidden', !risk);
+  if (risk) $('#confidence-placement-risk-text').textContent = risk.message;
 }
 
 function confidenceClass(score) { return score >= 90 ? 'excellent' : score >= 75 ? 'good' : score >= 55 ? 'attention' : 'risk'; }

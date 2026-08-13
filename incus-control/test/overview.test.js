@@ -91,6 +91,51 @@ test('evaluateServerConfidence returns infrastructure + workloads', async () => 
   assert.equal(r.workloads.length, 1);
 });
 
+test('evaluateServerConfidence.infrastructure.placementRisk is null for a standalone server', async () => {
+  const client = fakeClient({ instances: [{ name: 'a', status: 'Running', type: 'container', config: {}, state: {}, location: 'node-a' }] });
+  const r = await evaluateServerConfidence(client, 'srv');
+  assert.equal(r.infrastructure.placementRisk, null);
+});
+
+test('evaluateServerConfidence.infrastructure.placementRisk flags every instance piled on one cluster member', async () => {
+  const client = fakeClient({
+    instances: [
+      { name: 'a', status: 'Running', type: 'container', config: {}, state: {}, location: 'node-a' },
+      { name: 'b', status: 'Running', type: 'container', config: {}, state: {}, location: 'node-a' },
+    ],
+    cluster: { members: [{ server_name: 'node-a', status: 'Online' }, { server_name: 'node-b', status: 'Online' }], states: {} },
+  });
+  const r = await evaluateServerConfidence(client, 'srv');
+  assert.equal(r.infrastructure.placementRisk?.member, 'node-a');
+  assert.equal(r.infrastructure.placementRisk?.instanceCount, 2);
+  assert.deepEqual(r.infrastructure.placementRisk?.idleMembers, ['node-b']);
+  // The score itself must be unaffected by the placement risk — it's an advisory, not a
+  // scored factor (rebalancing instances doesn't change any individual workload's state).
+  const spread = fakeClient({
+    instances: [
+      { name: 'a', status: 'Running', type: 'container', config: {}, state: {}, location: 'node-a' },
+      { name: 'b', status: 'Running', type: 'container', config: {}, state: {}, location: 'node-b' },
+    ],
+    cluster: { members: [{ server_name: 'node-a', status: 'Online' }, { server_name: 'node-b', status: 'Online' }], states: {} },
+  });
+  const spreadResult = await evaluateServerConfidence(spread, 'srv');
+  assert.equal(spreadResult.infrastructure.placementRisk, null);
+  assert.equal(r.infrastructure.score, spreadResult.infrastructure.score);
+});
+
+test('evaluateServerConfidence.infrastructure.placementRisk is null once instances are spread across more than one member', async () => {
+  const client = fakeClient({
+    instances: [
+      { name: 'a', status: 'Running', type: 'container', config: {}, state: {}, location: 'node-a' },
+      { name: 'b', status: 'Running', type: 'container', config: {}, state: {}, location: 'node-b' },
+      { name: 'c', status: 'Running', type: 'container', config: {}, state: {}, location: 'node-a' },
+    ],
+    cluster: { members: [{ server_name: 'node-a', status: 'Online' }, { server_name: 'node-b', status: 'Online' }], states: {} },
+  });
+  const r = await evaluateServerConfidence(client, 'srv');
+  assert.equal(r.infrastructure.placementRisk, null);
+});
+
 test('summarizeServer threads guestUpdatesByInstance into the maintenance factor, matching evaluateServerConfidence/confidence route behavior', async () => {
   const instances = [{ name: 'a', status: 'Running', type: 'container', config: {}, state: {}, ipv4: '10.0.0.2' }];
   const resources = { cpu: { total: 4 }, memory: { used: 1, total: 8 } };

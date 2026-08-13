@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { calculateInfrastructureConfidence, calculateWorkloadConfidence } from '../lib/confidenceEngine.js';
+import { calculateInfrastructureConfidence, calculateWorkloadConfidence, detectPlacementSkew } from '../lib/confidenceEngine.js';
 
 const healthyHost = { cpuThreads: 8, memoryTotal: 16_000, memoryUsed: 4_000, pools: [{ total: 1000, used: 300 }] };
 
@@ -63,4 +63,46 @@ test('maintenance factor: pending updates scale credit down in tiers', () => {
   assert.equal(low.factors.find((f) => f.key === 'maintenance').earned, 8);
   assert.equal(mid.factors.find((f) => f.key === 'maintenance').earned, 6);
   assert.equal(high.factors.find((f) => f.key === 'maintenance').earned, 3);
+});
+
+test('detectPlacementSkew: null for a standalone server (fewer than 2 members)', () => {
+  assert.equal(detectPlacementSkew({ instances: [{ host: 'node-a' }], memberNames: ['node-a'] }), null);
+  assert.equal(detectPlacementSkew({ instances: [{ host: 'node-a' }], memberNames: [] }), null);
+});
+
+test('detectPlacementSkew: null when instances are already spread across more than one member', () => {
+  const risk = detectPlacementSkew({ instances: [{ host: 'node-a' }, { host: 'node-b' }], memberNames: ['node-a', 'node-b', 'node-c'] });
+  assert.equal(risk, null);
+});
+
+test('detectPlacementSkew: null when there are no instances to place', () => {
+  assert.equal(detectPlacementSkew({ instances: [], memberNames: ['node-a', 'node-b'] }), null);
+});
+
+test('detectPlacementSkew: flags every instance piled on one member of a multi-member cluster', () => {
+  const risk = detectPlacementSkew({
+    instances: [{ host: 'node-a' }, { host: 'node-a' }, { host: 'node-a' }],
+    memberNames: ['node-a', 'node-b', 'node-c'],
+  });
+  assert.equal(risk.member, 'node-a');
+  assert.equal(risk.instanceCount, 3);
+  assert.deepEqual(risk.idleMembers.sort(), ['node-b', 'node-c']);
+  assert.match(risk.message, /All 3 instances.*node-a/);
+  assert.match(risk.message, /node-b/);
+  assert.match(risk.message, /node-c/);
+});
+
+test('detectPlacementSkew: ignores instances not attributed to a known member (e.g. host fell back to the server name)', () => {
+  const risk = detectPlacementSkew({ instances: [{ host: 'tardis-lab' }], memberNames: ['node-a', 'node-b'] });
+  assert.equal(risk, null);
+});
+
+test('calculateInfrastructureConfidence: placementRisk passes through and defaults to null, never affects the score', () => {
+  const one = calculateWorkloadConfidence({ instance: { status: 'Running', ipv4: '10.0.0.2' }, host: healthyHost, snapshots: [] });
+  const withoutRisk = calculateInfrastructureConfidence([{ name: 'one', confidence: one }]);
+  assert.equal(withoutRisk.placementRisk, null);
+  const risk = detectPlacementSkew({ instances: [{ host: 'node-a' }], memberNames: ['node-a', 'node-b'] });
+  const withRisk = calculateInfrastructureConfidence([{ name: 'one', confidence: one }], risk);
+  assert.deepEqual(withRisk.placementRisk, risk);
+  assert.equal(withRisk.score, withoutRisk.score);
 });

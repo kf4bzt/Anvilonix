@@ -1,6 +1,6 @@
 import { normalizeHostResources, normalizePool } from './health.js';
 import { projectInstance } from './instanceView.js';
-import { calculateInfrastructureConfidence, calculateWorkloadConfidence } from './confidenceEngine.js';
+import { calculateInfrastructureConfidence, calculateWorkloadConfidence, detectPlacementSkew } from './confidenceEngine.js';
 import { normalizeMember } from './clusterView.js';
 
 // Compact cluster rollup for the fleet overview card — reuses the same normalizeMember()
@@ -45,7 +45,19 @@ export async function evaluateServerConfidence(client, serverName, guestUpdatesB
     const confidence = calculateWorkloadConfidence({ instance, snapshots, host, guestUpdate: guestUpdatesByInstance[instance.name] });
     return { name: instance.name, category: instance.category, status: instance.status, confidence };
   }));
-  return { infrastructure: calculateInfrastructureConfidence(workloads), workloads, host, instances };
+  // Placement skew only makes sense on a real (2+ member) cluster — just the member NAMES
+  // are needed here (unlike summarizeCluster below, no per-member state/memory fetch), so
+  // this is one extra call, not the N-per-member cost the fleet rollup pays.
+  let placementRisk = null;
+  try {
+    const cluster = await client.getCluster();
+    if (cluster && cluster.enabled) {
+      const raw = await client.listClusterMembers().catch(() => []);
+      const memberNames = (Array.isArray(raw) ? raw : []).map((m) => m.server_name || m.name);
+      placementRisk = detectPlacementSkew({ instances, memberNames });
+    }
+  } catch { /* not clustered, or the client doesn't implement getCluster at all — no risk to report */ }
+  return { infrastructure: calculateInfrastructureConfidence(workloads, placementRisk), workloads, host, instances };
 }
 
 // Compact per-server summary card for the fleet overview.

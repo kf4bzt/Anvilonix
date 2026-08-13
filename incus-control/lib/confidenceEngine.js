@@ -104,7 +104,33 @@ export function calculateWorkloadConfidence({ instance = {}, snapshots = [], hos
   return { score, maximum: 100, label: labelFor(score), evaluatedAt: new Date(now).toISOString(), coverage, factors, recommendations };
 }
 
-export function calculateInfrastructureConfidence(workloads = []) {
+// A cluster-placement risk, not a scored factor: rebalancing instances across members
+// doesn't change any individual workload's state/recovery/host/etc, so it deliberately
+// does not move the infrastructure score — it's reported separately as placementRisk,
+// null when there's nothing to flag (fewer than 2 members, no instances, or instances
+// already spread across more than one member).
+export function detectPlacementSkew({ instances = [], memberNames = [] } = {}) {
+  if (!Array.isArray(memberNames) || memberNames.length < 2) return null;
+  const hosts = new Set();
+  let total = 0;
+  for (const inst of instances) {
+    if (!inst || !memberNames.includes(inst.host)) continue;
+    hosts.add(inst.host);
+    total += 1;
+  }
+  if (total === 0 || hosts.size !== 1) return null;
+  const [member] = hosts;
+  const idleMembers = memberNames.filter((m) => m !== member);
+  const idleList = idleMembers.length === 1 ? `member "${idleMembers[0]}" is` : `members ${idleMembers.map((m) => `"${m}"`).join(', ')} are`;
+  return {
+    member,
+    instanceCount: total,
+    idleMembers,
+    message: `All ${total} instance${total === 1 ? '' : 's'} on this server are running on cluster member "${member}"; ${idleList} idle. A single member failure would take down every workload here.`,
+  };
+}
+
+export function calculateInfrastructureConfidence(workloads = [], placementRisk = null) {
   const valid = workloads.filter((item) => Number.isFinite(item?.confidence?.score));
   const score = valid.length ? Math.round(valid.reduce((sum, item) => sum + item.confidence.score, 0) / valid.length) : 0;
   const categories = {};
@@ -113,5 +139,5 @@ export function calculateInfrastructureConfidence(workloads = []) {
     categories[key] = values.length ? Math.round(values.reduce((sum, factor) => sum + (factor.earned / factor.maximum) * 100, 0) / values.length) : 0;
   }
   const recommendations = prioritizeInfrastructureRecommendations(valid, 8);
-  return { score, maximum: 100, label: labelFor(score), workloadCount: valid.length, categories, recommendations, evaluatedAt: new Date().toISOString() };
+  return { score, maximum: 100, label: labelFor(score), workloadCount: valid.length, categories, recommendations, placementRisk: placementRisk || null, evaluatedAt: new Date().toISOString() };
 }
