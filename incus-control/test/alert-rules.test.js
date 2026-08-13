@@ -32,6 +32,32 @@ test('member-down fires for Evacuated/Offline', () => {
   assert.deepEqual(firing.map((f) => f.subject), ['n2']);
 });
 
+test('member-memory-pressure fires at/over threshold with escalating severity, and skips a member with no state data', () => {
+  const s = {
+    serverId: 's',
+    serverName: 'h',
+    reachable: true,
+    members: [
+      { name: 'n1', status: 'Online', memoryUsed: 90, memoryTotal: 100 },
+      { name: 'n2', status: 'Online', memoryUsed: 50, memoryTotal: 100 },
+      { name: 'n3', status: 'Online', memoryUsed: 96, memoryTotal: 100 },
+      { name: 'n4', status: 'Offline', memoryUsed: 0, memoryTotal: 0 },
+    ],
+  };
+  const firing = evaluateServer(s, cfg, []).firing.filter((f) => f.rule === 'member-memory-pressure');
+  assert.deepEqual(firing.map((f) => f.subject).sort(), ['n1', 'n3']);
+  assert.equal(firing.find((f) => f.subject === 'n3').severity, 'critical');
+  assert.equal(firing.find((f) => f.subject === 'n1').severity, 'warning');
+});
+
+test('member-memory-pressure respects a configured threshold and can be disabled', () => {
+  const s = { serverId: 's', serverName: 'h', reachable: true, members: [{ name: 'n1', status: 'Online', memoryUsed: 70, memoryTotal: 100 }] };
+  const lowThreshold = { rules: { ...DEFAULT_RULES, memberMemoryPressure: { enabled: true, thresholdPct: 60 } } };
+  assert.equal(evaluateServer(s, lowThreshold, []).firing.some((f) => f.rule === 'member-memory-pressure'), true);
+  const disabled = { rules: { ...DEFAULT_RULES, memberMemoryPressure: { enabled: false } } };
+  assert.equal(evaluateServer(s, disabled, []).firing.some((f) => f.rule === 'member-memory-pressure'), false);
+});
+
 test('diffAlerts fires new, resolves gone, dedups existing', () => {
   const firing = [{ key: 's:a:', rule: 'a', serverId: 's', subject: '', severity: 'warning', title: 't', message: 'm' }];
   const first = diffAlerts({}, firing, '2026-01-01T00:00:00Z');

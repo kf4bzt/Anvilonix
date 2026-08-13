@@ -4,6 +4,7 @@ export const DEFAULT_RULES = {
   serverUnreachable: { enabled: true },
   storagePressure: { enabled: true, thresholdPct: 85 },
   memberDown: { enabled: true },
+  memberMemoryPressure: { enabled: true, thresholdPct: 85 },
   instanceDown: { enabled: true },
   backupFailed: { enabled: true },
   incusOutdated: { enabled: true },
@@ -39,6 +40,18 @@ export function evaluateServer(signals, config, seenRunning) {
   if (rules.memberDown.enabled) {
     for (const m of signals.members || []) {
       if (m.status === 'Evacuated' || m.status === 'Offline') firing.push(mk(serverId, 'member-down', m.name, 'warning', `Cluster member ${m.name} is ${m.status}`, `Member ${m.name} on ${name} is ${m.status}.`));
+    }
+  }
+
+  if (rules.memberMemoryPressure.enabled) {
+    const th = Number(rules.memberMemoryPressure.thresholdPct) || 85;
+    for (const m of signals.members || []) {
+      // memoryTotal is 0 for a member whose state couldn't be fetched (offline/unreachable) —
+      // memberDown already covers that case, so this rule only ever fires on real usage data.
+      if (m.memoryTotal > 0) {
+        const pct = Math.round((m.memoryUsed / m.memoryTotal) * 100);
+        if (pct >= th) firing.push(mk(serverId, 'member-memory-pressure', m.name, pct >= 95 ? 'critical' : 'warning', `Cluster member ${m.name} memory at ${pct}%`, `Member ${m.name} on ${name} is using ${pct}% of its RAM (threshold ${th}%).`));
+      }
     }
   }
 
