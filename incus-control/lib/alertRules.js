@@ -5,6 +5,7 @@ export const DEFAULT_RULES = {
   storagePressure: { enabled: true, thresholdPct: 85 },
   memberDown: { enabled: true },
   memberMemoryPressure: { enabled: true, thresholdPct: 85 },
+  memberStoragePressure: { enabled: true, thresholdPct: 85 },
   instanceDown: { enabled: true },
   backupFailed: { enabled: true },
   incusOutdated: { enabled: true },
@@ -51,6 +52,16 @@ export function evaluateServer(signals, config, seenRunning) {
       if (m.memoryTotal > 0) {
         const pct = Math.round((m.memoryUsed / m.memoryTotal) * 100);
         if (pct >= th) firing.push(mk(serverId, 'member-memory-pressure', m.name, pct >= 95 ? 'critical' : 'warning', `Cluster member ${m.name} memory at ${pct}%`, `Member ${m.name} on ${name} is using ${pct}% of its RAM (threshold ${th}%).`));
+      }
+    }
+  }
+
+  if (rules.memberStoragePressure.enabled) {
+    const th = Number(rules.memberStoragePressure.thresholdPct) || 85;
+    for (const mp of signals.memberPools || []) {
+      if (mp.total > 0) {
+        const pct = Math.round((mp.used / mp.total) * 100);
+        if (pct >= th) firing.push(mk(serverId, 'member-storage-pressure', `${mp.member}/${mp.name}`, pct >= 95 ? 'critical' : 'warning', `Pool ${mp.name} on ${mp.member} at ${pct}%`, `Pool ${mp.name} on cluster member ${mp.member} (${name}) is ${pct}% full (threshold ${th}%).`));
       }
     }
   }

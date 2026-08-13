@@ -87,6 +87,7 @@ test('health/resource methods hit the right paths', async () => {
     'GET /1.0/networks?recursion=1': { statusCode: 200, json: { type: 'sync', metadata: [{ name: 'br0' }] } },
     'GET /1.0/storage-pools?recursion=1': { statusCode: 200, json: { type: 'sync', metadata: [{ name: 'default', driver: 'btrfs' }] } },
     'GET /1.0/storage-pools/default/resources': { statusCode: 200, json: { type: 'sync', metadata: { space: { used: 1, total: 2 } } } },
+    'GET /1.0/storage-pools/default/resources?target=node-a': { statusCode: 200, json: { type: 'sync', metadata: { space: { used: 3, total: 4 } } } },
     'GET /1.0/profiles?recursion=1': { statusCode: 200, json: { type: 'sync', metadata: [{ name: 'default' }] } },
   });
   const c = createIncusClient({ request });
@@ -94,6 +95,7 @@ test('health/resource methods hit the right paths', async () => {
   assert.equal((await c.listNetworks())[0].name, 'br0');
   assert.equal((await c.listStoragePools())[0].driver, 'btrfs');
   assert.equal((await c.storagePoolResources('default')).space.used, 1);
+  assert.equal((await c.storagePoolResources('default', 'node-a')).space.used, 3);
   assert.equal((await c.listProfiles())[0].name, 'default');
 });
 

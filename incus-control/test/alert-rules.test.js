@@ -58,6 +58,31 @@ test('member-memory-pressure respects a configured threshold and can be disabled
   assert.equal(evaluateServer(s, disabled, []).firing.some((f) => f.rule === 'member-memory-pressure'), false);
 });
 
+test('member-storage-pressure fires per member/pool at/over threshold with escalating severity, subject is "member/pool"', () => {
+  const s = {
+    serverId: 's',
+    serverName: 'h',
+    reachable: true,
+    memberPools: [
+      { member: 'n1', name: 'local', used: 90, total: 100 },
+      { member: 'n1', name: 'fast', used: 50, total: 100 },
+      { member: 'n2', name: 'local', used: 96, total: 100 },
+    ],
+  };
+  const firing = evaluateServer(s, cfg, []).firing.filter((f) => f.rule === 'member-storage-pressure');
+  assert.deepEqual(firing.map((f) => f.subject).sort(), ['n1/local', 'n2/local']);
+  assert.equal(firing.find((f) => f.subject === 'n2/local').severity, 'critical');
+  assert.equal(firing.find((f) => f.subject === 'n1/local').severity, 'warning');
+});
+
+test('member-storage-pressure respects a configured threshold and can be disabled', () => {
+  const s = { serverId: 's', serverName: 'h', reachable: true, memberPools: [{ member: 'n1', name: 'local', used: 70, total: 100 }] };
+  const lowThreshold = { rules: { ...DEFAULT_RULES, memberStoragePressure: { enabled: true, thresholdPct: 60 } } };
+  assert.equal(evaluateServer(s, lowThreshold, []).firing.some((f) => f.rule === 'member-storage-pressure'), true);
+  const disabled = { rules: { ...DEFAULT_RULES, memberStoragePressure: { enabled: false } } };
+  assert.equal(evaluateServer(s, disabled, []).firing.some((f) => f.rule === 'member-storage-pressure'), false);
+});
+
 test('diffAlerts fires new, resolves gone, dedups existing', () => {
   const firing = [{ key: 's:a:', rule: 'a', serverId: 's', subject: '', severity: 'warning', title: 't', message: 'm' }];
   const first = diffAlerts({}, firing, '2026-01-01T00:00:00Z');

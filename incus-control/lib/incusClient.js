@@ -84,7 +84,7 @@ export function createIncusClient({ request }) {
     moveInstance: (name, target, live = false) => call('POST', `/1.0/instances/${enc(name)}?target=${enc(target)}`, { migration: true, live }),
     listNetworks: () => call('GET', '/1.0/networks?recursion=1'),
     listStoragePools: () => call('GET', '/1.0/storage-pools?recursion=1'),
-    storagePoolResources: (pool) => call('GET', `/1.0/storage-pools/${enc(pool)}/resources`),
+    storagePoolResources: (pool, target) => call('GET', `/1.0/storage-pools/${enc(pool)}/resources${target ? `?target=${enc(target)}` : ''}`),
     listProfiles: () => call('GET', '/1.0/profiles?recursion=1'),
     createProfile: (body) => call('POST', '/1.0/profiles', body),
     getProfile: (name) => call('GET', `/1.0/profiles/${enc(name)}`),

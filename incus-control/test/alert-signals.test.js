@@ -4,14 +4,17 @@ import { gatherSignals } from '../lib/alertSignals.js';
 
 const server = { id: 's1', name: 'tardis-lab' };
 
-test('gatherSignals leaves members empty for a non-clustered server', async () => {
+test('gatherSignals leaves members and memberPools empty for a non-clustered server, and evaluates pools untargeted as before', async () => {
   const client = {
     listInstances: async () => [],
-    listStoragePools: async () => [],
+    listStoragePools: async () => [{ name: 'default', driver: 'zfs' }],
+    storagePoolResources: async (name, target) => { assert.equal(target, undefined); return { space: { used: 5, total: 10 } }; },
     getCluster: async () => ({ enabled: false }),
   };
   const signals = await gatherSignals(client, server);
   assert.deepEqual(signals.members, []);
+  assert.deepEqual(signals.memberPools, []);
+  assert.deepEqual(signals.pools, [{ name: 'default', used: 5, total: 10 }]);
 });
 
 test('gatherSignals enriches each cluster member with normalized cpu/memory via getClusterMemberState', async () => {
@@ -29,6 +32,45 @@ test('gatherSignals enriches each cluster member with normalized cpu/memory via 
     { name: 'node-a', url: '', status: 'Online', available: true, roles: [], architecture: '', message: '', cpuThreads: 8, memoryTotal: 16000, memoryUsed: 12000, incusVersion: '' },
     { name: 'node-b', url: '', status: 'Online', available: true, roles: [], architecture: '', message: '', cpuThreads: 4, memoryTotal: 8000, memoryUsed: 0, incusVersion: '' },
   ]);
+});
+
+test('gatherSignals splits clustered pools: shared (ceph) stays in signals.pools untargeted, local drivers move to signals.memberPools per member via target=', async () => {
+  const calls = [];
+  const client = {
+    listInstances: async () => [],
+    listStoragePools: async () => [{ name: 'shared', driver: 'ceph' }, { name: 'local', driver: 'zfs' }],
+    storagePoolResources: async (name, target) => {
+      calls.push({ name, target });
+      if (name === 'shared') return { space: { used: 100, total: 1000 } };
+      return { space: { used: target === 'node-a' ? 10 : 20, total: 100 } };
+    },
+    getCluster: async () => ({ enabled: true }),
+    listClusterMembers: async () => [{ server_name: 'node-a', status: 'Online' }, { server_name: 'node-b', status: 'Online' }],
+    getClusterMemberState: async () => ({ sysinfo: { cpu_threads: 4, total_ram: 8000, free_ram: 4000 } }),
+  };
+  const signals = await gatherSignals(client, server);
+  assert.deepEqual(signals.pools, [{ name: 'shared', used: 100, total: 1000 }]);
+  assert.deepEqual(signals.memberPools.sort((a, b) => a.member.localeCompare(b.member)), [
+    { member: 'node-a', name: 'local', used: 10, total: 100 },
+    { member: 'node-b', name: 'local', used: 20, total: 100 },
+  ]);
+  // The shared pool must never be queried per-member, and the local pool must never be
+  // queried untargeted — each pool's resources are fetched exactly the right way once.
+  assert.equal(calls.some((c) => c.name === 'shared' && c.target), false);
+  assert.equal(calls.some((c) => c.name === 'local' && !c.target), false);
+});
+
+test('gatherSignals tolerates a per-member pool resource fetch failing for one member without dropping the others', async () => {
+  const client = {
+    listInstances: async () => [],
+    listStoragePools: async () => [{ name: 'local', driver: 'dir' }],
+    storagePoolResources: async (name, target) => { if (target === 'node-a') throw new Error('unreachable'); return { space: { used: 1, total: 2 } }; },
+    getCluster: async () => ({ enabled: true }),
+    listClusterMembers: async () => [{ server_name: 'node-a', status: 'Online' }, { server_name: 'node-b', status: 'Online' }],
+    getClusterMemberState: async () => ({ sysinfo: { cpu_threads: 4, total_ram: 8000, free_ram: 4000 } }),
+  };
+  const signals = await gatherSignals(client, server);
+  assert.deepEqual(signals.memberPools, [{ member: 'node-b', name: 'local', used: 1, total: 2 }]);
 });
 
 test('gatherSignals falls back to zeroed resource fields (not a thrown error) when a member state fetch fails', async () => {
