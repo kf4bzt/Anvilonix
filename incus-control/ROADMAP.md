@@ -73,6 +73,7 @@
 - Action audit trail — ✅ Delivered: approved Jarvis actions are attributed to their real event (e.g. `snapshot.delete.viaJarvis`), not a generic label, so the Audit center reflects what actually happened
 - Safer rollback guidance — ✅ Delivered: every proposed action carries a rollback note — how to undo it, or an honest statement that it can't be (delete, restore) — shown before and after approval
 - Policy controls for allowed operations — ✅ Delivered: admins can disable individual write tools from the Jarvis AI tab; enforced both when Jarvis proposes an action and again at approval time
+- Reliable proposal emission — ✅ Delivered (:v119): fixes a live-observed failure mode where Jarvis would describe a proposal ("here's the proposal... please confirm") without emitting the fenced directive block, leaving no Approve button. The system prompt now states the block IS the proposal, with no separate confirm-in-words step, and the chat loop adds a bounded one-shot server-side retry that nudges the model to actually emit it
 
 ## Cluster-aware Operations (epic) — ✅ Delivered
 
