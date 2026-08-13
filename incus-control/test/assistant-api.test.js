@@ -803,6 +803,93 @@ test('POST /api/assistant/chat proposes a set_instance_profiles write directive 
   assert.equal(patchCalls.length, 0);
 });
 
+test('every proposed write directive includes rollback guidance appropriate to that action', async () => {
+  const buildSnapshot = async () => 'snapshot';
+  const cases = [
+    {
+      chatReply: '```jarvis-action\n{"type":"write","tool":"create_instance","server":"tardis-lab","spec":{"name":"myapp","type":"container","image":"i"}}\n```',
+      clientFactory: async () => ({}),
+      expected: /To undo: delete instance "myapp" on tardis-lab\./,
+    },
+    {
+      chatReply: '```jarvis-action\n{"type":"write","tool":"create_snapshot","server":"tardis-lab","instance":"myapp","spec":{"name":"before-upgrade"}}\n```',
+      clientFactory: async () => ({}),
+      expected: /To undo: delete snapshot "before-upgrade" of myapp on tardis-lab.*instance itself is untouched/,
+    },
+    {
+      chatReply: '```jarvis-action\n{"type":"write","tool":"delete_snapshot","server":"tardis-lab","instance":"myapp","snapshot":"old"}\n```',
+      clientFactory: async () => ({}),
+      expected: /cannot be undone.*snapshot.*data is gone/,
+    },
+    {
+      chatReply: '```jarvis-action\n{"type":"write","tool":"restore_snapshot","server":"tardis-lab","instance":"myapp","snapshot":"old"}\n```',
+      clientFactory: async () => ({}),
+      expected: /cannot be undone automatically.*overwrites the instance's current state/,
+    },
+    {
+      chatReply: '```jarvis-action\n{"type":"write","tool":"start_instance","server":"tardis-lab","instance":"myapp"}\n```',
+      clientFactory: async () => ({}),
+      expected: /To undo: stop instance "myapp" on tardis-lab\./,
+    },
+    {
+      chatReply: '```jarvis-action\n{"type":"write","tool":"stop_instance","server":"tardis-lab","instance":"myapp"}\n```',
+      clientFactory: async () => ({}),
+      expected: /To undo: start instance "myapp" on tardis-lab\./,
+    },
+    {
+      chatReply: '```jarvis-action\n{"type":"write","tool":"restart_instance","server":"tardis-lab","instance":"myapp"}\n```',
+      clientFactory: async () => ({}),
+      expected: /Nothing to undo/,
+    },
+    {
+      chatReply: '```jarvis-action\n{"type":"write","tool":"delete_instance","server":"tardis-lab","instance":"myapp"}\n```',
+      clientFactory: async () => ({}),
+      expected: /cannot be undone.*instance and all its snapshots are permanently gone/,
+    },
+    {
+      chatReply: '```jarvis-action\n{"type":"write","tool":"set_instance_profiles","server":"tardis-lab","instance":"myapp","profiles":["high-cpu"]}\n```',
+      clientFactory: async () => ({ getInstance: async () => ({ profiles: ['default'] }) }),
+      expected: /To undo: set profiles for "myapp" on tardis-lab back to \[default\]\./,
+    },
+    {
+      chatReply: '```jarvis-action\n{"type":"write","tool":"create_network","server":"tardis-lab","spec":{"type":"bridge","name":"net0"}}\n```',
+      clientFactory: async () => ({}),
+      expected: /To undo: delete network "net0" on tardis-lab\./,
+    },
+    {
+      chatReply: '```jarvis-action\n{"type":"write","tool":"create_storage_pool","server":"tardis-lab","spec":{"driver":"dir","name":"pool0"}}\n```',
+      clientFactory: async () => ({}),
+      expected: /To undo: delete storage pool "pool0" on tardis-lab.*only possible while nothing is using it/,
+    },
+    {
+      chatReply: '```jarvis-action\n{"type":"write","tool":"create_profile","server":"tardis-lab","spec":{"name":"prof0"}}\n```',
+      clientFactory: async () => ({}),
+      expected: /To undo: delete profile "prof0" on tardis-lab.*only possible while no instance uses it/,
+    },
+  ];
+  for (const { chatReply, clientFactory, expected } of cases) {
+    const resolveAssistant = async () => ({ enabled: true, chat: async () => chatReply });
+    const { app } = await makeApp({ resolveAssistant, buildSnapshot, clientFactory });
+    const agent = await loggedInAgent(app);
+    await agent.post('/api/servers').send({ name: 'tardis-lab', apiUrl: 'https://x:8443', fingerprint: 'aa' });
+    const res = await agent.post('/api/assistant/chat').send({ messages: [{ role: 'user', content: 'do it' }] });
+    assert.equal(res.status, 200, `unexpected status for ${chatReply}`);
+    assert.match(res.body.pendingAction.rollback, expected, `for directive: ${chatReply}`);
+  }
+});
+
+test('a set_instance_profiles rollback falls back to generic guidance when the instance lookup fails', async () => {
+  const resolveAssistant = async () => ({ enabled: true, chat: async () => '```jarvis-action\n{"type":"write","tool":"set_instance_profiles","server":"tardis-lab","instance":"myapp","profiles":["high-cpu"]}\n```' });
+  const buildSnapshot = async () => 'snapshot';
+  const clientFactory = async () => ({ getInstance: async () => { throw new Error('not found'); } });
+  const { app } = await makeApp({ resolveAssistant, buildSnapshot, clientFactory });
+  const agent = await loggedInAgent(app);
+  await agent.post('/api/servers').send({ name: 'tardis-lab', apiUrl: 'https://x:8443', fingerprint: 'aa' });
+  const res = await agent.post('/api/assistant/chat').send({ messages: [{ role: 'user', content: 'set profiles' }] });
+  assert.equal(res.status, 200);
+  assert.match(res.body.pendingAction.rollback, /back to whatever they were before/);
+});
+
 test('POST /api/assistant/chat refuses to propose a write directive for a tool disabled by administrator policy, and never emits a pendingAction', async () => {
   let secondCallMessages = null;
   const resolveAssistant = async () => ({

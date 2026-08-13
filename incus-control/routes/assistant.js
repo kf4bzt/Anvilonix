@@ -167,6 +167,47 @@ function describeCreateProfileAction(name, serverName) {
   return `Create profile "${name}" on ${serverName}`;
 }
 
+// Rollback guidance shown alongside a pending action's description, before a human
+// approves it — how to undo this specific action if it turns out to be wrong. Kept
+// deliberately honest: several Incus operations (delete, restore) are NOT reversible
+// through the app, and the text says so rather than implying a safety net that
+// doesn't exist.
+function rollbackForCreateInstance(name, serverName) {
+  return `To undo: delete instance "${name}" on ${serverName}.`;
+}
+function rollbackForCreateSnapshot(instanceName, snapName, serverName) {
+  return `To undo: delete snapshot "${snapName}" of ${instanceName} on ${serverName} — the instance itself is untouched by this action.`;
+}
+function rollbackForDeleteSnapshot() {
+  return 'This cannot be undone — the snapshot\'s data is gone once deleted. Restore from a different snapshot or an external backup if one exists.';
+}
+function rollbackForRestoreSnapshot() {
+  return 'This cannot be undone automatically — restoring overwrites the instance\'s current state. Getting back to how it was would require a snapshot taken before this restore, and none is created automatically; consider proposing one first if you might need to return to the current state.';
+}
+function rollbackForInstancePower(action, instanceName, serverName) {
+  if (action === 'start') return `To undo: stop instance "${instanceName}" on ${serverName}.`;
+  if (action === 'stop') return `To undo: start instance "${instanceName}" on ${serverName}.`;
+  return 'Nothing to undo — restarting does not change any persistent state.';
+}
+function rollbackForDeleteInstance() {
+  return 'This cannot be undone — the instance and all its snapshots are permanently gone. Restore from an external backup if one exists.';
+}
+function rollbackForSetProfiles(instanceName, previousProfiles, serverName) {
+  if (!previousProfiles || previousProfiles.length === 0) {
+    return `To undo: set the profiles for "${instanceName}" on ${serverName} back to whatever they were before — ask Jarvis to check the instance's current profiles if you're unsure.`;
+  }
+  return `To undo: set profiles for "${instanceName}" on ${serverName} back to [${previousProfiles.join(', ')}].`;
+}
+function rollbackForCreateNetwork(name, serverName) {
+  return `To undo: delete network "${name}" on ${serverName}.`;
+}
+function rollbackForCreateStoragePool(name, serverName) {
+  return `To undo: delete storage pool "${name}" on ${serverName} (only possible while nothing is using it yet).`;
+}
+function rollbackForCreateProfile(name, serverName) {
+  return `To undo: delete profile "${name}" on ${serverName} (only possible while no instance uses it yet).`;
+}
+
 // Auto-detects clustering and resolves a real perMember array from the
 // cluster's actual member list, so Jarvis never has to know or guess member
 // names. Any failure (server genuinely isn't clustered, or the client fake
@@ -265,34 +306,48 @@ export function assistantRoutes({ resolveAssistant, buildSnapshot, getServerStor
             continue;
           }
           const description = describeSnapshotAction(directive.instance, snapName, server.name);
+          const rollback = rollbackForCreateSnapshot(directive.instance, snapName, server.name);
           const id = getPendingActionTickets().issue({ kind: 'create_snapshot', userId: req.session.userId, serverId: server.id, instance: directive.instance, snapshotName: snapName, description });
-          return res.json({ reply: visibleText, trimmed, pendingAction: { id, description } });
+          return res.json({ reply: visibleText, trimmed, pendingAction: { id, description, rollback } });
         }
         if (directive.tool === 'delete_snapshot') {
           const description = describeDeleteSnapshotAction(directive.instance, directive.snapshot, server.name);
+          const rollback = rollbackForDeleteSnapshot();
           const id = getPendingActionTickets().issue({ kind: 'delete_snapshot', userId: req.session.userId, serverId: server.id, instance: directive.instance, snapshot: directive.snapshot, description });
-          return res.json({ reply: visibleText, trimmed, pendingAction: { id, description } });
+          return res.json({ reply: visibleText, trimmed, pendingAction: { id, description, rollback } });
         }
         if (directive.tool === 'restore_snapshot') {
           const description = describeRestoreSnapshotAction(directive.instance, directive.snapshot, server.name);
+          const rollback = rollbackForRestoreSnapshot();
           const id = getPendingActionTickets().issue({ kind: 'restore_snapshot', userId: req.session.userId, serverId: server.id, instance: directive.instance, snapshot: directive.snapshot, description });
-          return res.json({ reply: visibleText, trimmed, pendingAction: { id, description } });
+          return res.json({ reply: visibleText, trimmed, pendingAction: { id, description, rollback } });
         }
         if (directive.tool === 'start_instance' || directive.tool === 'stop_instance' || directive.tool === 'restart_instance') {
           const action = directive.tool.replace('_instance', '');
           const description = describeInstancePowerAction(action, directive.instance, server.name);
+          const rollback = rollbackForInstancePower(action, directive.instance, server.name);
           const id = getPendingActionTickets().issue({ kind: directive.tool, userId: req.session.userId, serverId: server.id, instance: directive.instance, description });
-          return res.json({ reply: visibleText, trimmed, pendingAction: { id, description } });
+          return res.json({ reply: visibleText, trimmed, pendingAction: { id, description, rollback } });
         }
         if (directive.tool === 'delete_instance') {
           const description = describeDeleteInstanceAction(directive.instance, server.name);
+          const rollback = rollbackForDeleteInstance();
           const id = getPendingActionTickets().issue({ kind: 'delete_instance', userId: req.session.userId, serverId: server.id, instance: directive.instance, description });
-          return res.json({ reply: visibleText, trimmed, pendingAction: { id, description } });
+          return res.json({ reply: visibleText, trimmed, pendingAction: { id, description, rollback } });
         }
         if (directive.tool === 'set_instance_profiles') {
+          // Best-effort: capture the instance's CURRENT profiles so the rollback text can
+          // name them exactly, rather than a vague "whatever they were before". If this
+          // lookup fails (e.g. the instance doesn't actually exist), fall back to generic
+          // guidance rather than blocking the proposal — approval will surface the real
+          // error the same way it already did before rollback text existed.
+          const client = await clientFactory(server);
+          let previousProfiles = [];
+          try { previousProfiles = (await client.getInstance(directive.instance)).profiles || []; } catch { /* fall back to generic rollback text below */ }
           const description = describeSetProfilesAction(directive.instance, directive.profiles, server.name);
+          const rollback = rollbackForSetProfiles(directive.instance, previousProfiles, server.name);
           const id = getPendingActionTickets().issue({ kind: 'set_instance_profiles', userId: req.session.userId, serverId: server.id, instance: directive.instance, profiles: directive.profiles, description });
-          return res.json({ reply: visibleText, trimmed, pendingAction: { id, description } });
+          return res.json({ reply: visibleText, trimmed, pendingAction: { id, description, rollback } });
         }
         if (directive.tool === 'create_network') {
           const client = await clientFactory(server);
@@ -303,8 +358,9 @@ export function assistantRoutes({ resolveAssistant, buildSnapshot, getServerStor
             continue;
           }
           const description = describeCreateNetworkAction(directive.spec.type, directive.spec.name, server.name);
+          const rollback = rollbackForCreateNetwork(directive.spec.name, server.name);
           const id = getPendingActionTickets().issue({ kind: 'create_network', userId: req.session.userId, serverId: server.id, spec: directive.spec, perMember, description });
-          return res.json({ reply: visibleText, trimmed, pendingAction: { id, description } });
+          return res.json({ reply: visibleText, trimmed, pendingAction: { id, description, rollback } });
         }
         if (directive.tool === 'create_storage_pool') {
           const client = await clientFactory(server);
@@ -315,8 +371,9 @@ export function assistantRoutes({ resolveAssistant, buildSnapshot, getServerStor
             continue;
           }
           const description = describeCreateStoragePoolAction(directive.spec.driver, directive.spec.name, server.name);
+          const rollback = rollbackForCreateStoragePool(directive.spec.name, server.name);
           const id = getPendingActionTickets().issue({ kind: 'create_storage_pool', userId: req.session.userId, serverId: server.id, spec: directive.spec, perMember, description });
-          return res.json({ reply: visibleText, trimmed, pendingAction: { id, description } });
+          return res.json({ reply: visibleText, trimmed, pendingAction: { id, description, rollback } });
         }
         if (directive.tool === 'create_profile') {
           const pv = validateProfile({ name: directive.spec.name, devices: directive.spec.devices });
@@ -331,8 +388,9 @@ export function assistantRoutes({ resolveAssistant, buildSnapshot, getServerStor
             continue;
           }
           const description = describeCreateProfileAction(directive.spec.name, server.name);
+          const rollback = rollbackForCreateProfile(directive.spec.name, server.name);
           const id = getPendingActionTickets().issue({ kind: 'create_profile', userId: req.session.userId, serverId: server.id, spec: directive.spec, description });
-          return res.json({ reply: visibleText, trimmed, pendingAction: { id, description } });
+          return res.json({ reply: visibleText, trimmed, pendingAction: { id, description, rollback } });
         }
         if (!isValidInstanceName(directive.spec.name)) {
           loopMessages = [...loopMessages, { role: 'assistant', content: rawReply }, { role: 'user', content: `[Tool result] ${JSON.stringify({ error: 'invalid instance name' })}` }];
@@ -340,8 +398,9 @@ export function assistantRoutes({ resolveAssistant, buildSnapshot, getServerStor
         }
         const incusSpec = buildCreateSpec(directive.spec);
         const description = describeCreateAction(directive.spec, server.name);
+        const rollback = rollbackForCreateInstance(directive.spec.name, server.name);
         const id = getPendingActionTickets().issue({ kind: 'create_instance', userId: req.session.userId, serverId: server.id, spec: incusSpec, description });
-        return res.json({ reply: visibleText, trimmed, pendingAction: { id, description } });
+        return res.json({ reply: visibleText, trimmed, pendingAction: { id, description, rollback } });
       }
       if (directive.type !== 'read') { finalVisibleText = visibleText; break; }
       const toolResult = await executeReadTool(directive, { getServerStore, clientFactory, fetchRemoteImages, getUpdatesStore, getBackupStore });

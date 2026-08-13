@@ -4264,11 +4264,12 @@ let jarvisMessages = [];
 function renderJarvisActionCard(m) {
   const pa = m.pendingAction;
   if (!pa) return '';
-  if (pa.resolved === 'approved') return `<div class="jarvis-action-card jarvis-action-resolved">✓ Done: ${escapeHtml(pa.description)}</div>`;
+  const rollbackLine = pa.rollback ? `<p class="jarvis-action-rollback">${escapeHtml(pa.rollback)}</p>` : '';
+  if (pa.resolved === 'approved') return `<div class="jarvis-action-card jarvis-action-resolved">✓ Done: ${escapeHtml(pa.description)}${rollbackLine}</div>`;
   if (pa.resolved === 'rejected') return `<div class="jarvis-action-card jarvis-action-resolved">Declined: ${escapeHtml(pa.description)}</div>`;
   if (pa.resolved === 'expired') return `<div class="jarvis-action-card jarvis-action-resolved">This proposal expired: ${escapeHtml(pa.description)}</div>`;
   if (pa.resolved && pa.resolved.startsWith('error:')) return `<div class="jarvis-action-card jarvis-action-resolved">Failed: ${escapeHtml(pa.description)} (${escapeHtml(pa.resolved.slice(6))})</div>`;
-  return `<div class="jarvis-action-card"><p>${escapeHtml(pa.description)}</p><div class="jarvis-action-buttons"><button class="primary" type="button" data-action-approve="${escapeHtml(pa.id)}">Approve</button><button class="ghost" type="button" data-action-reject="${escapeHtml(pa.id)}">Reject</button></div></div>`;
+  return `<div class="jarvis-action-card"><p>${escapeHtml(pa.description)}</p>${rollbackLine}<div class="jarvis-action-buttons"><button class="primary" type="button" data-action-approve="${escapeHtml(pa.id)}">Approve</button><button class="ghost" type="button" data-action-reject="${escapeHtml(pa.id)}">Reject</button></div></div>`;
 }
 // Minimal, safe markdown rendering for Jarvis replies. Escapes all text FIRST
 // via the existing escapeHtml(), then converts a small subset of markdown
