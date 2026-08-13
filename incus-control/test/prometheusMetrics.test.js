@@ -42,6 +42,26 @@ test('formatPrometheusMetrics counts active alerts by severity, ignoring unknown
   assert.match(text, /^incus_control_alerts_active\{severity="warning"\} 2$/m);
 });
 
+test('formatPrometheusMetrics breaks down active alerts by server, rule, and severity', () => {
+  const servers = [{ id: 's1', name: 'tardis-lab' }];
+  const activeAlerts = [
+    { rule: 'storage-pressure', serverId: 's1', severity: 'warning' },
+    { rule: 'storage-pressure', serverId: 's1', severity: 'warning' },
+    { rule: 'storage-pressure', serverId: 's1', severity: 'critical' },
+    { rule: 'server-unreachable', serverId: 's1', severity: 'critical' },
+  ];
+  const text = formatPrometheusMetrics({ servers, activeAlerts });
+  assert.match(text, /^incus_control_alerts_active_by_rule\{server="tardis-lab",server_id="s1",rule="storage-pressure",severity="warning"\} 2$/m);
+  assert.match(text, /^incus_control_alerts_active_by_rule\{server="tardis-lab",server_id="s1",rule="storage-pressure",severity="critical"\} 1$/m);
+  assert.match(text, /^incus_control_alerts_active_by_rule\{server="tardis-lab",server_id="s1",rule="server-unreachable",severity="critical"\} 1$/m);
+});
+
+test('formatPrometheusMetrics falls back to the server id in the by-rule breakdown when the server is no longer registered', () => {
+  const activeAlerts = [{ rule: 'storage-pressure', serverId: 'deleted-server-id', severity: 'warning' }];
+  const text = formatPrometheusMetrics({ servers: [], activeAlerts });
+  assert.match(text, /^incus_control_alerts_active_by_rule\{server="deleted-server-id",server_id="deleted-server-id",rule="storage-pressure",severity="warning"\} 1$/m);
+});
+
 test('formatPrometheusMetrics escapes quotes/backslashes in a server name so the label stays well-formed', () => {
   const text = formatPrometheusMetrics({ servers: [{ id: 's1', name: 'weird "name"\\here' }] });
   assert.match(text, /server="weird \\"name\\"\\\\here"/);
