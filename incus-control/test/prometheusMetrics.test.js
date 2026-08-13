@@ -89,6 +89,28 @@ test('formatPrometheusMetrics omits the timestamp gauge for a run with no usable
   assert.match(text, /incus_control_backup_last_run_success\{server="",server_id="s1",instance="a"\} 1/);
 });
 
+test('formatPrometheusMetrics emits a confidence gauge only for a server with a cached score', () => {
+  const servers = [{ id: 's1', name: 'tardis-lab' }, { id: 's2', name: 'blue-box' }];
+  const confidenceByServerId = { s1: { score: 88, label: 'Good', evaluatedAt: '2026-01-01T00:00:00Z' } };
+  const text = formatPrometheusMetrics({ servers, confidenceByServerId });
+  assert.match(text, /^incus_control_confidence_score\{server="tardis-lab",server_id="s1"\} 88$/m);
+  const scoreLines = text.split('\n').filter((l) => l.startsWith('incus_control_confidence_score{'));
+  assert.equal(scoreLines.length, 1); // blue-box (s2) has no cached score, so it must not appear here
+});
+
+test('formatPrometheusMetrics.confidence_last_evaluated_timestamp_seconds reflects evaluatedAt', () => {
+  const servers = [{ id: 's1', name: 'tardis-lab' }];
+  const confidenceByServerId = { s1: { score: 88, label: 'Good', evaluatedAt: '2026-01-01T00:00:00Z' } };
+  const text = formatPrometheusMetrics({ servers, confidenceByServerId });
+  assert.match(text, new RegExp(`incus_control_confidence_last_evaluated_timestamp_seconds\\{server="tardis-lab",server_id="s1"\\} ${Math.round(Date.parse('2026-01-01T00:00:00Z') / 1000)}$`, 'm'));
+});
+
+test('formatPrometheusMetrics drops a cached confidence entry for a server that is no longer registered', () => {
+  const confidenceByServerId = { 'deleted-server-id': { score: 40, label: 'At risk', evaluatedAt: '2026-01-01T00:00:00Z' } };
+  const text = formatPrometheusMetrics({ servers: [], confidenceByServerId });
+  assert.equal(text.includes('incus_control_confidence_score{'), false);
+});
+
 test('formatPrometheusMetrics output includes HELP/TYPE lines and ends with a trailing blank line', () => {
   const text = formatPrometheusMetrics({});
   assert.match(text, /# HELP incus_control_up/);

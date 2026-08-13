@@ -69,3 +69,45 @@ test('GET /metrics reflects backup run outcomes from the backup store', async ()
   assert.match(res.text, new RegExp(`incus_control_backup_last_run_success\\{server="tardis-lab",server_id="${serverId}",instance="db"\\} 0`));
   assert.match(res.text, new RegExp(`incus_control_backup_last_run_timestamp_seconds\\{server="tardis-lab",server_id="${serverId}",instance="web"\\} ${Math.round(Date.parse('2026-01-03T00:01:00Z') / 1000)}`));
 });
+
+test('GET /metrics has no confidence gauge for a server until its confidence has actually been evaluated once, then reflects the cached score', async () => {
+  const clientFactory = () => async () => ({
+    listInstances: async () => [{ name: 'a', status: 'Running', type: 'container', config: {}, state: {}, ipv4: '10.0.0.2' }],
+    getResources: async () => ({ cpu: { total: 4 }, memory: { used: 1, total: 8 } }),
+    listStoragePools: async () => [],
+    storagePoolResources: async () => ({}),
+    listSnapshots: async () => [],
+  });
+  const { app } = await makeApp({ clientFactory: clientFactory() });
+  const admin = await loggedInAgent(app);
+  const addRes = await admin.post('/api/servers').send({ name: 'tardis-lab', apiUrl: 'https://x:8443', fingerprint: 'aa' });
+  const serverId = addRes.body.id;
+
+  const before = await request(app).get('/metrics');
+  assert.equal(before.text.includes('incus_control_confidence_score{'), false);
+
+  const confRes = await admin.get(`/api/servers/${serverId}/confidence`);
+  assert.equal(confRes.status, 200);
+  const expectedScore = confRes.body.infrastructure.score;
+
+  const after = await request(app).get('/metrics');
+  assert.match(after.text, new RegExp(`incus_control_confidence_score\\{server="tardis-lab",server_id="${serverId}"\\} ${expectedScore}$`, 'm'));
+  assert.match(after.text, /^incus_control_confidence_last_evaluated_timestamp_seconds\{server="tardis-lab",server_id="[^"]+"\} \d+$/m);
+});
+
+test('GET /metrics also picks up a confidence score cached via GET /api/overview (Fleet Overview)', async () => {
+  const clientFactory = () => async () => ({
+    listInstances: async () => [],
+    getResources: async () => ({ cpu: { total: 4 }, memory: { used: 1, total: 8 } }),
+    listStoragePools: async () => [],
+    storagePoolResources: async () => ({}),
+    listSnapshots: async () => [],
+  });
+  const { app } = await makeApp({ clientFactory: clientFactory() });
+  const admin = await loggedInAgent(app);
+  const addRes = await admin.post('/api/servers').send({ name: 'tardis-lab', apiUrl: 'https://x:8443', fingerprint: 'aa' });
+  const serverId = addRes.body.id;
+  await admin.get('/api/overview');
+  const res = await request(app).get('/metrics');
+  assert.match(res.text, new RegExp(`incus_control_confidence_score\\{server="tardis-lab",server_id="${serverId}"\\} \\d+$`, 'm'));
+});

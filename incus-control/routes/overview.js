@@ -2,7 +2,7 @@ import { Router } from 'express';
 import { asyncHandler } from '../lib/asyncHandler.js';
 import { summarizeServer } from '../lib/overview.js';
 
-export function overviewRoutes({ getServerStore, clientFactory, getUpdatesStore }) {
+export function overviewRoutes({ getServerStore, clientFactory, getUpdatesStore, getConfidenceCache }) {
   const router = Router();
   router.get('/api/overview', asyncHandler(async (_req, res) => {
     const servers = await getServerStore().list();
@@ -11,6 +11,7 @@ export function overviewRoutes({ getServerStore, clientFactory, getUpdatesStore 
         const client = await clientFactory(s);
         const guestUpdatesByInstance = (await getUpdatesStore().snapshot()).guestUpdates[s.id] || {};
         const summary = await summarizeServer(client, s.name, guestUpdatesByInstance);
+        getConfidenceCache?.().set(s.id, summary.confidence);
         return { id: s.id, name: s.name, ...summary };
       } catch {
         return { id: s.id, name: s.name, reachable: false };

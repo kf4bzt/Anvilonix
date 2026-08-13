@@ -39,7 +39,7 @@ function describeInstanceForJarvis(inst) {
   return { ...rest, memory: formatBytes(memory), cpuTime: formatCpuTime(cpu) };
 }
 
-async function executeReadTool(directive, { getServerStore, clientFactory, fetchRemoteImages, getUpdatesStore, getBackupStore }) {
+async function executeReadTool(directive, { getServerStore, clientFactory, fetchRemoteImages, getUpdatesStore, getBackupStore, getConfidenceCache }) {
   const servers = await getServerStore().list();
   const server = servers.find((s) => s.name === directive.server);
   if (!server) return { error: `unknown server "${directive.server}"` };
@@ -92,6 +92,7 @@ async function executeReadTool(directive, { getServerStore, clientFactory, fetch
     if (directive.tool === 'get_confidence') {
       const guestUpdatesByInstance = (await getUpdatesStore().snapshot()).guestUpdates[server.id] || {};
       const { infrastructure, workloads } = await evaluateServerConfidence(client, server.name, guestUpdatesByInstance);
+      getConfidenceCache?.().set(server.id, { score: infrastructure.score, label: infrastructure.label });
       return { infrastructure, workloads };
     }
     if (directive.tool === 'get_updates') {
@@ -239,7 +240,7 @@ function boundMessages(messages) {
   return { bounded, trimmed };
 }
 
-export function assistantRoutes({ resolveAssistant, buildSnapshot, getServerStore, clientFactory, getPendingActionTickets, synthesizeSpeech, fetchRemoteImages, getUpdatesStore, getBackupStore, getAssistantConfigStore }) {
+export function assistantRoutes({ resolveAssistant, buildSnapshot, getServerStore, clientFactory, getPendingActionTickets, synthesizeSpeech, fetchRemoteImages, getUpdatesStore, getBackupStore, getAssistantConfigStore, getConfidenceCache }) {
   const router = Router();
 
   router.get('/api/assistant/status', asyncHandler(async (_req, res) => {
@@ -403,7 +404,7 @@ export function assistantRoutes({ resolveAssistant, buildSnapshot, getServerStor
         return res.json({ reply: visibleText, trimmed, pendingAction: { id, description, rollback } });
       }
       if (directive.type !== 'read') { finalVisibleText = visibleText; break; }
-      const toolResult = await executeReadTool(directive, { getServerStore, clientFactory, fetchRemoteImages, getUpdatesStore, getBackupStore });
+      const toolResult = await executeReadTool(directive, { getServerStore, clientFactory, fetchRemoteImages, getUpdatesStore, getBackupStore, getConfidenceCache });
       loopMessages = [
         ...loopMessages,
         { role: 'assistant', content: rawReply },

@@ -46,6 +46,7 @@ import { createAlertEvaluator } from './lib/alertEvaluator.js';
 import { gatherSignals } from './lib/alertSignals.js';
 import { postWebhook as realPostWebhook } from './lib/alertWebhook.js';
 import { formatPrometheusMetrics } from './lib/prometheusMetrics.js';
+import { createConfidenceCache } from './lib/confidenceCache.js';
 import { updateRoutes } from './routes/updates.js';
 import { createUpdatesStore } from './lib/updatesStore.js';
 import { createUpdateScanner } from './lib/updateScanner.js';
@@ -111,6 +112,9 @@ export function createApp({ configPath, usersPath, serversPath, templatesPath, r
 
   const backupStore = createBackupStore(backupDataPath || join(__dirname, 'data', 'backups.json'));
   app.locals.backupStore = backupStore;
+
+  // In-memory only (see lib/confidenceCache.js) — never persisted, reset on restart.
+  const confidenceCache = createConfidenceCache();
 
   const assistantConfigStore = createAssistantConfigStore(assistantConfigDataPath || join(__dirname, 'data', 'assistant-config.json'));
   const doResolveAssistant = resolveAssistant || (async () => {
@@ -197,13 +201,13 @@ export function createApp({ configPath, usersPath, serversPath, templatesPath, r
   // Prometheus scrapes with a plain HTTP GET, not a cookie session; restrict network access
   // to this path at the ingress/firewall level if that matters in your deployment. Built
   // entirely from data already computed by the alert-evaluation cycle, the backup
-  // scheduler's run history, and the server registry — never triggers a live call to any
-  // registered Incus server.
+  // scheduler's run history, the in-memory confidence cache, and the server registry —
+  // never triggers a live call to any registered Incus server.
   app.get('/metrics', async (_req, res) => {
     try {
       const [servers, { active }, backupRuns] = await Promise.all([serverStore.list(), alertStore.getEvaluatorInputs(), backupStore.listRuns({ limit: 500 })]);
       res.set('Content-Type', 'text/plain; version=0.0.4; charset=utf-8');
-      res.send(formatPrometheusMetrics({ servers, activeAlerts: Object.values(active || {}), backupRuns }));
+      res.send(formatPrometheusMetrics({ servers, activeAlerts: Object.values(active || {}), backupRuns, confidenceByServerId: confidenceCache.all() }));
     } catch (err) { res.status(500).send(`# error gathering metrics: ${err.message}\n`); }
   });
 
@@ -269,11 +273,11 @@ export function createApp({ configPath, usersPath, serversPath, templatesPath, r
   app.use(resourceMgmtRoutes({ getServerStore, clientFactory: resolvedClientFactory }));
   app.use(imageRoutes({ getServerStore, clientFactory: resolvedClientFactory, fetchRemoteImages: resolvedFetchRemoteImages }));
   app.use(consoleRoutes({ getServerStore, tickets: consoleTickets }));
-  app.use(confidenceRoutes({ getServerStore, clientFactory: resolvedClientFactory, getUpdatesStore: () => updatesStore }));
-  app.use(overviewRoutes({ getServerStore, clientFactory: resolvedClientFactory, getUpdatesStore: () => updatesStore }));
+  app.use(confidenceRoutes({ getServerStore, clientFactory: resolvedClientFactory, getUpdatesStore: () => updatesStore, getConfidenceCache: () => confidenceCache }));
+  app.use(overviewRoutes({ getServerStore, clientFactory: resolvedClientFactory, getUpdatesStore: () => updatesStore, getConfidenceCache: () => confidenceCache }));
   app.use(clusterRoutes({ getServerStore, clientFactory: resolvedClientFactory, discoverFingerprint: resolvedDiscoverFingerprint, getUpdatesStore: () => updatesStore }));
   app.use(operationsRoutes({ getOperationalStore: () => operationalStore }));
-  app.use(assistantRoutes({ resolveAssistant: doResolveAssistant, buildSnapshot: doBuildSnapshot, getServerStore, clientFactory: resolvedClientFactory, getPendingActionTickets: () => pendingActionTickets, synthesizeSpeech, fetchRemoteImages: resolvedFetchRemoteImages, getUpdatesStore: () => updatesStore, getBackupStore: () => backupStore, getAssistantConfigStore: () => assistantConfigStore }));
+  app.use(assistantRoutes({ resolveAssistant: doResolveAssistant, buildSnapshot: doBuildSnapshot, getServerStore, clientFactory: resolvedClientFactory, getPendingActionTickets: () => pendingActionTickets, synthesizeSpeech, fetchRemoteImages: resolvedFetchRemoteImages, getUpdatesStore: () => updatesStore, getBackupStore: () => backupStore, getAssistantConfigStore: () => assistantConfigStore, getConfidenceCache: () => confidenceCache }));
   app.use(assistantConfigRoutes({ getAssistantConfigStore: () => assistantConfigStore, getBackupSecret: () => backupSecret }));
 
   // Force browsers to revalidate the SPA shell/assets so a new deploy is never served stale
