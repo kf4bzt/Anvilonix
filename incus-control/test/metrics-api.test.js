@@ -42,3 +42,30 @@ test('GET /metrics reflects active alerts from the alert store, including an unr
   assert.match(res.text, /^incus_control_alerts_active\{severity="warning"\} 1$/m);
   assert.match(res.text, new RegExp(`incus_control_server_reachable\\{server="tardis-lab",server_id="${serverId}"\\} 0`));
 });
+
+test('GET /metrics reflects backup run outcomes from the backup store', async () => {
+  const { app, dir } = await makeApp();
+  const admin = await loggedInAgent(app);
+  const addRes = await admin.post('/api/servers').send({ name: 'tardis-lab', apiUrl: 'https://x:8443', fingerprint: 'aa' });
+  const serverId = addRes.body.id;
+  const backupsFile = {
+    schemaVersion: 1,
+    schedules: {},
+    targets: {},
+    // newest-first, matching how backupStore.recordRun stores them (unshift)
+    runs: [
+      { id: 'r3', serverId, instance: 'web', status: 'success', startedAt: '2026-01-03T00:00:00Z', finishedAt: '2026-01-03T00:01:00Z', bytes: 100, name: 'snap-3', error: '' },
+      { id: 'r2', serverId, instance: 'db', status: 'failed', startedAt: '2026-01-02T00:00:00Z', finishedAt: '2026-01-02T00:01:00Z', bytes: 0, name: '', error: 'disk full' },
+      { id: 'r1', serverId, instance: 'web', status: 'failed', startedAt: '2026-01-01T00:00:00Z', finishedAt: '2026-01-01T00:01:00Z', bytes: 0, name: '', error: 'timeout' },
+    ],
+  };
+  await writeFile(join(dir, 'backups.json'), JSON.stringify(backupsFile, null, 2));
+  const res = await request(app).get('/metrics');
+  assert.equal(res.status, 200);
+  assert.match(res.text, /^incus_control_backup_runs_recorded\{status="success"\} 1$/m);
+  assert.match(res.text, /^incus_control_backup_runs_recorded\{status="failed"\} 2$/m);
+  // web's most recent run (r3) succeeded — the older failed run (r1) must not win
+  assert.match(res.text, new RegExp(`incus_control_backup_last_run_success\\{server="tardis-lab",server_id="${serverId}",instance="web"\\} 1`));
+  assert.match(res.text, new RegExp(`incus_control_backup_last_run_success\\{server="tardis-lab",server_id="${serverId}",instance="db"\\} 0`));
+  assert.match(res.text, new RegExp(`incus_control_backup_last_run_timestamp_seconds\\{server="tardis-lab",server_id="${serverId}",instance="web"\\} ${Math.round(Date.parse('2026-01-03T00:01:00Z') / 1000)}`));
+});

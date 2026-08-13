@@ -2,13 +2,17 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import { formatPrometheusMetrics } from '../lib/prometheusMetrics.js';
 
-test('formatPrometheusMetrics with no servers and no alerts', () => {
+test('formatPrometheusMetrics with no servers, alerts, or backup runs', () => {
   const text = formatPrometheusMetrics({});
   assert.match(text, /^incus_control_up 1$/m);
   assert.match(text, /^incus_control_servers_total 0$/m);
   assert.match(text, /^incus_control_alerts_active\{severity="critical"\} 0$/m);
   assert.match(text, /^incus_control_alerts_active\{severity="warning"\} 0$/m);
   assert.equal(text.includes('incus_control_server_reachable{'), false);
+  assert.match(text, /^incus_control_backup_runs_recorded\{status="success"\} 0$/m);
+  assert.match(text, /^incus_control_backup_runs_recorded\{status="failed"\} 0$/m);
+  assert.equal(text.includes('incus_control_backup_last_run_success{'), false);
+  assert.equal(text.includes('incus_control_backup_last_run_timestamp_seconds{'), false);
 });
 
 test('formatPrometheusMetrics reports one gauge per registered server, reachable=1 by default', () => {
@@ -41,6 +45,48 @@ test('formatPrometheusMetrics counts active alerts by severity, ignoring unknown
 test('formatPrometheusMetrics escapes quotes/backslashes in a server name so the label stays well-formed', () => {
   const text = formatPrometheusMetrics({ servers: [{ id: 's1', name: 'weird "name"\\here' }] });
   assert.match(text, /server="weird \\"name\\"\\\\here"/);
+});
+
+test('formatPrometheusMetrics counts recorded backup runs by outcome, ignoring unknown statuses', () => {
+  const backupRuns = [
+    { serverId: 's1', instance: 'web', status: 'success', finishedAt: '2026-01-03T00:00:00Z' },
+    { serverId: 's1', instance: 'db', status: 'failed', finishedAt: '2026-01-02T00:00:00Z' },
+    { serverId: 's1', instance: 'web', status: 'success', finishedAt: '2026-01-01T00:00:00Z' }, // older run of the same instance
+    { serverId: 's1', instance: 'db', status: 'queued', finishedAt: '2026-01-01T00:00:00Z' }, // not success/failed
+  ];
+  const text = formatPrometheusMetrics({ backupRuns });
+  assert.match(text, /^incus_control_backup_runs_recorded\{status="success"\} 2$/m);
+  assert.match(text, /^incus_control_backup_runs_recorded\{status="failed"\} 1$/m);
+});
+
+test('formatPrometheusMetrics reports only the most recent run per server/instance for the last-run gauges (input is newest-first)', () => {
+  const backupRuns = [
+    { serverId: 's1', instance: 'web', status: 'failed', finishedAt: '2026-01-03T00:00:00Z' }, // most recent for web
+    { serverId: 's1', instance: 'web', status: 'success', finishedAt: '2026-01-01T00:00:00Z' }, // older — must be ignored
+  ];
+  const text = formatPrometheusMetrics({ servers: [{ id: 's1', name: 'tardis-lab' }], backupRuns });
+  const successLines = text.split('\n').filter((l) => l.startsWith('incus_control_backup_last_run_success{'));
+  assert.equal(successLines.length, 1);
+  assert.match(successLines[0], /server="tardis-lab",server_id="s1",instance="web"\} 0$/);
+});
+
+test('formatPrometheusMetrics.backup_last_run_timestamp_seconds uses finishedAt, falling back to startedAt, then timestamp', () => {
+  const backupRuns = [
+    { serverId: 's1', instance: 'a', status: 'success', finishedAt: '2026-01-01T00:00:10Z', startedAt: '2026-01-01T00:00:00Z' },
+    { serverId: 's1', instance: 'b', status: 'success', startedAt: '2026-01-01T00:01:00Z' }, // no finishedAt
+    { serverId: 's1', instance: 'c', status: 'success', timestamp: '2026-01-01T00:02:00Z' }, // neither finishedAt nor startedAt
+  ];
+  const text = formatPrometheusMetrics({ backupRuns });
+  assert.match(text, new RegExp(`instance="a"\\} ${Math.round(Date.parse('2026-01-01T00:00:10Z') / 1000)}$`, 'm'));
+  assert.match(text, new RegExp(`instance="b"\\} ${Math.round(Date.parse('2026-01-01T00:01:00Z') / 1000)}$`, 'm'));
+  assert.match(text, new RegExp(`instance="c"\\} ${Math.round(Date.parse('2026-01-01T00:02:00Z') / 1000)}$`, 'm'));
+});
+
+test('formatPrometheusMetrics omits the timestamp gauge for a run with no usable date, but still emits the success gauge', () => {
+  const backupRuns = [{ serverId: 's1', instance: 'a', status: 'success' }];
+  const text = formatPrometheusMetrics({ backupRuns });
+  assert.equal(text.includes('incus_control_backup_last_run_timestamp_seconds{'), false);
+  assert.match(text, /incus_control_backup_last_run_success\{server="",server_id="s1",instance="a"\} 1/);
 });
 
 test('formatPrometheusMetrics output includes HELP/TYPE lines and ends with a trailing blank line', () => {

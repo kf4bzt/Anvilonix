@@ -196,13 +196,14 @@ export function createApp({ configPath, usersPath, serversPath, templatesPath, r
   // Prometheus scrape target — unauthenticated like /healthz and /readyz above, since
   // Prometheus scrapes with a plain HTTP GET, not a cookie session; restrict network access
   // to this path at the ingress/firewall level if that matters in your deployment. Built
-  // entirely from data already computed by the alert-evaluation cycle and the server
-  // registry — never triggers a live call to any registered Incus server.
+  // entirely from data already computed by the alert-evaluation cycle, the backup
+  // scheduler's run history, and the server registry — never triggers a live call to any
+  // registered Incus server.
   app.get('/metrics', async (_req, res) => {
     try {
-      const [servers, { active }] = await Promise.all([serverStore.list(), alertStore.getEvaluatorInputs()]);
+      const [servers, { active }, backupRuns] = await Promise.all([serverStore.list(), alertStore.getEvaluatorInputs(), backupStore.listRuns({ limit: 500 })]);
       res.set('Content-Type', 'text/plain; version=0.0.4; charset=utf-8');
-      res.send(formatPrometheusMetrics({ servers, activeAlerts: Object.values(active || {}) }));
+      res.send(formatPrometheusMetrics({ servers, activeAlerts: Object.values(active || {}), backupRuns }));
     } catch (err) { res.status(500).send(`# error gathering metrics: ${err.message}\n`); }
   });
 
