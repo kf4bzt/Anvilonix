@@ -198,7 +198,7 @@ function boundMessages(messages) {
   return { bounded, trimmed };
 }
 
-export function assistantRoutes({ resolveAssistant, buildSnapshot, getServerStore, clientFactory, getPendingActionTickets, synthesizeSpeech, fetchRemoteImages, getUpdatesStore, getBackupStore }) {
+export function assistantRoutes({ resolveAssistant, buildSnapshot, getServerStore, clientFactory, getPendingActionTickets, synthesizeSpeech, fetchRemoteImages, getUpdatesStore, getBackupStore, getAssistantConfigStore }) {
   const router = Router();
 
   router.get('/api/assistant/status', asyncHandler(async (_req, res) => {
@@ -231,7 +231,12 @@ export function assistantRoutes({ resolveAssistant, buildSnapshot, getServerStor
     messages = messages.filter((m) => m && (m.role === 'user' || m.role === 'assistant'));
     if (messages.length === 0) return res.status(400).json({ error: 'messages is required' });
     const snapshot = await buildSnapshot();
-    const system = `${JARVIS_PERSONA}${JARVIS_ACTION_INSTRUCTIONS}\n\n${snapshot}`;
+    const { disabledActions } = await getAssistantConfigStore().getConfig();
+    const disabledSet = new Set(Array.isArray(disabledActions) ? disabledActions : []);
+    const policyNote = disabledSet.size
+      ? ` Administrator policy has DISABLED the following action tools — never emit a write directive for any of these, no matter how clearly the human asks; instead say plainly that it's disabled by policy: ${[...disabledSet].join(', ')}.`
+      : '';
+    const system = `${JARVIS_PERSONA}${JARVIS_ACTION_INSTRUCTIONS}${policyNote}\n\n${snapshot}`;
     const { bounded, trimmed } = boundMessages(messages);
     let loopMessages = bounded;
     let finalVisibleText = '';
@@ -240,6 +245,13 @@ export function assistantRoutes({ resolveAssistant, buildSnapshot, getServerStor
       const { directive, visibleText } = parseDirective(rawReply);
       if (!directive) { finalVisibleText = visibleText; break; }
       if (directive.type === 'write') {
+        // Hard server-side gate — the policy note above is a courtesy to keep the model
+        // from proposing a disabled action at all, but a write directive is never trusted
+        // just because the model omitted or ignored the note.
+        if (disabledSet.has(directive.tool)) {
+          loopMessages = [...loopMessages, { role: 'assistant', content: rawReply }, { role: 'user', content: `[Tool result] ${JSON.stringify({ error: `the "${directive.tool}" action is disabled by administrator policy` })}` }];
+          continue;
+        }
         const servers = await getServerStore().list();
         const server = servers.find((s) => s.name === directive.server);
         if (!server) {
@@ -366,6 +378,13 @@ export function assistantRoutes({ resolveAssistant, buildSnapshot, getServerStor
     const data = getPendingActionTickets().consume(req.params.id);
     if (!data) return res.status(404).json({ error: 'this proposal has expired or was already resolved' });
     req.jarvisAudit = classifyJarvisAction(data);
+    // Re-check policy at approval time, not just proposal time — a ticket can sit for
+    // up to 5 minutes (see lib/wsTickets.js), and an admin may have disabled this exact
+    // action in the meantime. The ticket is already consumed either way (never reissued).
+    const { disabledActions } = await getAssistantConfigStore().getConfig();
+    if (Array.isArray(disabledActions) && disabledActions.includes(data.kind)) {
+      return res.status(403).json({ error: `the "${data.kind}" action is disabled by administrator policy` });
+    }
     const server = await getServerStore().get(data.serverId);
     if (!server) return res.status(404).json({ error: 'unknown server' });
     const client = await clientFactory(server);

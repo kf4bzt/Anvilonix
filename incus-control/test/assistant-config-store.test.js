@@ -13,7 +13,7 @@ async function freshStore() {
 test('getConfig returns the empty shape when no file exists yet', async () => {
   const store = await freshStore();
   const cfg = await store.getConfig();
-  assert.deepEqual(cfg, { schemaVersion: 1, provider: '', credentialEnc: null, baseUrl: '', model: '' });
+  assert.deepEqual(cfg, { schemaVersion: 1, provider: '', credentialEnc: null, baseUrl: '', model: '', disabledActions: [] });
 });
 
 test('setConfig merges given keys and persists them', async () => {
@@ -37,6 +37,14 @@ test('clearConfig resets to the empty shape', async () => {
   const store = await freshStore();
   await store.setConfig({ provider: 'ollama', baseUrl: 'http://ollama.local:11434' });
   const cleared = await store.clearConfig();
-  assert.deepEqual(cleared, { schemaVersion: 1, provider: '', credentialEnc: null, baseUrl: '', model: '' });
-  assert.deepEqual(await store.getConfig(), { schemaVersion: 1, provider: '', credentialEnc: null, baseUrl: '', model: '' });
+  assert.deepEqual(cleared, { schemaVersion: 1, provider: '', credentialEnc: null, baseUrl: '', model: '', disabledActions: [] });
+  assert.deepEqual(await store.getConfig(), { schemaVersion: 1, provider: '', credentialEnc: null, baseUrl: '', model: '', disabledActions: [] });
+});
+
+test('setConfig can set disabledActions independently and getConfig backfills it for legacy files', async () => {
+  const store = await freshStore();
+  const updated = await store.setConfig({ disabledActions: ['delete_instance'] });
+  assert.deepEqual(updated.disabledActions, ['delete_instance']);
+  const reread = await store.getConfig();
+  assert.deepEqual(reread.disabledActions, ['delete_instance']);
 });

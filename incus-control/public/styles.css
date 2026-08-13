@@ -510,6 +510,10 @@ tr.audit-fail td:last-child{color:#ff8a8a;font-weight:600}
 .jarvis-panel.embedded{position:static;top:auto;right:auto;height:calc(100vh - 160px);width:100%;max-width:1100px;margin:0 auto;transform:none;transition:none;box-shadow:none;border-left:none;border:1px solid var(--edge);border-radius:14px}
 .jarvis-panel.embedded .jarvis-msg-assistant,.jarvis-panel.embedded .jarvis-msg-user{max-width:80%}
 .jarvis-view{padding:8px 0}
+.jarvis-policy-form{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:6px 16px}
+.jarvis-policy-row{display:flex;align-items:center;gap:8px;font-size:13px}
+.jarvis-policy-form .jarvis-actions{grid-column:1/-1;margin-top:8px}
+.jarvis-policy-form #jarvis-policy-result{grid-column:1/-1}
 .jarvis-action-card{background:var(--panel2);border:1px solid var(--edge);border-radius:10px;padding:10px 12px;margin-top:4px;max-width:88%}
 .jarvis-action-buttons{display:flex;gap:8px;margin-top:8px}
 .jarvis-action-resolved{color:var(--muted);font-size:13px}

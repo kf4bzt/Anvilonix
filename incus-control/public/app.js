@@ -3244,6 +3244,20 @@ function cephHealthCardHtml(h) {
     <div class="status-list">${poolRows}</div>
   </article>`;
 }
+const JARVIS_ACTION_LABELS = [
+  ['create_instance', 'Create instance'],
+  ['create_snapshot', 'Create snapshot'],
+  ['delete_snapshot', 'Delete snapshot'],
+  ['restore_snapshot', 'Restore snapshot'],
+  ['start_instance', 'Start instance'],
+  ['stop_instance', 'Stop instance'],
+  ['restart_instance', 'Restart instance'],
+  ['delete_instance', 'Delete instance'],
+  ['set_instance_profiles', 'Change instance profiles'],
+  ['create_network', 'Create network'],
+  ['create_storage_pool', 'Create storage pool'],
+  ['create_profile', 'Create profile'],
+];
 async function renderJarvisTab() {
   const isAdmin = document.body.dataset.role === 'admin';
   let status = { enabled: false };
@@ -3279,6 +3293,18 @@ async function renderJarvisTab() {
         <p id="jarvis-result" class="muted"></p>
       </form>
     </article>
+    <article class="center-card center-wide">
+      <p class="eyebrow">Jarvis AI</p>
+      <h3>Allowed actions</h3>
+      <p class="muted">Jarvis always proposes an action for a human to approve — it never executes anything on its own. Uncheck an action here to stop Jarvis from proposing it at all; approval of an already-issued proposal is also blocked if policy changes before it's approved.</p>
+      <form id="jarvis-policy-form" class="jarvis-policy-form">
+        ${JARVIS_ACTION_LABELS.map(([kind, label]) => `<label class="jarvis-policy-row"><input type="checkbox" data-action-kind="${kind}" ${cfg?.disabledActions?.includes(kind) ? '' : 'checked'} /> ${escapeHtml(label)}</label>`).join('')}
+        <div class="jarvis-actions">
+          <button class="primary" type="submit">Save allowed actions</button>
+        </div>
+        <p id="jarvis-policy-result" class="muted"></p>
+      </form>
+    </article>
   </div>`;
   const providerSel = $('#jarvis-provider');
   providerSel.addEventListener('change', () => {
@@ -3293,6 +3319,14 @@ async function renderJarvisTab() {
     if (key) body.apiKey = key;
     try { await api('PUT', '/api/assistant/config', body); $('#jarvis-result').textContent = 'Saved.'; await renderJarvisTab(); }
     catch (err) { $('#jarvis-result').textContent = `Save failed: ${err.message}`; }
+  });
+  $('#jarvis-policy-form').addEventListener('submit', async (e) => {
+    e.preventDefault();
+    const disabledActions = [...document.querySelectorAll('#jarvis-policy-form input[data-action-kind]')]
+      .filter((el) => !el.checked)
+      .map((el) => el.dataset.actionKind);
+    try { await api('PUT', '/api/assistant/policy', { disabledActions }); $('#jarvis-policy-result').textContent = 'Saved.'; }
+    catch (err) { $('#jarvis-policy-result').textContent = `Save failed: ${err.message}`; }
   });
   $('#jarvis-test').addEventListener('click', async () => {
     const body = { provider: providerSel.value, baseUrl: $('#jarvis-baseurl').value.trim(), model: $('#jarvis-model').value.trim() };

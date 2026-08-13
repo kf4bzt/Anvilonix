@@ -3,9 +3,11 @@ import { asyncHandler } from '../lib/asyncHandler.js';
 import { requireRole } from '../auth/auth.js';
 import { encryptSecret, decryptSecret } from '../lib/secretBox.js';
 import { createAssistant } from '../lib/assistant.js';
+import { WRITE_TOOL_KINDS } from '../lib/assistantDirective.js';
 
 const PROVIDERS = ['anthropic', 'openai', 'gemini', 'ollama'];
 const NEEDS_CREDENTIAL = new Set(['anthropic', 'openai', 'gemini']);
+const WRITE_TOOL_KIND_SET = new Set(WRITE_TOOL_KINDS);
 
 export function assistantConfigRoutes({ getAssistantConfigStore, getBackupSecret, createAssistantFn = createAssistant }) {
   const router = Router();
@@ -14,7 +16,7 @@ export function assistantConfigRoutes({ getAssistantConfigStore, getBackupSecret
     if (!getBackupSecret()) { res.status(501).json({ error: 'Jarvis AI credentials require BACKUP_SECRET to be configured on the deployment' }); return false; }
     return true;
   };
-  const publicShape = (cfg) => ({ provider: cfg.provider || '', baseUrl: cfg.baseUrl || '', model: cfg.model || '', hasCredential: !!cfg.credentialEnc });
+  const publicShape = (cfg) => ({ provider: cfg.provider || '', baseUrl: cfg.baseUrl || '', model: cfg.model || '', hasCredential: !!cfg.credentialEnc, disabledActions: Array.isArray(cfg.disabledActions) ? cfg.disabledActions : [] });
 
   router.get('/api/assistant/config', admin, asyncHandler(async (_req, res) => {
     res.json(publicShape(await getAssistantConfigStore().getConfig()));
@@ -29,6 +31,15 @@ export function assistantConfigRoutes({ getAssistantConfigStore, getBackupSecret
       patch.credentialEnc = encryptSecret(apiKey, getBackupSecret());
     }
     const cfg = await getAssistantConfigStore().setConfig(patch);
+    res.json({ ok: true, ...publicShape(cfg) });
+  }));
+
+  router.put('/api/assistant/policy', admin, asyncHandler(async (req, res) => {
+    const { disabledActions } = req.body || {};
+    if (!Array.isArray(disabledActions) || !disabledActions.every((k) => typeof k === 'string' && WRITE_TOOL_KIND_SET.has(k))) {
+      return res.status(400).json({ error: `disabledActions must be an array drawn from: ${WRITE_TOOL_KINDS.join(', ')}` });
+    }
+    const cfg = await getAssistantConfigStore().setConfig({ disabledActions: [...new Set(disabledActions)] });
     res.json({ ok: true, ...publicShape(cfg) });
   }));
 

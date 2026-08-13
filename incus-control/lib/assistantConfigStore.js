@@ -1,13 +1,15 @@
 import { mkdir, readFile, writeFile, rename } from 'node:fs/promises';
 import { dirname } from 'node:path';
 
-const EMPTY = { schemaVersion: 1, provider: '', credentialEnc: null, baseUrl: '', model: '' };
+const EMPTY = { schemaVersion: 1, provider: '', credentialEnc: null, baseUrl: '', model: '', disabledActions: [] };
 
 export function createAssistantConfigStore(path) {
   let queue = Promise.resolve();
 
   async function read() {
-    try { return JSON.parse(await readFile(path, 'utf8')); }
+    // Merge over EMPTY so a config file written before disabledActions existed
+    // still gets a usable default rather than undefined.
+    try { return { ...EMPTY, ...JSON.parse(await readFile(path, 'utf8')) }; }
     catch (err) { if (err.code === 'ENOENT') return { ...EMPTY }; throw err; }
   }
   async function write(data) {

@@ -14,6 +14,26 @@ import { POOL_DRIVERS } from './storagePoolForm.js';
 
 const FENCE_RE = /```(?:jarvis-action|json)\s*\n([\s\S]*?)\n```/;
 
+// Canonical list of write-directive tool kinds, with an admin-facing label for
+// each. Shared by the policy config API/UI (which tools an admin can disable)
+// and the pending-action audit classifier — this is the single source of truth
+// for "what write actions does Jarvis know how to propose".
+export const WRITE_TOOLS = [
+  { kind: 'create_instance', label: 'Create instance' },
+  { kind: 'create_snapshot', label: 'Create snapshot' },
+  { kind: 'delete_snapshot', label: 'Delete snapshot' },
+  { kind: 'restore_snapshot', label: 'Restore snapshot' },
+  { kind: 'start_instance', label: 'Start instance' },
+  { kind: 'stop_instance', label: 'Stop instance' },
+  { kind: 'restart_instance', label: 'Restart instance' },
+  { kind: 'delete_instance', label: 'Delete instance' },
+  { kind: 'set_instance_profiles', label: 'Change instance profiles' },
+  { kind: 'create_network', label: 'Create network' },
+  { kind: 'create_storage_pool', label: 'Create storage pool' },
+  { kind: 'create_profile', label: 'Create profile' },
+];
+export const WRITE_TOOL_KINDS = WRITE_TOOLS.map((t) => t.kind);
+
 function isNonEmptyString(v) { return typeof v === 'string' && v.length > 0; }
 function isStringArray(v) { return Array.isArray(v) && v.every((x) => typeof x === 'string'); }
 function isPerMemberMap(v) {

@@ -803,6 +803,62 @@ test('POST /api/assistant/chat proposes a set_instance_profiles write directive 
   assert.equal(patchCalls.length, 0);
 });
 
+test('POST /api/assistant/chat refuses to propose a write directive for a tool disabled by administrator policy, and never emits a pendingAction', async () => {
+  let secondCallMessages = null;
+  const resolveAssistant = async () => ({
+    enabled: true,
+    chat: async (args) => {
+      if (!secondCallMessages) { secondCallMessages = 'pending'; return '```jarvis-action\n{"type":"write","tool":"delete_instance","server":"tardis-lab","instance":"myapp"}\n```'; }
+      secondCallMessages = args.messages;
+      return 'Deleting instances is disabled by policy, so I cannot do that.';
+    },
+  });
+  const buildSnapshot = async () => 'snapshot';
+  const clientFactory = async () => ({ deleteInstance: async () => { throw new Error('must never be called'); } });
+  const { app } = await makeApp({ resolveAssistant, buildSnapshot, clientFactory });
+  const agent = await loggedInAgent(app);
+  await agent.post('/api/servers').send({ name: 'tardis-lab', apiUrl: 'https://x:8443', fingerprint: 'aa' });
+  await agent.put('/api/assistant/policy').send({ disabledActions: ['delete_instance'] }).expect(200);
+  const res = await agent.post('/api/assistant/chat').send({ messages: [{ role: 'user', content: 'delete myapp' }] });
+  assert.equal(res.status, 200);
+  assert.equal(res.body.pendingAction, undefined);
+  assert.equal(res.body.reply, 'Deleting instances is disabled by policy, so I cannot do that.');
+  assert.equal(secondCallMessages.some((m) => m.content.includes('disabled by administrator policy')), true);
+});
+
+test('POST /api/assistant/chat includes disabled tool names in the system prompt sent to the provider', async () => {
+  const chatCalls = [];
+  const resolveAssistant = async () => ({ enabled: true, chat: async (args) => { chatCalls.push(args); return 'ok'; } });
+  const buildSnapshot = async () => 'snapshot';
+  const { app } = await makeApp({ resolveAssistant, buildSnapshot });
+  const agent = await loggedInAgent(app);
+  await agent.put('/api/assistant/policy').send({ disabledActions: ['delete_instance', 'create_network'] }).expect(200);
+  await agent.post('/api/assistant/chat').send({ messages: [{ role: 'user', content: 'q' }] });
+  assert.match(chatCalls[0].system, /DISABLED.*delete_instance/);
+  assert.match(chatCalls[0].system, /create_network/);
+});
+
+test('POST /api/assistant/actions/:id/approve rejects a ticket whose action was disabled by policy after it was proposed', async () => {
+  const resolveAssistant = async () => ({ enabled: true, chat: async () => '```jarvis-action\n{"type":"write","tool":"delete_instance","server":"tardis-lab","instance":"myapp"}\n```' });
+  const buildSnapshot = async () => 'snapshot';
+  const deleteCalls = [];
+  const clientFactory = async () => ({ instanceAction: async () => ({}), deleteInstance: async (n) => { deleteCalls.push(n); return {}; }, getInstance: async () => ({ status: 'Stopped' }) });
+  const { app } = await makeApp({ resolveAssistant, buildSnapshot, clientFactory });
+  const agent = await loggedInAgent(app);
+  await agent.post('/api/servers').send({ name: 'tardis-lab', apiUrl: 'https://x:8443', fingerprint: 'aa' });
+  const proposeRes = await agent.post('/api/assistant/chat').send({ messages: [{ role: 'user', content: 'delete myapp' }] });
+  const id = proposeRes.body.pendingAction.id;
+  await agent.put('/api/assistant/policy').send({ disabledActions: ['delete_instance'] }).expect(200);
+  const approveRes = await agent.post(`/api/assistant/actions/${id}/approve`);
+  assert.equal(approveRes.status, 403);
+  assert.match(approveRes.body.error, /disabled by administrator policy/);
+  assert.equal(deleteCalls.length, 0);
+  // The ticket was consumed by the failed attempt — it can't be replayed even if policy reverts.
+  await agent.put('/api/assistant/policy').send({ disabledActions: [] }).expect(200);
+  const secondApprove = await agent.post(`/api/assistant/actions/${id}/approve`);
+  assert.equal(secondApprove.status, 404);
+});
+
 test('POST /api/assistant/actions/:id/approve requires operator role', async () => {
   const resolveAssistant = async () => ({ enabled: true, chat: async () => '```jarvis-action\n{"type":"write","tool":"create_instance","server":"tardis-lab","spec":{"name":"myapp","type":"container","image":"i"}}\n```' });
   const buildSnapshot = async () => 'snapshot';

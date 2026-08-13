@@ -42,7 +42,7 @@ test('GET reflects an unconfigured store', async () => {
   const { app } = await harness();
   const res = await request(app).get('/api/assistant/config');
   assert.equal(res.status, 200);
-  assert.deepEqual(res.body, { provider: '', baseUrl: '', model: '', hasCredential: false });
+  assert.deepEqual(res.body, { provider: '', baseUrl: '', model: '', hasCredential: false, disabledActions: [] });
 });
 
 test('PUT rejects an invalid provider', async () => {
@@ -89,7 +89,7 @@ test('DELETE clears the stored config', async () => {
   const del = await request(app).delete('/api/assistant/config');
   assert.equal(del.status, 200);
   const get = await request(app).get('/api/assistant/config');
-  assert.deepEqual(get.body, { provider: '', baseUrl: '', model: '', hasCredential: false });
+  assert.deepEqual(get.body, { provider: '', baseUrl: '', model: '', hasCredential: false, disabledActions: [] });
 });
 
 test('POST test-connection succeeds with a submitted apiKey via the injected fake', async () => {
@@ -139,4 +139,30 @@ test('POST test-connection rejects an invalid provider', async () => {
   const { app } = await harness();
   const res = await request(app).post('/api/assistant/config/test').send({ provider: 'not-a-real-provider', apiKey: 'x' });
   assert.equal(res.status, 400);
+});
+
+test('PUT policy is forbidden for non-admins', async () => {
+  const { app } = await harness({ role: 'operator' });
+  const res = await request(app).put('/api/assistant/policy').send({ disabledActions: ['delete_instance'] });
+  assert.equal(res.status, 403);
+});
+
+test('PUT policy rejects a non-array or an unknown tool kind', async () => {
+  const { app } = await harness();
+  const notArray = await request(app).put('/api/assistant/policy').send({ disabledActions: 'delete_instance' });
+  assert.equal(notArray.status, 400);
+  const unknownKind = await request(app).put('/api/assistant/policy').send({ disabledActions: ['nuke_the_fleet'] });
+  assert.equal(unknownKind.status, 400);
+});
+
+test('PUT policy stores and dedupes disabledActions, without touching provider fields', async () => {
+  const { app } = await harness();
+  await request(app).put('/api/assistant/config').send({ provider: 'anthropic', apiKey: 'sk-x', model: 'claude-x' });
+  const res = await request(app).put('/api/assistant/policy').send({ disabledActions: ['delete_instance', 'delete_instance', 'create_network'] });
+  assert.equal(res.status, 200);
+  assert.deepEqual(res.body.disabledActions.sort(), ['create_network', 'delete_instance']);
+  const get = await request(app).get('/api/assistant/config');
+  assert.equal(get.body.provider, 'anthropic');
+  assert.equal(get.body.model, 'claude-x');
+  assert.deepEqual(get.body.disabledActions.sort(), ['create_network', 'delete_instance']);
 });
