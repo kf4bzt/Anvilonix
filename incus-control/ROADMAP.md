@@ -73,6 +73,18 @@
 - Safer rollback guidance — ✅ Delivered: every proposed action carries a rollback note — how to undo it, or an honest statement that it can't be (delete, restore) — shown before and after approval
 - Policy controls for allowed operations — ✅ Delivered: admins can disable individual write tools from the Jarvis AI tab; enforced both when Jarvis proposes an action and again at approval time
 
+## Cluster-aware Operations (epic)
+
+- Per-member Incus version and IP address on cluster member cards — ✅ Delivered (:v103): reuses the daily update-scanner cache and cluster member URL, no new Incus API calls
+- Per-cluster-member memory pressure alerts — ✅ Delivered (:v111)
+- Per-cluster-member storage pool pressure alerts — ✅ Delivered (:v111)
+- Placement-skew advisory in Operational Confidence — ✅ Delivered (:v111)
+- Cluster rollup in Fleet Overview — ✅ Delivered (:v111)
+- Cluster-aware instance placement picker — ✅ Delivered (:v112): create-instance target picker shows per-member load, or auto-place
+- Cluster-aware network/storage pool create & edit — ✅ Delivered: per-member-required field validation for driver/types that need it (e.g. macvlan/physical parent interface, dir/nfs/btrfs/zfs/lvm device path)
+- Jarvis `create_network`/`create_storage_pool` cluster-aware `perMember` support — ✅ Delivered: Jarvis resolves a real per-member spec at proposal time on a clustered server, same validated path as the direct UI
+- Jarvis `create_instance` target-member placement — not yet delivered: the write directive has no `target` field, so Jarvis can't propose placing an instance on a specific cluster member the way the UI's placement picker (:v112) lets a human do
+
 ## Monitoring Integrations (epic) — ✅ Delivered
 
 - Prometheus `/metrics` endpoint — ✅ Delivered (:v113): unauthenticated scrape target, built entirely from data already computed on the normal alert-evaluation cycle; never triggers a live call to a registered Incus server
@@ -83,7 +95,7 @@
 
 ## Future
 
-- Cluster-aware operations
+- Jarvis `create_instance` target-member placement (see Cluster-aware Operations above)
 - GitOps deployment workflows
 - Plugin/extension model
 - Mobile-focused administration experience
