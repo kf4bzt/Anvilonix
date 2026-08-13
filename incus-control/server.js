@@ -45,6 +45,7 @@ import { createAlertStore } from './lib/alertStore.js';
 import { createAlertEvaluator } from './lib/alertEvaluator.js';
 import { gatherSignals } from './lib/alertSignals.js';
 import { postWebhook as realPostWebhook } from './lib/alertWebhook.js';
+import { formatPrometheusMetrics } from './lib/prometheusMetrics.js';
 import { updateRoutes } from './routes/updates.js';
 import { createUpdatesStore } from './lib/updatesStore.js';
 import { createUpdateScanner } from './lib/updateScanner.js';
@@ -192,9 +193,23 @@ export function createApp({ configPath, usersPath, serversPath, templatesPath, r
     } catch (err) { return res.status(503).json({ status: 'not-ready', error: err.message }); }
   });
 
-  // Lightweight access log (skips the k8s liveness probe) — records method, path, and status.
+  // Prometheus scrape target — unauthenticated like /healthz and /readyz above, since
+  // Prometheus scrapes with a plain HTTP GET, not a cookie session; restrict network access
+  // to this path at the ingress/firewall level if that matters in your deployment. Built
+  // entirely from data already computed by the alert-evaluation cycle and the server
+  // registry — never triggers a live call to any registered Incus server.
+  app.get('/metrics', async (_req, res) => {
+    try {
+      const [servers, { active }] = await Promise.all([serverStore.list(), alertStore.getEvaluatorInputs()]);
+      res.set('Content-Type', 'text/plain; version=0.0.4; charset=utf-8');
+      res.send(formatPrometheusMetrics({ servers, activeAlerts: Object.values(active || {}) }));
+    } catch (err) { res.status(500).send(`# error gathering metrics: ${err.message}\n`); }
+  });
+
+  // Lightweight access log (skips the k8s liveness probe and metrics scrapes, both far
+  // noisier than real traffic) — records method, path, and status.
   app.use((req, res, next) => {
-    if (req.path === '/healthz') return next();
+    if (req.path === '/healthz' || req.path === '/metrics') return next();
     const t0 = Date.now();
     res.on('finish', () => console.log(`[req] ${req.method} ${req.originalUrl} -> ${res.statusCode} (${Date.now() - t0}ms)`));
     next();
