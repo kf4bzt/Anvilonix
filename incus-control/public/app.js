@@ -4013,8 +4013,18 @@ async function populateCreateOptions() {
     const o = document.createElement('option'); o.value = n.name; o.textContent = n.name; netSel.append(o);
   }
   const targetRow = $('#c-target-row'); const targetSel = $('#c-target');
-  if (clusterMembers.length) {
-    targetSel.innerHTML = '<option value="auto">Auto (let Incus place it)</option>' + clusterMembers.map((m) => `<option value="${escapeHtml(m.name)}">${escapeHtml(m.name)}</option>`).join('');
+  // Fetched directly here (not from the shared clusterMembers global) so the picker shows
+  // current load even if the human opens "+ New instance" without having visited the
+  // Cluster view first — and so the load numbers are as fresh as possible at decision time.
+  let members = [];
+  try { const cluster = await api('GET', `/api/servers/${currentServer}/cluster`); members = cluster.enabled ? (cluster.members || []) : []; } catch { members = []; }
+  if (members.length) {
+    targetSel.innerHTML = '<option value="auto">Auto (let Incus place it)</option>' + members.map((m) => {
+      const memPct = m.memoryTotal ? Math.round((m.memoryUsed / m.memoryTotal) * 100) : null;
+      const load = memPct == null ? '' : ` — ${memPct}% mem${m.cpuThreads ? `, ${m.cpuThreads} threads` : ''}`;
+      const unavailable = m.available ? '' : ' (unreachable)';
+      return `<option value="${escapeHtml(m.name)}">${escapeHtml(m.name)}${load}${unavailable}</option>`;
+    }).join('');
     targetRow.classList.remove('hidden');
   } else { targetRow.classList.add('hidden'); }
 }
