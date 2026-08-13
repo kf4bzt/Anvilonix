@@ -2848,14 +2848,7 @@ $('#login-form').addEventListener('submit', async (e) => {
   e.preventDefault();
   try {
     await api('POST', '/login', { username: $('#login-user').value, password: $('#login-pass').value });
-    await $('#drawer-recovery-purpose')?.addEventListener('change', updateRecoveryNamePreview);
-$('#drawer-snapshot-name')?.addEventListener('input', updateRecoveryNamePreview);
-$('#drawer-recovery-milestone')?.addEventListener('change', updateRecoveryNamePreview);
-$('#recovery-restore-confirm')?.addEventListener('click', () => pendingRestoreSnapshot && restoreDrawerSnapshot(pendingRestoreSnapshot.name));
-$('#protected-action-confirm')?.addEventListener('click', () => runProtectedAction(true));
-$('#protected-action-anyway')?.addEventListener('click', () => runProtectedAction(false));
-
-boot();
+    boot();
   } catch (err) { $('#login-error').textContent = err.message; }
 });
 $('#logout').addEventListener('click', async () => { stopDashboardPolling(); await api('POST', '/logout'); location.reload(); });
