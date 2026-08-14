@@ -4572,7 +4572,17 @@ $('#jarvis-messages')?.addEventListener('click', async (e) => {
       jarvisMessages.push({ role: 'user', displayRole: 'system', content: `[Action rejected] "${msg.pendingAction.description}" was rejected and was NOT executed.` });
     }
   } catch (err) {
-    msg.pendingAction.resolved = /expired|already resolved/i.test(err.message) ? 'expired' : `error:${err.message}`;
+    // Same reasoning as the approved/rejected messages above: without this, a ticket that
+    // expired (5-minute TTL) or failed to resolve for some other reason leaves the model's
+    // context saying nothing either way, so a later "did that go through?" gets answered
+    // from the original proposal text as if it were still pending or had succeeded.
+    const expired = /expired|already resolved/i.test(err.message);
+    msg.pendingAction.resolved = expired ? 'expired' : `error:${err.message}`;
+    const verb = approveId ? 'approved' : 'rejected';
+    const content = expired
+      ? `[Action expired] "${msg.pendingAction.description}" could not be ${verb} — it expired or was already resolved before a human acted on it. It was NOT executed. Propose it again if it's still needed.`
+      : `[Action failed] "${msg.pendingAction.description}" could not be ${verb}: ${err.message}. It was NOT executed.`;
+    jarvisMessages.push({ role: 'user', displayRole: 'system', content });
   }
   renderJarvisMessages();
 });

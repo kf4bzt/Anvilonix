@@ -25,6 +25,19 @@ test('the action card CSS exists and reuses established custom properties, not i
   assert.match(css, /var\(--panel2\)/);
 });
 
+test('a failed approve/reject (expired ticket or other error) pushes an [Action expired]/[Action failed] notice into the conversation, not just a local UI state change', () => {
+  const start = js.indexOf("$('#jarvis-messages')?.addEventListener('click'");
+  const fnBody = js.slice(start, start + 2400);
+  assert.match(fnBody, /catch \(err\)/);
+  assert.match(fnBody, /\[Action expired\]/);
+  assert.match(fnBody, /\[Action failed\]/);
+  assert.match(fnBody, /NOT executed/);
+  // Same displayRole trick as the approved/rejected notices — reaches the model as
+  // role:'user' while rendering as a muted system notice, not a fake human message.
+  const catchBody = fnBody.slice(fnBody.indexOf('catch (err)'));
+  assert.match(catchBody, /displayRole: 'system'/);
+});
+
 test('the approved-card confirmation is action-agnostic, not hardcoded to "created" — Jarvis proposes 8 different write actions (create/delete/restore snapshots, create/delete/start/stop/restart instances), and a "created" suffix on e.g. a delete_snapshot approval would misleadingly contradict what actually happened', () => {
   const start = js.indexOf('function renderJarvisActionCard');
   const fnBody = js.slice(start, start + 800);
