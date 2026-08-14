@@ -93,3 +93,57 @@ test('renderJarvisMarkdown wraps a completed table in the horizontal-scroll cont
   assert.match(result, /<div class="jarvis-table-scroll"><table>/);
   assert.match(result, /<\/table><\/div>/);
 });
+
+test('renderJarvisMarkdown renders a fenced code block as <pre><code>, not stray backticks', () => {
+  // Previously unhandled entirely: a ``` line matched none of the table/bullet/heading
+  // branches, so it (and the lines inside the fence) fell into the plain-paragraph
+  // branch, which ran inline()'s single-backtick <code> regex against them — producing
+  // stray "``" artifacts and a single <code> span with a literal <br> inside it, instead
+  // of a real multi-line code block.
+  const escapeStart = js.indexOf('function escapeHtml');
+  const escapeSrc = js.slice(escapeStart, js.indexOf('\n', escapeStart) + 1);
+  const start = js.indexOf('function renderJarvisMarkdown');
+  const end = js.indexOf('function renderJarvisMessages');
+  const src = escapeSrc + js.slice(start, end);
+  // eslint-disable-next-line no-new-func
+  const render = new Function(`${src}\nreturn renderJarvisMarkdown;`)();
+  const input = 'Run this on the joining host:\n\n```\nincus admin init --auth-token TOKEN --cluster-address 10.0.0.5\n```\n\nThen it will join.';
+  const result = render(input);
+  assert.match(result, /<pre><code>incus admin init --auth-token TOKEN --cluster-address 10\.0\.0\.5<\/code><\/pre>/);
+  assert.doesNotMatch(result, /``/);
+});
+
+test('renderJarvisMarkdown preserves a language tag on the fence without leaking it into the code text, and keeps multiple lines intact', () => {
+  const escapeStart = js.indexOf('function escapeHtml');
+  const escapeSrc = js.slice(escapeStart, js.indexOf('\n', escapeStart) + 1);
+  const start = js.indexOf('function renderJarvisMarkdown');
+  const end = js.indexOf('function renderJarvisMessages');
+  const src = escapeSrc + js.slice(start, end);
+  // eslint-disable-next-line no-new-func
+  const render = new Function(`${src}\nreturn renderJarvisMarkdown;`)();
+  const result = render('```bash\necho hi\nls -la\n```');
+  assert.match(result, /<pre><code>echo hi\nls -la<\/code><\/pre>/);
+  assert.doesNotMatch(result, /bash/);
+});
+
+test('renderJarvisMarkdown terminates on an unterminated fence (streamed but not yet closed), instead of looping forever', () => {
+  // Same class of bug as the unterminated-table-row fix: a fence opened mid-stream but
+  // not yet closed must still make progress through the line array on every render pass.
+  const escapeStart = js.indexOf('function escapeHtml');
+  const escapeSrc = js.slice(escapeStart, js.indexOf('\n', escapeStart) + 1);
+  const start = js.indexOf('function renderJarvisMarkdown');
+  const end = js.indexOf('function renderJarvisMessages');
+  const src = escapeSrc + js.slice(start, end);
+  // eslint-disable-next-line no-new-func
+  const render = new Function(`${src}\nreturn renderJarvisMarkdown;`)();
+  const partial = 'Run this:\n\n```\nincus admin init --auth-token TOKEN';
+  const start2 = Date.now();
+  const result = render(partial);
+  assert.ok(Date.now() - start2 < 1000);
+  assert.match(result, /incus admin init/);
+});
+
+test('fenced code block CSS exists and lets long command lines scroll horizontally', () => {
+  assert.match(css, /\.jarvis-msg pre\{[^}]*overflow-x:auto/);
+  assert.match(css, /\.jarvis-msg pre code\{[^}]*background:none/);
+});

@@ -4425,6 +4425,19 @@ function renderJarvisMarkdown(text) {
   let i = 0;
   while (i < lines.length) {
     if (/^\s*$/.test(lines[i])) { i += 1; continue; }
+    // Fenced code block: a ``` line (optionally with a language tag), consumed verbatim
+    // — no inline() bold/code interpretation — up to a matching closing ``` line. If the
+    // closing fence hasn't streamed in yet, take everything through the end of input;
+    // either way `i` always advances past the opening line first, so an unterminated
+    // fence still can't stall the outer loop the way an unmatched table row once did.
+    if (/^\s*```\S*\s*$/.test(lines[i])) {
+      i += 1;
+      const codeLines = [];
+      while (i < lines.length && !/^\s*```\s*$/.test(lines[i])) { codeLines.push(lines[i]); i += 1; }
+      if (i < lines.length) i += 1;
+      blocks.push(`<pre><code>${codeLines.join('\n')}</code></pre>`);
+      continue;
+    }
     // Table: a row of pipes, immediately followed by a |---|---| separator row.
     if (/^\s*\|.*\|\s*$/.test(lines[i]) && lines[i + 1] && /^\s*\|[\s:|-]+\|\s*$/.test(lines[i + 1])) {
       const splitRow = (row) => row.trim().replace(/^\|/, '').replace(/\|$/, '').split('|').map((c) => c.trim());

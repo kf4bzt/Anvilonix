@@ -502,6 +502,9 @@ tr.audit-fail td:last-child{color:#ff8a8a;font-weight:600}
 .jarvis-msg ul{margin:0 0 6px 18px;padding:0}
 .jarvis-msg ul:last-child{margin-bottom:0}
 .jarvis-msg code{background:rgba(0,0,0,.25);padding:1px 5px;border-radius:4px;font-size:.9em}
+.jarvis-msg pre{background:rgba(0,0,0,.25);border-radius:6px;padding:8px 10px;margin:0 0 6px;max-width:100%;overflow-x:auto;font-size:.85em;line-height:1.4}
+.jarvis-msg pre:last-child{margin-bottom:0}
+.jarvis-msg pre code{background:none;padding:0;border-radius:0;white-space:pre}
 .jarvis-table-scroll{max-width:100%;overflow-x:auto;margin:0 0 6px}
 .jarvis-msg table{border-collapse:collapse;width:max-content;min-width:100%;margin:0;font-size:.92em}
 .jarvis-msg th,.jarvis-msg td{border:1px solid var(--edge);padding:4px 8px;text-align:left;white-space:nowrap}
