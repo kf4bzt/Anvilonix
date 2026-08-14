@@ -502,9 +502,9 @@ tr.audit-fail td:last-child{color:#ff8a8a;font-weight:600}
 .jarvis-msg ul{margin:0 0 6px 18px;padding:0}
 .jarvis-msg ul:last-child{margin-bottom:0}
 .jarvis-msg code{background:rgba(0,0,0,.25);padding:1px 5px;border-radius:4px;font-size:.9em}
-.jarvis-msg table{border-collapse:collapse;width:100%;margin:0 0 6px;font-size:.92em;overflow-x:auto;display:block}
-.jarvis-msg table thead,.jarvis-msg table tbody{display:table;width:100%;table-layout:auto}
-.jarvis-msg th,.jarvis-msg td{border:1px solid var(--edge);padding:4px 8px;text-align:left}
+.jarvis-table-scroll{max-width:100%;overflow-x:auto;margin:0 0 6px}
+.jarvis-msg table{border-collapse:collapse;width:max-content;min-width:100%;margin:0;font-size:.92em}
+.jarvis-msg th,.jarvis-msg td{border:1px solid var(--edge);padding:4px 8px;text-align:left;white-space:nowrap}
 .jarvis-input-row{display:flex;gap:8px;padding:12px 16px;border-top:1px solid var(--edge)}
 .jarvis-input-row input{flex:1}
 .jarvis-panel.embedded{position:static;top:auto;right:auto;height:calc(100vh - 160px);width:100%;max-width:1100px;margin:0 auto;transform:none;transition:none;box-shadow:none;border-left:none;border:1px solid var(--edge);border-radius:14px}

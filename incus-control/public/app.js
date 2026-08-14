@@ -4434,7 +4434,7 @@ function renderJarvisMarkdown(text) {
       while (i < lines.length && /^\s*\|.*\|\s*$/.test(lines[i])) { rows.push(splitRow(lines[i])); i += 1; }
       const thead = `<thead><tr>${header.map((c) => `<th>${inline(c)}</th>`).join('')}</tr></thead>`;
       const tbody = `<tbody>${rows.map((r) => `<tr>${r.map((c) => `<td>${inline(c)}</td>`).join('')}</tr>`).join('')}</tbody>`;
-      blocks.push(`<table>${thead}${tbody}</table>`);
+      blocks.push(`<div class="jarvis-table-scroll"><table>${thead}${tbody}</table></div>`);
       continue;
     }
     // Bullet list: consecutive lines starting with - or *.
