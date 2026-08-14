@@ -4461,7 +4461,11 @@ function renderJarvisMarkdown(text) {
 function renderJarvisMessages() {
   const list = $('#jarvis-messages');
   list.innerHTML = jarvisMessages.map((m) => {
-    const bubble = m.content ? `<div class="jarvis-msg jarvis-msg-${escapeHtml(m.role)}">${renderJarvisMarkdown(m.content)}</div>` : '';
+    // displayRole lets a message be sent to the model as role:'user' (server strips
+    // role:'system' before it ever reaches the model — see server.js) while still
+    // rendering with the muted, centered system-notice style, not as a fake human bubble.
+    const visualRole = m.displayRole || m.role;
+    const bubble = m.content ? `<div class="jarvis-msg jarvis-msg-${escapeHtml(visualRole)}">${renderJarvisMarkdown(m.content)}</div>` : '';
     return bubble + renderJarvisActionCard(m);
   }).join('');
   list.scrollTop = list.scrollHeight;
@@ -4553,8 +4557,20 @@ $('#jarvis-messages')?.addEventListener('click', async (e) => {
   const msg = jarvisMessages.find((m) => m.pendingAction && m.pendingAction.id === id);
   if (!msg) return;
   try {
-    if (approveId) { await api('POST', `/api/assistant/actions/${id}/approve`); msg.pendingAction.resolved = 'approved'; }
-    else { await api('POST', `/api/assistant/actions/${id}/reject`); msg.pendingAction.resolved = 'rejected'; }
+    if (approveId) {
+      await api('POST', `/api/assistant/actions/${id}/approve`);
+      msg.pendingAction.resolved = 'approved';
+      // Sent as role:'user' so it actually reaches the model on the next turn (role:'system'
+      // is stripped server-side) — without this, the model's context never learns the action
+      // executed, and a later "what's it set to now?" gets answered from its stale prior read
+      // instead of a fresh one. displayRole keeps it looking like a system notice, not a fake
+      // human message, in the transcript.
+      jarvisMessages.push({ role: 'user', displayRole: 'system', content: `[Action approved] "${msg.pendingAction.description}" was approved and has now been executed.` });
+    } else {
+      await api('POST', `/api/assistant/actions/${id}/reject`);
+      msg.pendingAction.resolved = 'rejected';
+      jarvisMessages.push({ role: 'user', displayRole: 'system', content: `[Action rejected] "${msg.pendingAction.description}" was rejected and was NOT executed.` });
+    }
   } catch (err) {
     msg.pendingAction.resolved = /expired|already resolved/i.test(err.message) ? 'expired' : `error:${err.message}`;
   }

@@ -12,7 +12,7 @@ test('renderJarvisMarkdown exists and escapes text before doing any markdown-to-
 });
 
 test('renderJarvisMessages renders message content through renderJarvisMarkdown, not raw escapeHtml', () => {
-  const fnBody = js.slice(js.indexOf('function renderJarvisMessages'), js.indexOf('function renderJarvisMessages') + 400);
+  const fnBody = js.slice(js.indexOf('function renderJarvisMessages'), js.indexOf('function renderJarvisMessages') + 700);
   assert.match(fnBody, /renderJarvisMarkdown\(m\.content\)/);
   assert.doesNotMatch(fnBody, /\$\{escapeHtml\(m\.content\)\}/);
 });
