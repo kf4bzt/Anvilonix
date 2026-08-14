@@ -27,7 +27,7 @@ test('the action card CSS exists and reuses established custom properties, not i
 
 test('a failed approve/reject (expired ticket or other error) pushes an [Action expired]/[Action failed] notice into the conversation, not just a local UI state change', () => {
   const start = js.indexOf("$('#jarvis-messages')?.addEventListener('click'");
-  const fnBody = js.slice(start, start + 2400);
+  const fnBody = js.slice(start, start + 2700);
   assert.match(fnBody, /catch \(err\)/);
   assert.match(fnBody, /\[Action expired\]/);
   assert.match(fnBody, /\[Action failed\]/);

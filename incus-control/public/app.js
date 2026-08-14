@@ -4326,6 +4326,12 @@ function renderJarvisActionCard(m) {
   if (pa.resolved && pa.resolved.startsWith('error:')) return `<div class="jarvis-action-card jarvis-action-resolved">Failed: ${escapeHtml(pa.description)} (${escapeHtml(pa.resolved.slice(6))})</div>`;
   return `<div class="jarvis-action-card"><p>${escapeHtml(pa.description)}</p>${rollbackLine}<div class="jarvis-action-buttons"><button class="primary" type="button" data-action-approve="${escapeHtml(pa.id)}">Approve</button><button class="ghost" type="button" data-action-reject="${escapeHtml(pa.id)}">Reject</button></div></div>`;
 }
+// A message carrying `retryText` is a failed/interrupted turn the human can safely
+// re-ask verbatim — see sendJarvisMessage()'s catch block for when this gets set.
+function renderJarvisRetryButton(m) {
+  if (!m.retryText) return '';
+  return `<div class="jarvis-action-buttons"><button class="ghost" type="button" data-jarvis-retry="${escapeHtml(m.retryText)}">Retry</button></div>`;
+}
 // Minimal, safe markdown rendering for Jarvis replies. Escapes all text FIRST
 // via the existing escapeHtml(), then converts a small subset of markdown
 // (paragraphs, bold, inline code, bullet lists, pipe tables — the only
@@ -4513,7 +4519,7 @@ function renderJarvisMessages() {
     // rendering with the muted, centered system-notice style, not as a fake human bubble.
     const visualRole = m.displayRole || m.role;
     const bubble = m.content ? `<div class="jarvis-msg jarvis-msg-${escapeHtml(visualRole)}">${renderJarvisMarkdown(m.content)}</div>` : '';
-    return bubble + renderJarvisActionCard(m);
+    return bubble + renderJarvisActionCard(m) + renderJarvisRetryButton(m);
   }).join('');
   list.scrollTop = list.scrollHeight;
   // Capped at write time only — bounds localStorage growth over a long-lived tab without
@@ -4592,14 +4598,34 @@ async function* readSSE(response) {
     }
   }
 }
-async function sendJarvisMessage(text) {
-  jarvisMessages.push({ role: 'user', content: text });
-  renderJarvisMessages();
+async function sendJarvisMessage(text, { isRetry = false } = {}) {
+  // The automatic retry (below) re-invokes this same function for the SAME user turn —
+  // it must not push a second copy of the question the human never actually re-typed.
+  // A manual Retry click goes through the normal (non-retry) path on purpose, since that
+  // one really is a fresh turn appended after the failed attempt, not a resumption of it.
+  if (!isRetry) {
+    jarvisMessages.push({ role: 'user', content: text });
+    renderJarvisMessages();
+  }
   // In-progress bubble filled in token-by-token below; excluded from the request body
   // sent to the server (it's a UI-only placeholder with nothing in it yet).
   const assistantMsg = { role: 'assistant', content: '' };
   jarvisMessages.push(assistantMsg);
   renderJarvisMessages();
+  // Only 'done' and 'error' are terminal SSE events. If the connection drops mid-stream
+  // — a network hiccup or a proxy/load-balancer cutting an idle-too-long response short
+  // — reader.read() resolves with `done: true` rather than throwing, so the for-await
+  // loop below just ends normally with neither ever having arrived. Without this flag
+  // that falls through silently: no exception, so the catch block never runs either, and
+  // the bubble is left however it last was (empty, or mid-reply) forever, with nothing
+  // telling the human Jarvis isn't still "thinking".
+  let reachedTerminalEvent = false;
+  // A dropped connection (network hiccup, proxy cutting an idle response short) is worth
+  // one silent retry — the request itself never really failed. An explicit `error` event,
+  // or a non-2xx response, is the server deliberately reporting a real, deterministic
+  // failure (e.g. "assistant is not configured") that a retry cannot fix and would just
+  // repeat identically, so those are never auto-retried.
+  let retryable = true;
   try {
     const res = await fetch('/api/assistant/chat/stream', {
       method: 'POST',
@@ -4607,6 +4633,7 @@ async function sendJarvisMessage(text) {
       body: JSON.stringify({ messages: jarvisMessages.slice(0, -1) }),
     });
     if (!res.ok) {
+      retryable = false;
       const json = await res.json().catch(() => ({}));
       throw new Error(json.error || `${res.status}`);
     }
@@ -4622,6 +4649,7 @@ async function sendJarvisMessage(text) {
         assistantMsg.content = '';
         renderJarvisMessages();
       } else if (evt.type === 'done') {
+        reachedTerminalEvent = true;
         // Authoritative final text replaces whatever streamed — self-heals any minor
         // mismatch between the server's fence-filtering and the fully-parsed reply.
         assistantMsg.content = evt.reply;
@@ -4630,16 +4658,32 @@ async function sendJarvisMessage(text) {
         if (evt.trimmed) jarvisMessages.unshift({ role: 'system', content: '(earlier messages were trimmed from this conversation to stay within length limits)' });
         renderJarvisMessages();
       } else if (evt.type === 'error') {
+        reachedTerminalEvent = true;
+        retryable = false;
         throw new Error(evt.message);
       }
     }
+    if (!reachedTerminalEvent) throw new Error('the connection was interrupted before Jarvis finished replying');
   } catch (err) {
     // An empty in-progress bubble followed by a system error notice would look like a
     // stray blank reply — drop it first unless something (tokens, a pendingAction) had
     // already landed in it.
     const idx = jarvisMessages.indexOf(assistantMsg);
-    if (idx !== -1 && !assistantMsg.content && !assistantMsg.pendingAction) jarvisMessages.splice(idx, 1);
-    jarvisMessages.push({ role: 'system', content: `Unable to get a response: ${err.message}` });
+    const gotNothing = idx !== -1 && !assistantMsg.content && !assistantMsg.pendingAction;
+    if (gotNothing) jarvisMessages.splice(idx, 1);
+    // One silent, automatic retry — but only when nothing was lost (no tokens rendered
+    // yet) AND the failure looks transient, same "bounded, best-effort recovery"
+    // convention as the missing-directive nudge in runChatLoop. If a partial reply had
+    // already streamed in, silently retrying would discard visible text the human already
+    // read, which is worse than reporting the error — that case (and a retry that also
+    // fails, or a non-retryable server error) falls through to a visible error notice with
+    // a manual Retry button that re-asks the same question as a fresh turn, without
+    // touching whatever's already in the transcript.
+    // Chained (returned), not fire-and-forget: callers of sendJarvisMessage() await it, and
+    // an un-awaited retry here would let this call's promise resolve before the retry's own
+    // fetch/render/persist actually finishes, racing with anything that runs right after.
+    if (gotNothing && !isRetry && retryable) return sendJarvisMessage(text, { isRetry: true });
+    jarvisMessages.push({ role: 'system', content: `Unable to get a response: ${err.message}`, retryText: text });
     renderJarvisMessages();
   }
 }
@@ -4659,6 +4703,8 @@ $('#jarvis-form')?.addEventListener('submit', async (e) => {
   await sendJarvisMessage(text);
 });
 $('#jarvis-messages')?.addEventListener('click', async (e) => {
+  const retryText = e.target?.dataset?.jarvisRetry;
+  if (retryText) { sendJarvisMessage(retryText); return; }
   const approveId = e.target?.dataset?.actionApprove;
   const rejectId = e.target?.dataset?.actionReject;
   const id = approveId || rejectId;
