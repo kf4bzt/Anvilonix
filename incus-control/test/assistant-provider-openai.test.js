@@ -1,6 +1,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { send } from '../lib/assistantProviders/openai.js';
+import { send, stream } from '../lib/assistantProviders/openai.js';
+import { streamOf } from './_sse.js';
 
 test('send posts to the OpenAI chat/completions API, prepending the system message, and parses the response text', async () => {
   const calls = [];
@@ -41,6 +42,40 @@ test('a non-OK response throws an exposed error with the HTTP status code', asyn
   const fetchFn = async () => ({ ok: false, status: 401, json: async () => ({ error: { message: 'invalid api key' } }) });
   await assert.rejects(
     () => send({ apiKey: 'bad', model: 'm', system: 's', messages: [{ role: 'user', content: 't' }], fetchFn }),
+    (e) => e.statusCode === 401 && e.expose === true && /invalid api key/.test(e.message),
+  );
+});
+
+test('stream() requests stream:true and yields each delta.content chunk in order, stopping at [DONE]', async () => {
+  const calls = [];
+  const sse = [
+    'data: {"choices":[{"delta":{"content":"Hello"}}]}\n\n',
+    'data: {"choices":[{"delta":{"content":" world"}}]}\n\n',
+    'data: [DONE]\n\n',
+  ];
+  const fetchFn = async (url, opts) => { calls.push({ url, opts }); return { ok: true, body: streamOf(sse) }; };
+  const tokens = [];
+  for await (const t of stream({ apiKey: 'sk-test', model: 'm', system: 's', messages: [{ role: 'user', content: 'hi' }], fetchFn })) tokens.push(t);
+  assert.deepEqual(tokens, ['Hello', ' world']);
+  assert.equal(JSON.parse(calls[0].opts.body).stream, true);
+});
+
+test('stream() also serves Ollama (custom baseUrl, no Authorization header) the same as send()', async () => {
+  const calls = [];
+  const sse = ['data: {"choices":[{"delta":{"content":"ok"}}]}\n\n', 'data: [DONE]\n\n'];
+  const fetchFn = async (url, opts) => { calls.push({ url, opts }); return { ok: true, body: streamOf(sse) }; };
+  const tokens = [];
+  for await (const t of stream({ apiKey: '', baseUrl: 'http://ollama.local:11434/v1', model: 'llama3.1', system: 's', messages: [{ role: 'user', content: 't' }], fetchFn })) tokens.push(t);
+  assert.deepEqual(tokens, ['ok']);
+  assert.equal(calls[0].url, 'http://ollama.local:11434/v1/chat/completions');
+  assert.equal('Authorization' in calls[0].opts.headers, false);
+});
+
+test('stream() throws the same shaped exposed error as send() on a non-OK response', async () => {
+  const fetchFn = async () => ({ ok: false, status: 401, json: async () => ({ error: { message: 'invalid api key' } }) });
+  const gen = stream({ apiKey: 'bad', model: 'm', system: 's', messages: [{ role: 'user', content: 't' }], fetchFn });
+  await assert.rejects(
+    () => gen.next(),
     (e) => e.statusCode === 401 && e.expose === true && /invalid api key/.test(e.message),
   );
 });

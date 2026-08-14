@@ -21,11 +21,11 @@ test('the speaker toggle exists in the markup and starts hidden', () => {
   assert.match(html, /id="jarvis-voice-toggle" class="ghost hidden"/);
 });
 
-test('speakJarvisReply is inserted into the chat submit handler, before the trimmed-notice push (so notices are never spoken)', () => {
-  const pushIdx = js.indexOf('jarvisMessages.push(assistantMsg);');
-  const speakIdx = js.indexOf('speakJarvisReply(res.reply);');
-  const trimmedIdx = js.indexOf('if (res.trimmed)');
-  assert.ok(pushIdx < speakIdx && speakIdx < trimmedIdx, 'expected push -> speak -> trimmed-check order');
+test('speakJarvisReply is called in the done-event handler, before the trimmed-notice push (so notices are never spoken)', () => {
+  const doneIdx = js.indexOf("evt.type === 'done'");
+  const speakIdx = js.indexOf('speakJarvisReply(evt.reply);');
+  const trimmedIdx = js.indexOf('if (evt.trimmed)');
+  assert.ok(doneIdx < speakIdx && speakIdx < trimmedIdx, 'expected done-branch -> speak -> trimmed-check order');
 });
 
 test('turning the toggle off cancels in-progress speech', () => {

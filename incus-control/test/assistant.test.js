@@ -80,6 +80,54 @@ test('chat does NOT perform kind-based system prompt lookup — it always uses t
   } finally { globalThis.fetch = originalFetch; }
 });
 
+test('chatStream dispatches to the anthropic provider module\'s stream(), yielding tokens as they arrive', async () => {
+  const originalFetch = globalThis.fetch;
+  const encoder = new TextEncoder();
+  globalThis.fetch = async () => ({
+    ok: true,
+    body: new ReadableStream({
+      start(controller) {
+        controller.enqueue(encoder.encode('event: content_block_delta\ndata: {"type":"content_block_delta","index":0,"delta":{"type":"text_delta","text":"Hello"}}\n\n'));
+        controller.enqueue(encoder.encode('event: content_block_delta\ndata: {"type":"content_block_delta","index":0,"delta":{"type":"text_delta","text":" world"}}\n\n'));
+        controller.close();
+      },
+    }),
+  });
+  try {
+    const assistant = createAssistant({ provider: 'anthropic', apiKey: 'sk-test' });
+    const tokens = [];
+    for await (const t of assistant.chatStream({ messages: [{ role: 'user', content: 'hi' }], system: 's' })) tokens.push(t);
+    assert.deepEqual(tokens, ['Hello', ' world']);
+  } finally { globalThis.fetch = originalFetch; }
+});
+
+test('the ollama provider dispatches chatStream through the openai module\'s stream(), with apiKey cleared and /v1 appended to baseUrl', async () => {
+  const originalFetch = globalThis.fetch;
+  const calls = [];
+  const encoder = new TextEncoder();
+  globalThis.fetch = async (url, opts) => {
+    calls.push({ url, opts });
+    return {
+      ok: true,
+      body: new ReadableStream({
+        start(controller) {
+          controller.enqueue(encoder.encode('data: {"choices":[{"delta":{"content":"ok"}}]}\n\n'));
+          controller.enqueue(encoder.encode('data: [DONE]\n\n'));
+          controller.close();
+        },
+      }),
+    };
+  };
+  try {
+    const assistant = createAssistant({ provider: 'ollama', apiKey: 'should-be-ignored', baseUrl: 'http://ollama.local:11434' });
+    const tokens = [];
+    for await (const t of assistant.chatStream({ messages: [{ role: 'user', content: 'x' }], system: 's' })) tokens.push(t);
+    assert.deepEqual(tokens, ['ok']);
+    assert.equal(calls[0].url, 'http://ollama.local:11434/v1/chat/completions');
+    assert.equal('Authorization' in calls[0].opts.headers, false);
+  } finally { globalThis.fetch = originalFetch; }
+});
+
 test('the ollama provider dispatches chat through the openai module, with apiKey cleared and /v1 appended to baseUrl', async () => {
   const calls = [];
   const originalFetch = globalThis.fetch;

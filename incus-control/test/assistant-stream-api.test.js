@@ -1,0 +1,126 @@
+import { test } from 'node:test';
+import assert from 'node:assert/strict';
+import { makeApp, loggedInAgent } from './_agent.js';
+
+// Splits a raw SSE response body into its parsed data: payloads, in order.
+function parseSSE(text) {
+  return text.split('\n\n').filter(Boolean).map((frame) => {
+    const dataLine = frame.split('\n').find((l) => l.startsWith('data:'));
+    return JSON.parse(dataLine.slice(5).trim());
+  });
+}
+
+async function* genOf(chunks) {
+  for (const c of chunks) yield c;
+}
+
+test('POST /api/assistant/chat/stream streams a plain reply token-by-token, then a matching done event', async () => {
+  const resolveAssistant = async () => ({
+    enabled: true,
+    chatStream: () => genOf(['tardis-lab has ', '3 running instances.']),
+  });
+  const buildSnapshot = async () => 'snapshot text';
+  const { app } = await makeApp({ resolveAssistant, buildSnapshot });
+  const agent = await loggedInAgent(app);
+  const res = await agent.post('/api/assistant/chat/stream').send({ messages: [{ role: 'user', content: 'how many instances?' }] });
+  assert.equal(res.status, 200);
+  assert.match(res.headers['content-type'], /text\/event-stream/);
+  const events = parseSSE(res.text);
+  const tokenEvents = events.filter((e) => e.type === 'token');
+  assert.equal(tokenEvents.map((e) => e.text).join(''), 'tardis-lab has 3 running instances.');
+  const done = events.at(-1);
+  assert.equal(done.type, 'done');
+  assert.equal(done.reply, 'tardis-lab has 3 running instances.');
+  assert.equal(done.trimmed, false);
+  assert.equal(done.pendingAction, undefined);
+});
+
+test('POST /api/assistant/chat/stream never forwards the fenced jarvis-action block as token text, but still resolves a pendingAction in the done event', async () => {
+  const reply = 'I will start it.\n```jarvis-action\n{"type":"write","tool":"start_instance","server":"tardis-lab","instance":"web"}\n```';
+  const resolveAssistant = async () => ({
+    enabled: true,
+    chatStream: () => genOf([reply]),
+  });
+  const buildSnapshot = async () => 'snapshot text';
+  const { app } = await makeApp({ resolveAssistant, buildSnapshot });
+  const agent = await loggedInAgent(app);
+  await agent.post('/api/servers').send({ name: 'tardis-lab', apiUrl: 'https://x:8443', fingerprint: 'aa' });
+  const res = await agent.post('/api/assistant/chat/stream').send({ messages: [{ role: 'user', content: 'start web' }] });
+  const events = parseSSE(res.text);
+  const tokenText = events.filter((e) => e.type === 'token').map((e) => e.text).join('');
+  assert.equal(tokenText, 'I will start it.\n');
+  assert.doesNotMatch(tokenText, /jarvis-action/);
+  assert.doesNotMatch(tokenText, /"tool":"start_instance"/);
+  const done = events.at(-1);
+  assert.equal(done.type, 'done');
+  assert.equal(done.reply, 'I will start it.');
+  assert.equal(typeof done.pendingAction.id, 'string');
+  assert.match(done.pendingAction.description, /web/);
+});
+
+test('POST /api/assistant/chat/stream emits round_continue when a round turns out to be an internal read-tool call, then streams the following round normally', async () => {
+  let calls = 0;
+  const resolveAssistant = async () => ({
+    enabled: true,
+    chatStream: () => {
+      calls += 1;
+      if (calls === 1) return genOf(['```jarvis-action\n{"type":"read","tool":"list_instances","server":"tardis-lab"}\n```']);
+      return genOf(['tardis-lab has 1 instance.']);
+    },
+  });
+  const buildSnapshot = async () => 'snapshot text';
+  const clientFactory = async () => ({ listInstances: async () => [] });
+  const { app } = await makeApp({ resolveAssistant, buildSnapshot, clientFactory });
+  const agent = await loggedInAgent(app);
+  await agent.post('/api/servers').send({ name: 'tardis-lab', apiUrl: 'https://x:8443', fingerprint: 'aa' });
+  const res = await agent.post('/api/assistant/chat/stream').send({ messages: [{ role: 'user', content: 'how many instances?' }] });
+  const events = parseSSE(res.text);
+  assert.equal(events.some((e) => e.type === 'round_continue'), true);
+  const continueIdx = events.findIndex((e) => e.type === 'round_continue');
+  const beforeContinue = events.slice(0, continueIdx).filter((e) => e.type === 'token');
+  // The read-tool round's fence produced no visible prose alongside it, so nothing
+  // should have streamed before the round_continue signal.
+  assert.equal(beforeContinue.length, 0);
+  const afterContinue = events.slice(continueIdx + 1);
+  assert.equal(afterContinue.filter((e) => e.type === 'token').map((e) => e.text).join(''), 'tardis-lab has 1 instance.');
+  const done = events.at(-1);
+  assert.equal(done.type, 'done');
+  assert.equal(done.reply, 'tardis-lab has 1 instance.');
+});
+
+test('POST /api/assistant/chat/stream returns a normal JSON error (not SSE) when the assistant is not enabled, since nothing has streamed yet', async () => {
+  const resolveAssistant = async () => ({ enabled: false });
+  const buildSnapshot = async () => 'snapshot text';
+  const { app } = await makeApp({ resolveAssistant, buildSnapshot });
+  const agent = await loggedInAgent(app);
+  const res = await agent.post('/api/assistant/chat/stream').send({ messages: [{ role: 'user', content: 'hi' }] });
+  assert.equal(res.status, 501);
+  assert.doesNotMatch(res.headers['content-type'] || '', /text\/event-stream/);
+  assert.match(res.body.error, /Jarvis AI tab/);
+});
+
+test('POST /api/assistant/chat/stream frames a mid-stream failure as an error event and still ends the response cleanly', async () => {
+  const resolveAssistant = async () => ({
+    enabled: true,
+    // eslint-disable-next-line require-yield
+    chatStream: async function* () { throw new Error('provider connection reset'); },
+  });
+  const buildSnapshot = async () => 'snapshot text';
+  const { app } = await makeApp({ resolveAssistant, buildSnapshot });
+  const agent = await loggedInAgent(app);
+  const res = await agent.post('/api/assistant/chat/stream').send({ messages: [{ role: 'user', content: 'hi' }] });
+  assert.equal(res.status, 200); // headers were already sent as SSE before the failure
+  const events = parseSSE(res.text);
+  const errorEvent = events.find((e) => e.type === 'error');
+  assert.ok(errorEvent, 'expected an error event in the stream');
+  // A plain Error (no .expose) is deliberately not leaked verbatim to the client.
+  assert.equal(errorEvent.message, 'internal error');
+});
+
+test('POST /api/assistant/chat/stream returns 400 when messages is missing, same as the non-streaming route', async () => {
+  const resolveAssistant = async () => ({ enabled: true, chatStream: () => genOf(['unused']) });
+  const { app } = await makeApp({ resolveAssistant, buildSnapshot: async () => 's' });
+  const agent = await loggedInAgent(app);
+  const res = await agent.post('/api/assistant/chat/stream').send({});
+  assert.equal(res.status, 400);
+});

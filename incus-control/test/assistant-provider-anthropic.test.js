@@ -1,6 +1,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { send } from '../lib/assistantProviders/anthropic.js';
+import { send, stream } from '../lib/assistantProviders/anthropic.js';
+import { streamOf } from './_sse.js';
 
 test('send posts to the Anthropic Messages API with the messages array as given and parses the response text', async () => {
   const calls = [];
@@ -40,4 +41,40 @@ test('a non-OK response throws an exposed error with the HTTP status code', asyn
     () => send({ apiKey: 'bad', model: 'm', system: 's', messages: [{ role: 'user', content: 't' }], fetchFn }),
     (e) => e.statusCode === 401 && e.expose === true && /invalid x-api-key/.test(e.message),
   );
+});
+
+test('stream() requests stream:true and yields each content_block_delta text_delta in order', async () => {
+  const calls = [];
+  const sse = [
+    'event: message_start\ndata: {"type":"message_start"}\n\n',
+    'event: content_block_delta\ndata: {"type":"content_block_delta","index":0,"delta":{"type":"text_delta","text":"Hello"}}\n\n',
+    'event: content_block_delta\ndata: {"type":"content_block_delta","index":0,"delta":{"type":"text_delta","text":" world"}}\n\n',
+    'event: message_stop\ndata: {"type":"message_stop"}\n\n',
+  ];
+  const fetchFn = async (url, opts) => { calls.push({ url, opts }); return { ok: true, body: streamOf(sse) }; };
+  const tokens = [];
+  for await (const t of stream({ apiKey: 'sk-test', model: 'm', system: 's', messages: [{ role: 'user', content: 'hi' }], fetchFn })) tokens.push(t);
+  assert.deepEqual(tokens, ['Hello', ' world']);
+  assert.equal(JSON.parse(calls[0].opts.body).stream, true);
+});
+
+test('stream() throws the same shaped exposed error as send() on a non-OK response, without ever reading body as a stream', async () => {
+  const fetchFn = async () => ({ ok: false, status: 401, json: async () => ({ error: { message: 'invalid x-api-key' } }) });
+  const gen = stream({ apiKey: 'bad', model: 'm', system: 's', messages: [{ role: 'user', content: 't' }], fetchFn });
+  await assert.rejects(
+    () => gen.next(),
+    (e) => e.statusCode === 401 && e.expose === true && /invalid x-api-key/.test(e.message),
+  );
+});
+
+test('stream() ignores non-text-delta events (e.g. message_start/message_stop) and malformed data lines', async () => {
+  const sse = [
+    'event: message_start\ndata: {"type":"message_start"}\n\n',
+    'data: not valid json\n\n',
+    'event: content_block_delta\ndata: {"type":"content_block_delta","index":0,"delta":{"type":"text_delta","text":"ok"}}\n\n',
+  ];
+  const fetchFn = async () => ({ ok: true, body: streamOf(sse) });
+  const tokens = [];
+  for await (const t of stream({ apiKey: 'k', model: 'm', system: 's', messages: [], fetchFn })) tokens.push(t);
+  assert.deepEqual(tokens, ['ok']);
 });

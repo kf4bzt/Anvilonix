@@ -4518,18 +4518,73 @@ if (jarvisRecognition) {
     if (el) el.textContent = note;
   });
 }
+// Reads a fetch Response as Server-Sent Events, yielding each frame's `data:` payload
+// parsed as JSON. Generic SSE plumbing, not tied to Jarvis specifically.
+async function* readSSE(response) {
+  const reader = response.body.getReader();
+  const decoder = new TextDecoder();
+  let buffer = '';
+  while (true) {
+    const { done, value } = await reader.read();
+    if (done) break;
+    buffer += decoder.decode(value, { stream: true });
+    let idx;
+    while ((idx = buffer.indexOf('\n\n')) !== -1) {
+      const frame = buffer.slice(0, idx);
+      buffer = buffer.slice(idx + 2);
+      const dataLines = frame.split('\n').filter((l) => l.startsWith('data:')).map((l) => l.slice(5).trim());
+      if (!dataLines.length) continue;
+      try { yield JSON.parse(dataLines.join('\n')); } catch { /* ignore a malformed frame rather than aborting the whole stream */ }
+    }
+  }
+}
 async function sendJarvisMessage(text) {
   jarvisMessages.push({ role: 'user', content: text });
   renderJarvisMessages();
+  // In-progress bubble filled in token-by-token below; excluded from the request body
+  // sent to the server (it's a UI-only placeholder with nothing in it yet).
+  const assistantMsg = { role: 'assistant', content: '' };
+  jarvisMessages.push(assistantMsg);
+  renderJarvisMessages();
   try {
-    const res = await api('POST', '/api/assistant/chat', { messages: jarvisMessages });
-    const assistantMsg = { role: 'assistant', content: res.reply };
-    if (res.pendingAction) assistantMsg.pendingAction = { ...res.pendingAction, resolved: null };
-    jarvisMessages.push(assistantMsg);
-    speakJarvisReply(res.reply);
-    if (res.trimmed) jarvisMessages.unshift({ role: 'system', content: '(earlier messages were trimmed from this conversation to stay within length limits)' });
-    renderJarvisMessages();
+    const res = await fetch('/api/assistant/chat/stream', {
+      method: 'POST',
+      headers: { 'content-type': 'application/json' },
+      body: JSON.stringify({ messages: jarvisMessages.slice(0, -1) }),
+    });
+    if (!res.ok) {
+      const json = await res.json().catch(() => ({}));
+      throw new Error(json.error || `${res.status}`);
+    }
+    for await (const evt of readSSE(res)) {
+      if (evt.type === 'token') {
+        assistantMsg.content += evt.text;
+        renderJarvisMessages();
+      } else if (evt.type === 'round_continue') {
+        // This round turned out to be an internal read-tool call — its streamed text
+        // was never meant to be shown (matches the non-streaming behavior, which
+        // discards every intermediate round's visibleText too). Clear the bubble; the
+        // next round starts filling it in fresh.
+        assistantMsg.content = '';
+        renderJarvisMessages();
+      } else if (evt.type === 'done') {
+        // Authoritative final text replaces whatever streamed — self-heals any minor
+        // mismatch between the server's fence-filtering and the fully-parsed reply.
+        assistantMsg.content = evt.reply;
+        if (evt.pendingAction) assistantMsg.pendingAction = { ...evt.pendingAction, resolved: null };
+        speakJarvisReply(evt.reply);
+        if (evt.trimmed) jarvisMessages.unshift({ role: 'system', content: '(earlier messages were trimmed from this conversation to stay within length limits)' });
+        renderJarvisMessages();
+      } else if (evt.type === 'error') {
+        throw new Error(evt.message);
+      }
+    }
   } catch (err) {
+    // An empty in-progress bubble followed by a system error notice would look like a
+    // stray blank reply — drop it first unless something (tokens, a pendingAction) had
+    // already landed in it.
+    const idx = jarvisMessages.indexOf(assistantMsg);
+    if (idx !== -1 && !assistantMsg.content && !assistantMsg.pendingAction) jarvisMessages.splice(idx, 1);
     jarvisMessages.push({ role: 'system', content: `Unable to get a response: ${err.message}` });
     renderJarvisMessages();
   }

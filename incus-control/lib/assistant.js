@@ -5,9 +5,9 @@
 // provider-agnostic and lives here (for the single-shot explainText only —
 // chat's system prompt is caller-supplied, since it carries live snapshot
 // data this factory has no access to).
-import { send as sendAnthropic } from './assistantProviders/anthropic.js';
-import { send as sendOpenAI } from './assistantProviders/openai.js';
-import { send as sendGemini } from './assistantProviders/gemini.js';
+import { send as sendAnthropic, stream as streamAnthropic } from './assistantProviders/anthropic.js';
+import { send as sendOpenAI, stream as streamOpenAI } from './assistantProviders/openai.js';
+import { send as sendGemini, stream as streamGemini } from './assistantProviders/gemini.js';
 
 const SYSTEM_PROMPTS = {
   log: 'You are helping a system administrator understand log output from Anvilonix, a web-based management platform for Incus containers and virtual machines. Explain what the following log output means in plain language: what happened, whether it indicates a problem, and what (if anything) the administrator should look into. Be concise — a few sentences, not an essay.',
@@ -50,6 +50,14 @@ export function createAssistant({ provider, apiKey, baseUrl, model } = {}) {
     throw Object.assign(new Error('no assistant provider configured'), { statusCode: 501, expose: true });
   }
 
+  function dispatchStream({ system, messages, resolvedModel }) {
+    if (provider === 'anthropic') return streamAnthropic({ apiKey, baseUrl, model: resolvedModel, system, messages });
+    if (provider === 'openai') return streamOpenAI({ apiKey, baseUrl, model: resolvedModel, system, messages });
+    if (provider === 'gemini') return streamGemini({ apiKey, baseUrl, model: resolvedModel, system, messages });
+    if (provider === 'ollama') return streamOpenAI({ apiKey: '', baseUrl: `${baseUrl}/v1`, model: resolvedModel, system, messages });
+    throw Object.assign(new Error('no assistant provider configured'), { statusCode: 501, expose: true });
+  }
+
   async function explainText({ text, kind }) {
     const system = SYSTEM_PROMPTS[kind] || DEFAULT_SYSTEM_PROMPT;
     const resolvedModel = model || DEFAULT_MODELS[provider];
@@ -61,5 +69,10 @@ export function createAssistant({ provider, apiKey, baseUrl, model } = {}) {
     return dispatch({ system, messages, resolvedModel });
   }
 
-  return { enabled, explainText, chat };
+  function chatStream({ messages, system }) {
+    const resolvedModel = model || DEFAULT_MODELS[provider];
+    return dispatchStream({ system, messages, resolvedModel });
+  }
+
+  return { enabled, explainText, chat, chatStream };
 }

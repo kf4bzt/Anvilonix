@@ -1,6 +1,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { send } from '../lib/assistantProviders/gemini.js';
+import { send, stream } from '../lib/assistantProviders/gemini.js';
+import { streamOf } from './_sse.js';
 
 test('send posts to the Gemini generateContent API with the key as a query param, maps roles, and parses the response text', async () => {
   const calls = [];
@@ -38,6 +39,28 @@ test('a non-OK response throws an exposed error with the HTTP status code', asyn
   const fetchFn = async () => ({ ok: false, status: 400, json: async () => ({ error: { message: 'API key not valid' } }) });
   await assert.rejects(
     () => send({ apiKey: 'bad', model: 'm', system: 's', messages: [{ role: 'user', content: 't' }], fetchFn }),
+    (e) => e.statusCode === 400 && e.expose === true && /API key not valid/.test(e.message),
+  );
+});
+
+test('stream() requests the streamGenerateContent method with alt=sse and yields each candidate text chunk in order', async () => {
+  const calls = [];
+  const sse = [
+    'data: {"candidates":[{"content":{"parts":[{"text":"Hello"}],"role":"model"}}]}\n\n',
+    'data: {"candidates":[{"content":{"parts":[{"text":" world"}]}}]}\n\n',
+  ];
+  const fetchFn = async (url, opts) => { calls.push({ url, opts }); return { ok: true, body: streamOf(sse) }; };
+  const tokens = [];
+  for await (const t of stream({ apiKey: 'ai-key', model: 'gemini-2.0-flash', system: 's', messages: [{ role: 'user', content: 'hi' }], fetchFn })) tokens.push(t);
+  assert.deepEqual(tokens, ['Hello', ' world']);
+  assert.equal(calls[0].url, 'https://generativelanguage.googleapis.com/v1beta/models/gemini-2.0-flash:streamGenerateContent?alt=sse&key=ai-key');
+});
+
+test('stream() throws the same shaped exposed error as send() on a non-OK response', async () => {
+  const fetchFn = async () => ({ ok: false, status: 400, json: async () => ({ error: { message: 'API key not valid' } }) });
+  const gen = stream({ apiKey: 'bad', model: 'm', system: 's', messages: [{ role: 'user', content: 't' }], fetchFn });
+  await assert.rejects(
+    () => gen.next(),
     (e) => e.statusCode === 400 && e.expose === true && /API key not valid/.test(e.message),
   );
 });

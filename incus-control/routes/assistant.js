@@ -303,6 +303,254 @@ function boundMessages(messages) {
   return { bounded, trimmed };
 }
 
+// The read/write-tool loop shared by both the plain JSON chat route and the streaming
+// one below. Callers differ only in HOW a round's raw reply is obtained — a plain
+// `await assistant.chat(...)` for the JSON route, or a token-by-token streamed call
+// for the SSE route (see streamRoundToClient) — and in what, if anything, happens
+// when a round turns out to need another round (onRoundResolved). Everything else —
+// directive validation, every write-tool branch, ticket issuance, the missing-
+// directive nudge retry, the round-cap note — is unchanged from before this was
+// extracted; each `return res.json({...})` site simply became `return {...}`.
+//
+// `if (i > 0) onRoundResolved()` is the one new line: since this is a `for` loop,
+// reaching iteration i>0 can only happen because the previous round decided to
+// `continue` (every other path returns or breaks) — so this single check, not one
+// at each of the ~12 individual continue/return/break sites, is enough to tell a
+// streaming caller "the previous round's streamed tokens turned out to be internal;
+// discard them."
+async function runChatLoop(initialMessages, system, {
+  getRawReply, onRoundResolved = () => {}, trimmed,
+  disabledSet, getServerStore, clientFactory, getPendingActionTickets, req,
+  fetchRemoteImages, getUpdatesStore, getBackupStore, getConfidenceCache, getAlertStore,
+}) {
+  let loopMessages = initialMessages;
+  let finalVisibleText = '';
+  let nudgedForMissingDirective = false;
+  for (let i = 0; i < MAX_READ_ROUNDTRIPS; i += 1) {
+    if (i > 0) onRoundResolved();
+    const rawReply = await getRawReply(loopMessages);
+    const { directive, visibleText } = parseDirective(rawReply);
+    if (!directive) {
+      // One bounded retry: if the reply reads like an unfulfilled proposal, ask the
+      // model to actually emit the block instead of silently returning a dead end to
+      // the human. A false-positive nudge (the model was only explaining what it CAN
+      // propose, not proposing something now) is harmless — the retry just clarifies
+      // that instead of forcing a fake action.
+      if (!nudgedForMissingDirective && UNFULFILLED_PROPOSAL_RE.test(visibleText)) {
+        nudgedForMissingDirective = true;
+        loopMessages = [...loopMessages, { role: 'assistant', content: rawReply }, { role: 'user', content: 'You described a proposal but did not include the fenced ```jarvis-action code block, so nothing was actually proposed and no Approve button was shown. If you meant to propose a specific action right now, emit the fenced block for it in this reply. If you were only explaining what you can do in general, say so instead.' }];
+        continue;
+      }
+      finalVisibleText = visibleText;
+      break;
+    }
+    if (directive.type === 'write') {
+      // Hard server-side gate — the policy note above is a courtesy to keep the model
+      // from proposing a disabled action at all, but a write directive is never trusted
+      // just because the model omitted or ignored the note.
+      if (disabledSet.has(directive.tool)) {
+        loopMessages = [...loopMessages, { role: 'assistant', content: rawReply }, { role: 'user', content: `[Tool result] ${JSON.stringify({ error: `the "${directive.tool}" action is disabled by administrator policy` })}` }];
+        continue;
+      }
+      const servers = await getServerStore().list();
+      const server = servers.find((s) => s.name === directive.server);
+      if (!server) {
+        loopMessages = [...loopMessages, { role: 'assistant', content: rawReply }, { role: 'user', content: `[Tool result] ${JSON.stringify({ error: `unknown server "${directive.server}"` })}` }];
+        continue;
+      }
+      if (directive.tool === 'create_snapshot') {
+        const snapName = directive.spec.name || snapshotName();
+        if (!isValidSnapshotName(snapName)) {
+          loopMessages = [...loopMessages, { role: 'assistant', content: rawReply }, { role: 'user', content: `[Tool result] ${JSON.stringify({ error: 'invalid snapshot name' })}` }];
+          continue;
+        }
+        const description = describeSnapshotAction(directive.instance, snapName, server.name);
+        const rollback = rollbackForCreateSnapshot(directive.instance, snapName, server.name);
+        const id = getPendingActionTickets().issue({ kind: 'create_snapshot', userId: req.session.userId, serverId: server.id, instance: directive.instance, snapshotName: snapName, description });
+        return { reply: visibleText, trimmed, pendingAction: { id, description, rollback } };
+      }
+      if (directive.tool === 'delete_snapshot') {
+        const description = describeDeleteSnapshotAction(directive.instance, directive.snapshot, server.name);
+        const rollback = rollbackForDeleteSnapshot();
+        const id = getPendingActionTickets().issue({ kind: 'delete_snapshot', userId: req.session.userId, serverId: server.id, instance: directive.instance, snapshot: directive.snapshot, description });
+        return { reply: visibleText, trimmed, pendingAction: { id, description, rollback } };
+      }
+      if (directive.tool === 'restore_snapshot') {
+        const description = describeRestoreSnapshotAction(directive.instance, directive.snapshot, server.name);
+        const rollback = rollbackForRestoreSnapshot();
+        const id = getPendingActionTickets().issue({ kind: 'restore_snapshot', userId: req.session.userId, serverId: server.id, instance: directive.instance, snapshot: directive.snapshot, description });
+        return { reply: visibleText, trimmed, pendingAction: { id, description, rollback } };
+      }
+      if (directive.tool === 'start_instance' || directive.tool === 'stop_instance' || directive.tool === 'restart_instance') {
+        const action = directive.tool.replace('_instance', '');
+        const description = describeInstancePowerAction(action, directive.instance, server.name);
+        const rollback = rollbackForInstancePower(action, directive.instance, server.name);
+        const id = getPendingActionTickets().issue({ kind: directive.tool, userId: req.session.userId, serverId: server.id, instance: directive.instance, description });
+        return { reply: visibleText, trimmed, pendingAction: { id, description, rollback } };
+      }
+      if (directive.tool === 'delete_instance') {
+        const description = describeDeleteInstanceAction(directive.instance, server.name);
+        const rollback = rollbackForDeleteInstance();
+        const id = getPendingActionTickets().issue({ kind: 'delete_instance', userId: req.session.userId, serverId: server.id, instance: directive.instance, description });
+        return { reply: visibleText, trimmed, pendingAction: { id, description, rollback } };
+      }
+      if (directive.tool === 'set_instance_profiles') {
+        // Best-effort: capture the instance's CURRENT profiles so the rollback text can
+        // name them exactly, rather than a vague "whatever they were before". If this
+        // lookup fails (e.g. the instance doesn't actually exist), fall back to generic
+        // guidance rather than blocking the proposal — approval will surface the real
+        // error the same way it already did before rollback text existed.
+        const client = await clientFactory(server);
+        let previousProfiles = [];
+        try { previousProfiles = (await client.getInstance(directive.instance)).profiles || []; } catch { /* fall back to generic rollback text below */ }
+        const description = describeSetProfilesAction(directive.instance, directive.profiles, server.name);
+        const rollback = rollbackForSetProfiles(directive.instance, previousProfiles, server.name);
+        const id = getPendingActionTickets().issue({ kind: 'set_instance_profiles', userId: req.session.userId, serverId: server.id, instance: directive.instance, profiles: directive.profiles, description });
+        return { reply: visibleText, trimmed, pendingAction: { id, description, rollback } };
+      }
+      if (directive.tool === 'update_instance_config') {
+        const client = await clientFactory(server);
+        let inst;
+        try { inst = await client.getInstance(directive.instance); }
+        catch {
+          loopMessages = [...loopMessages, { role: 'assistant', content: rawReply }, { role: 'user', content: `[Tool result] ${JSON.stringify({ error: `unknown instance "${directive.instance}" on "${server.name}"` })}` }];
+          continue;
+        }
+        const current = inst.config || {};
+        // Fill in any field Jarvis didn't specify with the instance's CURRENT value —
+        // validateConfigEdit treats a missing cpu/memory/config as "clear it", which would
+        // silently wipe an existing limit or custom config key Jarvis never touched (it only
+        // sends the curated field(s) it's actually changing, and never the advanced table at
+        // all — see the directive validator).
+        const advancedConfig = Object.fromEntries(Object.entries(current).filter(([k]) => !CURATED_KEYS.includes(k) && !PROTECTED_PREFIXES.some((p) => k.startsWith(p))));
+        const specForValidation = {
+          cpu: 'cpu' in directive.spec ? directive.spec.cpu : (current['limits.cpu'] || ''),
+          memory: 'memory' in directive.spec ? directive.spec.memory : (current['limits.memory'] || ''),
+          description: 'description' in directive.spec ? directive.spec.description : (inst.description || ''),
+          config: advancedConfig,
+        };
+        let intent;
+        try { intent = validateConfigEdit(specForValidation); }
+        catch (e) {
+          loopMessages = [...loopMessages, { role: 'assistant', content: rawReply }, { role: 'user', content: `[Tool result] ${JSON.stringify({ error: e.expose ? e.message : 'invalid configuration' })}` }];
+          continue;
+        }
+        const nextConfig = mergeConfig(current, intent);
+        const changed = changedKeys(current, nextConfig);
+        const willRestart = restartRequired({ type: inst.type, running: inst.status === 'Running', changed });
+        const description = describeUpdateConfigAction(directive.instance, directive.spec, server.name, willRestart);
+        const rollback = rollbackForUpdateConfig(directive.instance, current['limits.cpu'], current['limits.memory'], server.name);
+        const id = getPendingActionTickets().issue({ kind: 'update_instance_config', userId: req.session.userId, serverId: server.id, instance: directive.instance, intent, description });
+        return { reply: visibleText, trimmed, pendingAction: { id, description, rollback } };
+      }
+      if (directive.tool === 'create_network') {
+        const client = await clientFactory(server);
+        const perMember = await resolvePerMember(client, directive.spec.perMember);
+        const v = validateNetworkForm(directive.spec.type, { name: directive.spec.name, ...directive.spec.values }, perMember);
+        if (!v.ok) {
+          loopMessages = [...loopMessages, { role: 'assistant', content: rawReply }, { role: 'user', content: `[Tool result] ${JSON.stringify({ error: v.errors.join('; ') })}` }];
+          continue;
+        }
+        const description = describeCreateNetworkAction(directive.spec.type, directive.spec.name, server.name);
+        const rollback = rollbackForCreateNetwork(directive.spec.name, server.name);
+        const id = getPendingActionTickets().issue({ kind: 'create_network', userId: req.session.userId, serverId: server.id, spec: directive.spec, perMember, description });
+        return { reply: visibleText, trimmed, pendingAction: { id, description, rollback } };
+      }
+      if (directive.tool === 'create_storage_pool') {
+        const client = await clientFactory(server);
+        const perMember = await resolvePerMember(client, directive.spec.perMember);
+        const v = validatePoolForm(directive.spec.driver, { name: directive.spec.name, ...directive.spec.values });
+        if (!v.ok) {
+          loopMessages = [...loopMessages, { role: 'assistant', content: rawReply }, { role: 'user', content: `[Tool result] ${JSON.stringify({ error: v.errors.join('; ') })}` }];
+          continue;
+        }
+        const description = describeCreateStoragePoolAction(directive.spec.driver, directive.spec.name, server.name);
+        const rollback = rollbackForCreateStoragePool(directive.spec.name, server.name);
+        const id = getPendingActionTickets().issue({ kind: 'create_storage_pool', userId: req.session.userId, serverId: server.id, spec: directive.spec, perMember, description });
+        return { reply: visibleText, trimmed, pendingAction: { id, description, rollback } };
+      }
+      if (directive.tool === 'create_profile') {
+        const pv = validateProfile({ name: directive.spec.name, devices: directive.spec.devices });
+        if (!pv.ok) {
+          loopMessages = [...loopMessages, { role: 'assistant', content: rawReply }, { role: 'user', content: `[Tool result] ${JSON.stringify({ error: pv.errors.join('; ') })}` }];
+          continue;
+        }
+        try {
+          validateConfigEdit({ description: directive.spec.description, cpu: directive.spec.cpu, memory: directive.spec.memory, config: directive.spec.config });
+        } catch (e) {
+          loopMessages = [...loopMessages, { role: 'assistant', content: rawReply }, { role: 'user', content: `[Tool result] ${JSON.stringify({ error: e.expose ? e.message : 'invalid profile configuration' })}` }];
+          continue;
+        }
+        const description = describeCreateProfileAction(directive.spec.name, server.name);
+        const rollback = rollbackForCreateProfile(directive.spec.name, server.name);
+        const id = getPendingActionTickets().issue({ kind: 'create_profile', userId: req.session.userId, serverId: server.id, spec: directive.spec, description });
+        return { reply: visibleText, trimmed, pendingAction: { id, description, rollback } };
+      }
+      if (!isValidInstanceName(directive.spec.name)) {
+        loopMessages = [...loopMessages, { role: 'assistant', content: rawReply }, { role: 'user', content: `[Tool result] ${JSON.stringify({ error: 'invalid instance name' })}` }];
+        continue;
+      }
+      const client = await clientFactory(server);
+      const resolvedTarget = await resolveTarget(client, directive.spec.target);
+      if (!resolvedTarget.ok) {
+        loopMessages = [...loopMessages, { role: 'assistant', content: rawReply }, { role: 'user', content: `[Tool result] ${JSON.stringify({ error: resolvedTarget.error })}` }];
+        continue;
+      }
+      const incusSpec = buildCreateSpec(directive.spec);
+      const description = describeCreateAction(directive.spec, server.name, resolvedTarget.target);
+      const rollback = rollbackForCreateInstance(directive.spec.name, server.name);
+      const id = getPendingActionTickets().issue({ kind: 'create_instance', userId: req.session.userId, serverId: server.id, spec: incusSpec, target: resolvedTarget.target, description });
+      return { reply: visibleText, trimmed, pendingAction: { id, description, rollback } };
+    }
+    if (directive.type !== 'read') { finalVisibleText = visibleText; break; }
+    const toolResult = await executeReadTool(directive, { getServerStore, clientFactory, fetchRemoteImages, getUpdatesStore, getBackupStore, getConfidenceCache, getAlertStore });
+    loopMessages = [
+      ...loopMessages,
+      { role: 'assistant', content: rawReply },
+      { role: 'user', content: `[Tool result] ${JSON.stringify(toolResult)}` },
+    ];
+    if (i === MAX_READ_ROUNDTRIPS - 1) {
+      finalVisibleText = `${visibleText} (Note: I stopped checking more details to keep this response fast — ask again if you need more.)`.trim();
+    }
+  }
+  return { reply: finalVisibleText, trimmed };
+}
+
+// Streams one round's reply token-by-token to the client over an already-open SSE
+// response, filtering out the fenced jarvis-action/json block entirely (it was never
+// shown to the human even in the non-streaming path — parseDirective strips it before
+// visibleText ever reaches a response) while still returning the FULL raw text
+// (fence included) once done, since runChatLoop needs the complete text to run
+// parseDirective on, exactly as the non-streaming path already does.
+//
+// Buffers only the current incomplete line — fences are always emitted on their own
+// line (see JARVIS_ACTION_INSTRUCTIONS / FENCE_RE), so holding back a partial last
+// line is enough to avoid ever forwarding a fence marker that arrived split across
+// two stream chunks.
+async function streamRoundToClient(res, writeSSE, assistant, messages, system) {
+  const OPEN_RE = /^```(?:jarvis-action|json)[ \t]*$/;
+  let acc = '';
+  let sent = 0;
+  let inFence = false;
+  for await (const token of assistant.chatStream({ messages, system })) {
+    acc += token;
+    let nl;
+    while ((nl = acc.indexOf('\n', sent)) !== -1) {
+      const line = acc.slice(sent, nl);
+      if (!inFence && OPEN_RE.test(line.trimEnd())) {
+        inFence = true;
+      } else if (inFence && line.trim() === '```') {
+        inFence = false;
+      } else if (!inFence) {
+        writeSSE('token', { text: `${line}\n` });
+      }
+      sent = nl + 1;
+    }
+  }
+  if (!inFence && sent < acc.length) writeSSE('token', { text: acc.slice(sent) });
+  return acc;
+}
+
 export function assistantRoutes({ resolveAssistant, buildSnapshot, getServerStore, clientFactory, getPendingActionTickets, synthesizeSpeech, fetchRemoteImages, getUpdatesStore, getBackupStore, getAssistantConfigStore, getConfidenceCache, getAlertStore }) {
   const router = Router();
 
@@ -324,11 +572,13 @@ export function assistantRoutes({ resolveAssistant, buildSnapshot, getServerStor
     res.json({ explanation, truncated: text.length > MAX_TEXT_LENGTH });
   }));
 
-  router.post('/api/assistant/chat', asyncHandler(async (req, res) => {
+  // Shared by both chat routes below — everything from body validation through
+  // building the system prompt is identical regardless of transport.
+  async function prepareChat(req, res) {
     const assistant = await resolveAssistant();
-    if (!assistant.enabled) return res.status(501).json({ error: 'chat requires an assistant provider to be configured in the Jarvis AI tab (Operations Center)' });
+    if (!assistant.enabled) { res.status(501).json({ error: 'chat requires an assistant provider to be configured in the Jarvis AI tab (Operations Center)' }); return null; }
     let { messages } = req.body || {};
-    if (!Array.isArray(messages) || messages.length === 0) return res.status(400).json({ error: 'messages is required' });
+    if (!Array.isArray(messages) || messages.length === 0) { res.status(400).json({ error: 'messages is required' }); return null; }
     // Only user/assistant roles are valid provider input (e.g. the Anthropic Messages API
     // rejects any other role). The client may accumulate stray role:'system' notices (trim
     // notice, error notice) in its resent conversation history — filter those out here so a
@@ -339,7 +589,7 @@ export function assistantRoutes({ resolveAssistant, buildSnapshot, getServerStor
     messages = messages
       .filter((m) => m && (m.role === 'user' || m.role === 'assistant') && typeof m.content === 'string')
       .map((m) => ({ role: m.role, content: m.content }));
-    if (messages.length === 0) return res.status(400).json({ error: 'messages is required' });
+    if (messages.length === 0) { res.status(400).json({ error: 'messages is required' }); return null; }
     const snapshot = await buildSnapshot();
     const { disabledActions } = await getAssistantConfigStore().getConfig();
     const disabledSet = new Set(Array.isArray(disabledActions) ? disabledActions : []);
@@ -348,197 +598,49 @@ export function assistantRoutes({ resolveAssistant, buildSnapshot, getServerStor
       : '';
     const system = `${JARVIS_PERSONA}${JARVIS_ACTION_INSTRUCTIONS}${policyNote}\n\n${snapshot}`;
     const { bounded, trimmed } = boundMessages(messages);
-    let loopMessages = bounded;
-    let finalVisibleText = '';
-    let nudgedForMissingDirective = false;
-    for (let i = 0; i < MAX_READ_ROUNDTRIPS; i += 1) {
-      const rawReply = await assistant.chat({ messages: loopMessages, system });
-      const { directive, visibleText } = parseDirective(rawReply);
-      if (!directive) {
-        // One bounded retry: if the reply reads like an unfulfilled proposal, ask the
-        // model to actually emit the block instead of silently returning a dead end to
-        // the human. A false-positive nudge (the model was only explaining what it CAN
-        // propose, not proposing something now) is harmless — the retry just clarifies
-        // that instead of forcing a fake action.
-        if (!nudgedForMissingDirective && UNFULFILLED_PROPOSAL_RE.test(visibleText)) {
-          nudgedForMissingDirective = true;
-          loopMessages = [...loopMessages, { role: 'assistant', content: rawReply }, { role: 'user', content: 'You described a proposal but did not include the fenced ```jarvis-action code block, so nothing was actually proposed and no Approve button was shown. If you meant to propose a specific action right now, emit the fenced block for it in this reply. If you were only explaining what you can do in general, say so instead.' }];
-          continue;
-        }
-        finalVisibleText = visibleText;
-        break;
-      }
-      if (directive.type === 'write') {
-        // Hard server-side gate — the policy note above is a courtesy to keep the model
-        // from proposing a disabled action at all, but a write directive is never trusted
-        // just because the model omitted or ignored the note.
-        if (disabledSet.has(directive.tool)) {
-          loopMessages = [...loopMessages, { role: 'assistant', content: rawReply }, { role: 'user', content: `[Tool result] ${JSON.stringify({ error: `the "${directive.tool}" action is disabled by administrator policy` })}` }];
-          continue;
-        }
-        const servers = await getServerStore().list();
-        const server = servers.find((s) => s.name === directive.server);
-        if (!server) {
-          loopMessages = [...loopMessages, { role: 'assistant', content: rawReply }, { role: 'user', content: `[Tool result] ${JSON.stringify({ error: `unknown server "${directive.server}"` })}` }];
-          continue;
-        }
-        if (directive.tool === 'create_snapshot') {
-          const snapName = directive.spec.name || snapshotName();
-          if (!isValidSnapshotName(snapName)) {
-            loopMessages = [...loopMessages, { role: 'assistant', content: rawReply }, { role: 'user', content: `[Tool result] ${JSON.stringify({ error: 'invalid snapshot name' })}` }];
-            continue;
-          }
-          const description = describeSnapshotAction(directive.instance, snapName, server.name);
-          const rollback = rollbackForCreateSnapshot(directive.instance, snapName, server.name);
-          const id = getPendingActionTickets().issue({ kind: 'create_snapshot', userId: req.session.userId, serverId: server.id, instance: directive.instance, snapshotName: snapName, description });
-          return res.json({ reply: visibleText, trimmed, pendingAction: { id, description, rollback } });
-        }
-        if (directive.tool === 'delete_snapshot') {
-          const description = describeDeleteSnapshotAction(directive.instance, directive.snapshot, server.name);
-          const rollback = rollbackForDeleteSnapshot();
-          const id = getPendingActionTickets().issue({ kind: 'delete_snapshot', userId: req.session.userId, serverId: server.id, instance: directive.instance, snapshot: directive.snapshot, description });
-          return res.json({ reply: visibleText, trimmed, pendingAction: { id, description, rollback } });
-        }
-        if (directive.tool === 'restore_snapshot') {
-          const description = describeRestoreSnapshotAction(directive.instance, directive.snapshot, server.name);
-          const rollback = rollbackForRestoreSnapshot();
-          const id = getPendingActionTickets().issue({ kind: 'restore_snapshot', userId: req.session.userId, serverId: server.id, instance: directive.instance, snapshot: directive.snapshot, description });
-          return res.json({ reply: visibleText, trimmed, pendingAction: { id, description, rollback } });
-        }
-        if (directive.tool === 'start_instance' || directive.tool === 'stop_instance' || directive.tool === 'restart_instance') {
-          const action = directive.tool.replace('_instance', '');
-          const description = describeInstancePowerAction(action, directive.instance, server.name);
-          const rollback = rollbackForInstancePower(action, directive.instance, server.name);
-          const id = getPendingActionTickets().issue({ kind: directive.tool, userId: req.session.userId, serverId: server.id, instance: directive.instance, description });
-          return res.json({ reply: visibleText, trimmed, pendingAction: { id, description, rollback } });
-        }
-        if (directive.tool === 'delete_instance') {
-          const description = describeDeleteInstanceAction(directive.instance, server.name);
-          const rollback = rollbackForDeleteInstance();
-          const id = getPendingActionTickets().issue({ kind: 'delete_instance', userId: req.session.userId, serverId: server.id, instance: directive.instance, description });
-          return res.json({ reply: visibleText, trimmed, pendingAction: { id, description, rollback } });
-        }
-        if (directive.tool === 'set_instance_profiles') {
-          // Best-effort: capture the instance's CURRENT profiles so the rollback text can
-          // name them exactly, rather than a vague "whatever they were before". If this
-          // lookup fails (e.g. the instance doesn't actually exist), fall back to generic
-          // guidance rather than blocking the proposal — approval will surface the real
-          // error the same way it already did before rollback text existed.
-          const client = await clientFactory(server);
-          let previousProfiles = [];
-          try { previousProfiles = (await client.getInstance(directive.instance)).profiles || []; } catch { /* fall back to generic rollback text below */ }
-          const description = describeSetProfilesAction(directive.instance, directive.profiles, server.name);
-          const rollback = rollbackForSetProfiles(directive.instance, previousProfiles, server.name);
-          const id = getPendingActionTickets().issue({ kind: 'set_instance_profiles', userId: req.session.userId, serverId: server.id, instance: directive.instance, profiles: directive.profiles, description });
-          return res.json({ reply: visibleText, trimmed, pendingAction: { id, description, rollback } });
-        }
-        if (directive.tool === 'update_instance_config') {
-          const client = await clientFactory(server);
-          let inst;
-          try { inst = await client.getInstance(directive.instance); }
-          catch {
-            loopMessages = [...loopMessages, { role: 'assistant', content: rawReply }, { role: 'user', content: `[Tool result] ${JSON.stringify({ error: `unknown instance "${directive.instance}" on "${server.name}"` })}` }];
-            continue;
-          }
-          const current = inst.config || {};
-          // Fill in any field Jarvis didn't specify with the instance's CURRENT value —
-          // validateConfigEdit treats a missing cpu/memory/config as "clear it", which would
-          // silently wipe an existing limit or custom config key Jarvis never touched (it only
-          // sends the curated field(s) it's actually changing, and never the advanced table at
-          // all — see the directive validator).
-          const advancedConfig = Object.fromEntries(Object.entries(current).filter(([k]) => !CURATED_KEYS.includes(k) && !PROTECTED_PREFIXES.some((p) => k.startsWith(p))));
-          const specForValidation = {
-            cpu: 'cpu' in directive.spec ? directive.spec.cpu : (current['limits.cpu'] || ''),
-            memory: 'memory' in directive.spec ? directive.spec.memory : (current['limits.memory'] || ''),
-            description: 'description' in directive.spec ? directive.spec.description : (inst.description || ''),
-            config: advancedConfig,
-          };
-          let intent;
-          try { intent = validateConfigEdit(specForValidation); }
-          catch (e) {
-            loopMessages = [...loopMessages, { role: 'assistant', content: rawReply }, { role: 'user', content: `[Tool result] ${JSON.stringify({ error: e.expose ? e.message : 'invalid configuration' })}` }];
-            continue;
-          }
-          const nextConfig = mergeConfig(current, intent);
-          const changed = changedKeys(current, nextConfig);
-          const willRestart = restartRequired({ type: inst.type, running: inst.status === 'Running', changed });
-          const description = describeUpdateConfigAction(directive.instance, directive.spec, server.name, willRestart);
-          const rollback = rollbackForUpdateConfig(directive.instance, current['limits.cpu'], current['limits.memory'], server.name);
-          const id = getPendingActionTickets().issue({ kind: 'update_instance_config', userId: req.session.userId, serverId: server.id, instance: directive.instance, intent, description });
-          return res.json({ reply: visibleText, trimmed, pendingAction: { id, description, rollback } });
-        }
-        if (directive.tool === 'create_network') {
-          const client = await clientFactory(server);
-          const perMember = await resolvePerMember(client, directive.spec.perMember);
-          const v = validateNetworkForm(directive.spec.type, { name: directive.spec.name, ...directive.spec.values }, perMember);
-          if (!v.ok) {
-            loopMessages = [...loopMessages, { role: 'assistant', content: rawReply }, { role: 'user', content: `[Tool result] ${JSON.stringify({ error: v.errors.join('; ') })}` }];
-            continue;
-          }
-          const description = describeCreateNetworkAction(directive.spec.type, directive.spec.name, server.name);
-          const rollback = rollbackForCreateNetwork(directive.spec.name, server.name);
-          const id = getPendingActionTickets().issue({ kind: 'create_network', userId: req.session.userId, serverId: server.id, spec: directive.spec, perMember, description });
-          return res.json({ reply: visibleText, trimmed, pendingAction: { id, description, rollback } });
-        }
-        if (directive.tool === 'create_storage_pool') {
-          const client = await clientFactory(server);
-          const perMember = await resolvePerMember(client, directive.spec.perMember);
-          const v = validatePoolForm(directive.spec.driver, { name: directive.spec.name, ...directive.spec.values });
-          if (!v.ok) {
-            loopMessages = [...loopMessages, { role: 'assistant', content: rawReply }, { role: 'user', content: `[Tool result] ${JSON.stringify({ error: v.errors.join('; ') })}` }];
-            continue;
-          }
-          const description = describeCreateStoragePoolAction(directive.spec.driver, directive.spec.name, server.name);
-          const rollback = rollbackForCreateStoragePool(directive.spec.name, server.name);
-          const id = getPendingActionTickets().issue({ kind: 'create_storage_pool', userId: req.session.userId, serverId: server.id, spec: directive.spec, perMember, description });
-          return res.json({ reply: visibleText, trimmed, pendingAction: { id, description, rollback } });
-        }
-        if (directive.tool === 'create_profile') {
-          const pv = validateProfile({ name: directive.spec.name, devices: directive.spec.devices });
-          if (!pv.ok) {
-            loopMessages = [...loopMessages, { role: 'assistant', content: rawReply }, { role: 'user', content: `[Tool result] ${JSON.stringify({ error: pv.errors.join('; ') })}` }];
-            continue;
-          }
-          try {
-            validateConfigEdit({ description: directive.spec.description, cpu: directive.spec.cpu, memory: directive.spec.memory, config: directive.spec.config });
-          } catch (e) {
-            loopMessages = [...loopMessages, { role: 'assistant', content: rawReply }, { role: 'user', content: `[Tool result] ${JSON.stringify({ error: e.expose ? e.message : 'invalid profile configuration' })}` }];
-            continue;
-          }
-          const description = describeCreateProfileAction(directive.spec.name, server.name);
-          const rollback = rollbackForCreateProfile(directive.spec.name, server.name);
-          const id = getPendingActionTickets().issue({ kind: 'create_profile', userId: req.session.userId, serverId: server.id, spec: directive.spec, description });
-          return res.json({ reply: visibleText, trimmed, pendingAction: { id, description, rollback } });
-        }
-        if (!isValidInstanceName(directive.spec.name)) {
-          loopMessages = [...loopMessages, { role: 'assistant', content: rawReply }, { role: 'user', content: `[Tool result] ${JSON.stringify({ error: 'invalid instance name' })}` }];
-          continue;
-        }
-        const client = await clientFactory(server);
-        const resolvedTarget = await resolveTarget(client, directive.spec.target);
-        if (!resolvedTarget.ok) {
-          loopMessages = [...loopMessages, { role: 'assistant', content: rawReply }, { role: 'user', content: `[Tool result] ${JSON.stringify({ error: resolvedTarget.error })}` }];
-          continue;
-        }
-        const incusSpec = buildCreateSpec(directive.spec);
-        const description = describeCreateAction(directive.spec, server.name, resolvedTarget.target);
-        const rollback = rollbackForCreateInstance(directive.spec.name, server.name);
-        const id = getPendingActionTickets().issue({ kind: 'create_instance', userId: req.session.userId, serverId: server.id, spec: incusSpec, target: resolvedTarget.target, description });
-        return res.json({ reply: visibleText, trimmed, pendingAction: { id, description, rollback } });
-      }
-      if (directive.type !== 'read') { finalVisibleText = visibleText; break; }
-      const toolResult = await executeReadTool(directive, { getServerStore, clientFactory, fetchRemoteImages, getUpdatesStore, getBackupStore, getConfidenceCache, getAlertStore });
-      loopMessages = [
-        ...loopMessages,
-        { role: 'assistant', content: rawReply },
-        { role: 'user', content: `[Tool result] ${JSON.stringify(toolResult)}` },
-      ];
-      if (i === MAX_READ_ROUNDTRIPS - 1) {
-        finalVisibleText = `${visibleText} (Note: I stopped checking more details to keep this response fast — ask again if you need more.)`.trim();
+    return { assistant, disabledSet, system, bounded, trimmed };
+  }
+
+  router.post('/api/assistant/chat', asyncHandler(async (req, res) => {
+    const prepared = await prepareChat(req, res);
+    if (!prepared) return;
+    const { assistant, disabledSet, system, bounded, trimmed } = prepared;
+    const result = await runChatLoop(bounded, system, {
+      assistant, getRawReply: (msgs) => assistant.chat({ messages: msgs, system }), trimmed,
+      disabledSet, getServerStore, clientFactory, getPendingActionTickets, req,
+      fetchRemoteImages, getUpdatesStore, getBackupStore, getConfidenceCache, getAlertStore,
+    });
+    res.json(result);
+  }));
+
+  // Same result as /api/assistant/chat, delivered as Server-Sent Events so the reply
+  // appears token-by-token as the model generates it instead of all at once. Not
+  // wrapped in asyncHandler — once SSE headers are sent there's no falling back to a
+  // normal JSON error response, so errors are caught and framed as an SSE event here.
+  router.post('/api/assistant/chat/stream', async (req, res) => {
+    try {
+      const prepared = await prepareChat(req, res);
+      if (!prepared) return;
+      const { assistant, disabledSet, system, bounded, trimmed } = prepared;
+      res.writeHead(200, { 'Content-Type': 'text/event-stream', 'Cache-Control': 'no-cache', Connection: 'keep-alive' });
+      const writeSSE = (type, payload) => res.write(`data: ${JSON.stringify({ type, ...payload })}\n\n`);
+      const result = await runChatLoop(bounded, system, {
+        assistant, getRawReply: (msgs) => streamRoundToClient(res, writeSSE, assistant, msgs, system), trimmed,
+        onRoundResolved: () => writeSSE('round_continue', {}),
+        disabledSet, getServerStore, clientFactory, getPendingActionTickets, req,
+        fetchRemoteImages, getUpdatesStore, getBackupStore, getConfidenceCache, getAlertStore,
+      });
+      writeSSE('done', result);
+      res.end();
+    } catch (err) {
+      if (res.headersSent) {
+        res.write(`data: ${JSON.stringify({ type: 'error', message: err.expose ? err.message : 'internal error' })}\n\n`);
+        res.end();
+      } else {
+        res.status(err.statusCode || 500).json({ error: err.expose ? err.message : 'internal error' });
       }
     }
-    res.json({ reply: finalVisibleText, trimmed });
-  }));
+  });
 
   router.post('/api/assistant/speak', asyncHandler(async (req, res) => {
     // No explicit length cap here beyond type/emptiness — relies on express.json()'s
