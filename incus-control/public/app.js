@@ -4452,8 +4452,14 @@ function renderJarvisMarkdown(text) {
       continue;
     }
     // Paragraph: consecutive non-blank, non-table, non-list, non-heading lines, joined with <br>.
+    // A lone pipe-row that isn't (yet) followed by a valid separator row — e.g. a table
+    // header streamed in before its "|---|---|" line has arrived — matches none of the
+    // branches above AND is explicitly excluded here, so without this fallback the loop
+    // would never advance past it and would spin forever. Render it as plain text for
+    // this pass; the next token's re-render picks it up as a real table once complete.
     const para = [];
     while (i < lines.length && !/^\s*$/.test(lines[i]) && !/^\s*\|.*\|\s*$/.test(lines[i]) && !/^\s*[-*]\s+/.test(lines[i]) && !/^\s*#{1,6}\s+/.test(lines[i])) { para.push(lines[i]); i += 1; }
+    if (para.length === 0) { para.push(lines[i]); i += 1; }
     blocks.push(`<p>${inline(para.join('<br>'))}</p>`);
   }
   return blocks.join('');
