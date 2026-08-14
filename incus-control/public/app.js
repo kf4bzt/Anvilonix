@@ -4287,7 +4287,35 @@ if (jarvisRecognition) {
   jarvisRecognition.lang = navigator.language || 'en-US';
 }
 
-let jarvisMessages = [];
+// Jarvis conversation history persists across a page reload via localStorage — without
+// this, closing/refreshing the tab silently dropped the whole conversation (including
+// any pendingAction still awaiting Approve/Reject) with no warning. A stale pendingAction
+// restored after its 5-minute ticket TTL needs no special handling here: clicking Approve
+// on it just hits the existing "this proposal has expired" path, same as if the tab had
+// stayed open the whole time.
+const JARVIS_MESSAGES_STORAGE_KEY = 'incus-control.jarvis.messages';
+function loadJarvisMessages() {
+  try {
+    const raw = storageGet(JARVIS_MESSAGES_STORAGE_KEY);
+    if (!raw) return [];
+    const parsed = JSON.parse(raw);
+    if (!Array.isArray(parsed)) return [];
+    return parsed.filter((m) => {
+      if (!m || typeof m !== 'object') return false;
+      if (m.role !== 'user' && m.role !== 'assistant' && m.role !== 'system') return false;
+      if (m.content !== undefined && typeof m.content !== 'string') return false;
+      // Drop a dangling in-progress placeholder: sendJarvisMessage() pushes an empty-content
+      // assistant bubble before the first token arrives, then fills it in as the stream
+      // progresses. If the tab was closed/reloaded mid-stream, that empty placeholder is
+      // whatever last got persisted — with no way to resume it, and no pendingAction to show
+      // for it either, it's just clutter (and would reach a provider as an empty assistant
+      // turn on the next request, which some providers reject outright).
+      if (m.role === 'assistant' && !m.content && !m.pendingAction) return false;
+      return true;
+    });
+  } catch { return []; }
+}
+let jarvisMessages = loadJarvisMessages();
 function renderJarvisActionCard(m) {
   const pa = m.pendingAction;
   if (!pa) return '';
@@ -4488,7 +4516,14 @@ function renderJarvisMessages() {
     return bubble + renderJarvisActionCard(m);
   }).join('');
   list.scrollTop = list.scrollHeight;
+  // Capped at write time only — bounds localStorage growth over a long-lived tab without
+  // touching the live jarvisMessages array or what's sent to the server on the next turn.
+  storageSet(JARVIS_MESSAGES_STORAGE_KEY, JSON.stringify(jarvisMessages.slice(-200)));
 }
+// Paint any conversation restored from localStorage immediately — nothing else triggers
+// a render until the human next sends a message or approves/rejects an action, so without
+// this the panel would look empty on open despite jarvisMessages already holding history.
+if (jarvisMessages.length) renderJarvisMessages();
 $('#jarvis-launcher')?.addEventListener('click', () => { $('#jarvis-panel').classList.add('open'); $('#jarvis-input')?.focus(); });
 $('#jarvis-close')?.addEventListener('click', () => {
   const panel = $('#jarvis-panel');
