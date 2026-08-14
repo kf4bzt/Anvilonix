@@ -97,6 +97,32 @@ test('POST /api/assistant/chat builds the system prompt from the persona + snaps
   assert.deepEqual(chatCalls[0].messages, [{ role: 'user', content: 'which servers are unhealthy?' }]);
 });
 
+test('POST /api/assistant/chat system prompt maps fixable conditions to real write tools when asked to suggest a fix', async () => {
+  const chatCalls = [];
+  const resolveAssistant = async () => ({ enabled: true, chat: async (args) => { chatCalls.push(args); return 'ok'; } });
+  const buildSnapshot = async () => 'snapshot';
+  const { app } = await makeApp({ resolveAssistant, buildSnapshot });
+  const agent = await loggedInAgent(app);
+  await agent.post('/api/assistant/chat').send({ messages: [{ role: 'user', content: 'suggest a fix for this' }] });
+  const system = chatCalls[0].system;
+  assert.match(system, /suggest a fix/);
+  assert.match(system, /stopped\/idle workload that should be running.*start_instance/);
+  assert.match(system, /missing or stale recovery point.*create_snapshot/);
+  assert.match(system, /resource pressure on a specific instance.*update_instance_config/);
+});
+
+test('POST /api/assistant/chat system prompt tells Jarvis to say so plainly, not invent an action, for conditions with no matching write tool', async () => {
+  const chatCalls = [];
+  const resolveAssistant = async () => ({ enabled: true, chat: async (args) => { chatCalls.push(args); return 'ok'; } });
+  const buildSnapshot = async () => 'snapshot';
+  const { app } = await makeApp({ resolveAssistant, buildSnapshot });
+  const agent = await loggedInAgent(app);
+  await agent.post('/api/assistant/chat').send({ messages: [{ role: 'user', content: 'suggest a fix for this' }] });
+  const system = chatCalls[0].system;
+  assert.match(system, /NO corresponding write tool in this app/);
+  assert.match(system, /never propose a directive this app cannot actually perform/);
+});
+
 test('POST /api/assistant/chat trims the oldest messages when the conversation exceeds the length cap, and reports trimmed:true', async () => {
   const chatCalls = [];
   const resolveAssistant = async () => ({ enabled: true, chat: async (args) => { chatCalls.push(args); return 'ok'; } });
