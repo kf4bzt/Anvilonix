@@ -68,6 +68,11 @@
 - Suggested remediation plans — ✅ Delivered (:v122): the existing "Suggest a fix" buttons (Alerts, Confidence factors, Update Awareness) now reliably get a concrete proposed action when one exists (start a stopped workload, create a recovery point, raise a resource limit) — and an honest "this app can't act on that" instead of vague advice when no write tool covers the condition (e.g. host-level pressure, daemon version, guest OS updates)
 - Context-aware “Explain” actions throughout the UI — ✅ Delivered: Logs dialog, Alerts, Confidence factors, Audit failures, and Update Awareness (daemon/image/guest) items all have an Explain button alongside Jarvis Chat for ad hoc questions
 - Streaming chat responses — ✅ Delivered (:v125): a new `POST /api/assistant/chat/stream` (SSE) delivers Jarvis's reply token-by-token as the model generates it, instead of one JSON response after everything (including any invisible read-tool round-trips) finishes. The fenced `jarvis-action` directive block is filtered out server-side as it streams — never sent to the client, matching what was already true non-streaming — while the full text is still accumulated for directive parsing once a round completes. The original `POST /api/assistant/chat` (plain JSON) is unchanged and still fully tested; both now share one `runChatLoop` so every write-tool branch, the proposal-emission nudge, and the action-approval feedback fixes behave identically over either transport
+- Chat table rendering hang fix — ✅ Delivered (:v126): a live-observed bug where any Jarvis reply containing a markdown table (e.g. "list every instance") froze the whole tab, not just the chat panel. `renderJarvisMarkdown()`'s paragraph fallback explicitly excluded pipe-table rows, but a streamed table header line arrives before its `|---|---|` separator row on every single token-by-token render — no branch advanced the line cursor, so the render loop spun forever on the very first partial re-render. The unmatched line now renders as plain text for that pass; the next token's re-render upgrades it to a real table once complete
+- Chat table horizontal scroll fix — ✅ Delivered (:v127): a wide reply (e.g. list_instances' 12-column detail table) was forced to exactly 100% of the chat bubble's width with nothing to overflow, so `overflow-x:auto` never triggered — the browser just shrank every column until text wrapped one letter per line. Tables now render inside a dedicated `.jarvis-table-scroll` wrapper that owns the horizontal scroll, sized to their natural content width
+- Fenced code block rendering — ✅ Delivered (:v128): `renderJarvisMarkdown()` had no handling at all for triple-backtick fences — a multi-line command (e.g. the cluster-join helper's `incus admin init`) fell into the plain-paragraph branch, leaking stray `` `` `` artifacts instead of a real code block. Renders as `<pre><code>`, consumed verbatim (no inline bold/code interpretation), safely to end-of-input if the closing fence hasn't streamed in yet
+- Conversation persistence across reload — ✅ Delivered (:v129): the chat history lived only in a plain JS variable, so closing or refreshing the tab silently dropped the whole conversation, including any pendingAction still awaiting Approve/Reject. Now persists to localStorage on every render (capped to the last 200 entries), filtering out corrupt data and a dangling empty-content placeholder left by an interrupted mid-stream reload
+- SSE dropped-connection recovery — ✅ Delivered (:v130): a stream that closed mid-reply without a terminal `done`/`error` event (network hiccup, proxy cutting an idle-too-long response) left the chat bubble stalled forever with no exception, no error shown, and no way to know Jarvis wasn't still "thinking". Now detected and treated as an interrupted turn: one silent automatic retry when nothing was lost yet and the failure looks transient (excluding explicit server-reported errors, which a retry can't fix), otherwise a visible error with a manual Retry button that re-asks the same question as a fresh turn
 
 ## Milestone 6 — Approved AI Actions (v0.7) — ✅ Delivered
 
@@ -100,8 +105,22 @@
 - Per-server alert breakdown by rule — ✅ Delivered (:v116): `incus_control_alerts_active_by_rule`, so Prometheus can alert on which server/rule is firing, not just a global severity total
 - Version/build info gauge — ✅ Delivered (:v117): `incus_control_build_info{version,node_version}`
 
+## Milestone 7 — GitOps Deployment Workflows (v0.8) — 📝 Planned
+
+Deliberately narrow for v1: instances and profiles only (no networks/storage
+pools/clustering), and propose-only — GitOps drift becomes another proposer
+into the existing Milestone 6 approval pipeline, not a new execution path.
+Full-resource coverage and an opt-in auto-apply mode are explicitly deferred
+to a follow-up rather than baked into v1's scope.
+
+- Per-server repo source config (URL, branch, path, optional token) in a new GitOps tab, credentials at rest via the same encrypted-secret pattern `BACKUP_SECRET` already uses for remote backup targets
+- Desired-state format: YAML files under `servers/<server-name>/{instances,profiles}/<name>.yaml`, shaped like the existing `create_instance`/`create_profile` directive specs
+- Periodic poll-based reconciler (no inbound webhook), same shape as `updateScanner.js`'s daily cache — fetches the repo, diffs declared spec against live state from the same `listInstances()`/`listProfiles()` calls Jarvis's read tools already use
+- Detected drift (new/changed/removed resource) is issued as a pending-action ticket through the existing Milestone 6 pipeline — inherits operator-only approval, audit attribution, rollback guidance, and admin policy controls for free; nothing applies without a human clicking Approve
+- Drift dashboard: a card listing out-of-sync resources, each expandable to a declared-vs-actual diff, in the same visual language as the Confidence Advisor cards
+
 ## Future
 
-- GitOps deployment workflows
+- Full-resource GitOps coverage (networks, storage pools, clustering) and an opt-in auto-apply mode, once Milestone 7's narrower scope has shipped and proven out
 - Plugin/extension model
 - Mobile-focused administration experience
