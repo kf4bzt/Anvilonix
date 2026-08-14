@@ -279,7 +279,7 @@ export function createApp({ configPath, usersPath, serversPath, templatesPath, r
   app.use(overviewRoutes({ getServerStore, clientFactory: resolvedClientFactory, getUpdatesStore: () => updatesStore, getConfidenceCache: () => confidenceCache }));
   app.use(clusterRoutes({ getServerStore, clientFactory: resolvedClientFactory, discoverFingerprint: resolvedDiscoverFingerprint, getUpdatesStore: () => updatesStore }));
   app.use(operationsRoutes({ getOperationalStore: () => operationalStore }));
-  app.use(assistantRoutes({ resolveAssistant: doResolveAssistant, buildSnapshot: doBuildSnapshot, getServerStore, clientFactory: resolvedClientFactory, getPendingActionTickets: () => pendingActionTickets, synthesizeSpeech, fetchRemoteImages: resolvedFetchRemoteImages, getUpdatesStore: () => updatesStore, getBackupStore: () => backupStore, getAssistantConfigStore: () => assistantConfigStore, getConfidenceCache: () => confidenceCache }));
+  app.use(assistantRoutes({ resolveAssistant: doResolveAssistant, buildSnapshot: doBuildSnapshot, getServerStore, clientFactory: resolvedClientFactory, getPendingActionTickets: () => pendingActionTickets, synthesizeSpeech, fetchRemoteImages: resolvedFetchRemoteImages, getUpdatesStore: () => updatesStore, getBackupStore: () => backupStore, getAssistantConfigStore: () => assistantConfigStore, getConfidenceCache: () => confidenceCache, getAlertStore: () => alertStore }));
   app.use(assistantConfigRoutes({ getAssistantConfigStore: () => assistantConfigStore, getBackupSecret: () => backupSecret }));
 
   // Force browsers to revalidate the SPA shell/assets so a new deploy is never served stale

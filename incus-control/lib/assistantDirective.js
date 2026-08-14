@@ -84,6 +84,10 @@ function validate(parsed) {
     if (!isNonEmptyString(parsed.server)) return null;
     return { type: 'read', tool: 'get_confidence', server: parsed.server };
   }
+  if (parsed.type === 'read' && parsed.tool === 'list_alerts') {
+    if (!isNonEmptyString(parsed.server)) return null;
+    return { type: 'read', tool: 'list_alerts', server: parsed.server };
+  }
   if (parsed.type === 'read' && parsed.tool === 'get_updates') {
     if (!isNonEmptyString(parsed.server)) return null;
     return { type: 'read', tool: 'get_updates', server: parsed.server };

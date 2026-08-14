@@ -1,5 +1,7 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
+import { writeFile } from 'node:fs/promises';
+import { join } from 'node:path';
 import { makeApp, loggedInAgent } from './_agent.js';
 
 test('GET /api/assistant/status reflects whether an API key is configured', async () => {
@@ -549,6 +551,42 @@ test('POST /api/assistant/chat executes a get_updates read directive, scoped to 
   const toolResultMessage = chatCalls[1].messages.find((m) => m.role === 'user' && m.content.includes('[Tool result]'));
   assert.match(toolResultMessage.content, /"outdated":true/);
   assert.doesNotMatch(toolResultMessage.content, /7\.3\.0/);
+});
+
+test('POST /api/assistant/chat executes a list_alerts read directive, scoped to the requested server only, with full per-alert detail', async () => {
+  const chatCalls = [];
+  const resolveAssistant = async () => ({
+    enabled: true,
+    chat: async (args) => {
+      chatCalls.push(args);
+      if (chatCalls.length === 1) return '```jarvis-action\n{"type":"read","tool":"list_alerts","server":"tardis-lab"}\n```';
+      return 'tardis-lab has one active warning: a storage pool is 92% full.';
+    },
+  });
+  const buildSnapshot = async () => 'snapshot text';
+  const clientFactory = async () => ({});
+  const { app, dir } = await makeApp({ resolveAssistant, buildSnapshot, clientFactory });
+  const agent = await loggedInAgent(app);
+  const serverId = (await agent.post('/api/servers').send({ name: 'tardis-lab', apiUrl: 'https://x:8443', fingerprint: 'aa' })).body.id;
+  const otherId = 'some-other-server-id';
+  const alertsFile = {
+    schemaVersion: 1,
+    config: { rules: {}, webhook: null },
+    active: {
+      [`${serverId}:storage-pressure:default`]: { key: `${serverId}:storage-pressure:default`, rule: 'storage-pressure', serverId, subject: 'default', severity: 'warning', title: 'Storage pool default at 92%', message: 'Pool default on tardis-lab is 92% full (threshold 85%).', state: 'active', firstSeen: '2026-08-01T00:00:00Z', lastSeen: '2026-08-14T00:00:00Z' },
+      [`${otherId}:server-unreachable:`]: { key: `${otherId}:server-unreachable:`, rule: 'server-unreachable', serverId: otherId, subject: '', severity: 'critical', title: 'other-server is unreachable', message: 'x', state: 'active', firstSeen: '2026-08-01T00:00:00Z', lastSeen: '2026-08-14T00:00:00Z' },
+    },
+    history: [],
+    evaluatorState: { seenRunning: [], lastRunCursor: null },
+  };
+  await writeFile(join(dir, 'alerts.json'), JSON.stringify(alertsFile, null, 2));
+  const res = await agent.post('/api/assistant/chat').send({ messages: [{ role: 'user', content: 'what alerts are active on tardis-lab?' }] });
+  assert.equal(res.status, 200);
+  const toolResultMessage = chatCalls[1].messages.find((m) => m.role === 'user' && m.content.includes('[Tool result]'));
+  assert.match(toolResultMessage.content, /storage-pressure/);
+  assert.match(toolResultMessage.content, /Pool default on tardis-lab is 92% full/);
+  assert.match(toolResultMessage.content, /"subject":"default"/);
+  assert.doesNotMatch(toolResultMessage.content, /other-server is unreachable/); // other server's alert must not leak in
 });
 
 test('POST /api/assistant/chat executes a get_backups read directive, combining backup list and schedule', async () => {

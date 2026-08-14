@@ -268,6 +268,18 @@ test('a list_cluster_members directive missing server is invalid', () => {
   assert.equal(parseDirective(reply).directive, null);
 });
 
+test('a valid list_alerts read directive is parsed', () => {
+  const reply = 'Checking alerts.\n```jarvis-action\n{"type":"read","tool":"list_alerts","server":"tardis-lab"}\n```';
+  const result = parseDirective(reply);
+  assert.deepEqual(result.directive, { type: 'read', tool: 'list_alerts', server: 'tardis-lab' });
+  assert.equal(result.visibleText, 'Checking alerts.');
+});
+
+test('a list_alerts directive missing server is invalid', () => {
+  const reply = '```jarvis-action\n{"type":"read","tool":"list_alerts"}\n```';
+  assert.equal(parseDirective(reply).directive, null);
+});
+
 test('a valid list_networks read directive is parsed', () => {
   const reply = 'Checking networks.\n```jarvis-action\n{"type":"read","tool":"list_networks","server":"tardis-lab"}\n```';
   const result = parseDirective(reply);
