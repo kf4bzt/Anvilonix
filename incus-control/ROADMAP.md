@@ -7,6 +7,8 @@
 - Milestone 3 — Infrastructure Management (v0.4): storage/network/profile management, image lifecycle, multi-server overview, bulk actions, audit history.
 - Cluster Management (epic): manage and grow an existing cluster (members, evacuate/restore, move, enable, join tokens).
 - Milestone 4 — Operations (v0.5): scheduled backups & retention, notifications/alerts, update awareness, deployment templates, automation run history.
+- Milestone 5 — Assistant Preview (v0.6): read-only multi-provider Jarvis Chat, log/error/alert/confidence/update explanation, configuration guidance, and suggested remediation plans.
+- Milestone 6 — Approved AI Actions (v0.7): Jarvis proposes typed write directives a human must explicitly approve, with permission checks, audit attribution, rollback guidance, and admin policy controls.
 - Cluster-aware Operations (epic): per-member alerts, placement-skew advisory, Fleet Overview rollup, cluster-aware instance/network/storage-pool placement in both the UI and Jarvis.
 - Monitoring Integrations (epic): unauthenticated Prometheus `/metrics` endpoint — server reachability, active alerts (total and per-server/rule breakdown), backup run outcomes, confidence scores, and build/runtime info.
 
@@ -56,14 +58,14 @@
 - Reusable deployment templates — ✅ Delivered (:v61-v62)
 - Automation run history — ✅ Delivered (:v63)
 
-## Milestone 5 — Assistant Preview (v0.6)
+## Milestone 5 — Assistant Preview (v0.6) — ✅ Delivered
 
 - Read-only assistant, multi-provider (Anthropic/OpenAI/Gemini/Ollama), in-app configured — ✅ Delivered (:v64-v67)
 - Log and error explanation (Logs dialog) — ✅ Delivered (:v64)
 - Natural-language inventory queries — ✅ Delivered via Jarvis Chat (:v67): live fleet-snapshot-aware chat, not a separate query builder
 - Configuration guidance — ✅ Delivered (:v120): `get_instance`/`list_instances` surface each instance's real CPU/memory limits and profiles, so Jarvis can give specific advice instead of vague suggestions, and propose the fix directly via a new `update_instance_config` write tool (same validated path as the direct Config dialog)
-- Suggested remediation plans
-- Context-aware “Explain” actions throughout the UI — partial: Logs dialog only; Jarvis Chat (:v67) covers ad hoc questions elsewhere in the app instead of per-surface Explain buttons
+- Suggested remediation plans — ✅ Delivered (:v122): the existing "Suggest a fix" buttons (Alerts, Confidence factors, Update Awareness) now reliably get a concrete proposed action when one exists (start a stopped workload, create a recovery point, raise a resource limit) — and an honest "this app can't act on that" instead of vague advice when no write tool covers the condition (e.g. host-level pressure, daemon version, guest OS updates)
+- Context-aware “Explain” actions throughout the UI — ✅ Delivered: Logs dialog, Alerts, Confidence factors, Audit failures, and Update Awareness (daemon/image/guest) items all have an Explain button alongside Jarvis Chat for ad hoc questions
 
 ## Milestone 6 — Approved AI Actions (v0.7) — ✅ Delivered
 
