@@ -56,6 +56,17 @@ test('CLOUD_INIT_SNIPPETS covers all five buttons and is wired via a single dele
   assert.match(js, /document\.addEventListener\('click', \(e\) => \{\s*\n\s*const btn = e\.target\.closest\?\.\('\[data-ci-snippet\]'\);/);
 });
 
+test('the "Create a user" snippet sets a password via the hashed passwd field + lock_passwd: false, never a plaintext password', () => {
+  const start = js.indexOf('const CLOUD_INIT_SNIPPETS = {');
+  const end = js.indexOf('};', start);
+  const snippetsSrc = js.slice(start, end);
+  assert.match(snippetsSrc, /passwd: replace-with-a-password-hash-from-mkpasswd/);
+  assert.match(snippetsSrc, /lock_passwd: false/);
+  assert.match(snippetsSrc, /mkpasswd --method=SHA-512 --rounds=4096/);
+  assert.doesNotMatch(snippetsSrc, /plain_text_passwd/);
+  assert.doesNotMatch(snippetsSrc, /chpasswd/);
+});
+
 test('an empty user-data field gets a #cloud-config header inserted; a non-empty one gets the snippet appended, not overwritten', () => {
   const start = js.indexOf("document.addEventListener('click', (e) => {\n  const btn = e.target.closest?.('[data-ci-snippet]');");
   const end = js.indexOf('});', start) + 3;

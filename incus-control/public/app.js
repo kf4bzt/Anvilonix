@@ -4059,7 +4059,12 @@ async function populateCreateOptions() {
 const CLOUD_INIT_SNIPPETS = {
   'ssh-key': 'ssh_authorized_keys:\n  - ssh-ed25519 AAAA... replace-with-your-public-key',
   packages: 'packages:\n  - htop',
-  user: "users:\n  - name: deploy\n    groups: sudo\n    shell: /bin/bash\n    sudo: ['ALL=(ALL) NOPASSWD:ALL']\n    ssh_authorized_keys:\n      - ssh-ed25519 AAAA... replace-with-your-public-key",
+  // passwd takes a HASHED password (crypt format), never plaintext — cloud-init's own
+  // docs warn a plaintext password sitting in instance config is trivially crackable, and
+  // that config is stored (and readable via the API/UI) in Incus indefinitely. lock_passwd
+  // defaults to true (password login disabled) even with a hash set, so it must be
+  // explicitly false to actually allow logging in with this password.
+  user: "users:\n  - name: deploy\n    groups: sudo\n    shell: /bin/bash\n    sudo: ['ALL=(ALL) NOPASSWD:ALL']\n    ssh_authorized_keys:\n      - ssh-ed25519 AAAA... replace-with-your-public-key\n    # Optional password login — generate a hash with: mkpasswd --method=SHA-512 --rounds=4096\n    passwd: replace-with-a-password-hash-from-mkpasswd\n    lock_passwd: false",
   runcmd: 'runcmd:\n  - echo "hello from cloud-init"',
   hostname: 'hostname: my-host',
 };
