@@ -43,6 +43,7 @@
 - Multi-server overview and health — ✅ Delivered (v0.2.0-alpha.27)
 - Bulk actions — ✅ Delivered (v0.2.0-alpha.28)
 - Audit/event history — ✅ Delivered (v0.2.0-alpha.25)
+- Cloud-init editor for containers, VMs, and profiles — ✅ Delivered (:v132): Incus has no per-type distinction for cloud-init — containers and VMs use the identical three config keys (`cloud-init.user-data`/`vendor-data`/`network-config`) — but setting them previously meant hand-typing the raw key name and pasting YAML into the generic advanced key/value table, with no snippet help and no warning about cloud-init's biggest gotcha: it runs exactly once, on an instance's very first boot, so editing it later via the Config dialog silently does nothing. Promoted to curated fields (own YAML textareas, five boilerplate-inserting snippet buttons — SSH key, packages, user, run command, hostname) identically in the Create Instance dialog, the Profile editor (the natural way to give the same cloud-init setup to many future instances at once), and the instance Config dialog (which carries the first-boot-only warning explicitly, since editing an existing instance there). Jarvis's `create_instance`/`create_profile`/`update_instance_config` write tools gained the same fields through the same validated path — caught a real bug along the way where the directive parser's per-tool field whitelist was silently dropping (or, for `update_instance_config`, outright rejecting as an empty proposal) any directive touching only cloud-init fields
 
 ## Cluster Management (epic)
 
