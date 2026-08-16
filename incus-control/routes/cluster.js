@@ -23,8 +23,15 @@ export function clusterRoutes({ getServerStore, clientFactory, discoverFingerpri
     const memberVersions = (await getUpdatesStore().snapshot()).daemon[req.params.serverId]?.members || {};
     const members = await Promise.all((Array.isArray(raw) ? raw : []).map(async (m) => {
       const name = m.server_name || m.name;
-      const state = await c.getClusterMemberState(name).catch(() => null);
-      return normalizeMember(m, state, memberVersions[name]);
+      // In parallel, not sequential — same reasoning as the existing state fetch: this
+      // route already fans out one call per member, a second one alongside it doesn't
+      // add a round-trip. Best-effort: an offline member or an older Incus without the
+      // resources_cpu_flags extension just gets empty cpuVendor/cpuModel, not a failure.
+      const [state, resources] = await Promise.all([
+        c.getClusterMemberState(name).catch(() => null),
+        c.getResources(name).catch(() => null),
+      ]);
+      return normalizeMember(m, state, memberVersions[name], resources);
     }));
     res.json({ enabled: true, members });
   }));

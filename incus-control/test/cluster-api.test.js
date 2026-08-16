@@ -2,7 +2,7 @@ import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { makeApp, loggedInAgent } from './_agent.js';
 
-function fakeFactory() {
+function fakeFactory(opts = {}) {
   const calls = [];
   const client = {
     getCluster: async () => ({ enabled: true, server_name: 'node-a' }),
@@ -11,6 +11,7 @@ function fakeFactory() {
       { server_name: 'node-b', url: 'https://b:8443', status: 'Offline', roles: [], architecture: 'x86_64' },
     ],
     getClusterMemberState: async (n) => { if (n === 'node-b') throw new Error('offline'); return { sysinfo: { cpu_threads: 8, total_ram: 16000, free_ram: 8000 } }; },
+    getResources: opts.getResources || (async (target) => { if (target === 'node-a') return { cpu: { sockets: [{ vendor: 'AuthenticAMD', name: 'AMD Ryzen 5 3600' }] } }; return { cpu: { sockets: [] } }; }),
     updateClusterMemberState: async (n, a) => { calls.push(['state', n, a]); return { status: 'Success' }; },
   };
   const factory = async () => client; factory.calls = calls; return factory;
@@ -35,6 +36,32 @@ test('GET cluster lists members, isolates an offline member, any-authed', async 
   assert.equal(a.cpuThreads, 8);
   assert.equal(b.status, 'Offline');
   assert.equal(b.cpuThreads, 0); // state fetch failed -> isolated, zeros
+});
+
+test('GET cluster includes each member\'s real CPU vendor/model from a per-member resources call, so a placement picker can show it', async () => {
+  const { app, serverId } = await seeded([{ username: 'val', role: 'viewer' }]);
+  const viewer = await loggedInAgent(app, 'pw', 'val');
+  const res = await viewer.get(`/api/servers/${serverId}/cluster`);
+  const a = res.body.members.find((m) => m.name === 'node-a');
+  const b = res.body.members.find((m) => m.name === 'node-b');
+  assert.equal(a.cpuVendor, 'AuthenticAMD');
+  assert.equal(a.cpuModel, 'AMD Ryzen 5 3600');
+  // node-b's resources call returns no sockets in this fixture — must report empty, not throw.
+  assert.equal(b.cpuVendor, '');
+  assert.equal(b.cpuModel, '');
+});
+
+test('GET cluster tolerates a getResources failure per member (older Incus, unreachable member) without failing the whole request', async () => {
+  const factory = fakeFactory({ getResources: async () => { throw new Error('not supported'); } });
+  const { app } = await makeApp({ users: [{ username: 'val', role: 'viewer' }], clientFactory: factory });
+  const admin = await loggedInAgent(app);
+  const srv = await admin.post('/api/servers').send({ name: 'c', apiUrl: 'https://a:8443', fingerprint: 'aa' });
+  const viewer = await loggedInAgent(app, 'pw', 'val');
+  const res = await viewer.get(`/api/servers/${srv.body.id}/cluster`);
+  assert.equal(res.status, 200);
+  const a = res.body.members.find((m) => m.name === 'node-a');
+  assert.equal(a.cpuVendor, '');
+  assert.equal(a.cpuModel, '');
 });
 
 test('GET cluster includes each member\'s cached Incus version from the updates snapshot', async () => {

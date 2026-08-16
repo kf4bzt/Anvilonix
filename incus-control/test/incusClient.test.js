@@ -84,6 +84,7 @@ test('snapshot + patch methods hit the right method/path/body', async () => {
 test('health/resource methods hit the right paths', async () => {
   const { request } = fakeTransport({
     'GET /1.0/resources': { statusCode: 200, json: { type: 'sync', metadata: { cpu: { total: 12 } } } },
+    'GET /1.0/resources?target=node-a': { statusCode: 200, json: { type: 'sync', metadata: { cpu: { total: 8, sockets: [{ vendor: 'AuthenticAMD', name: 'AMD Ryzen 5 3600' }] } } } },
     'GET /1.0/networks?recursion=1': { statusCode: 200, json: { type: 'sync', metadata: [{ name: 'br0' }] } },
     'GET /1.0/storage-pools?recursion=1': { statusCode: 200, json: { type: 'sync', metadata: [{ name: 'default', driver: 'btrfs' }] } },
     'GET /1.0/storage-pools/default/resources': { statusCode: 200, json: { type: 'sync', metadata: { space: { used: 1, total: 2 } } } },
@@ -92,6 +93,7 @@ test('health/resource methods hit the right paths', async () => {
   });
   const c = createIncusClient({ request });
   assert.equal((await c.getResources()).cpu.total, 12);
+  assert.equal((await c.getResources('node-a')).cpu.sockets[0].name, 'AMD Ryzen 5 3600');
   assert.equal((await c.listNetworks())[0].name, 'br0');
   assert.equal((await c.listStoragePools())[0].driver, 'btrfs');
   assert.equal((await c.storagePoolResources('default')).space.used, 1);

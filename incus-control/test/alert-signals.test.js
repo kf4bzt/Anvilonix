@@ -29,8 +29,8 @@ test('gatherSignals enriches each cluster member with normalized cpu/memory via 
   };
   const signals = await gatherSignals(client, server);
   assert.deepEqual(signals.members, [
-    { name: 'node-a', url: '', status: 'Online', available: true, roles: [], architecture: '', message: '', cpuThreads: 8, memoryTotal: 16000, memoryUsed: 12000, incusVersion: '' },
-    { name: 'node-b', url: '', status: 'Online', available: true, roles: [], architecture: '', message: '', cpuThreads: 4, memoryTotal: 8000, memoryUsed: 0, incusVersion: '' },
+    { name: 'node-a', url: '', status: 'Online', available: true, roles: [], architecture: '', message: '', cpuThreads: 8, cpuVendor: '', cpuModel: '', memoryTotal: 16000, memoryUsed: 12000, incusVersion: '' },
+    { name: 'node-b', url: '', status: 'Online', available: true, roles: [], architecture: '', message: '', cpuThreads: 4, cpuVendor: '', cpuModel: '', memoryTotal: 8000, memoryUsed: 0, incusVersion: '' },
   ]);
 });
 

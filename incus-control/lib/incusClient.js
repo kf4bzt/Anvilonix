@@ -60,7 +60,10 @@ export function createIncusClient({ request }) {
     deleteBackup: (name, backup) => call('DELETE', `/1.0/instances/${enc(name)}/backups/${enc(backup)}`),
     patchInstance: (name, patch) => call('PATCH', `/1.0/instances/${enc(name)}`, patch),
     putInstance: (name, body) => call('PUT', `/1.0/instances/${enc(name)}`, body),
-    getResources: () => call('GET', '/1.0/resources'),
+    // `target` fetches a specific cluster member's own hardware resources rather than
+    // whichever member this client happens to be talking to — needed for per-member CPU
+    // model info, since a clustered server's members can be physically different machines.
+    getResources: (target) => call('GET', `/1.0/resources${target ? `?target=${enc(target)}` : ''}`),
     getCluster: () => call('GET', '/1.0/cluster'),
     listClusterMembers: () => call('GET', '/1.0/cluster/members?recursion=1'),
     getClusterMemberState: (name) => call('GET', `/1.0/cluster/members/${enc(name)}/state`),

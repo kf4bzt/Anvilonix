@@ -1,6 +1,18 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { normalizeMember } from '../lib/clusterView.js';
+import { normalizeMember, normalizeCpuModel } from '../lib/clusterView.js';
+
+test('normalizeCpuModel extracts vendor/model from the first socket, tolerating missing data', () => {
+  const full = normalizeCpuModel({ cpu: { sockets: [{ vendor: 'AuthenticAMD', name: 'AMD Ryzen 5 3600 6-Core Processor' }] } });
+  assert.deepEqual(full, { vendor: 'AuthenticAMD', model: 'AMD Ryzen 5 3600 6-Core Processor' });
+  // Only the first socket — a placement picker glance, not a full hardware inventory.
+  const multiSocket = normalizeCpuModel({ cpu: { sockets: [{ vendor: 'GenuineIntel', name: 'Intel Xeon E5-2670' }, { vendor: 'GenuineIntel', name: 'Intel Xeon E5-2670' }] } });
+  assert.equal(multiSocket.model, 'Intel Xeon E5-2670');
+  assert.deepEqual(normalizeCpuModel({}), { vendor: '', model: '' });
+  assert.deepEqual(normalizeCpuModel({ cpu: {} }), { vendor: '', model: '' });
+  assert.deepEqual(normalizeCpuModel({ cpu: { sockets: [] } }), { vendor: '', model: '' });
+  assert.deepEqual(normalizeCpuModel(), { vendor: '', model: '' });
+});
 
 test('normalizeMember merges member + state, tolerates missing state', () => {
   const m = normalizeMember(
@@ -39,4 +51,16 @@ test('normalizeMember includes incusVersion when provided, empty string when not
   assert.equal(withVersion.incusVersion, '7.3.0');
   const withoutVersion = normalizeMember({ server_name: 'node-b', status: 'Online' }, null);
   assert.equal(withoutVersion.incusVersion, '');
+});
+
+test('normalizeMember includes cpuVendor/cpuModel when resources is provided, empty strings when not', () => {
+  const resources = { cpu: { sockets: [{ vendor: 'AuthenticAMD', name: 'AMD Ryzen 5 3600' }] } };
+  const withResources = normalizeMember({ server_name: 'node-a', status: 'Online' }, null, '', resources);
+  assert.equal(withResources.cpuVendor, 'AuthenticAMD');
+  assert.equal(withResources.cpuModel, 'AMD Ryzen 5 3600');
+  // Existing callers (alert evaluation, Fleet Overview, Jarvis) don't pass resources at
+  // all — must not throw, and must report empty rather than undefined.
+  const withoutResources = normalizeMember({ server_name: 'node-b', status: 'Online' });
+  assert.equal(withoutResources.cpuVendor, '');
+  assert.equal(withoutResources.cpuModel, '');
 });

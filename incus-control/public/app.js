@@ -2999,7 +2999,8 @@ async function loadCluster() {
     const actions = isAdmin
       ? `<div class="cluster-actions"><button class="ghost compact" data-evac="${escapeHtml(m.name)}">Evacuate</button><button class="ghost compact" data-restore="${escapeHtml(m.name)}">Restore</button><button class="ghost compact danger" data-remove="${escapeHtml(m.name)}">Remove</button></div>`
       : '';
-    return `<article class="cluster-card"><header><h3>${escapeHtml(m.name)}</h3><span class="fleet-dot ${online ? 'good' : 'risk'}"></span></header><div class="fleet-metrics"><div><span>Status</span><strong>${escapeHtml(m.status)}</strong></div><div><span>Roles</span><strong>${escapeHtml(m.roles.join(', ') || '—')}</strong></div><div><span>Instances</span><strong>${Number(counts[m.name] || 0)}</strong></div><div><span>CPU threads</span><strong>${Number(m.cpuThreads)}</strong></div><div><span>Memory</span><strong>${memPct}%</strong></div><div><span>Incus version</span><strong>${escapeHtml(m.incusVersion || 'unknown')}</strong></div><div><span>IP address</span><strong>${escapeHtml(clusterMemberHost(m.url) || 'unknown')}</strong></div></div>${actions}</article>`;
+    const cpuRow = m.cpuModel ? `<div><span>CPU</span><strong>${escapeHtml(m.cpuModel)}</strong></div>` : '';
+    return `<article class="cluster-card"><header><h3>${escapeHtml(m.name)}</h3><span class="fleet-dot ${online ? 'good' : 'risk'}"></span></header><div class="fleet-metrics"><div><span>Status</span><strong>${escapeHtml(m.status)}</strong></div><div><span>Roles</span><strong>${escapeHtml(m.roles.join(', ') || '—')}</strong></div><div><span>Instances</span><strong>${Number(counts[m.name] || 0)}</strong></div><div><span>CPU threads</span><strong>${Number(m.cpuThreads)}</strong></div>${cpuRow}<div><span>Memory</span><strong>${memPct}%</strong></div><div><span>Incus version</span><strong>${escapeHtml(m.incusVersion || 'unknown')}</strong></div><div><span>IP address</span><strong>${escapeHtml(clusterMemberHost(m.url) || 'unknown')}</strong></div></div>${actions}</article>`;
   }).join('');
   view.innerHTML = `${CLUSTER_WARNING}<div class="cluster-head"><div><p class="eyebrow">Infrastructure workspace</p><h2>Cluster · ${clusterMembers.length} members</h2></div>${isAdmin ? '<button class="ghost" id="cluster-add-member" type="button">+ Add member</button><button class="ghost" id="cluster-refresh-fp" type="button">Refresh fingerprint</button>' : ''}<button class="ghost" id="cluster-recovery-btn" type="button">Cluster recovery</button><button class="ghost" id="cluster-refresh" type="button">↻ Refresh</button></div><div class="fleet-grid">${cards}</div>`;
   $('#cluster-refresh')?.addEventListener('click', loadCluster);
@@ -4023,8 +4024,13 @@ async function populateCreateOptions() {
     targetSel.innerHTML = '<option value="auto">Auto (let Incus place it)</option>' + members.map((m) => {
       const memPct = m.memoryTotal ? Math.round((m.memoryUsed / m.memoryTotal) * 100) : null;
       const load = memPct == null ? '' : ` — ${memPct}% mem${m.cpuThreads ? `, ${m.cpuThreads} threads` : ''}`;
+      // Cluster members are often physically different machines — a VM (host-passthrough
+      // CPU) or a container (no emulation at all) can fail to start on a member whose real
+      // CPU lacks whatever the workload needs, so surfacing the actual model here lets a
+      // human pick a compatible member up front instead of finding out after it fails.
+      const cpu = m.cpuModel ? ` — ${m.cpuModel}` : '';
       const unavailable = m.available ? '' : ' (unreachable)';
-      return `<option value="${escapeHtml(m.name)}">${escapeHtml(m.name)}${load}${unavailable}</option>`;
+      return `<option value="${escapeHtml(m.name)}">${escapeHtml(m.name)}${cpu}${load}${unavailable}</option>`;
     }).join('');
     targetRow.classList.remove('hidden');
   } else { targetRow.classList.add('hidden'); }

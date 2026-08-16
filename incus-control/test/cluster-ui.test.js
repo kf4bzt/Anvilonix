@@ -16,3 +16,12 @@ test('cluster view + target + move are wired', async () => {
   assert.match(js, /Incus version/);
   assert.match(js, /IP address/);
 });
+
+test('cluster member cards show the real CPU model when available, not just thread count', async () => {
+  const js = await readFile(new URL('../public/app.js', import.meta.url), 'utf8');
+  const start = js.indexOf("const cards = clusterMembers.map((m) => {");
+  const end = js.indexOf('}).join', start);
+  const fn = js.slice(start, end);
+  assert.match(fn, /m\.cpuModel/);
+  assert.match(fn, /<span>CPU<\/span>/);
+});
