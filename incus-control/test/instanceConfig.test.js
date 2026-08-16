@@ -1,11 +1,15 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import {
-  CURATED_KEYS, validateConfigEdit, mergeConfig, changedKeys, restartRequired,
+  CURATED_KEYS, CLOUD_INIT_KEYS, validateConfigEdit, mergeConfig, changedKeys, restartRequired,
 } from '../lib/instanceConfig.js';
 
 test('CURATED_KEYS are the two limits', () => {
   assert.deepEqual(CURATED_KEYS, ['limits.cpu', 'limits.memory']);
+});
+
+test('CLOUD_INIT_KEYS are the three cloud-init config keys', () => {
+  assert.deepEqual(CLOUD_INIT_KEYS, ['cloud-init.user-data', 'cloud-init.vendor-data', 'cloud-init.network-config']);
 });
 
 test('validateConfigEdit accepts good curated values', () => {
@@ -42,6 +46,51 @@ test('validateConfigEdit accepts Incus CPU sets and bare-byte memory', () => {
   assert.equal(validateConfigEdit({ cpu: '0-3' }).cpu, '0-3');
   assert.equal(validateConfigEdit({ cpu: '2,4' }).cpu, '2,4');
   assert.equal(validateConfigEdit({ memory: '2147483648' }).memory, '2147483648');
+});
+
+test('validateConfigEdit accepts cloud-init fields as free-form strings, no YAML schema enforced', () => {
+  const i = validateConfigEdit({
+    cloudInitUserData: '#cloud-config\npackages:\n  - htop',
+    cloudInitVendorData: 'not even valid yaml but not this app\'s job to reject it',
+    cloudInitNetworkConfig: 'version: 2',
+  });
+  assert.equal(i.cloudInitUserData, '#cloud-config\npackages:\n  - htop');
+  assert.equal(i.cloudInitVendorData, 'not even valid yaml but not this app\'s job to reject it');
+  assert.equal(i.cloudInitNetworkConfig, 'version: 2');
+});
+
+test('validateConfigEdit treats blank/absent cloud-init fields as unset', () => {
+  const i = validateConfigEdit({});
+  assert.equal(i.cloudInitUserData, '');
+  assert.equal(i.cloudInitVendorData, '');
+  assert.equal(i.cloudInitNetworkConfig, '');
+});
+
+test('validateConfigEdit blocks the raw cloud-init.* keys from the advanced table, same as limits.*', () => {
+  assert.throws(() => validateConfigEdit({ config: { 'cloud-init.user-data': '#cloud-config' } }), /Cloud-init fields/);
+  assert.throws(() => validateConfigEdit({ config: { 'cloud-init.vendor-data': 'x' } }), /Cloud-init fields/);
+  assert.throws(() => validateConfigEdit({ config: { 'cloud-init.network-config': 'x' } }), /Cloud-init fields/);
+});
+
+test('mergeConfig sets/unsets cloud-init keys the same way it does limits.*', () => {
+  const withValue = mergeConfig({}, { cloudInitUserData: '#cloud-config\nruncmd:\n  - echo hi' });
+  assert.equal(withValue['cloud-init.user-data'], '#cloud-config\nruncmd:\n  - echo hi');
+  const cleared = mergeConfig({ 'cloud-init.user-data': '#cloud-config' }, { cloudInitUserData: '' });
+  assert.equal('cloud-init.user-data' in cleared, false);
+});
+
+test('mergeConfig preserves cloud-init keys against the advanced-table reconciliation loop, same as limits.*', () => {
+  // Without CLOUD_INIT_KEYS in that loop's exclusion list, a save that doesn't touch the
+  // advanced table would silently wipe cloud-init.user-data — the same bug class the
+  // curated cpu/memory keys are already protected against.
+  const current = { 'cloud-init.user-data': '#cloud-config\npackages:\n  - htop', 'boot.autostart': 'true' };
+  const next = mergeConfig(current, { cloudInitUserData: current['cloud-init.user-data'], config: { 'boot.autostart': 'true' } });
+  assert.equal(next['cloud-init.user-data'], current['cloud-init.user-data']);
+});
+
+test('restartRequired never fires for a changed cloud-init key — cloud-init only runs on first boot, a restart cannot re-apply it', () => {
+  assert.equal(restartRequired({ type: 'virtual-machine', running: true, changed: ['cloud-init.user-data'] }), false);
+  assert.equal(restartRequired({ type: 'container', running: true, changed: ['cloud-init.user-data', 'cloud-init.network-config'] }), false);
 });
 
 test('mergeConfig sets/unsets curated and preserves protected keys', () => {

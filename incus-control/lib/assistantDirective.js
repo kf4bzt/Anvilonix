@@ -107,6 +107,9 @@ function validate(parsed) {
     if ('cpu' in spec && typeof spec.cpu !== 'string') return null;
     if ('memory' in spec && typeof spec.memory !== 'string') return null;
     if ('target' in spec && !isNonEmptyString(spec.target)) return null;
+    if ('cloudInitUserData' in spec && typeof spec.cloudInitUserData !== 'string') return null;
+    if ('cloudInitVendorData' in spec && typeof spec.cloudInitVendorData !== 'string') return null;
+    if ('cloudInitNetworkConfig' in spec && typeof spec.cloudInitNetworkConfig !== 'string') return null;
     const cleanSpec = { name: spec.name, type: spec.type };
     if (isNonEmptyString(spec.image)) cleanSpec.image = spec.image;
     if (isNonEmptyString(spec.imageFingerprint)) cleanSpec.imageFingerprint = spec.imageFingerprint;
@@ -114,6 +117,9 @@ function validate(parsed) {
     if (spec.cpu) cleanSpec.cpu = spec.cpu;
     if (spec.memory) cleanSpec.memory = spec.memory;
     if (isNonEmptyString(spec.target)) cleanSpec.target = spec.target;
+    if (spec.cloudInitUserData) cleanSpec.cloudInitUserData = spec.cloudInitUserData;
+    if (spec.cloudInitVendorData) cleanSpec.cloudInitVendorData = spec.cloudInitVendorData;
+    if (spec.cloudInitNetworkConfig) cleanSpec.cloudInitNetworkConfig = spec.cloudInitNetworkConfig;
     return { type: 'write', tool: 'create_instance', server: parsed.server, spec: cleanSpec };
   }
   if (parsed.type === 'write' && parsed.tool === 'create_snapshot') {
@@ -161,14 +167,17 @@ function validate(parsed) {
     if ('cpu' in spec && typeof spec.cpu !== 'string') return null;
     if ('memory' in spec && typeof spec.memory !== 'string') return null;
     if ('description' in spec && typeof spec.description !== 'string') return null;
-    // Only the curated limits + description — not the advanced key/value table, which is
-    // open-ended low-level Incus config a model shouldn't freely edit. At least one field
-    // must actually be present, or there's nothing to propose.
-    if (!('cpu' in spec) && !('memory' in spec) && !('description' in spec)) return null;
+    if ('cloudInitUserData' in spec && typeof spec.cloudInitUserData !== 'string') return null;
+    if ('cloudInitVendorData' in spec && typeof spec.cloudInitVendorData !== 'string') return null;
+    if ('cloudInitNetworkConfig' in spec && typeof spec.cloudInitNetworkConfig !== 'string') return null;
+    // Only the curated limits + description + cloud-init fields — not the advanced
+    // key/value table, which is open-ended low-level Incus config a model shouldn't
+    // freely edit. At least one field must actually be present, or there's nothing to
+    // propose.
+    const curatedFields = ['cpu', 'memory', 'description', 'cloudInitUserData', 'cloudInitVendorData', 'cloudInitNetworkConfig'];
+    if (!curatedFields.some((f) => f in spec)) return null;
     const cleanSpec = {};
-    if ('cpu' in spec) cleanSpec.cpu = spec.cpu;
-    if ('memory' in spec) cleanSpec.memory = spec.memory;
-    if ('description' in spec) cleanSpec.description = spec.description;
+    for (const f of curatedFields) if (f in spec) cleanSpec[f] = spec[f];
     return { type: 'write', tool: 'update_instance_config', server: parsed.server, instance: parsed.instance, spec: cleanSpec };
   }
   if (parsed.type === 'write' && parsed.tool === 'create_network') {
@@ -201,9 +210,21 @@ function validate(parsed) {
     if ('description' in spec && typeof spec.description !== 'string') return null;
     if ('cpu' in spec && typeof spec.cpu !== 'string') return null;
     if ('memory' in spec && typeof spec.memory !== 'string') return null;
+    if ('cloudInitUserData' in spec && typeof spec.cloudInitUserData !== 'string') return null;
+    if ('cloudInitVendorData' in spec && typeof spec.cloudInitVendorData !== 'string') return null;
+    if ('cloudInitNetworkConfig' in spec && typeof spec.cloudInitNetworkConfig !== 'string') return null;
     if ('config' in spec && (typeof spec.config !== 'object' || spec.config === null || Array.isArray(spec.config))) return null;
     if ('devices' in spec && !Array.isArray(spec.devices)) return null;
-    return { type: 'write', tool: 'create_profile', server: parsed.server, spec: { name: spec.name, description: spec.description || '', cpu: spec.cpu || '', memory: spec.memory || '', config: spec.config || {}, devices: spec.devices || [] } };
+    return {
+      type: 'write',
+      tool: 'create_profile',
+      server: parsed.server,
+      spec: {
+        name: spec.name, description: spec.description || '', cpu: spec.cpu || '', memory: spec.memory || '',
+        cloudInitUserData: spec.cloudInitUserData || '', cloudInitVendorData: spec.cloudInitVendorData || '', cloudInitNetworkConfig: spec.cloudInitNetworkConfig || '',
+        config: spec.config || {}, devices: spec.devices || [],
+      },
+    };
   }
   return null;
 }

@@ -2015,6 +2015,9 @@ async function openProfileEditor(mode, name = null) {
   const cfg = existing?.config || {};
   $('#prof-ed-cpu').value = cfg['limits.cpu'] || '';
   $('#prof-ed-mem').value = cfg['limits.memory'] || '';
+  $('#prof-ed-ci-userdata').value = cfg['cloud-init.user-data'] || '';
+  $('#prof-ed-ci-vendordata').value = cfg['cloud-init.vendor-data'] || '';
+  $('#prof-ed-ci-networkconfig').value = cfg['cloud-init.network-config'] || '';
   const curated = profileSchema.config.curated; const prot = profileSchema.config.protectedPrefixes;
   const adv = Object.entries(cfg).filter(([k]) => !curated.includes(k) && !prot.some((p) => k.startsWith(p)));
   $('#prof-ed-config').innerHTML = adv.map(([k, v]) => kvRow(k, v)).join('');
@@ -2041,7 +2044,11 @@ async function saveProfile() {
   const { mode, name } = profEditState;
   const config = {};
   document.querySelectorAll('#prof-ed-config .kv-row').forEach((r) => { const k = r.querySelector('.kv-k').value.trim(); const v = r.querySelector('.kv-v').value; if (k) config[k] = v; });
-  const body = { description: $('#prof-ed-desc').value, cpu: $('#prof-ed-cpu').value, memory: $('#prof-ed-mem').value, config, devices: collectDevices() };
+  const body = {
+    description: $('#prof-ed-desc').value, cpu: $('#prof-ed-cpu').value, memory: $('#prof-ed-mem').value,
+    cloudInitUserData: $('#prof-ed-ci-userdata').value, cloudInitVendorData: $('#prof-ed-ci-vendordata').value, cloudInitNetworkConfig: $('#prof-ed-ci-networkconfig').value,
+    config, devices: collectDevices(),
+  };
   try {
     if (mode === 'edit') await api('PUT', `/api/servers/${currentServer}/profiles/${encodeURIComponent(name)}`, body);
     else await api('POST', `/api/servers/${currentServer}/profiles`, { name: $('#prof-ed-name').value, ...body });
@@ -2593,6 +2600,7 @@ async function openConfig(name) {
     $('#cfg-config-error').textContent = `Could not load configuration: ${e.message}`;
     $('#cfg-save-config').disabled = true;
     $('#cfg-cpu').value = ''; $('#cfg-memory').value = ''; $('#cfg-desc').value = '';
+    $('#cfg-ci-userdata').value = ''; $('#cfg-ci-vendordata').value = ''; $('#cfg-ci-networkconfig').value = '';
     renderConfigRows({});
     await loadConfig();
     return;
@@ -2602,6 +2610,9 @@ async function openConfig(name) {
   $('#cfg-cpu').value = cfg['limits.cpu'] || '';
   $('#cfg-memory').value = cfg['limits.memory'] || '';
   $('#cfg-desc').value = (inst && inst.description) || '';
+  $('#cfg-ci-userdata').value = cfg['cloud-init.user-data'] || '';
+  $('#cfg-ci-vendordata').value = cfg['cloud-init.vendor-data'] || '';
+  $('#cfg-ci-networkconfig').value = cfg['cloud-init.network-config'] || '';
   renderConfigRows(cfg);
   await loadConfig();
 }
@@ -2646,7 +2657,7 @@ async function saveProfiles() {
 }
 
 // Advanced config keys the editor manages = instance config minus curated + Incus-managed keys.
-const CFG_CURATED = ['limits.cpu', 'limits.memory'];
+const CFG_CURATED = ['limits.cpu', 'limits.memory', 'cloud-init.user-data', 'cloud-init.vendor-data', 'cloud-init.network-config'];
 const CFG_PROTECTED = ['volatile.', 'image.'];
 function isEditableCfgKey(k) {
   return !CFG_CURATED.includes(k) && !CFG_PROTECTED.some((p) => k.startsWith(p));
@@ -2685,6 +2696,9 @@ async function saveConfig() {
     description: $('#cfg-desc').value,
     cpu: $('#cfg-cpu').value.trim(),
     memory: $('#cfg-memory').value.trim(),
+    cloudInitUserData: $('#cfg-ci-userdata').value.trim(),
+    cloudInitVendorData: $('#cfg-ci-vendordata').value.trim(),
+    cloudInitNetworkConfig: $('#cfg-ci-networkconfig').value.trim(),
     config: collectConfigRows(),
   };
   try {
@@ -3965,6 +3979,9 @@ async function applyTemplate(spec) {
   $('#c-cpu').value = spec.cpu || '';
   $('#c-mem').value = spec.memory || '';
   $('#c-disk').value = spec.disk || '';
+  $('#c-ci-userdata').value = spec.cloudInitUserData || '';
+  $('#c-ci-vendordata').value = spec.cloudInitVendorData || '';
+  $('#c-ci-networkconfig').value = spec.cloudInitNetworkConfig || '';
   $('#c-start').checked = spec.start !== false;
   applySourceMode();
   if ((spec.ports || []).length > 0) {
@@ -4035,6 +4052,33 @@ async function populateCreateOptions() {
     targetRow.classList.remove('hidden');
   } else { targetRow.classList.add('hidden'); }
 }
+// Cloud-init snippet library — inserted into a user-data textarea via the "+ SSH key" /
+// "+ Install packages" / etc buttons in each of the three cloud-init blocks (Create
+// Instance, Profile editor, instance Config). One shared definition + one delegated click
+// handler covers all three, matching their `data-ci-target`/`data-ci-snippet` attributes.
+const CLOUD_INIT_SNIPPETS = {
+  'ssh-key': 'ssh_authorized_keys:\n  - ssh-ed25519 AAAA... replace-with-your-public-key',
+  packages: 'packages:\n  - htop',
+  user: "users:\n  - name: deploy\n    groups: sudo\n    shell: /bin/bash\n    sudo: ['ALL=(ALL) NOPASSWD:ALL']\n    ssh_authorized_keys:\n      - ssh-ed25519 AAAA... replace-with-your-public-key",
+  runcmd: 'runcmd:\n  - echo "hello from cloud-init"',
+  hostname: 'hostname: my-host',
+};
+document.addEventListener('click', (e) => {
+  const btn = e.target.closest?.('[data-ci-snippet]');
+  if (!btn) return;
+  const textarea = $(`#${btn.dataset.ciTarget}`);
+  const snippet = CLOUD_INIT_SNIPPETS[btn.dataset.ciSnippet];
+  if (!textarea || !snippet) return;
+  const current = textarea.value;
+  // An empty field needs the #cloud-config header cloud-init requires to even parse
+  // user-data; a field that already has content just gets the new block appended below
+  // it — this is plain text insertion, not a semantic YAML merge (no YAML parser in this
+  // app), so multiple snippets touching the SAME top-level key (e.g. two "packages:"
+  // blocks) need the human to merge them by hand afterward.
+  textarea.value = current.trim() ? `${current.replace(/\n*$/, '')}\n\n${snippet}\n` : `#cloud-config\n${snippet}\n`;
+  textarea.focus();
+  textarea.setSelectionRange(textarea.value.length, textarea.value.length);
+});
 function collectCreateFields() {
   // Field-collection shared by the create-form submit handler and "Save as template":
   // everything about the current form state EXCEPT name and start (each caller adds those
@@ -4045,6 +4089,9 @@ function collectCreateFields() {
     memory: $('#c-mem').value.trim() || undefined,
     disk: $('#c-disk').value.trim() || undefined,
     target: ($('#c-target-row').classList.contains('hidden') ? undefined : $('#c-target').value),
+    cloudInitUserData: $('#c-ci-userdata').value.trim() || undefined,
+    cloudInitVendorData: $('#c-ci-vendordata').value.trim() || undefined,
+    cloudInitNetworkConfig: $('#c-ci-networkconfig').value.trim() || undefined,
   };
   if (selectedImage && selectedImage.kind === 'local') {
     body.imageFingerprint = selectedImage.fingerprint;

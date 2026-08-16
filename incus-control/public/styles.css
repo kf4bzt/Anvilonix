@@ -229,6 +229,13 @@ body.drawer-open{overflow:hidden}
 /* Alpha 9 — Recovery intelligence */
 .recovery-shield{display:inline-flex;align-items:center;gap:5px;min-width:74px;padding:5px 8px;border:1px solid var(--edge);border-radius:999px;background:#091321;font-size:11px;font-weight:800;cursor:pointer}.recovery-shield.good{color:var(--success);border-color:rgba(63,211,151,.3)}.recovery-shield.warn{color:var(--warning);border-color:rgba(255,190,92,.3)}.recovery-shield.risk{color:var(--danger);border-color:rgba(255,100,121,.3)}.recovery-shield.unknown{color:var(--muted)}
 .recovery-notes-field{grid-column:1/-1}.recovery-notes-field textarea{width:100%;min-height:76px;resize:vertical}
+
+/* Cloud-init editor — reused verbatim (different id prefixes) in the Create Instance
+   dialog, the Profile editor, and the instance Config dialog. */
+.cloud-init-note{margin:6px 0 10px;font-size:12px}
+.cloud-init-snippets{display:flex;flex-wrap:wrap;gap:6px;margin-bottom:10px}
+.cloud-init-block label{display:block;margin-top:10px}
+.cloud-init-block textarea{width:100%;min-height:90px;margin-top:4px;resize:vertical;font-family:ui-monospace,SFMono-Regular,Menlo,Consolas,monospace;font-size:12.5px}
 .recovery-point-note{margin-top:8px!important;padding:9px 10px;border-left:2px solid rgba(106,164,255,.45);border-radius:0 7px 7px 0;background:rgba(106,164,255,.06);color:#c6d7ee!important;white-space:pre-wrap}
 .global-recovery-summary{grid-template-columns:repeat(5,1fr)}
 .recovery-recommendations{margin-bottom:14px;padding:14px;border:1px solid var(--edge);border-radius:12px;background:#0d1728}.recovery-recommendations h3{margin:0}.recovery-recommendation-list{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:8px;margin-top:10px}.recovery-recommendation{display:flex;gap:10px;align-items:flex-start;padding:10px;border:1px solid var(--edge);border-radius:9px;background:#091321}.recovery-recommendation strong,.recovery-recommendation span{display:block}.recovery-recommendation span{margin-top:3px;color:var(--muted);font-size:12px}.recovery-recommendation .rec-icon{font-size:16px}.recovery-recommendation button{margin-left:auto;white-space:nowrap}

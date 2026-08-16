@@ -304,6 +304,46 @@ test('POST /api/assistant/chat -> approve for update_instance_config preserves t
   assert.equal(architecture, 'x86_64');
 });
 
+test('POST /api/assistant/chat proposes a cloud-init update, describing it honestly (only applies on first boot)', async () => {
+  const resolveAssistant = async () => ({
+    enabled: true,
+    chat: async () => '```jarvis-action\n{"type":"write","tool":"update_instance_config","server":"tardis-lab","instance":"myapp","spec":{"cloudInitUserData":"#cloud-config\\npackages:\\n  - htop"}}\n```',
+  });
+  const buildSnapshot = async () => 'snapshot text';
+  const clientFactory = async () => ({
+    getInstance: async () => ({ name: 'myapp', type: 'container', status: 'Stopped', description: '', config: {} }),
+    putInstance: async () => ({}),
+  });
+  const { app } = await makeApp({ resolveAssistant, buildSnapshot, clientFactory });
+  const agent = await loggedInAgent(app);
+  await agent.post('/api/servers').send({ name: 'tardis-lab', apiUrl: 'https://x:8443', fingerprint: 'aa' });
+  const res = await agent.post('/api/assistant/chat').send({ messages: [{ role: 'user', content: 'add htop to myapp via cloud-init' }] });
+  assert.equal(res.status, 200);
+  assert.match(res.body.pendingAction.description, /cloud-init config updated/);
+  assert.match(res.body.pendingAction.description, /only runs on an instance's first boot/);
+});
+
+test('POST /api/assistant/chat -> approve for update_instance_config preserves an existing cloud-init.user-data when Jarvis only specified an unrelated field (same omitted-fields-not-cleared regression as CPU/memory)', async () => {
+  const resolveAssistant = async () => ({
+    enabled: true,
+    chat: async () => '```jarvis-action\n{"type":"write","tool":"update_instance_config","server":"tardis-lab","instance":"myapp","spec":{"memory":"1GiB"}}\n```',
+  });
+  const buildSnapshot = async () => 'snapshot text';
+  const putCalls = [];
+  const clientFactory = async () => ({
+    getInstance: async () => ({ name: 'myapp', type: 'container', status: 'Running', description: '', architecture: 'x86_64', devices: {}, profiles: ['default'], config: { 'cloud-init.user-data': '#cloud-config\npackages:\n  - htop' } }),
+    putInstance: async (name, body) => { putCalls.push({ name, body }); return {}; },
+  });
+  const { app } = await makeApp({ resolveAssistant, buildSnapshot, clientFactory });
+  const agent = await loggedInAgent(app);
+  await agent.post('/api/servers').send({ name: 'tardis-lab', apiUrl: 'https://x:8443', fingerprint: 'aa' });
+  const chatRes = await agent.post('/api/assistant/chat').send({ messages: [{ role: 'user', content: 'raise memory to 1GiB on myapp' }] });
+  const id = chatRes.body.pendingAction.id;
+  await agent.post(`/api/assistant/actions/${id}/approve`);
+  assert.equal(putCalls[0].body.config['cloud-init.user-data'], '#cloud-config\npackages:\n  - htop');
+  assert.equal(putCalls[0].body.config['limits.memory'], '1GiB');
+});
+
 test('POST /api/assistant/chat treats an invalid update_instance_config memory value as a tool error, not a pendingAction', async () => {
   const chatCalls = [];
   const resolveAssistant = async () => ({
@@ -1643,6 +1683,42 @@ test('POST /api/assistant/actions/:id/approve dispatches a create_profile ticket
   assert.equal(createCalls.length, 1);
   assert.equal(createCalls[0].name, 'high-cpu');
   assert.equal(createCalls[0].config['limits.cpu'], '4');
+});
+
+test('POST /api/assistant/actions/:id/approve dispatches a create_profile ticket with cloud-init.* config keys set, for a reusable cloud-init profile Jarvis proposed', async () => {
+  const createCalls = [];
+  const resolveAssistant = async () => ({
+    enabled: true,
+    chat: async () => '```jarvis-action\n{"type":"write","tool":"create_profile","server":"tardis-lab","spec":{"name":"cloudinit-base","cloudInitUserData":"#cloud-config\\npackages:\\n  - htop"}}\n```',
+  });
+  const buildSnapshot = async () => 'snapshot text';
+  const clientFactory = async () => ({ createProfile: async (body) => { createCalls.push(body); return {}; } });
+  const { app } = await makeApp({ resolveAssistant, buildSnapshot, clientFactory });
+  const agent = await loggedInAgent(app);
+  await agent.post('/api/servers').send({ name: 'tardis-lab', apiUrl: 'https://x:8443', fingerprint: 'aa' });
+  const chatRes = await agent.post('/api/assistant/chat').send({ messages: [{ role: 'user', content: 'make a cloud-init profile that installs htop' }] });
+  const id = chatRes.body.pendingAction.id;
+  const approveRes = await agent.post(`/api/assistant/actions/${id}/approve`);
+  assert.equal(approveRes.status, 201);
+  assert.equal(createCalls[0].config['cloud-init.user-data'], '#cloud-config\npackages:\n  - htop');
+});
+
+test('POST /api/assistant/actions/:id/approve dispatches a create_instance ticket with cloud-init.* config keys set, for a ready-to-boot VM Jarvis proposed', async () => {
+  const createCalls = [];
+  const resolveAssistant = async () => ({
+    enabled: true,
+    chat: async () => '```jarvis-action\n{"type":"write","tool":"create_instance","server":"tardis-lab","spec":{"name":"myvm","type":"virtual-machine","image":"images:debian/12","cloudInitUserData":"#cloud-config\\npackages:\\n  - htop"}}\n```',
+  });
+  const buildSnapshot = async () => 'snapshot text';
+  const clientFactory = async () => ({ createInstance: async (spec) => { createCalls.push(spec); return { ok: true }; } });
+  const { app } = await makeApp({ resolveAssistant, buildSnapshot, clientFactory });
+  const agent = await loggedInAgent(app);
+  await agent.post('/api/servers').send({ name: 'tardis-lab', apiUrl: 'https://x:8443', fingerprint: 'aa' });
+  const chatRes = await agent.post('/api/assistant/chat').send({ messages: [{ role: 'user', content: 'create a debian VM that installs htop via cloud-init' }] });
+  const id = chatRes.body.pendingAction.id;
+  const approveRes = await agent.post(`/api/assistant/actions/${id}/approve`);
+  assert.equal(approveRes.status, 201);
+  assert.equal(createCalls[0].config['cloud-init.user-data'], '#cloud-config\npackages:\n  - htop');
 });
 
 test('POST /api/assistant/actions/:id/approve still dispatches a create_instance ticket to client.createInstance exactly as before (regression check for the kind-based dispatch)', async () => {

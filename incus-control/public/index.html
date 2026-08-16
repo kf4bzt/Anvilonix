@@ -670,6 +670,20 @@
       <label>Memory <input id="prof-ed-mem" placeholder="e.g. 2GiB" /></label>
     </div>
     <div class="prof-adv"><h4>Advanced config</h4><div id="prof-ed-config" class="kv-table"></div><button type="button" id="prof-ed-add-cfg" class="ghost compact">+ key</button></div>
+    <details class="cloud-init-block">
+      <summary>Cloud-init (optional)</summary>
+      <p class="muted cloud-init-note">Works the same for containers and VMs. A profile is the natural way to give the same cloud-init setup to every instance that uses it — it only applies on each instance's first boot.</p>
+      <div class="cloud-init-snippets">
+        <button type="button" class="ghost compact" data-ci-target="prof-ed-ci-userdata" data-ci-snippet="ssh-key">+ SSH key</button>
+        <button type="button" class="ghost compact" data-ci-target="prof-ed-ci-userdata" data-ci-snippet="packages">+ Install packages</button>
+        <button type="button" class="ghost compact" data-ci-target="prof-ed-ci-userdata" data-ci-snippet="user">+ Create a user</button>
+        <button type="button" class="ghost compact" data-ci-target="prof-ed-ci-userdata" data-ci-snippet="runcmd">+ Run a command</button>
+        <button type="button" class="ghost compact" data-ci-target="prof-ed-ci-userdata" data-ci-snippet="hostname">+ Set hostname</button>
+      </div>
+      <label>User-data (cloud-config YAML) <textarea id="prof-ed-ci-userdata" spellcheck="false" placeholder="#cloud-config&#10;packages:&#10;  - htop"></textarea></label>
+      <label>Vendor-data (rarely needed) <textarea id="prof-ed-ci-vendordata" spellcheck="false"></textarea></label>
+      <label>Network-config (rarely needed — DHCP is the default) <textarea id="prof-ed-ci-networkconfig" spellcheck="false"></textarea></label>
+    </details>
     <h3>Devices</h3>
     <div id="prof-ed-devices"></div>
     <button type="button" id="prof-ed-add-device" class="ghost">+ Add device</button>
@@ -914,6 +928,20 @@
       <label>Memory <input id="cfg-memory" placeholder="e.g. 2GiB or 50%" /></label>
       <label>Description <input id="cfg-desc" maxlength="255" placeholder="optional" /></label>
     </div>
+    <details class="cloud-init-block">
+      <summary>Cloud-init</summary>
+      <p class="muted cloud-init-note">⚠ Cloud-init only runs on an instance's <strong>very first boot</strong>. If this instance has already started before, changing these fields here has <strong>no effect</strong> — there's no way to re-trigger it, restart or otherwise. Set cloud-init at instance-create time (or in a profile) instead.</p>
+      <div class="cloud-init-snippets">
+        <button type="button" class="ghost compact" data-ci-target="cfg-ci-userdata" data-ci-snippet="ssh-key">+ SSH key</button>
+        <button type="button" class="ghost compact" data-ci-target="cfg-ci-userdata" data-ci-snippet="packages">+ Install packages</button>
+        <button type="button" class="ghost compact" data-ci-target="cfg-ci-userdata" data-ci-snippet="user">+ Create a user</button>
+        <button type="button" class="ghost compact" data-ci-target="cfg-ci-userdata" data-ci-snippet="runcmd">+ Run a command</button>
+        <button type="button" class="ghost compact" data-ci-target="cfg-ci-userdata" data-ci-snippet="hostname">+ Set hostname</button>
+      </div>
+      <label>User-data (cloud-config YAML) <textarea id="cfg-ci-userdata" spellcheck="false" placeholder="#cloud-config&#10;packages:&#10;  - htop"></textarea></label>
+      <label>Vendor-data (rarely needed) <textarea id="cfg-ci-vendordata" spellcheck="false"></textarea></label>
+      <label>Network-config (rarely needed — DHCP is the default) <textarea id="cfg-ci-networkconfig" spellcheck="false"></textarea></label>
+    </details>
     <details class="cfg-advanced">
       <summary>Advanced config keys</summary>
       <div class="images-table-wrap">
@@ -1007,6 +1035,20 @@
       <div id="c-profiles" class="c-profiles"></div>
       <label>Network <select id="c-network"></select></label>
       <label id="c-target-row" class="hidden">Target member <select id="c-target"></select></label>
+      <details class="cloud-init-block">
+        <summary>Cloud-init (optional)</summary>
+        <p class="muted cloud-init-note">Works the same for containers and VMs. Only applies on this instance's first boot, so this is the only place setting it actually takes effect — editing it later on the Config dialog has no effect.</p>
+        <div class="cloud-init-snippets">
+          <button type="button" class="ghost compact" data-ci-target="c-ci-userdata" data-ci-snippet="ssh-key">+ SSH key</button>
+          <button type="button" class="ghost compact" data-ci-target="c-ci-userdata" data-ci-snippet="packages">+ Install packages</button>
+          <button type="button" class="ghost compact" data-ci-target="c-ci-userdata" data-ci-snippet="user">+ Create a user</button>
+          <button type="button" class="ghost compact" data-ci-target="c-ci-userdata" data-ci-snippet="runcmd">+ Run a command</button>
+          <button type="button" class="ghost compact" data-ci-target="c-ci-userdata" data-ci-snippet="hostname">+ Set hostname</button>
+        </div>
+        <label>User-data (cloud-config YAML) <textarea id="c-ci-userdata" spellcheck="false" placeholder="#cloud-config&#10;packages:&#10;  - htop"></textarea></label>
+        <label>Vendor-data (rarely needed) <textarea id="c-ci-vendordata" spellcheck="false"></textarea></label>
+        <label>Network-config (rarely needed — DHCP is the default) <textarea id="c-ci-networkconfig" spellcheck="false"></textarea></label>
+      </details>
       <label class="create-start-option"><input id="c-start" type="checkbox" checked /> Start after creation</label>
       <section id="create-review" class="create-review"><h3>Review</h3><dl><div><dt>Workload</dt><dd id="review-workload">Container</dd></div><div><dt>Image</dt><dd id="review-image">debian/12</dd></div><div><dt>Name</dt><dd id="review-name">Not named yet</dd></div></dl></section>
       <menu>

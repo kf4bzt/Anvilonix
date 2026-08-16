@@ -3,6 +3,18 @@
 
 export const CURATED_KEYS = ['limits.cpu', 'limits.memory'];
 export const PROTECTED_PREFIXES = ['volatile.', 'image.'];
+// Separate from CURATED_KEYS deliberately: both are rejected from the advanced table and
+// preserved by mergeConfig's reconciliation loop below, but only CURATED_KEYS feeds
+// restartRequired() — cloud-init runs exactly once, on an instance's first boot, so a
+// restart never applies a changed cloud-init value the way it applies a changed CPU/memory
+// limit. Folding these into CURATED_KEYS would make restartRequired() lie about that.
+export const CLOUD_INIT_KEYS = ['cloud-init.user-data', 'cloud-init.vendor-data', 'cloud-init.network-config'];
+// Maps the editor's body field names to their Incus config keys.
+const CLOUD_INIT_FIELD_MAP = {
+  cloudInitUserData: 'cloud-init.user-data',
+  cloudInitVendorData: 'cloud-init.vendor-data',
+  cloudInitNetworkConfig: 'cloud-init.network-config',
+};
 
 const KEY_RE = /^[a-z0-9]([a-z0-9._-]*)$/;
 const MEMORY_RE = /^(\d+|\d+(\.\d+)?(%|[KMGTP]i?B|B))$/;
@@ -40,6 +52,18 @@ export function validateConfigEdit(body = {}) {
     intent.memory = String(memory);
   } else intent.memory = '';
 
+  // Cloud-init values are free-form YAML — not validated against a schema (no YAML parser
+  // in this app, and a false-positive rejection of valid-but-unusual YAML would be worse
+  // than accepting something malformed that Incus/cloud-init itself will report on boot).
+  // Just typed as strings and passed through.
+  for (const field of Object.keys(CLOUD_INIT_FIELD_MAP)) {
+    const v = body[field];
+    if (v != null && v !== '') {
+      if (typeof v !== 'string') throw fail(`${field} must be a string`);
+      intent[field] = v;
+    } else intent[field] = '';
+  }
+
   const config = {};
   const raw = body.config;
   if (raw != null) {
@@ -47,6 +71,7 @@ export function validateConfigEdit(body = {}) {
     for (const [k, v] of Object.entries(raw)) {
       if (!KEY_RE.test(k)) throw fail(`invalid config key: ${k}`);
       if (CURATED_KEYS.includes(k)) throw fail(`use the CPU/Memory fields for ${k}, not the advanced table`);
+      if (CLOUD_INIT_KEYS.includes(k)) throw fail(`use the Cloud-init fields for ${k}, not the advanced table`);
       if (isProtected(k)) throw fail(`config key ${k} is managed by Incus and cannot be edited here`);
       config[k] = String(v);
     }
@@ -62,10 +87,13 @@ export function mergeConfig(currentConfig = {}, intent = {}) {
 
   if (intent.cpu) next['limits.cpu'] = intent.cpu; else delete next['limits.cpu'];
   if (intent.memory) next['limits.memory'] = intent.memory; else delete next['limits.memory'];
+  for (const [field, key] of Object.entries(CLOUD_INIT_FIELD_MAP)) {
+    if (intent[field]) next[key] = intent[field]; else delete next[key];
+  }
 
   const desired = intent.config || {};
   for (const k of Object.keys(currentConfig)) {
-    if (CURATED_KEYS.includes(k) || isProtected(k)) continue;
+    if (CURATED_KEYS.includes(k) || CLOUD_INIT_KEYS.includes(k) || isProtected(k)) continue;
     if (!(k in desired)) delete next[k];
   }
   for (const [k, v] of Object.entries(desired)) next[k] = v;

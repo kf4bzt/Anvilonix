@@ -6,7 +6,7 @@ import { NETWORK_TYPES, networkFormSchema, buildNetworkConfig, validateNetworkFo
 import { createNetworkWithRollback } from '../lib/createNetworkAction.js';
 import { createStoragePoolWithRollback } from '../lib/createStoragePoolAction.js';
 import { DEVICE_TYPES, deviceTypeSchema, buildDevices, validateProfile } from '../lib/profileForm.js';
-import { CURATED_KEYS, PROTECTED_PREFIXES, validateConfigEdit, mergeConfig } from '../lib/instanceConfig.js';
+import { CURATED_KEYS, PROTECTED_PREFIXES, CLOUD_INIT_KEYS, validateConfigEdit, mergeConfig } from '../lib/instanceConfig.js';
 
 const TYPES = {
   profiles: { get: (c, n) => c.getProfile(n), create: (c, b) => c.createProfile(b), update: (c, n, b) => c.updateProfile(n, b), del: (c, n) => c.deleteProfile(n) },
@@ -106,24 +106,24 @@ export function resourceMgmtRoutes({ getServerStore, clientFactory }) {
   router.get('/api/profile-schema', asyncHandler(async (_req, res) => {
     const deviceSchemas = {};
     for (const t of DEVICE_TYPES) deviceSchemas[t] = deviceTypeSchema(t);
-    res.json({ deviceTypes: DEVICE_TYPES, deviceSchemas, config: { curated: CURATED_KEYS, protectedPrefixes: PROTECTED_PREFIXES } });
+    res.json({ deviceTypes: DEVICE_TYPES, deviceSchemas, config: { curated: [...CURATED_KEYS, ...CLOUD_INIT_KEYS], protectedPrefixes: PROTECTED_PREFIXES } });
   }));
 
   router.post('/api/servers/:serverId/profiles', admin, asyncHandler(async (req, res) => {
-    const { name, description = '', cpu, memory, config = {}, devices = [] } = req.body || {};
+    const { name, description = '', cpu, memory, cloudInitUserData, cloudInitVendorData, cloudInitNetworkConfig, config = {}, devices = [] } = req.body || {};
     const v = validateProfile({ name, devices });
     if (!v.ok) return res.status(400).json({ error: v.errors.join('; ') });
-    const intent = validateConfigEdit({ description, cpu, memory, config }); // throws 400 on bad config
+    const intent = validateConfigEdit({ description, cpu, memory, cloudInitUserData, cloudInitVendorData, cloudInitNetworkConfig, config }); // throws 400 on bad config
     const c = await clientFor(req, res); if (!c) return;
     await c.createProfile({ name, description: intent.description ?? description ?? '', config: mergeConfig({}, intent), devices: buildDevices(devices) });
     res.status(201).json({ ok: true, name });
   }));
 
   router.put('/api/servers/:serverId/profiles/:name', admin, asyncHandler(async (req, res) => {
-    const { description = '', cpu, memory, config = {}, devices = [] } = req.body || {};
+    const { description = '', cpu, memory, cloudInitUserData, cloudInitVendorData, cloudInitNetworkConfig, config = {}, devices = [] } = req.body || {};
     const v = validateProfile({ devices }, { edit: true });
     if (!v.ok) return res.status(400).json({ error: v.errors.join('; ') });
-    const intent = validateConfigEdit({ description, cpu, memory, config });
+    const intent = validateConfigEdit({ description, cpu, memory, cloudInitUserData, cloudInitVendorData, cloudInitNetworkConfig, config });
     const c = await clientFor(req, res); if (!c) return;
     const existing = await c.getProfile(req.params.name);
     await c.updateProfile(req.params.name, { description: intent.description ?? existing.description ?? '', config: mergeConfig(existing.config || {}, intent), devices: buildDevices(devices) });

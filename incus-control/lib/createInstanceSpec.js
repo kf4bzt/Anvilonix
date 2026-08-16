@@ -27,6 +27,12 @@ export function buildCreateSpec(body) {
   const config = {};
   if (body.cpu) config['limits.cpu'] = String(body.cpu);
   if (body.memory) config['limits.memory'] = String(body.memory);
+  // Same three keys as the instance Config/Profile editors — cloud-init runs once, on
+  // first boot, so setting these at create time (rather than patching them in afterward)
+  // is the only way they actually take effect.
+  if (body.cloudInitUserData) config['cloud-init.user-data'] = String(body.cloudInitUserData);
+  if (body.cloudInitVendorData) config['cloud-init.vendor-data'] = String(body.cloudInitVendorData);
+  if (body.cloudInitNetworkConfig) config['cloud-init.network-config'] = String(body.cloudInitNetworkConfig);
   if (Object.keys(config).length) spec.config = config;
   const devices = {};
   if (body.disk) devices.root = { type: 'disk', pool: body.pool || 'default', path: '/', size: String(body.disk) };

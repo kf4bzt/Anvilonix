@@ -45,6 +45,17 @@ test('operator can edit config; merged config is PUT and restartRequired reporte
   assert.deepEqual(body.profiles, ['default']); // untouched
 });
 
+test('cloud-init fields are set on an existing instance\'s config, but never trigger restartRequired — cloud-init only runs on first boot, a restart cannot re-apply it', async () => {
+  const { app, factory, serverId } = await seededApp([{ username: 'op', role: 'operator' }]);
+  const op = await loggedInAgent(app, 'pw', 'op');
+  const res = await op.put(`/api/servers/${serverId}/instances/web/config`)
+    .send({ cpu: '1', cloudInitUserData: '#cloud-config\npackages:\n  - htop' });
+  assert.equal(res.status, 200);
+  assert.equal(res.body.restartRequired, false); // only the cloud-init key changed, not limits.*
+  const [, , body] = factory.calls.at(-1);
+  assert.equal(body.config['cloud-init.user-data'], '#cloud-config\npackages:\n  - htop');
+});
+
 test('invalid memory is rejected with 400 and never calls Incus', async () => {
   const { app, factory, serverId } = await seededApp([{ username: 'op', role: 'operator' }]);
   const op = await loggedInAgent(app, 'pw', 'op');

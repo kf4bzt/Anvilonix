@@ -41,6 +41,17 @@ test('a create_instance directive with a target member is parsed', () => {
   assert.deepEqual(result.directive, { type: 'write', tool: 'create_instance', server: 'tardis-lab', spec: { name: 'myapp', type: 'container', image: 'i', target: 'node1' } });
 });
 
+test('a create_instance directive can include cloud-init fields, so Jarvis can propose a ready-to-boot VM or container', () => {
+  const reply = '```jarvis-action\n{"type":"write","tool":"create_instance","server":"tardis-lab","spec":{"name":"myapp","type":"virtual-machine","image":"i","cloudInitUserData":"#cloud-config\\npackages:\\n  - htop"}}\n```';
+  const result = parseDirective(reply);
+  assert.deepEqual(result.directive, { type: 'write', tool: 'create_instance', server: 'tardis-lab', spec: { name: 'myapp', type: 'virtual-machine', image: 'i', cloudInitUserData: '#cloud-config\npackages:\n  - htop' } });
+});
+
+test('a create_instance directive with a non-string cloud-init field is invalid', () => {
+  const reply = '```jarvis-action\n{"type":"write","tool":"create_instance","server":"tardis-lab","spec":{"name":"myapp","type":"container","image":"i","cloudInitNetworkConfig":2}}\n```';
+  assert.equal(parseDirective(reply).directive, null);
+});
+
 test('a create_instance spec with a non-string or empty target field is invalid', () => {
   const numReply = '```jarvis-action\n{"type":"write","tool":"create_instance","server":"tardis-lab","spec":{"name":"myapp","type":"container","image":"i","target":1}}\n```';
   assert.equal(parseDirective(numReply).directive, null);
@@ -383,7 +394,7 @@ test('a create_storage_pool directive defaults description to empty string and v
 test('a valid create_profile write directive is parsed', () => {
   const reply = 'I can create that.\n```jarvis-action\n{"type":"write","tool":"create_profile","server":"tardis-lab","spec":{"name":"high-cpu","description":"","cpu":"4","memory":"","config":{},"devices":[]}}\n```';
   const result = parseDirective(reply);
-  assert.deepEqual(result.directive, { type: 'write', tool: 'create_profile', server: 'tardis-lab', spec: { name: 'high-cpu', description: '', cpu: '4', memory: '', config: {}, devices: [] } });
+  assert.deepEqual(result.directive, { type: 'write', tool: 'create_profile', server: 'tardis-lab', spec: { name: 'high-cpu', description: '', cpu: '4', memory: '', cloudInitUserData: '', cloudInitVendorData: '', cloudInitNetworkConfig: '', config: {}, devices: [] } });
   assert.equal(result.visibleText, 'I can create that.');
 });
 
@@ -397,11 +408,24 @@ test('a create_profile directive missing server or spec.name is invalid', () => 
 test('a create_profile directive defaults description/cpu/memory to empty strings and config/devices to {}/[] when omitted', () => {
   const reply = '```jarvis-action\n{"type":"write","tool":"create_profile","server":"tardis-lab","spec":{"name":"high-cpu"}}\n```';
   const result = parseDirective(reply);
-  assert.deepEqual(result.directive.spec, { name: 'high-cpu', description: '', cpu: '', memory: '', config: {}, devices: [] });
+  assert.deepEqual(result.directive.spec, { name: 'high-cpu', description: '', cpu: '', memory: '', cloudInitUserData: '', cloudInitVendorData: '', cloudInitNetworkConfig: '', config: {}, devices: [] });
 });
 
 test('a create_profile directive with a non-array devices field is invalid', () => {
   const reply = '```jarvis-action\n{"type":"write","tool":"create_profile","server":"tardis-lab","spec":{"name":"high-cpu","devices":"nic"}}\n```';
+  assert.equal(parseDirective(reply).directive, null);
+});
+
+test('a create_profile directive can include cloud-init fields, so a profile can carry a reusable cloud-init setup for both containers and VMs', () => {
+  const reply = '```jarvis-action\n{"type":"write","tool":"create_profile","server":"tardis-lab","spec":{"name":"cloudinit-base","cloudInitUserData":"#cloud-config\\npackages:\\n  - htop","cloudInitNetworkConfig":"version: 2"}}\n```';
+  const result = parseDirective(reply);
+  assert.equal(result.directive.spec.cloudInitUserData, '#cloud-config\npackages:\n  - htop');
+  assert.equal(result.directive.spec.cloudInitNetworkConfig, 'version: 2');
+  assert.equal(result.directive.spec.cloudInitVendorData, ''); // defaulted, not omitted — same as cpu/memory
+});
+
+test('a create_profile directive with a non-string cloud-init field is invalid', () => {
+  const reply = '```jarvis-action\n{"type":"write","tool":"create_profile","server":"tardis-lab","spec":{"name":"high-cpu","cloudInitUserData":5}}\n```';
   assert.equal(parseDirective(reply).directive, null);
 });
 
@@ -468,4 +492,23 @@ test('an update_instance_config directive allows an explicit empty-string memory
   const reply = '```jarvis-action\n{"type":"write","tool":"update_instance_config","server":"tardis-lab","instance":"myapp","spec":{"memory":""}}\n```';
   const result = parseDirective(reply);
   assert.deepEqual(result.directive.spec, { memory: '' });
+});
+
+test('an update_instance_config directive with only a cloud-init field specified is valid — a proposal doesn\'t need cpu/memory/description to be present', () => {
+  // Regression: the "at least one curated field present" guard originally only checked
+  // cpu/memory/description, so a directive proposing ONLY a cloud-init change (no other
+  // field touched) was silently rejected as if the spec were empty.
+  const reply = '```jarvis-action\n{"type":"write","tool":"update_instance_config","server":"tardis-lab","instance":"myapp","spec":{"cloudInitUserData":"#cloud-config\\npackages:\\n  - htop"}}\n```';
+  const result = parseDirective(reply);
+  assert.deepEqual(result.directive.spec, { cloudInitUserData: '#cloud-config\npackages:\n  - htop' });
+});
+
+test('an update_instance_config directive can include all three cloud-init fields alongside cpu/memory', () => {
+  const reply = '```jarvis-action\n{"type":"write","tool":"update_instance_config","server":"tardis-lab","instance":"myapp","spec":{"cpu":"2","cloudInitUserData":"#cloud-config","cloudInitVendorData":"v","cloudInitNetworkConfig":"version: 2"}}\n```';
+  const result = parseDirective(reply);
+  assert.deepEqual(result.directive.spec, { cpu: '2', cloudInitUserData: '#cloud-config', cloudInitVendorData: 'v', cloudInitNetworkConfig: 'version: 2' });
+});
+
+test('an update_instance_config directive with a non-string cloud-init field is invalid', () => {
+  assert.equal(parseDirective('```jarvis-action\n{"type":"write","tool":"update_instance_config","server":"tardis-lab","instance":"myapp","spec":{"cloudInitUserData":123}}\n```').directive, null);
 });

@@ -22,6 +22,7 @@ test('schema route serves device types + curated config keys', async () => {
   assert.equal(res.status, 200);
   assert.deepEqual(res.body.deviceTypes, ['nic', 'disk', 'gpu', 'proxy']);
   assert.ok(res.body.config.curated.includes('limits.cpu'));
+  assert.ok(res.body.config.curated.includes('cloud-init.user-data'));
 });
 
 test('create assembles config (cpu/mem + advanced) and devices map', async () => {
@@ -38,6 +39,21 @@ test('create assembles config (cpu/mem + advanced) and devices map', async () =>
   assert.equal(body.config['boot.autostart'], 'true');
   assert.equal(body.devices.root.type, 'disk');
   assert.equal(body.devices.eth0.network, 'incusbr0');
+});
+
+test('create sets cloud-init.* config keys from cloudInit* body fields, so a profile can carry a reusable cloud-init setup for both containers and VMs', async () => {
+  const calls = []; const { admin, id } = await seed(calls);
+  const res = await admin.post(`/api/servers/${id}/profiles`).send({
+    name: 'cloudinit-base', description: 'd',
+    cloudInitUserData: '#cloud-config\npackages:\n  - htop',
+    cloudInitNetworkConfig: 'version: 2',
+    config: {}, devices: [],
+  });
+  assert.equal(res.status, 201);
+  const body = calls.find((c) => c[0] === 'create')[1];
+  assert.equal(body.config['cloud-init.user-data'], '#cloud-config\npackages:\n  - htop');
+  assert.equal(body.config['cloud-init.network-config'], 'version: 2');
+  assert.equal('cloud-init.vendor-data' in body.config, false);
 });
 
 test('edit merges config (preserves image.*/volatile.*) and sets devices', async () => {
