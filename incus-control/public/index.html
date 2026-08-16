@@ -235,6 +235,7 @@
           <button type="button" data-bulk="stop">■ Stop</button>
           <button type="button" data-bulk="restart">↻ Restart</button>
           <button type="button" data-bulk="snapshot">◆ Snapshot</button>
+          <button type="button" data-bulk="move">⇄ Migrate</button>
           <button type="button" class="danger" data-bulk="delete">🗑 Delete</button>
           <button type="button" id="bulk-clear" class="ghost">Clear</button>
         </div>
@@ -977,10 +978,11 @@
   </dialog>
 
   <dialog id="move-dialog">
-    <h2>Move instance</h2>
+    <h2 id="move-title">Migrate instance</h2>
     <p id="move-msg" class="muted"></p>
+    <ul id="move-list" class="bulk-confirm-list"></ul>
     <label>Target member <select id="move-target"></select></label>
-    <div class="snap-row"><button type="button" id="move-cancel">Cancel</button><button type="button" id="move-go" class="primary">Move</button></div>
+    <div class="snap-row"><button type="button" id="move-cancel">Cancel</button><button type="button" id="move-go" class="primary">Migrate</button></div>
   </dialog>
 
   <dialog id="cluster-enable-dialog">

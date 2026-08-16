@@ -130,6 +130,11 @@ function runBulk(action) {
   const names = [...selectedInstances];
   if (!names.length) return;
   if (action === 'start' || action === 'snapshot') applyBulk(action, names);
+  // "move" opens the target-member picker dialog directly — that dialog (with its
+  // instance list, Ceph-health gate, and Cancel/Migrate buttons) already IS the
+  // confirmation step, so it doesn't go through the generic typed-confirm dialog the way
+  // stop/restart/delete do.
+  else if (action === 'move') openMove(names);
   else openBulkConfirm(action, names);
 }
 let serverOnline = false;
@@ -1461,7 +1466,7 @@ function toggleRowMenu(inst, anchorBtn) {
   item('Logs', () => openLogs(inst));
   item('Backups', () => openBackups(inst.name));
   item('Configure', () => openConfig(inst.name));
-  if (clusterMembers.length) item('Move…', () => openMove(inst.name));
+  if (clusterMembers.length) item('Migrate…', () => openMove([inst.name]));
   item('Delete', () => openProtectedAction(inst.name, 'delete'), 'danger');
   anchorBtn.parentElement.append(menu);
   openMenuFor = inst.name; openMenuEl = menu;
@@ -3134,12 +3139,30 @@ async function removeMember(member, force = false) {
   }
 }
 
-async function openMove(name) {
+// Migrate one or more instances to a chosen cluster member — the row menu's "Move…" calls
+// this with a single-item array, the bulk-action bar's "Migrate" button with however many
+// instances are checked; both share the same dialog, target-member picker, and per-item
+// move logic below.
+async function openMove(names) {
+  $('#move-title').textContent = names.length > 1 ? `Migrate ${names.length} instances` : 'Migrate instance';
+  const list = $('#move-list'); list.innerHTML = '';
+  names.forEach((n) => { const li = document.createElement('li'); li.textContent = n; list.append(li); });
   const sel = $('#move-target'); sel.innerHTML = '';
-  for (const m of clusterMembers) { const o = document.createElement('option'); o.value = m.name; o.textContent = m.name; sel.append(o); }
-  const defaultMsg = `Move ${name} to another member (stopped instances relocate; running attempt live migration).`;
-  $('#move-msg').textContent = defaultMsg;
-  $('#move-go').disabled = false;
+  // Fetched directly here (not from the shared clusterMembers global) so the picker works
+  // even if the human opens this without having visited the Cluster view first — and so the
+  // load/CPU info is as fresh as possible at decision time, same reasoning as the
+  // create-instance target picker.
+  let members = [];
+  try { const cluster = await api('GET', `/api/servers/${currentServer}/cluster`); members = cluster.enabled ? (cluster.members || []) : []; } catch { members = []; }
+  for (const m of members) {
+    const o = document.createElement('option'); o.value = m.name;
+    o.textContent = m.cpuModel ? `${m.name} — ${m.cpuModel}` : m.name;
+    sel.append(o);
+  }
+  const verb = names.length > 1 ? 'Stopped instances relocate; running instances attempt live migration.' : 'Stopped instances relocate; a running instance attempts live migration.';
+  $('#move-msg').textContent = verb;
+  $('#move-go').disabled = !members.length;
+  if (!members.length) $('#move-msg').textContent = 'This server has no other cluster members to migrate to.';
   let health = null;
   try { health = await api('GET', `/api/servers/${currentServer}/ceph/health`); } catch { health = null; }
   const block = cephMigrationBlock(health);
@@ -3147,15 +3170,27 @@ async function openMove(name) {
     $('#move-go').disabled = true;
     $('#move-msg').textContent = block.reason;
   }
-  $('#move-go').onclick = () => doMove(name);
+  $('#move-go').onclick = () => doMove(names);
   $('#move-cancel').onclick = () => $('#move-dialog').close();
   $('#move-dialog').showModal();
 }
-async function doMove(name) {
+async function doMove(names) {
   const target = $('#move-target').value;
   $('#move-dialog').close();
-  try { await api('POST', `/api/servers/${currentServer}/instances/${encodeURIComponent(name)}/move`, { target }); toast(`${name} move to ${target} requested.`, 'success'); await loadInstances(); }
-  catch (e) { toast(e.message, 'error'); }
+  const results = [];
+  for (const name of names) {
+    try { await api('POST', `/api/servers/${currentServer}/instances/${encodeURIComponent(name)}/move`, { target }); results.push({ name, ok: true }); }
+    catch (e) { results.push({ name, ok: false, error: e.message }); logEvent(`Migrate ${name} to ${target} failed: ${e.message}`, 'error'); }
+  }
+  const summary = summarizeBulkResults(results);
+  toast(`Migrate to ${target}: ${summary.message}`, summary.failed ? 'error' : 'success', 'Migration');
+  logEvent(`Migrate to ${target}: ${summary.message}`, summary.failed ? 'error' : 'success');
+  if (names.length > 1) {
+    selectedInstances.clear();
+    const selectAll = $('#select-all-instances'); if (selectAll) selectAll.checked = false;
+    updateBulkBar();
+  }
+  await loadInstances();
 }
 
 function showFleet() {
