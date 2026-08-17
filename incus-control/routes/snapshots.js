@@ -3,7 +3,7 @@ import { asyncHandler } from '../lib/asyncHandler.js';
 import { requireRole } from '../auth/auth.js';
 import { normalizeSnapshot, scheduleFromConfig, buildScheduleConfig, isValidSnapshotName } from '../lib/snapshot.js';
 
-export function snapshotRoutes({ getServerStore, getRecoveryMetadataStore, clientFactory }) {
+export function snapshotRoutes({ getServerStore, getRecoveryMetadataStore, clientFactory, invalidateDashboard = () => {} }) {
   const router = Router();
   const operator = requireRole('operator');
 
@@ -32,6 +32,7 @@ export function snapshotRoutes({ getServerStore, getRecoveryMetadataStore, clien
     const c = await clientFor(req, res); if (!c) return;
     await c.createSnapshot(req.params.name, snap, false);
     if (getRecoveryMetadataStore) await getRecoveryMetadataStore().set(req.params.serverId, req.params.name, snap, req.body || {});
+    invalidateDashboard(req.params.serverId);
     res.status(201).json({ ok: true, name: snap });
   }));
 
@@ -39,6 +40,7 @@ export function snapshotRoutes({ getServerStore, getRecoveryMetadataStore, clien
     const c = await clientFor(req, res); if (!c) return;
     const result = await c.deleteSnapshot(req.params.name, req.params.snap);
     if (getRecoveryMetadataStore) await getRecoveryMetadataStore().remove(req.params.serverId, req.params.name, req.params.snap);
+    invalidateDashboard(req.params.serverId);
     res.json(result);
   }));
 
@@ -51,12 +53,15 @@ export function snapshotRoutes({ getServerStore, getRecoveryMetadataStore, clien
 
   router.post('/api/servers/:serverId/instances/:name/snapshots/:snap/restore', operator, asyncHandler(async (req, res) => {
     const c = await clientFor(req, res); if (!c) return;
-    res.json(await c.restoreSnapshot(req.params.name, req.params.snap));
+    const result = await c.restoreSnapshot(req.params.name, req.params.snap);
+    invalidateDashboard(req.params.serverId);
+    res.json(result);
   }));
 
   router.put('/api/servers/:serverId/instances/:name/snapshot-schedule', operator, asyncHandler(async (req, res) => {
     const c = await clientFor(req, res); if (!c) return;
     await c.patchInstance(req.params.name, { config: buildScheduleConfig(req.body || {}) });
+    invalidateDashboard(req.params.serverId);
     res.json({ ok: true });
   }));
 

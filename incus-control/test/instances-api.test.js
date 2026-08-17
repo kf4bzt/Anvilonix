@@ -57,6 +57,45 @@ test('unknown action is rejected', async () => {
   assert.equal((await op.post(`/api/servers/${serverId}/instances/web/action`).send({ action: 'explode' })).status, 400);
 });
 
+test('successful instance actions, creation, and deletion invalidate the affected dashboard once', async () => {
+  const { app, serverId } = await seededApp([{ username: 'op', role: 'operator' }]);
+  const invalidations = [];
+  app.locals.dashboardSnapshotCache.invalidate = (id) => invalidations.push(id);
+  const op = await loggedInAgent(app, 'pw', 'op');
+
+  assert.equal((await op.post(`/api/servers/${serverId}/instances/web/action`).send({ action: 'restart' })).status, 200);
+  assert.deepEqual(invalidations, [serverId]);
+
+  assert.equal((await op.post(`/api/servers/${serverId}/instances`).send({ name: 'db', image: 'debian/12' })).status, 201);
+  assert.deepEqual(invalidations, [serverId, serverId]);
+
+  assert.equal((await op.delete(`/api/servers/${serverId}/instances/web`)).status, 200);
+  assert.deepEqual(invalidations, [serverId, serverId, serverId]);
+});
+
+test('instance reads, validation failures, and failed upstream writes do not invalidate the dashboard', async () => {
+  const factory = async () => ({
+    listInstances: async () => [],
+    instanceAction: async () => {
+      const error = new Error('upstream rejected action');
+      error.statusCode = 502;
+      error.expose = true;
+      throw error;
+    },
+  });
+  const { app } = await makeApp({ clientFactory: factory });
+  const admin = await loggedInAgent(app);
+  const created = await admin.post('/api/servers').send({ name: 'p', apiUrl: 'https://x:8443', fingerprint: 'aa' });
+  const invalidations = [];
+  app.locals.dashboardSnapshotCache.invalidate = (id) => invalidations.push(id);
+  const base = `/api/servers/${created.body.id}/instances`;
+
+  assert.equal((await admin.get(base)).status, 200);
+  assert.equal((await admin.post(`${base}/web/action`).send({ action: 'explode' })).status, 400);
+  assert.equal((await admin.post(`${base}/web/action`).send({ action: 'restart' })).status, 502);
+  assert.deepEqual(invalidations, []);
+});
+
 test('incus client errors surface with their status code, not a flat 500', async () => {
   const factory = async () => ({
     getInstance: async () => { const e = new Error('not found'); e.statusCode = 404; throw e; },

@@ -17,7 +17,7 @@ const TYPES = {
   'storage-pools': { get: (c, n, target) => c.getStoragePool(n, target), create: (c, b) => c.createStoragePool(b), update: (c, n, b) => c.updateStoragePool(n, b), del: (c, n) => c.deleteStoragePool(n) },
 };
 
-export function resourceMgmtRoutes({ getServerStore, clientFactory }) {
+export function resourceMgmtRoutes({ getServerStore, clientFactory, invalidateDashboard = () => {} }) {
   const router = Router();
   const admin = requireRole('admin');
 
@@ -40,17 +40,21 @@ export function resourceMgmtRoutes({ getServerStore, clientFactory }) {
         if (!body.name || typeof body.name !== 'string') return res.status(400).json({ error: 'name required' });
         const c = await clientFor(req, res); if (!c) return;
         await ops.create(c, body);
+        invalidateDashboard(req.params.serverId);
         res.status(201).json({ ok: true, name: body.name });
       }));
       router.put(`/api/servers/:serverId/${type}/:name`, admin, asyncHandler(async (req, res) => {
         const c = await clientFor(req, res); if (!c) return;
         await ops.update(c, req.params.name, req.body || {});
+        invalidateDashboard(req.params.serverId);
         res.json({ ok: true });
       }));
     }
     router.delete(`/api/servers/:serverId/${type}/:name`, admin, asyncHandler(async (req, res) => {
       const c = await clientFor(req, res); if (!c) return;
-      res.json(await ops.del(c, req.params.name));
+      const result = await ops.del(c, req.params.name);
+      invalidateDashboard(req.params.serverId);
+      res.json(result);
     }));
   }
 
@@ -68,6 +72,7 @@ export function resourceMgmtRoutes({ getServerStore, clientFactory }) {
     if (!v.ok) return res.status(400).json({ error: v.errors.join('; ') });
     const c = await clientFor(req, res); if (!c) return;
     await createStoragePoolWithRollback(c, driver, name, { description, ...values }, Array.isArray(perMember) ? perMember : []);
+    invalidateDashboard(req.params.serverId);
     res.status(201).json({ ok: true, name });
   }));
 
@@ -108,6 +113,7 @@ export function resourceMgmtRoutes({ getServerStore, clientFactory }) {
     }
     await c.updateStoragePool(req.params.name, body);
     for (const [member, memberBody] of memberUpdates) await c.updateStoragePool(req.params.name, memberBody, member);
+    invalidateDashboard(req.params.serverId);
     res.json({ ok: true });
   }));
 
@@ -124,6 +130,7 @@ export function resourceMgmtRoutes({ getServerStore, clientFactory }) {
     if (!v.ok) return res.status(400).json({ error: v.errors.join('; ') });
     const c = await clientFor(req, res); if (!c) return;
     await createNetworkWithRollback(c, type, name, { description, ...values }, Array.isArray(perMember) ? perMember : []);
+    invalidateDashboard(req.params.serverId);
     res.status(201).json({ ok: true, name });
   }));
 
@@ -133,6 +140,7 @@ export function resourceMgmtRoutes({ getServerStore, clientFactory }) {
     const c = await clientFor(req, res); if (!c) return;
     const existing = await c.getNetwork(req.params.name);
     await c.updateNetwork(req.params.name, buildNetworkConfig(type, { description, ...values }, { edit: true, existing }));
+    invalidateDashboard(req.params.serverId);
     res.json({ ok: true });
   }));
 
@@ -149,6 +157,7 @@ export function resourceMgmtRoutes({ getServerStore, clientFactory }) {
     const intent = validateConfigEdit({ description, cpu, memory, cloudInitUserData, cloudInitVendorData, cloudInitNetworkConfig, config }); // throws 400 on bad config
     const c = await clientFor(req, res); if (!c) return;
     await c.createProfile({ name, description: intent.description ?? description ?? '', config: mergeConfig({}, intent), devices: buildDevices(devices) });
+    invalidateDashboard(req.params.serverId);
     res.status(201).json({ ok: true, name });
   }));
 
@@ -160,6 +169,7 @@ export function resourceMgmtRoutes({ getServerStore, clientFactory }) {
     const c = await clientFor(req, res); if (!c) return;
     const existing = await c.getProfile(req.params.name);
     await c.updateProfile(req.params.name, { description: intent.description ?? existing.description ?? '', config: mergeConfig(existing.config || {}, intent), devices: buildDevices(devices) });
+    invalidateDashboard(req.params.serverId);
     res.json({ ok: true });
   }));
 

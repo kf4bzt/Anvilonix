@@ -24,7 +24,7 @@ const LOG_TABS = {
   oci: [{ source: 'console', label: 'Console (stdout/stderr)' }],
 };
 
-export function instanceRoutes({ getServerStore, clientFactory, getUpdatesStore }) {
+export function instanceRoutes({ getServerStore, clientFactory, getUpdatesStore, invalidateDashboard = () => {} }) {
   const router = Router();
   const operator = requireRole('operator');
 
@@ -52,7 +52,9 @@ export function instanceRoutes({ getServerStore, clientFactory, getUpdatesStore 
     const { action, force, timeout } = req.body || {};
     if (!ACTIONS.has(action)) return res.status(400).json({ error: 'invalid action' });
     const c = await clientFor(req, res); if (!c) return;
-    res.json(await c.instanceAction(req.params.name, action, { force, timeout }));
+    const result = await c.instanceAction(req.params.name, action, { force, timeout });
+    invalidateDashboard(req.params.serverId);
+    res.json(result);
   }));
 
   router.post('/api/servers/:serverId/instances/:name/check-updates', operator, asyncHandler(async (req, res) => {
@@ -98,12 +100,15 @@ export function instanceRoutes({ getServerStore, clientFactory, getUpdatesStore 
     if (target && !isValidMemberName(target)) return res.status(400).json({ error: 'invalid target member' });
     await c.createInstance(spec, target);
     if (body.start) await c.instanceAction(body.name, 'start');
+    invalidateDashboard(req.params.serverId);
     res.status(201).json({ ok: true, name: body.name });
   }));
 
   router.delete('/api/servers/:serverId/instances/:name', operator, asyncHandler(async (req, res) => {
     const c = await clientFor(req, res); if (!c) return;
-    res.json(await deleteInstanceWithStop(c, req.params.name));
+    const result = await deleteInstanceWithStop(c, req.params.name);
+    invalidateDashboard(req.params.serverId);
+    res.json(result);
   }));
 
   router.get('/api/servers/:serverId/instances/:name/ports', asyncHandler(async (req, res) => {
