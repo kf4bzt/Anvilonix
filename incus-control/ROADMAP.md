@@ -37,6 +37,7 @@
 ## Milestone 3 — Infrastructure Management (v0.4) — ✅ Delivered
 
 - Storage pool management
+- Resize storage pools (grow-only, loop-backed pools) — ✅ Delivered (:v135, fixed :v136): Incus supports growing (never shrinking) a loop-file-backed pool's `size` after creation, but only when it has no `source` device — a real device/dataset has no Incus-managed size to grow. Confirmed against the official docs before building: https://linuxcontainers.org/incus/docs/main/howto/storage_pools/. Per-member size editing for clustered pools (size, like source, can differ per member) alongside a plain editable field for standalone pools; every requested per-member resize is validated before any of them are applied, so one member failing grow-only validation can't leave an earlier member already resized. Fixed in :v136: the first version disabled resizing whenever Incus reported a `source` — but Incus populates `source` for EVERY pool, loop-file or real device (for a loop pool it's literally the loop file's own path), so that check would have wrongly disabled resizing on exactly the pools this feature is for; verified against a real cluster's pool (which had both `source` and `size` set) before shipping the fix. Immediately useful in practice: revealed a live 3-member cluster with two members stuck at a 5GiB pool (vs. 30GiB on the third) — the actual root cause of a "no space left on device" migration failure diagnosed the same session
 - Network management
 - Profile management
 - Image lifecycle and cleanup — ✅ Delivered (v0.2.0-alpha.26)
@@ -49,6 +50,7 @@
 
 - Phase A — manage an existing cluster (members view, launch-on-member, evacuate/restore, move) — ✅ Delivered (v0.2.0-alpha.29)
 - Phase B — form/grow clusters (enable, mint join tokens, remove members; join via CLI helper) — ✅ Delivered (v0.2.0-alpha.30)
+- Bulk Migrate button on Containers/VMs/Docker OCI — ✅ Delivered (:v134): the single-instance "Move…" row-menu action is now also a "⇄ Migrate" button in the existing bulk-action bar (Start/Stop/Restart/Snapshot/Delete) — select one or more instances, pick a target cluster member, migrate them; appears identically across all three workload views since they share one instance-list template. Generalized the underlying move dialog/logic to take an array of names rather than duplicating it, migrating each instance independently and reporting per-instance failures rather than aborting the whole batch on the first error. Also fixed a staleness bug along the way: the target-member picker previously read from a shared global only populated after visiting the Cluster page — now fetches the live member list directly (same fix as the create-instance picker) and shows each member's real CPU model in the option label
 
 ## Milestone 4 — Operations (v0.5) — ✅ Delivered
 
