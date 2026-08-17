@@ -2677,6 +2677,10 @@ async function openConfig(name) {
   const cfg = (inst && inst.config) || {};
   $('#cfg-cpu').value = cfg['limits.cpu'] || '';
   $('#cfg-memory').value = cfg['limits.memory'] || '';
+  // Root device may be inherited from a profile — read the EFFECTIVE size (expanded_devices),
+  // same source the Disk % column reads, so the field shows what's actually in force.
+  const rootDevice = (inst && inst.expanded_devices && inst.expanded_devices.root) || (inst && inst.devices && inst.devices.root) || {};
+  $('#cfg-disk').value = rootDevice.size || '';
   $('#cfg-desc').value = (inst && inst.description) || '';
   $('#cfg-ci-userdata').value = cfg['cloud-init.user-data'] || '';
   $('#cfg-ci-vendordata').value = cfg['cloud-init.vendor-data'] || '';
@@ -2771,6 +2775,10 @@ async function saveConfig() {
   };
   try {
     const res = await api('PUT', `/api/servers/${currentServer}/instances/${encodeURIComponent(configInstance)}/config`, body);
+    // Root disk quota is a device field, not an instance config key, so it goes through its
+    // own endpoint (same reason storage-pool per-member size is a separate PUT) — but it's
+    // saved in the same click since it's shown right next to CPU/Memory in this dialog.
+    await api('PUT', `/api/servers/${currentServer}/instances/${encodeURIComponent(configInstance)}/disk`, { size: $('#cfg-disk').value.trim() });
     toast('Configuration saved.', 'success');
     const note = $('#cfg-restart-note');
     if (res && res.restartRequired) {
@@ -4150,14 +4158,20 @@ async function populateCreateOptions() {
   if (members.length) {
     targetSel.innerHTML = '<option value="auto">Auto (let Incus place it)</option>' + members.map((m) => {
       const memPct = m.memoryTotal ? Math.round((m.memoryUsed / m.memoryTotal) * 100) : null;
+      const storagePct = m.storageTotal ? Math.round((m.storageUsed / m.storageTotal) * 100) : null;
       const load = memPct == null ? '' : ` — ${memPct}% mem${m.cpuThreads ? `, ${m.cpuThreads} threads` : ''}`;
+      const storage = storagePct == null ? '' : `, ${storagePct}% storage`;
       // Cluster members are often physically different machines — a VM (host-passthrough
       // CPU) or a container (no emulation at all) can fail to start on a member whose real
       // CPU lacks whatever the workload needs, so surfacing the actual model here lets a
       // human pick a compatible member up front instead of finding out after it fails.
       const cpu = m.cpuModel ? ` — ${m.cpuModel}` : '';
       const unavailable = m.available ? '' : ' (unreachable)';
-      return `<option value="${escapeHtml(m.name)}">${escapeHtml(m.name)}${cpu}${load}${unavailable}</option>`;
+      // Same 85%/95% bands as the pressure alert rules' own defaults (see cluster card
+      // color-coding) — flags a member that's already stressed before it's picked as a
+      // placement target, not after the create fails or the new instance starves it further.
+      const warn = storagePct != null && storagePct >= 85 ? ` ⚠ ${storagePct >= 95 ? 'critically' : ''} low on space` : '';
+      return `<option value="${escapeHtml(m.name)}">${escapeHtml(m.name)}${cpu}${load}${storage}${unavailable}${warn}</option>`;
     }).join('');
     targetRow.classList.remove('hidden');
   } else { targetRow.classList.add('hidden'); }

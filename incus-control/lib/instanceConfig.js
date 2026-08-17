@@ -1,5 +1,6 @@
 // Pure helpers for editing an instance's config: curated limits + description + an
 // advanced key/value table. No I/O — consumed by routes/instances.js, unit-tested here.
+import { isValidPoolSize } from './storagePoolForm.js';
 
 export const CURATED_KEYS = ['limits.cpu', 'limits.memory'];
 export const PROTECTED_PREFIXES = ['volatile.', 'image.'];
@@ -99,6 +100,18 @@ export function mergeConfig(currentConfig = {}, intent = {}) {
   for (const [k, v] of Object.entries(desired)) next[k] = v;
 
   return next;
+}
+
+// Validates the root disk device's `size` quota — a separate device-level field, not an
+// instance config key, so it's edited through its own endpoint rather than folded into
+// validateConfigEdit/mergeConfig above. Unlike a storage pool's own `size` (grow-only, see
+// validatePoolResize), an instance's disk quota is Incus's normal per-device limit and can
+// be shrunk or cleared — Incus itself rejects a shrink below actual usage, so no grow-only
+// rule is enforced here.
+export function validateDiskSize(size) {
+  if (size == null || size === '') return { ok: true, size: '' };
+  if (!isValidPoolSize(String(size))) return { ok: false, error: `invalid size "${size}" — use a format like 20GiB, or leave blank for unlimited` };
+  return { ok: true, size: String(size) };
 }
 
 export function changedKeys(oldConfig = {}, newConfig = {}) {

@@ -1,7 +1,7 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import {
-  CURATED_KEYS, CLOUD_INIT_KEYS, validateConfigEdit, mergeConfig, changedKeys, restartRequired,
+  CURATED_KEYS, CLOUD_INIT_KEYS, validateConfigEdit, mergeConfig, changedKeys, restartRequired, validateDiskSize,
 } from '../lib/instanceConfig.js';
 
 test('CURATED_KEYS are the two limits', () => {
@@ -120,4 +120,18 @@ test('restartRequired only for running VM limit changes', () => {
   assert.equal(restartRequired({ type: 'container', running: true, changed: ['limits.memory'] }), false);
   assert.equal(restartRequired({ type: 'virtual-machine', running: false, changed: ['limits.cpu'] }), false);
   assert.equal(restartRequired({ type: 'virtual-machine', running: true, changed: ['boot.autostart'] }), false);
+});
+
+test('validateDiskSize accepts a valid size, blank (unlimited), and rejects garbage', () => {
+  assert.deepEqual(validateDiskSize('20GiB'), { ok: true, size: '20GiB' });
+  assert.deepEqual(validateDiskSize(''), { ok: true, size: '' });
+  assert.deepEqual(validateDiskSize(null), { ok: true, size: '' });
+  assert.deepEqual(validateDiskSize(undefined), { ok: true, size: '' });
+  const bad = validateDiskSize('not-a-size');
+  assert.equal(bad.ok, false);
+  assert.match(bad.error, /invalid size/);
+});
+
+test('validateDiskSize does NOT enforce grow-only — an instance disk quota can shrink, unlike a storage pool size', () => {
+  assert.deepEqual(validateDiskSize('1GiB'), { ok: true, size: '1GiB' });
 });

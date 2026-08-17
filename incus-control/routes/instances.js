@@ -6,7 +6,7 @@ import { projectInstance, instancePorts } from '../lib/instanceView.js';
 import { instanceCategory } from '../lib/instanceCategory.js';
 import { proxyDeviceEntry } from '../lib/ports.js';
 import { nicDeviceFor, instanceNics } from '../lib/nic.js';
-import { validateConfigEdit, mergeConfig, changedKeys, restartRequired } from '../lib/instanceConfig.js';
+import { validateConfigEdit, mergeConfig, changedKeys, restartRequired, validateDiskSize } from '../lib/instanceConfig.js';
 import { detectPackageManagerCommand, packageManagerFromDetectOutput, updateCountCommand, parseUpdateCount } from '../lib/guestUpdateProbe.js';
 import { instanceToTemplateSpec } from '../lib/instanceToTemplateSpec.js';
 import { buildCreateSpec } from '../lib/createInstanceSpec.js';
@@ -232,6 +232,25 @@ export function instanceRoutes({ getServerStore, clientFactory, getUpdatesStore 
       description: 'description' in intent ? intent.description : inst.description,
     });
     res.json({ ok: true, restartRequired: restartRequired({ type: inst.type, running: inst.status === 'Running', changed }) });
+  }));
+
+  router.put('/api/servers/:serverId/instances/:name/disk', operator, asyncHandler(async (req, res) => {
+    const check = validateDiskSize(req.body && req.body.size);
+    if (!check.ok) return res.status(400).json({ error: check.error });
+    const c = await clientFor(req, res); if (!c) return;
+    const inst = await c.getInstance(req.params.name);
+    // Root device may be inherited from a profile (not on the instance's own `devices`) —
+    // read the effective one from expanded_devices for its pool/path, then write the merged
+    // result onto the INSTANCE directly (a normal device override), never touching the
+    // profile. Same "merge onto what exists" reasoning as the storage-pool per-member PUT
+    // fix earlier — patchInstance's devices map merges by key, but each device's own value
+    // is still replaced wholesale, so this app must send the whole merged root object.
+    const base = (inst && inst.expanded_devices && inst.expanded_devices.root) || (inst && inst.devices && inst.devices.root) || { type: 'disk', pool: 'default', path: '/' };
+    if (base.type !== 'disk') return res.status(400).json({ error: 'instance has no editable root disk device' });
+    const nextRoot = { ...base };
+    if (check.size) nextRoot.size = check.size; else delete nextRoot.size;
+    await c.patchInstance(req.params.name, { devices: { root: nextRoot } });
+    res.json({ ok: true });
   }));
 
   router.post('/api/servers/:serverId/instances/:name/move', operator, asyncHandler(async (req, res) => {

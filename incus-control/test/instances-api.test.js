@@ -613,3 +613,50 @@ test('GET .../template-spec is operator-role (viewer forbidden)', async () => {
   const res = await val.get(`/api/servers/${srv.body.id}/instances/web/template-spec`);
   assert.equal(res.status, 403);
 });
+
+test('PUT .../disk merges size onto the existing (possibly profile-inherited) root device, and clears it on blank', async () => {
+  const calls = [];
+  const inst = { name: 'k', expanded_devices: { root: { type: 'disk', pool: 'default', path: '/' } }, devices: {} };
+  const factory = async () => ({ getInstance: async () => inst, patchInstance: async (n, b) => { calls.push(b); return {}; } });
+  const { app } = await makeApp({ clientFactory: factory });
+  const ad = await loggedInAgent(app);
+  const srv = await ad.post('/api/servers').send({ name: 'p', apiUrl: 'https://x:8443', fingerprint: 'aa' });
+  const base = `/api/servers/${srv.body.id}/instances/k/disk`;
+  const res = await ad.put(base).send({ size: '20GiB' });
+  assert.equal(res.status, 200);
+  assert.deepEqual(calls.at(-1), { devices: { root: { type: 'disk', pool: 'default', path: '/', size: '20GiB' } } });
+
+  const clear = await ad.put(base).send({ size: '' });
+  assert.equal(clear.status, 200);
+  assert.deepEqual(calls.at(-1), { devices: { root: { type: 'disk', pool: 'default', path: '/' } } });
+});
+
+test('PUT .../disk rejects an invalid size and never patches', async () => {
+  const calls = [];
+  const factory = async () => ({ getInstance: async () => ({ name: 'k', expanded_devices: { root: { type: 'disk' } } }), patchInstance: async (n, b) => { calls.push(b); return {}; } });
+  const { app } = await makeApp({ clientFactory: factory });
+  const ad = await loggedInAgent(app);
+  const srv = await ad.post('/api/servers').send({ name: 'p', apiUrl: 'https://x:8443', fingerprint: 'aa' });
+  const res = await ad.put(`/api/servers/${srv.body.id}/instances/k/disk`).send({ size: 'not-a-size' });
+  assert.equal(res.status, 400);
+  assert.equal(calls.length, 0);
+});
+
+test('PUT .../disk rejects when the instance has no disk-type root device', async () => {
+  const factory = async () => ({ getInstance: async () => ({ name: 'k', expanded_devices: { root: { type: 'none' } } }) });
+  const { app } = await makeApp({ clientFactory: factory });
+  const ad = await loggedInAgent(app);
+  const srv = await ad.post('/api/servers').send({ name: 'p', apiUrl: 'https://x:8443', fingerprint: 'aa' });
+  const res = await ad.put(`/api/servers/${srv.body.id}/instances/k/disk`).send({ size: '20GiB' });
+  assert.equal(res.status, 400);
+});
+
+test('PUT .../disk is operator-role (viewer forbidden)', async () => {
+  const factory = async () => ({ getInstance: async () => ({ name: 'k', expanded_devices: { root: { type: 'disk' } } }), patchInstance: async () => ({}) });
+  const { app } = await makeApp({ clientFactory: factory, users: [{ username: 'val', role: 'viewer' }] });
+  const ad = await loggedInAgent(app);
+  const srv = await ad.post('/api/servers').send({ name: 'p', apiUrl: 'https://x:8443', fingerprint: 'aa' });
+  const val = await loggedInAgent(app, 'pw', 'val');
+  const res = await val.put(`/api/servers/${srv.body.id}/instances/k/disk`).send({ size: '20GiB' });
+  assert.equal(res.status, 403);
+});
