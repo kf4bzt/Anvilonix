@@ -520,6 +520,10 @@ function sortInstances(list, mode) {
   if (mode === 'name-desc') arr.sort((a, b) => b.name.localeCompare(a.name));
   else if (mode === 'status') arr.sort((a, b) => (b.status === 'Running') - (a.status === 'Running') || a.name.localeCompare(b.name));
   else if (mode === 'created') arr.sort((a, b) => new Date(b.createdAt) - new Date(a.createdAt));
+  // Raw used bytes, not a %: an instance with no size quota (the common case) has no
+  // percentage to sort by, but its actual disk footprint is still the thing worth finding
+  // the biggest of before a migration or cleanup.
+  else if (mode === 'disk-desc') arr.sort((a, b) => (b.diskUsed || 0) - (a.diskUsed || 0) || a.name.localeCompare(b.name));
   else arr.sort((a, b) => a.name.localeCompare(b.name)); // name-asc (default)
   return arr;
 }
