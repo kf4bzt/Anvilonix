@@ -603,6 +603,7 @@ function updateInstanceRow(tr, inst) {
   tds[7].textContent = inst.image || '—'; tds[7].title = inst.image || '';
   tds[9].replaceChildren(cpuMetricEl(inst));
   tds[10].replaceChildren(memMetricEl(inst));
+  tds[11].replaceChildren(diskMetricEl(inst));
 }
 
 function applyStatusPill(pill, inst) {
@@ -860,6 +861,7 @@ function instanceRow(inst) {
 
   const cpuTd = document.createElement('td'); cpuTd.className = 'metric-cell'; cpuTd.append(cpuMetricEl(inst));
   const memTd = document.createElement('td'); memTd.className = 'metric-cell'; memTd.append(memMetricEl(inst));
+  const diskTd = document.createElement('td'); diskTd.className = 'metric-cell'; diskTd.append(diskMetricEl(inst));
 
   const actTd = document.createElement('td'); actTd.className = 'actions-cell';
   const menuBtn = document.createElement('button');
@@ -867,7 +869,7 @@ function instanceRow(inst) {
   menuBtn.addEventListener('click', (e) => { e.stopPropagation(); toggleRowMenu(current(), menuBtn); });
   actTd.append(menuBtn);
 
-  tr.append(checkTd, nameTd, typeTd, statusTd, recoveryTd, confidenceTd, ipTd, imgTd, createdTd, cpuTd, memTd, actTd);
+  tr.append(checkTd, nameTd, typeTd, statusTd, recoveryTd, confidenceTd, ipTd, imgTd, createdTd, cpuTd, memTd, diskTd, actTd);
   tr.tabIndex = 0;
   tr.setAttribute('role', 'button');
   tr.setAttribute('aria-label', `Open details for ${inst.name}`);
@@ -961,6 +963,20 @@ function memMetricEl(inst) {
   const bar = document.createElement('div'); bar.className = 'metric-bar';
   const total = dashboardHealth && dashboardHealth.memoryTotal;
   const pct = total ? Math.min(100, (inst.memory / total) * 100) : 0;
+  const fill = document.createElement('div'); fill.className = 'metric-bar-fill'; fill.style.width = `${pct}%`;
+  bar.append(fill); wrap.append(num, bar);
+  return wrap;
+}
+
+// Unlike Memory (always sized against total host RAM), an instance's disk bar is only
+// meaningful when IT has a quota set (devices.root.size) — most don't, since Incus disk
+// devices are unlimited by default. No quota -> just the raw used bytes, no bar (nothing
+// to be a percentage of).
+function diskMetricEl(inst) {
+  const wrap = document.createElement('div');
+  const num = document.createElement('span'); num.className = 'metric-num'; num.textContent = inst.diskUsed ? fmtBytes(inst.diskUsed) : '—';
+  const bar = document.createElement('div'); bar.className = 'metric-bar';
+  const pct = inst.diskTotal ? Math.min(100, (inst.diskUsed / inst.diskTotal) * 100) : 0;
   const fill = document.createElement('div'); fill.className = 'metric-bar-fill'; fill.style.width = `${pct}%`;
   bar.append(fill); wrap.append(num, bar);
   return wrap;

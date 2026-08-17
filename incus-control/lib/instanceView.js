@@ -1,5 +1,6 @@
 import { instanceIPv4 } from './instanceIPv4.js';
 import { instanceCategory } from './instanceCategory.js';
+import { parsePoolSizeBytes } from './storagePoolForm.js';
 
 // 'tcp:0.0.0.0:8080' -> { proto:'tcp', port:'8080' }
 function endpointPort(str) {
@@ -26,6 +27,14 @@ export function projectInstance(inst, serverName) {
   const config = (inst && inst.config) || {};
   const loc = inst && inst.location;
   const category = instanceCategory(inst);
+  const devices = (inst && (inst.expanded_devices || inst.devices)) || {};
+  // Root device only, not every disk device: an instance can have other disk devices that
+  // are host bind-mounts, whose "usage" is the HOST filesystem's usage, not this instance's
+  // own footprint — summing them in would misattribute unrelated host capacity to the
+  // instance. `root.size` (when the instance has a disk quota set) gives a real total to
+  // compute a % against; without one there's no ceiling to compare used bytes to.
+  const diskUsed = (inst.state && inst.state.disk && inst.state.disk.root && inst.state.disk.root.usage) || 0;
+  const diskTotal = parsePoolSizeBytes(devices.root && devices.root.size) || 0;
   return {
     name: inst.name || '',
     type: inst.type || '',
@@ -37,6 +46,8 @@ export function projectInstance(inst, serverName) {
     category,
     memory: (inst.state && inst.state.memory && inst.state.memory.usage) || 0,
     cpu: (inst.state && inst.state.cpu && inst.state.cpu.usage) || 0,
+    diskUsed,
+    diskTotal,
     ports: instancePorts(inst),
   };
 }

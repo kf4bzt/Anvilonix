@@ -25,12 +25,41 @@ test('maps image, created, ipv4, and core fields', () => {
     name: 'web', type: 'container', status: 'Running', ipv4: '192.168.1.50',
     host: 'srv', createdAt: '2026-07-23T14:00:00Z', image: 'Debian bookworm amd64', category: 'container', memory: 52428800,
     cpu: 0,
+    diskUsed: 0,
+    diskTotal: 0,
     ports: [],
   });
 });
 
 test('memory defaults to 0 when no state', () => {
   assert.equal(projectInstance({ name: 'x', type: 'container', config: {} }, 's').memory, 0);
+});
+
+test('diskUsed comes from state.disk.root.usage; diskTotal from the root device\'s size quota, parsed to bytes', () => {
+  const out = projectInstance(base({
+    state: { disk: { root: { usage: 4294967296 } } },
+    devices: { root: { type: 'disk', pool: 'default', path: '/', size: '30GiB' } },
+  }), 's');
+  assert.equal(out.diskUsed, 4294967296);
+  assert.equal(out.diskTotal, 30 * 1024 ** 3);
+});
+
+test('diskUsed/diskTotal default to 0 when state has no disk data or the root device has no size quota', () => {
+  const noQuota = projectInstance(base({
+    state: { disk: { root: { usage: 1000 } } },
+    devices: { root: { type: 'disk', pool: 'default', path: '/' } },
+  }), 's');
+  assert.equal(noQuota.diskUsed, 1000);
+  assert.equal(noQuota.diskTotal, 0);
+  assert.equal(projectInstance(base({}), 's').diskUsed, 0);
+});
+
+test('other disk devices (e.g. a host bind-mount) are never summed into diskUsed — only the root device is this instance\'s own footprint', () => {
+  const out = projectInstance(base({
+    state: { disk: { root: { usage: 1000 }, data: { usage: 999999999999 } } },
+    devices: { root: { type: 'disk', pool: 'default', path: '/' }, data: { type: 'disk', source: '/mnt/big', path: '/data' } },
+  }), 's');
+  assert.equal(out.diskUsed, 1000);
 });
 
 test('parses proxy devices into ports, sorted by host port; ignores non-proxy devices', () => {
