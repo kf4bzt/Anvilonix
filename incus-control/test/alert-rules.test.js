@@ -26,6 +26,32 @@ test('instance-down only fires after the instance was seen Running', () => {
   assert.equal(evaluateServer(stopped, cfg, seen).firing.some((f) => f.rule === 'instance-down'), true);
 });
 
+test('instance-disk-pressure fires at/over threshold with escalating severity, and skips an instance with no size quota (total: 0)', () => {
+  const s = {
+    serverId: 's',
+    serverName: 'h',
+    reachable: true,
+    instances: [
+      { name: 'web', status: 'Running', used: 90, total: 100 },
+      { name: 'db', status: 'Running', used: 50, total: 100 },
+      { name: 'cache', status: 'Running', used: 96, total: 100 },
+      { name: 'nolimit', status: 'Running', used: 999999, total: 0 },
+    ],
+  };
+  const firing = evaluateServer(s, cfg, []).firing.filter((f) => f.rule === 'instance-disk-pressure');
+  assert.deepEqual(firing.map((f) => f.subject).sort(), ['cache', 'web']);
+  assert.equal(firing.find((f) => f.subject === 'cache').severity, 'critical');
+  assert.equal(firing.find((f) => f.subject === 'web').severity, 'warning');
+});
+
+test('instance-disk-pressure respects a configured threshold and can be disabled', () => {
+  const s = { serverId: 's', serverName: 'h', reachable: true, instances: [{ name: 'web', status: 'Running', used: 70, total: 100 }] };
+  const lowThreshold = { rules: { ...DEFAULT_RULES, instanceDiskPressure: { enabled: true, thresholdPct: 60 } } };
+  assert.equal(evaluateServer(s, lowThreshold, []).firing.some((f) => f.rule === 'instance-disk-pressure'), true);
+  const disabled = { rules: { ...DEFAULT_RULES, instanceDiskPressure: { enabled: false } } };
+  assert.equal(evaluateServer(s, disabled, []).firing.some((f) => f.rule === 'instance-disk-pressure'), false);
+});
+
 test('member-down fires for Evacuated/Offline', () => {
   const s = { serverId: 's', serverName: 'h', reachable: true, members: [{ name: 'n1', status: 'Online' }, { name: 'n2', status: 'Offline' }] };
   const firing = evaluateServer(s, cfg, []).firing.filter((f) => f.rule === 'member-down');

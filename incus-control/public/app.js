@@ -342,6 +342,8 @@ async function openAlertConfig() {
     $('#ac-rule-member-storage').checked = r.memberStoragePressure?.enabled !== false;
     $('#ac-member-storage-threshold').value = r.memberStoragePressure?.thresholdPct ?? 85;
     $('#ac-rule-instance').checked = r.instanceDown?.enabled !== false;
+    $('#ac-rule-instance-disk').checked = r.instanceDiskPressure?.enabled !== false;
+    $('#ac-instance-disk-threshold').value = r.instanceDiskPressure?.thresholdPct ?? 85;
     $('#ac-rule-backup').checked = r.backupFailed?.enabled !== false;
     $('#ac-webhook-url').value = config.webhook?.url || '';
     if (config.webhook?.flavor) $('#ac-webhook-flavor').value = config.webhook.flavor;
@@ -357,6 +359,7 @@ async function saveAlertConfig() {
     memberMemoryPressure: { enabled: $('#ac-rule-member-memory').checked, thresholdPct: Number($('#ac-member-memory-threshold').value) || 85 },
     memberStoragePressure: { enabled: $('#ac-rule-member-storage').checked, thresholdPct: Number($('#ac-member-storage-threshold').value) || 85 },
     instanceDown: { enabled: $('#ac-rule-instance').checked },
+    instanceDiskPressure: { enabled: $('#ac-rule-instance-disk').checked, thresholdPct: Number($('#ac-instance-disk-threshold').value) || 85 },
     backupFailed: { enabled: $('#ac-rule-backup').checked },
   };
   const url = $('#ac-webhook-url').value.trim();

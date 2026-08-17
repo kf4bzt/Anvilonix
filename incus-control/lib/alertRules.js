@@ -7,6 +7,7 @@ export const DEFAULT_RULES = {
   memberMemoryPressure: { enabled: true, thresholdPct: 85 },
   memberStoragePressure: { enabled: true, thresholdPct: 85 },
   instanceDown: { enabled: true },
+  instanceDiskPressure: { enabled: true, thresholdPct: 85 },
   backupFailed: { enabled: true },
   incusOutdated: { enabled: true },
   incusVersionMismatch: { enabled: true },
@@ -71,6 +72,18 @@ export function evaluateServer(signals, config, seenRunning) {
   }
   if (rules.incusVersionMismatch.enabled && signals.daemonMismatched) {
     firing.push(mk(serverId, 'incus-version-mismatch', '', 'warning', `${name} has mismatched Incus versions across members`, `Cluster members on ${name} are not all running the same Incus version.`));
+  }
+
+  if (rules.instanceDiskPressure.enabled) {
+    const th = Number(rules.instanceDiskPressure.thresholdPct) || 85;
+    for (const i of signals.instances || []) {
+      // total is 0 for the common case (no size quota set on the root device) — nothing to
+      // be a percentage of, so skip rather than firing on a meaningless 0/0 or divide-by-zero.
+      if (i.total > 0) {
+        const pct = Math.round((i.used / i.total) * 100);
+        if (pct >= th) firing.push(mk(serverId, 'instance-disk-pressure', i.name, pct >= 95 ? 'critical' : 'warning', `${i.name} disk at ${pct}%`, `Instance ${i.name} on ${name} is using ${pct}% of its root disk quota (threshold ${th}%).`));
+      }
+    }
   }
 
   for (const i of signals.instances || []) {

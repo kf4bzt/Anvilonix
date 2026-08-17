@@ -34,6 +34,22 @@ test('gatherSignals enriches each cluster member with normalized cpu/memory via 
   ]);
 });
 
+test('gatherSignals includes each instance\'s root disk used/total, reusing the same root-only reasoning as the UI\'s Disk column', async () => {
+  const client = {
+    listInstances: async () => [
+      { name: 'web', status: 'Running', state: { disk: { root: { usage: 1000 }, data: { usage: 999999999 } } }, devices: { root: { type: 'disk', size: '10GiB' }, data: { type: 'disk', source: '/mnt/big' } } },
+      { name: 'nolimit', status: 'Running', state: { disk: { root: { usage: 500 } } }, devices: { root: { type: 'disk' } } },
+    ],
+    listStoragePools: async () => [],
+    getCluster: async () => ({ enabled: false }),
+  };
+  const signals = await gatherSignals(client, server);
+  assert.deepEqual(signals.instances, [
+    { name: 'web', status: 'Running', used: 1000, total: 10 * 1024 ** 3 },
+    { name: 'nolimit', status: 'Running', used: 500, total: 0 },
+  ]);
+});
+
 test('gatherSignals splits clustered pools: shared (ceph) stays in signals.pools untargeted, local drivers move to signals.memberPools per member via target=', async () => {
   const calls = [];
   const client = {
