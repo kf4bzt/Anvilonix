@@ -91,6 +91,28 @@ test('evaluateServerConfidence returns infrastructure + workloads', async () => 
   assert.equal(r.workloads.length, 1);
 });
 
+test('evaluateServerConfidence limits concurrent snapshot reads to four', async () => {
+  const instances = Array.from({ length: 5 }, (_, index) => ({ name: `workload-${index}`, status: 'Running', type: 'container', config: {}, state: {} }));
+  const client = fakeClient({ instances });
+  let active = 0;
+  let maximumActive = 0;
+  let release;
+  const wait = new Promise((resolve) => { release = resolve; });
+  client.listSnapshots = async () => {
+    active += 1;
+    maximumActive = Math.max(maximumActive, active);
+    await wait;
+    active -= 1;
+    return [];
+  };
+
+  const result = evaluateServerConfidence(client, 'srv');
+  await new Promise((resolve) => setImmediate(resolve));
+  assert.equal(maximumActive, 4);
+  release();
+  await result;
+});
+
 test('evaluateConfidenceFromInputs derives confidence without loading duplicate inputs', () => {
   const instances = [{ name: 'a', status: 'Running', type: 'container', config: {}, state: {} }];
   const host = { cpuThreads: 4, memoryUsed: 1, memoryTotal: 8, pools: [] };

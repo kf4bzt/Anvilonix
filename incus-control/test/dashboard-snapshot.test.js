@@ -117,7 +117,7 @@ test('buildDashboardSnapshot rejects when the essential instance list is unavail
   );
 });
 
-test('buildDashboardSnapshot limits concurrent snapshot and schedule reads', async () => {
+test('buildDashboardSnapshot caps concurrent snapshot and schedule reads at four', async () => {
   const instances = Array.from({ length: 5 }, (_, index) => rawInstance(`workload-${index}`));
   const { client } = fakeDashboardClient({ instances });
   let active = 0;
@@ -136,9 +136,37 @@ test('buildDashboardSnapshot limits concurrent snapshot and schedule reads', asy
     client,
     server: { id: 's1', name: 'lab' },
     getBackupSchedule: async () => ({}),
+    snapshotConcurrency: 100,
   });
   await new Promise((resolve) => setImmediate(resolve));
   assert.equal(maximumActive, 4);
+  release();
+  await snapshot;
+});
+
+test('buildDashboardSnapshot clamps non-positive snapshot concurrency to one worker', async () => {
+  const instances = Array.from({ length: 2 }, (_, index) => rawInstance(`workload-${index}`));
+  const { client } = fakeDashboardClient({ instances });
+  let active = 0;
+  let maximumActive = 0;
+  let release;
+  const wait = new Promise((resolve) => { release = resolve; });
+  client.listSnapshots = async () => {
+    active += 1;
+    maximumActive = Math.max(maximumActive, active);
+    await wait;
+    active -= 1;
+    return [];
+  };
+
+  const snapshot = buildDashboardSnapshot({
+    client,
+    server: { id: 's1', name: 'lab' },
+    getBackupSchedule: async () => ({}),
+    snapshotConcurrency: 0,
+  });
+  await new Promise((resolve) => setImmediate(resolve));
+  assert.equal(maximumActive, 1);
   release();
   await snapshot;
 });

@@ -2,6 +2,7 @@ import { normalizeHostResources, normalizePool } from './health.js';
 import { projectInstance } from './instanceView.js';
 import { evaluateConfidenceFromInputs } from './overview.js';
 import { detectPlacementSkew } from './confidenceEngine.js';
+import { mapLimit } from './mapLimit.js';
 import { normalizeSnapshot } from './snapshot.js';
 
 async function optional(load, fallback) {
@@ -10,21 +11,6 @@ async function optional(load, fallback) {
   } catch {
     return fallback;
   }
-}
-
-async function mapLimit(items, limit, fn) {
-  const values = Array.isArray(items) ? items : [];
-  const output = new Array(values.length);
-  let next = 0;
-  const workerCount = Math.min(Math.max(1, Number(limit) || 1), values.length);
-  await Promise.all(Array.from({ length: workerCount }, async () => {
-    while (next < values.length) {
-      const index = next;
-      next += 1;
-      output[index] = await fn(values[index], index);
-    }
-  }));
-  return output;
 }
 
 async function placementRiskFor(client, instances, cluster) {

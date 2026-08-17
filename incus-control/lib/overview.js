@@ -2,6 +2,7 @@ import { normalizeHostResources, normalizePool } from './health.js';
 import { projectInstance } from './instanceView.js';
 import { calculateInfrastructureConfidence, calculateWorkloadConfidence, detectPlacementSkew } from './confidenceEngine.js';
 import { normalizeMember } from './clusterView.js';
+import { mapLimit } from './mapLimit.js';
 
 // Compact cluster rollup for the fleet overview card — reuses the same normalizeMember()
 // the Cluster view and alert signal gathering already use, rather than a new per-member
@@ -55,10 +56,10 @@ export async function evaluateServerConfidence(client, serverName, guestUpdatesB
   }));
   const host = { ...normalizeHostResources(rawResources || {}), pools };
   const instances = (Array.isArray(rawInstances) ? rawInstances : []).map((item) => projectInstance(item, serverName));
-  const snapshotsByInstance = Object.fromEntries(await Promise.all(instances.map(async (instance) => {
+  const snapshotsByInstance = Object.fromEntries(await mapLimit(instances, 4, async (instance) => {
     const snapshots = await client.listSnapshots(instance.name).catch(() => []);
     return [instance.name, snapshots];
-  })));
+  }));
   // Placement skew only makes sense on a real (2+ member) cluster — just the member NAMES
   // are needed here (unlike summarizeCluster below, no per-member state/memory fetch), so
   // this is one extra call, not the N-per-member cost the fleet rollup pays.
