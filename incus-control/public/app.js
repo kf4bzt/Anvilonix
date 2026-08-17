@@ -1885,12 +1885,16 @@ function renderPoolFields() {
     // pool's size (like source) can differ per member and Incus can only grow it, never
     // shrink it.
     const existingByMember = poolEditState.perMemberExisting || {};
-    pm.innerHTML = `<h4>Per-member size</h4><p class="muted pm-size-note">Incus can only grow a loop-backed pool's size, never shrink it. A member with a real source device has no Incus-managed size to grow.</p>` + poolClusterMembers.map((m) => {
+    pm.innerHTML = `<h4>Per-member size</h4><p class="muted pm-size-note">Incus can only grow a loop-backed pool's size, never shrink it. A member with no size reported has a real device/dataset with no Incus-managed size to grow.</p>` + poolClusterMembers.map((m) => {
       const mCfg = (existingByMember[m] && existingByMember[m].config) || {};
-      const hasSource = !!mCfg.source;
+      // `source` is populated by Incus for EVERY pool, loop-file or real device — it's
+      // literally the loop file's own path (e.g. /var/lib/incus/disks/default.img) when
+      // the pool IS loop-backed, so its presence can't be used to tell the two apart.
+      // `size` is the real signal: Incus only reports/accepts it for loop-backed pools.
       const curSize = mCfg.size || '';
-      const disabled = hasSource ? 'disabled' : '';
-      const help = hasSource ? `source-backed (${escapeHtml(mCfg.source)}) — not resizable here` : (curSize ? `current: ${escapeHtml(curSize)}` : 'no size set');
+      const resizable = !!curSize;
+      const disabled = resizable ? '' : 'disabled';
+      const help = resizable ? `current: ${escapeHtml(curSize)}` : `${mCfg.source ? `source: ${escapeHtml(mCfg.source)} — ` : ''}no Incus-managed size to grow`;
       return `<div class="snap-row pm-row" data-member="${escapeHtml(m)}" data-current-size="${escapeHtml(curSize)}"><strong>${escapeHtml(m)}</strong><label>Size <input data-pm-size value="${escapeHtml(curSize)}" placeholder="e.g. 50GiB" ${disabled}/></label><span class="muted pm-size-help">${help}</span></div>`;
     }).join('');
   } else { pm.innerHTML = ''; }

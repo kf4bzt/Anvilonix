@@ -12,16 +12,21 @@ test('openPoolEditor fetches each cluster member\'s own pool config when editing
   assert.match(fn, /perMemberExisting = Object\.fromEntries\(entries\);/);
 });
 
-test('renderPoolFields shows a per-member size editor in edit mode for clustered pools, disabled for source-backed members', () => {
+test('renderPoolFields shows a per-member size editor in edit mode for clustered pools, keyed on whether Incus reports a size — never on whether `source` is present', () => {
+  // Incus populates `source` for EVERY pool, loop-file or real device — for a loop pool
+  // it's literally the loop file's own path (e.g. /var/lib/incus/disks/default.img), so
+  // its presence can't distinguish "resizable" from "not". `size` is the real signal:
+  // Incus only reports/accepts it for loop-backed pools. Confirmed against a real
+  // cluster's pool, which had BOTH `source` and `size` set — a naive "has source ⇒ not
+  // resizable" check would have wrongly disabled resizing on the exact pool this
+  // feature exists for.
   const start = js.indexOf('function renderPoolFields');
   const end = js.indexOf('\n}', start);
   const fn = js.slice(start, end);
   assert.match(fn, /clustered && mode === 'edit' && schema\.perMember\.includes\('size'\)/);
-  // A source-backed member has no Incus-managed size to grow — the input must be
-  // disabled for it, not just documented, so it can't be edited into a request the
-  // server would reject anyway.
-  assert.match(fn, /const hasSource = !!mCfg\.source;/);
-  assert.match(fn, /const disabled = hasSource \? 'disabled' : '';/);
+  assert.match(fn, /const resizable = !!curSize;/);
+  assert.match(fn, /const disabled = resizable \? '' : 'disabled';/);
+  assert.doesNotMatch(fn, /mCfg\.source \? 'disabled'/);
   assert.match(fn, /data-pm-size/);
   assert.match(fn, /data-current-size="\$\{escapeHtml\(curSize\)\}"/);
 });
