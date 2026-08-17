@@ -36,3 +36,18 @@ test('cluster member cards show storage % when a member reports usage, and omit 
   assert.match(fn, /storagePct == null \? '' :/);
   assert.match(fn, /<span>Storage<\/span>/);
 });
+
+test('cluster member cards color-code Memory and Storage % using the same 85\\/95 bands as the member pressure alert rules\' defaults', async () => {
+  const js = await readFile(new URL('../public/app.js', import.meta.url), 'utf8');
+  const helperStart = js.indexOf('const pctSeverity = (pct)');
+  const start = js.indexOf("const cards = clusterMembers.map((m) => {");
+  const end = js.indexOf('}).join', start);
+  const fn = js.slice(helperStart, end);
+  assert.match(fn, /const pctSeverity = \(pct\) => \(pct >= 95 \? 'risk' : pct >= 85 \? 'warn' : 'good'\);/);
+  assert.match(fn, /class="\$\{pctSeverity\(memPct\)\}"/);
+  assert.match(fn, /class="\$\{pctSeverity\(storagePct\)\}"/);
+  const css = await readFile(new URL('../public/styles.css', import.meta.url), 'utf8');
+  assert.match(css, /\.fleet-metrics strong\.good\{color:var\(--success\)\}/);
+  assert.match(css, /\.fleet-metrics strong\.warn\{color:var\(--warning\)\}/);
+  assert.match(css, /\.fleet-metrics strong\.risk\{color:var\(--danger\)\}/);
+});

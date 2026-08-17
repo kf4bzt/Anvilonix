@@ -3052,6 +3052,11 @@ async function loadCluster() {
   const counts = {};
   for (const inst of currentInstances) { const h = inst.host || ''; counts[h] = (counts[h] || 0) + 1; }
   const clusterMemberHost = (url) => { try { return new URL(url).hostname; } catch { return ''; } };
+  // Fixed 85/95 bands mirroring the member pressure alert rules' own defaults (lib/alertRules.js
+  // memberMemoryPressure/memberStoragePressure), so a card's color matches what would actually
+  // fire an alert — this is a glance-level visual cue, not a live read of a server's own
+  // (possibly customized) threshold, which would need an extra API call per card render.
+  const pctSeverity = (pct) => (pct >= 95 ? 'risk' : pct >= 85 ? 'warn' : 'good');
   const cards = clusterMembers.map((m) => {
     const memPct = m.memoryTotal ? Math.round((m.memoryUsed / m.memoryTotal) * 100) : 0;
     const storagePct = m.storageTotal ? Math.round((m.storageUsed / m.storageTotal) * 100) : null;
@@ -3060,8 +3065,8 @@ async function loadCluster() {
       ? `<div class="cluster-actions"><button class="ghost compact" data-evac="${escapeHtml(m.name)}">Evacuate</button><button class="ghost compact" data-restore="${escapeHtml(m.name)}">Restore</button><button class="ghost compact danger" data-remove="${escapeHtml(m.name)}">Remove</button></div>`
       : '';
     const cpuRow = m.cpuModel ? `<div><span>CPU</span><strong>${escapeHtml(m.cpuModel)}</strong></div>` : '';
-    const storageRow = storagePct == null ? '' : `<div><span>Storage</span><strong>${storagePct}%</strong></div>`;
-    return `<article class="cluster-card"><header><h3>${escapeHtml(m.name)}</h3><span class="fleet-dot ${online ? 'good' : 'risk'}"></span></header><div class="fleet-metrics"><div><span>Status</span><strong>${escapeHtml(m.status)}</strong></div><div><span>Roles</span><strong>${escapeHtml(m.roles.join(', ') || '—')}</strong></div><div><span>Instances</span><strong>${Number(counts[m.name] || 0)}</strong></div><div><span>CPU threads</span><strong>${Number(m.cpuThreads)}</strong></div>${cpuRow}<div><span>Memory</span><strong>${memPct}%</strong></div>${storageRow}<div><span>Incus version</span><strong>${escapeHtml(m.incusVersion || 'unknown')}</strong></div><div><span>IP address</span><strong>${escapeHtml(clusterMemberHost(m.url) || 'unknown')}</strong></div></div>${actions}</article>`;
+    const storageRow = storagePct == null ? '' : `<div><span>Storage</span><strong class="${pctSeverity(storagePct)}">${storagePct}%</strong></div>`;
+    return `<article class="cluster-card"><header><h3>${escapeHtml(m.name)}</h3><span class="fleet-dot ${online ? 'good' : 'risk'}"></span></header><div class="fleet-metrics"><div><span>Status</span><strong>${escapeHtml(m.status)}</strong></div><div><span>Roles</span><strong>${escapeHtml(m.roles.join(', ') || '—')}</strong></div><div><span>Instances</span><strong>${Number(counts[m.name] || 0)}</strong></div><div><span>CPU threads</span><strong>${Number(m.cpuThreads)}</strong></div>${cpuRow}<div><span>Memory</span><strong class="${pctSeverity(memPct)}">${memPct}%</strong></div>${storageRow}<div><span>Incus version</span><strong>${escapeHtml(m.incusVersion || 'unknown')}</strong></div><div><span>IP address</span><strong>${escapeHtml(clusterMemberHost(m.url) || 'unknown')}</strong></div></div>${actions}</article>`;
   }).join('');
   view.innerHTML = `${CLUSTER_WARNING}<div class="cluster-head"><div><p class="eyebrow">Infrastructure workspace</p><h2>Cluster · ${clusterMembers.length} members</h2></div>${isAdmin ? '<button class="ghost" id="cluster-add-member" type="button">+ Add member</button><button class="ghost" id="cluster-refresh-fp" type="button">Refresh fingerprint</button>' : ''}<button class="ghost" id="cluster-recovery-btn" type="button">Cluster recovery</button><button class="ghost" id="cluster-refresh" type="button">↻ Refresh</button></div><div class="fleet-grid">${cards}</div>`;
   $('#cluster-refresh')?.addEventListener('click', loadCluster);
