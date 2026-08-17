@@ -1832,11 +1832,23 @@ async function openPoolEditor(mode, name = null) {
   poolClusterMembers = [];
   try { const cl = await api('GET', `/api/servers/${currentServer}/cluster`); if (cl.enabled) poolClusterMembers = (cl.members || []).map((m) => m.name); } catch { /* standalone */ }
   let existing = null; let driver = poolSchemas.drivers[0];
+  let perMemberExisting = {};
   if (mode === 'edit') {
     existing = await api('GET', `/api/servers/${currentServer}/storage-pools/${encodeURIComponent(name)}`);
     driver = existing.driver || driver;
+    const schema = poolSchemas.schemas[driver];
+    // Only fetched when there's actually a resizable per-member field to show — the
+    // cluster-wide GET above has no `size`/`source` in its merged view (those can differ
+    // per member), so editing size on a clustered pool needs each member's OWN config.
+    if (poolClusterMembers.length && schema && schema.perMember.includes('size')) {
+      const entries = await Promise.all(poolClusterMembers.map(async (m) => {
+        try { return [m, await api('GET', `/api/servers/${currentServer}/storage-pools/${encodeURIComponent(name)}?target=${encodeURIComponent(m)}`)]; }
+        catch { return [m, null]; }
+      }));
+      perMemberExisting = Object.fromEntries(entries);
+    }
   }
-  poolEditState = { mode, name, driver, existing };
+  poolEditState = { mode, name, driver, existing, perMemberExisting };
   $('#pool-ed-title').textContent = mode === 'edit' ? `Edit pool ${name}` : 'New storage pool';
   const sel = $('#pool-ed-driver');
   sel.innerHTML = poolSchemas.drivers.map((d) => `<option value="${d}">${d}</option>`).join('');
@@ -1867,6 +1879,20 @@ function renderPoolFields() {
   const pm = $('#pool-ed-permember');
   if (clustered && mode !== 'edit') {
     pm.innerHTML = `<h4>Per-member (${schema.perMember.join(', ')})</h4>` + poolClusterMembers.map((m) => `<div class="snap-row pm-row" data-member="${escapeHtml(m)}"><strong>${escapeHtml(m)}</strong>` + schema.perMember.map((k) => `<label>${k} <input data-pm="${k}" /></label>`).join('') + `</div>`).join('');
+  } else if (clustered && mode === 'edit' && schema.perMember.includes('size')) {
+    // Source is intentionally NOT editable here (stays immutable everywhere) — this
+    // block exists purely to grow each member's size, one member at a time, since a
+    // pool's size (like source) can differ per member and Incus can only grow it, never
+    // shrink it.
+    const existingByMember = poolEditState.perMemberExisting || {};
+    pm.innerHTML = `<h4>Per-member size</h4><p class="muted pm-size-note">Incus can only grow a loop-backed pool's size, never shrink it. A member with a real source device has no Incus-managed size to grow.</p>` + poolClusterMembers.map((m) => {
+      const mCfg = (existingByMember[m] && existingByMember[m].config) || {};
+      const hasSource = !!mCfg.source;
+      const curSize = mCfg.size || '';
+      const disabled = hasSource ? 'disabled' : '';
+      const help = hasSource ? `source-backed (${escapeHtml(mCfg.source)}) — not resizable here` : (curSize ? `current: ${escapeHtml(curSize)}` : 'no size set');
+      return `<div class="snap-row pm-row" data-member="${escapeHtml(m)}" data-current-size="${escapeHtml(curSize)}"><strong>${escapeHtml(m)}</strong><label>Size <input data-pm-size value="${escapeHtml(curSize)}" placeholder="e.g. 50GiB" ${disabled}/></label><span class="muted pm-size-help">${help}</span></div>`;
+    }).join('');
   } else { pm.innerHTML = ''; }
 }
 
@@ -1890,7 +1916,17 @@ async function savePool() {
   }
   try {
     if (mode === 'edit') {
-      await api('PUT', `/api/servers/${currentServer}/storage-pools/${encodeURIComponent(name)}`, { driver, description, values });
+      // Only send the members whose size input actually changed from what was loaded —
+      // an unchanged input is a no-op the server would accept anyway, but there's no
+      // reason to issue an extra Incus call for it.
+      const perMemberSize = {};
+      document.querySelectorAll('#pool-ed-permember .pm-row').forEach((row) => {
+        const input = row.querySelector('[data-pm-size]');
+        if (!input || input.disabled) return;
+        const newSize = input.value.trim();
+        if (newSize && newSize !== (row.dataset.currentSize || '')) perMemberSize[row.dataset.member] = newSize;
+      });
+      await api('PUT', `/api/servers/${currentServer}/storage-pools/${encodeURIComponent(name)}`, { driver, description, values, perMemberSize });
     } else {
       // In a cluster, EVERY driver needs the per-member "pending" step first — even ceph,
       // which has no per-member fields. So when clustered, send one perMember entry per

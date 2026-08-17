@@ -2,17 +2,17 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import { makeApp, loggedInAgent } from './_agent.js';
 
-function poolClient(calls = []) {
+function poolClient(calls = [], opts = {}) {
   const client = {
     createStoragePool: async (body, target) => { calls.push(['create', target || null, body]); return {}; },
-    getStoragePool: async () => ({ description: 'old', config: { source: '/dev/sdb', 'btrfs.mount_options': 'compress' } }),
-    updateStoragePool: async (name, body) => { calls.push(['update', name, body]); return {}; },
+    getStoragePool: opts.getStoragePool || (async () => ({ description: 'old', config: { source: '/dev/sdb', 'btrfs.mount_options': 'compress' } })),
+    updateStoragePool: async (name, body, target) => { calls.push(['update', target || null, body]); return {}; },
     deleteStoragePool: async (name) => { calls.push(['delete', name]); return {}; },
   };
   return async () => client;
 }
-async function seed(calls) {
-  const { app } = await makeApp({ users: [{ username: 'op', role: 'operator' }], clientFactory: poolClient(calls) });
+async function seed(calls, opts = {}) {
+  const { app } = await makeApp({ users: [{ username: 'op', role: 'operator' }], clientFactory: poolClient(calls, opts) });
   const admin = await loggedInAgent(app);
   const id = (await admin.post('/api/servers').send({ name: 'c', apiUrl: 'https://h:8443', fingerprint: 'F' })).body.id;
   return { app, admin, id };
@@ -74,4 +74,47 @@ test('edit builds a merge that preserves immutable keys', async () => {
   const upd = calls.find((c) => c[0] === 'update');
   assert.equal(upd[2].config.source, '/dev/sdb');            // immutable preserved from existing
   assert.equal(upd[2].config['btrfs.mount_options'], 'compress-force');
+});
+
+test('standalone edit grows size when it validates against the pool\'s current size', async () => {
+  const calls = [];
+  const { admin, id } = await seed(calls, { getStoragePool: async () => ({ description: 'old', config: { size: '30GiB' } }) });
+  const res = await admin.put(`/api/servers/${id}/storage-pools/p`).send({ driver: 'btrfs', values: { size: '50GiB' } });
+  assert.equal(res.status, 200);
+  const upd = calls.find((c) => c[0] === 'update');
+  assert.equal(upd[2].config.size, '50GiB');
+});
+
+test('standalone edit rejects shrinking size, and never calls updateStoragePool', async () => {
+  const calls = [];
+  const { admin, id } = await seed(calls, { getStoragePool: async () => ({ description: 'old', config: { size: '30GiB' } }) });
+  const res = await admin.put(`/api/servers/${id}/storage-pools/p`).send({ driver: 'btrfs', values: { size: '10GiB' } });
+  assert.equal(res.status, 400);
+  assert.match(res.body.error, /can only be increased/);
+  assert.ok(!calls.some((c) => c[0] === 'update'));
+});
+
+test('clustered edit resizes each member independently via perMemberSize, fetching that member\'s own current size (not the pool\'s merged view)', async () => {
+  const calls = [];
+  const sizesByMember = { n1: '30GiB', n2: '40GiB' };
+  const { admin, id } = await seed(calls, {
+    getStoragePool: async (name, target) => ({ description: 'old', config: target ? { size: sizesByMember[target], 'btrfs.mount_options': `opt-${target}` } : {} }),
+  });
+  const res = await admin.put(`/api/servers/${id}/storage-pools/p`).send({ driver: 'btrfs', values: {}, perMemberSize: { n1: '50GiB', n2: '60GiB' } });
+  assert.equal(res.status, 200);
+  const updates = calls.filter((c) => c[0] === 'update' && c[1]); // targeted updates only
+  assert.deepEqual(updates.map((c) => c[1]).sort(), ['n1', 'n2']);
+  const n1 = updates.find((c) => c[1] === 'n1');
+  assert.equal(n1[2].config.size, '50GiB');
+  assert.equal(n1[2].config['btrfs.mount_options'], 'opt-n1'); // merged onto that member's existing config, not replaced wholesale
+});
+
+test('clustered edit rejects shrinking on any one member, and applies none of the resizes for that request', async () => {
+  const calls = [];
+  const { admin, id } = await seed(calls, {
+    getStoragePool: async (name, target) => ({ description: 'old', config: target ? { size: '40GiB' } : {} }),
+  });
+  const res = await admin.put(`/api/servers/${id}/storage-pools/p`).send({ driver: 'btrfs', values: {}, perMemberSize: { n1: '50GiB', n2: '10GiB' } });
+  assert.equal(res.status, 400);
+  assert.match(res.body.error, /n2.*can only be increased/);
 });

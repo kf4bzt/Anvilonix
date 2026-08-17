@@ -118,6 +118,18 @@ test('resource CRUD methods hit the right method/path/body', async () => {
   assert.ok(calls.find((x) => x.method === 'DELETE' && x.path === '/1.0/profiles/p1'));
 });
 
+test('getStoragePool/updateStoragePool target a specific cluster member — needed since a member\'s own size/source can differ from the pool\'s shared/merged view', async () => {
+  const { request } = fakeTransport({
+    'GET /1.0/storage-pools/default': { statusCode: 200, json: { type: 'sync', metadata: { config: {} } } },
+    'GET /1.0/storage-pools/default?target=node-a': { statusCode: 200, json: { type: 'sync', metadata: { config: { size: '30GiB' } } } },
+    'PUT /1.0/storage-pools/default?target=node-a': { statusCode: 200, json: { type: 'sync', metadata: {} } },
+  });
+  const c = createIncusClient({ request });
+  assert.equal((await c.getStoragePool('default')).config.size, undefined);
+  assert.equal((await c.getStoragePool('default', 'node-a')).config.size, '30GiB');
+  await c.updateStoragePool('default', { config: { size: '50GiB' } }, 'node-a');
+});
+
 test('getConsoleLog returns the raw response body', async () => {
   const { request } = fakeTransport({
     'GET /1.0/instances/web/console': { statusCode: 200, json: {}, raw: 'boot line\r\nready' },

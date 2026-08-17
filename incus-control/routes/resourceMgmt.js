@@ -1,7 +1,7 @@
 import { Router } from 'express';
 import { asyncHandler } from '../lib/asyncHandler.js';
 import { requireRole } from '../auth/auth.js';
-import { POOL_DRIVERS, poolFormSchema, buildPoolConfig, validatePoolForm } from '../lib/storagePoolForm.js';
+import { POOL_DRIVERS, poolFormSchema, buildPoolConfig, validatePoolForm, validatePoolResize } from '../lib/storagePoolForm.js';
 import { NETWORK_TYPES, networkFormSchema, buildNetworkConfig, validateNetworkForm } from '../lib/networkForm.js';
 import { createNetworkWithRollback } from '../lib/createNetworkAction.js';
 import { createStoragePoolWithRollback } from '../lib/createStoragePoolAction.js';
@@ -11,7 +11,10 @@ import { CURATED_KEYS, PROTECTED_PREFIXES, CLOUD_INIT_KEYS, validateConfigEdit, 
 const TYPES = {
   profiles: { get: (c, n) => c.getProfile(n), create: (c, b) => c.createProfile(b), update: (c, n, b) => c.updateProfile(n, b), del: (c, n) => c.deleteProfile(n) },
   networks: { get: (c, n) => c.getNetwork(n), create: (c, b) => c.createNetwork(b), update: (c, n, b) => c.updateNetwork(n, b), del: (c, n) => c.deleteNetwork(n) },
-  'storage-pools': { get: (c, n) => c.getStoragePool(n), create: (c, b) => c.createStoragePool(b), update: (c, n, b) => c.updateStoragePool(n, b), del: (c, n) => c.deleteStoragePool(n) },
+  // `target` lets the storage-pools GET read one cluster member's own config (size/source
+  // can differ per member) instead of the pool's shared/merged view — profiles/networks
+  // ignore the extra argument, no per-member config of that kind exists for them.
+  'storage-pools': { get: (c, n, target) => c.getStoragePool(n, target), create: (c, b) => c.createStoragePool(b), update: (c, n, b) => c.updateStoragePool(n, b), del: (c, n) => c.deleteStoragePool(n) },
 };
 
 export function resourceMgmtRoutes({ getServerStore, clientFactory }) {
@@ -28,7 +31,7 @@ export function resourceMgmtRoutes({ getServerStore, clientFactory }) {
     // admin-only: returns the raw Incus object (config/devices may hold secrets); only admins edit.
     router.get(`/api/servers/:serverId/${type}/:name`, admin, asyncHandler(async (req, res) => {
       const c = await clientFor(req, res); if (!c) return;
-      res.json(await ops.get(c, req.params.name));
+      res.json(await ops.get(c, req.params.name, req.query.target));
     }));
     // Storage pools, networks, and profiles use dedicated form-aware create/update below.
     if (type !== 'storage-pools' && type !== 'networks' && type !== 'profiles') {
@@ -69,12 +72,42 @@ export function resourceMgmtRoutes({ getServerStore, clientFactory }) {
   }));
 
   router.put('/api/servers/:serverId/storage-pools/:name', admin, asyncHandler(async (req, res) => {
-    const { driver, description = '', values = {} } = req.body || {};
+    // `perMemberSize` (clustered pools only) is separate from `values`: size is a
+    // per-member key like source, so it can't go through the single shared-config PUT
+    // below — each entry gets its own targeted PUT, after fetching that MEMBER's own
+    // current size (not the pool's merged view) to enforce grow-only against the right
+    // baseline. `values.size` (standalone servers, no cluster members to target) still
+    // goes through the normal path since there's only one node's config to begin with.
+    const { driver, description = '', values = {}, perMemberSize = {} } = req.body || {};
     if (!POOL_DRIVERS.includes(driver)) return res.status(400).json({ error: 'unknown driver' });
     const c = await clientFor(req, res); if (!c) return;
     const existing = await c.getStoragePool(req.params.name);
+    if (values.size) {
+      const check = validatePoolResize(existing.config?.size, values.size);
+      if (!check.ok) return res.status(400).json({ error: check.error });
+    }
     const body = buildPoolConfig(driver, { description, ...values }, { edit: true, existing });
+    // Validate every per-member resize BEFORE applying any of them — otherwise an earlier
+    // member in the object could already be resized by the time a later one fails
+    // validation, leaving the pool in a half-changed state instead of rejecting the
+    // whole request cleanly.
+    const memberEntries = Object.entries(perMemberSize).filter(([, size]) => size);
+    const memberUpdates = [];
+    for (const [member, newSize] of memberEntries) {
+      const memberExisting = await c.getStoragePool(req.params.name, member);
+      const check = validatePoolResize(memberExisting.config?.size, newSize);
+      if (!check.ok) return res.status(400).json({ error: `${member}: ${check.error}` });
+      // PUT replaces the whole per-member config — merge onto what's already there
+      // (same reasoning as buildPoolConfig's edit path) so this doesn't silently wipe
+      // that member's other per-member keys (e.g. source, though a source-backed member
+      // should never reach here since the UI hides size editing for it).
+      memberUpdates.push([member, {
+        description: memberExisting.description || '',
+        config: { ...(memberExisting.config || {}), size: newSize },
+      }]);
+    }
     await c.updateStoragePool(req.params.name, body);
+    for (const [member, memberBody] of memberUpdates) await c.updateStoragePool(req.params.name, memberBody, member);
     res.json({ ok: true });
   }));
 

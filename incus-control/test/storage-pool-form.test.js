@@ -1,6 +1,9 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { POOL_DRIVERS, poolFormSchema, buildPoolConfig, validatePoolForm, buildClusterCreate } from '../lib/storagePoolForm.js';
+import {
+  POOL_DRIVERS, poolFormSchema, buildPoolConfig, validatePoolForm, buildClusterCreate,
+  isValidPoolSize, parsePoolSizeBytes, validatePoolResize,
+} from '../lib/storagePoolForm.js';
 
 test('schemas exist for all Phase-1 drivers with per-member metadata', () => {
   assert.deepEqual(POOL_DRIVERS, ['dir', 'nfs', 'btrfs', 'zfs', 'lvm', 'ceph']);
@@ -26,6 +29,44 @@ test('buildPoolConfig edit merges onto existing config and never touches immutab
   assert.equal(b.config.source, '/dev/sdb');            // immutable preserved, not changed
   assert.equal(b.config['btrfs.mount_options'], 'compress-force'); // mutable updated
   assert.ok(!('name' in b) && !('driver' in b));         // not sent on edit
+});
+
+test('buildPoolConfig edit DOES allow changing size — unlike source, Incus supports growing a loop-backed pool after creation', () => {
+  const existing = { description: 'old', config: { size: '30GiB' } };
+  const b = buildPoolConfig('btrfs', { size: '50GiB' }, { edit: true, existing });
+  assert.equal(b.config.size, '50GiB');
+});
+
+test('isValidPoolSize / parsePoolSizeBytes accept Incus\'s byte-suffix formats, reject percentages (unlike memory limits, size has none)', () => {
+  assert.equal(isValidPoolSize('30GiB'), true);
+  assert.equal(isValidPoolSize('30GB'), true);
+  assert.equal(isValidPoolSize('30000000000'), true);
+  assert.equal(isValidPoolSize('30000000000B'), true);
+  assert.equal(isValidPoolSize('50%'), false); // no percentage concept for an absolute pool size
+  assert.equal(isValidPoolSize('thirty gigs'), false);
+  assert.equal(isValidPoolSize(''), false);
+
+  assert.equal(parsePoolSizeBytes('1GiB'), 1024 ** 3);
+  assert.equal(parsePoolSizeBytes('1GB'), 1000 ** 3);
+  assert.equal(parsePoolSizeBytes('1024'), 1024);
+  assert.equal(parsePoolSizeBytes('not a size'), null);
+});
+
+test('validatePoolResize enforces grow-only — Incus itself refuses to shrink a loop-backed pool', () => {
+  assert.equal(validatePoolResize('30GiB', '50GiB').ok, true);
+  assert.equal(validatePoolResize('30GiB', '30GiB').ok, true); // no-op is fine, not an error
+  const shrink = validatePoolResize('30GiB', '10GiB');
+  assert.equal(shrink.ok, false);
+  assert.match(shrink.error, /can only be increased/);
+  const bad = validatePoolResize('30GiB', 'not a size');
+  assert.equal(bad.ok, false);
+  assert.match(bad.error, /invalid size/);
+});
+
+test('validatePoolForm rejects a malformed size for a resizable field, at creation time too', () => {
+  assert.equal(validatePoolForm('btrfs', { name: 'p', size: 'not-a-size' }).ok, false);
+  assert.equal(validatePoolForm('btrfs', { name: 'p', size: '30GiB' }).ok, true);
+  assert.equal(validatePoolForm('btrfs', { name: 'p' }).ok, true); // blank is fine, not required
 });
 
 test('validatePoolForm enforces name + required driver keys', () => {

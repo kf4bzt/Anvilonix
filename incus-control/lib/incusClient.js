@@ -98,8 +98,10 @@ export function createIncusClient({ request }) {
     updateNetwork: (name, body) => call('PUT', `/1.0/networks/${enc(name)}`, body),
     deleteNetwork: (name) => call('DELETE', `/1.0/networks/${enc(name)}`),
     createStoragePool: (body, target) => call('POST', `/1.0/storage-pools${target ? `?target=${enc(target)}` : ''}`, body),
-    getStoragePool: (name) => call('GET', `/1.0/storage-pools/${enc(name)}`),
-    updateStoragePool: (name, body) => call('PUT', `/1.0/storage-pools/${enc(name)}`, body),
+    // `target` reads/writes one cluster member's own config (e.g. size, which — like
+    // source — can differ per member) rather than the pool's shared/merged view.
+    getStoragePool: (name, target) => call('GET', `/1.0/storage-pools/${enc(name)}${target ? `?target=${enc(target)}` : ''}`),
+    updateStoragePool: (name, body, target) => call('PUT', `/1.0/storage-pools/${enc(name)}${target ? `?target=${enc(target)}` : ''}`, body),
     deleteStoragePool: (name) => call('DELETE', `/1.0/storage-pools/${enc(name)}`),
     listLogs: (name) => call('GET', `/1.0/instances/${enc(name)}/logs`),
     getConsoleLog: (name) => callRaw('GET', `/1.0/instances/${enc(name)}/console`),
