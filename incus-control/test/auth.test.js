@@ -25,3 +25,26 @@ test('viewer is forbidden from admin user management', async () => {
   const viewer = await loggedInAgent(app, 'pw', 'val');
   assert.equal((await viewer.get('/api/users')).status, 403);
 });
+
+test('an existing session loses admin access immediately after the user is demoted', async () => {
+  const { app } = await makeApp({ users: [{ username: 'second-admin', role: 'admin' }] });
+  const originalAdmin = await loggedInAgent(app);
+  const secondAdmin = await loggedInAgent(app, 'pw', 'second-admin');
+  const original = (await secondAdmin.get('/api/users')).body.find((user) => user.username === 'admin');
+
+  assert.equal((await secondAdmin.put(`/api/users/${original.id}`).send({ role: 'viewer' })).status, 200);
+
+  assert.equal((await originalAdmin.get('/api/users')).status, 403);
+  assert.deepEqual((await originalAdmin.get('/api/me')).body, { username: 'admin', role: 'viewer' });
+});
+
+test('an existing session is rejected immediately after the user is deleted', async () => {
+  const { app } = await makeApp({ users: [{ username: 'operator', role: 'operator' }] });
+  const admin = await loggedInAgent(app);
+  const operator = await loggedInAgent(app, 'pw', 'operator');
+  const target = (await admin.get('/api/users')).body.find((user) => user.username === 'operator');
+
+  assert.equal((await admin.delete(`/api/users/${target.id}`)).status, 200);
+
+  assert.equal((await operator.get('/api/me')).status, 401);
+});

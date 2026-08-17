@@ -259,7 +259,7 @@ export function createApp({ configPath, usersPath, serversPath, templatesPath, r
   });
 
   app.use(authRoutes({ getUserStore }));
-  app.use('/api', requireAuth);
+  app.use('/api', requireAuth({ getUserStore }));
   app.use(meRoutes({ getUserStore }));
   app.use(userRoutes({ getUserStore }));
   app.use(serverRoutes({ getServerStore }));
