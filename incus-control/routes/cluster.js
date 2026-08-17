@@ -1,7 +1,7 @@
 import { Router } from 'express';
 import { asyncHandler } from '../lib/asyncHandler.js';
 import { requireRole } from '../auth/auth.js';
-import { normalizeMember } from '../lib/clusterView.js';
+import { normalizeMember, sumMemberStorage } from '../lib/clusterView.js';
 import { isValidMemberName, isValidHostPort } from '../lib/validate.js';
 import { buildJoinToken } from '../lib/clusterToken.js';
 
@@ -21,17 +21,22 @@ export function clusterRoutes({ getServerStore, clientFactory, discoverFingerpri
     if (!cluster || !cluster.enabled) return res.json({ enabled: false });
     const raw = await c.listClusterMembers().catch(() => []);
     const memberVersions = (await getUpdatesStore().snapshot()).daemon[req.params.serverId]?.members || {};
+    // Pool list is cluster-wide (same pools exist on every member by name), fetched once
+    // and reused per member below — each member still needs its OWN resources call per
+    // pool since usage differs per member, but this avoids re-listing pools N times.
+    const pools = await c.listStoragePools().catch(() => []);
     const members = await Promise.all((Array.isArray(raw) ? raw : []).map(async (m) => {
       const name = m.server_name || m.name;
       // In parallel, not sequential — same reasoning as the existing state fetch: this
-      // route already fans out one call per member, a second one alongside it doesn't
-      // add a round-trip. Best-effort: an offline member or an older Incus without the
+      // route already fans out one call per member, more alongside it doesn't add a
+      // round-trip. Best-effort: an offline member or an older Incus without the
       // resources_cpu_flags extension just gets empty cpuVendor/cpuModel, not a failure.
-      const [state, resources] = await Promise.all([
+      const [state, resources, poolSpaces] = await Promise.all([
         c.getClusterMemberState(name).catch(() => null),
         c.getResources(name).catch(() => null),
+        Promise.all((Array.isArray(pools) ? pools : []).map((p) => c.storagePoolResources(p.name, name).catch(() => null))),
       ]);
-      return normalizeMember(m, state, memberVersions[name], resources);
+      return normalizeMember(m, state, memberVersions[name], resources, sumMemberStorage(poolSpaces));
     }));
     res.json({ enabled: true, members });
   }));

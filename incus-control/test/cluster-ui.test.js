@@ -25,3 +25,14 @@ test('cluster member cards show the real CPU model when available, not just thre
   assert.match(fn, /m\.cpuModel/);
   assert.match(fn, /<span>CPU<\/span>/);
 });
+
+test('cluster member cards show storage % when a member reports usage, and omit the row when it does not', async () => {
+  const js = await readFile(new URL('../public/app.js', import.meta.url), 'utf8');
+  const start = js.indexOf("const cards = clusterMembers.map((m) => {");
+  const end = js.indexOf('}).join', start);
+  const fn = js.slice(start, end);
+  assert.match(fn, /m\.storageTotal/);
+  assert.match(fn, /m\.storageUsed/);
+  assert.match(fn, /storagePct == null \? '' :/);
+  assert.match(fn, /<span>Storage<\/span>/);
+});

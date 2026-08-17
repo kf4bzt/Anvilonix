@@ -8,17 +8,35 @@ export function normalizeCpuModel(resources = {}) {
   if (!socket) return { vendor: '', model: '' };
   return { vendor: socket.vendor || '', model: socket.name || '' };
 }
+// Sums a per-member array of `/1.0/storage-pools/:name/resources?target=<name>` responses
+// into one used/total pair — a member's storage % is capacity across ALL its pools, not any
+// single pool, matching how the Dashboard already aggregates pools for a standalone server.
+// Any pool the fetch failed for (offline member, transient error) comes through as `null`
+// and is skipped rather than throwing, same best-effort spirit as cpuModel above.
+export function sumMemberStorage(poolSpaces = []) {
+  let used = 0;
+  let total = 0;
+  for (const r of poolSpaces) {
+    const s = (r && r.space) || {};
+    used += Number(s.used) || 0;
+    total += Number(s.total) || 0;
+  }
+  return { used, total };
+}
 // Pure normalizer for a cluster member + its state (member state may be missing when
 // the member is offline). No I/O — unit-tested here, consumed by routes/cluster.js.
 // `resources` is optional and separate from `state`: it comes from a per-member
 // `/1.0/resources?target=<name>` call, which existing callers (alert evaluation, Fleet
 // Overview, Jarvis's list_cluster_members) don't make — they get empty cpuVendor/cpuModel,
 // same as before this field existed, rather than an extra Incus API call on every cycle.
-export function normalizeMember(member = {}, state = null, version = '', resources = null) {
+// `storage` is the same kind of optional addition: an already-summed { used, total } from
+// sumMemberStorage, absent for the same set of callers that skip the CPU fetch.
+export function normalizeMember(member = {}, state = null, version = '', resources = null, storage = null) {
   const info = (state && state.sysinfo) || {};
   const total = Number(info.total_ram) || 0;
   const free = Number(info.free_ram) || 0;
   const cpuModel = normalizeCpuModel(resources || {});
+  const st = storage || {};
   return {
     name: member.server_name || member.name || '',
     url: member.url || '',
@@ -32,6 +50,8 @@ export function normalizeMember(member = {}, state = null, version = '', resourc
     cpuModel: cpuModel.model,
     memoryTotal: total,
     memoryUsed: total ? Math.max(0, total - free) : 0,
+    storageTotal: Number(st.total) || 0,
+    storageUsed: Number(st.used) || 0,
     incusVersion: version || '',
   };
 }

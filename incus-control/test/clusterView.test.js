@@ -1,6 +1,6 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { normalizeMember, normalizeCpuModel } from '../lib/clusterView.js';
+import { normalizeMember, normalizeCpuModel, sumMemberStorage } from '../lib/clusterView.js';
 
 test('normalizeCpuModel extracts vendor/model from the first socket, tolerating missing data', () => {
   const full = normalizeCpuModel({ cpu: { sockets: [{ vendor: 'AuthenticAMD', name: 'AMD Ryzen 5 3600 6-Core Processor' }] } });
@@ -63,4 +63,24 @@ test('normalizeMember includes cpuVendor/cpuModel when resources is provided, em
   const withoutResources = normalizeMember({ server_name: 'node-b', status: 'Online' });
   assert.equal(withoutResources.cpuVendor, '');
   assert.equal(withoutResources.cpuModel, '');
+});
+
+test('sumMemberStorage sums used/total across pool resource responses, tolerating null (failed fetch) entries', () => {
+  const sum = sumMemberStorage([
+    { space: { used: 1000, total: 5000 } },
+    { space: { used: 2000, total: 5000 } },
+    null,
+  ]);
+  assert.deepEqual(sum, { used: 3000, total: 10000 });
+  assert.deepEqual(sumMemberStorage([]), { used: 0, total: 0 });
+  assert.deepEqual(sumMemberStorage(), { used: 0, total: 0 });
+});
+
+test('normalizeMember includes storageUsed/storageTotal when storage is provided, zero when not', () => {
+  const withStorage = normalizeMember({ server_name: 'node-a', status: 'Online' }, null, '', null, { used: 3000, total: 10000 });
+  assert.equal(withStorage.storageUsed, 3000);
+  assert.equal(withStorage.storageTotal, 10000);
+  const withoutStorage = normalizeMember({ server_name: 'node-b', status: 'Online' });
+  assert.equal(withoutStorage.storageUsed, 0);
+  assert.equal(withoutStorage.storageTotal, 0);
 });
