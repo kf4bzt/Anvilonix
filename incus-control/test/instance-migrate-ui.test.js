@@ -39,7 +39,15 @@ test('the target-member picker is fetched fresh from the live cluster (not the s
   const fn = js.slice(start, end);
   assert.match(fn, /api\('GET', `\/api\/servers\/\$\{currentServer\}\/cluster`\)/);
   assert.doesNotMatch(fn, /for \(const m of clusterMembers\)/);
-  assert.match(fn, /m\.cpuModel \? `\$\{m\.name\} — \$\{m\.cpuModel\}` : m\.name/);
+  assert.match(fn, /m\.cpuModel/);
+});
+
+test('the target-member picker also shows each member\'s storage %, so a target that\'s out of space is visible before the move is triggered, not after it fails', () => {
+  const start = js.indexOf('async function openMove(names)');
+  const end = js.indexOf('\n}', start);
+  const fn = js.slice(start, end);
+  assert.match(fn, /m\.storageTotal \? Math\.round\(\(m\.storageUsed \/ m\.storageTotal\) \* 100\) : null/);
+  assert.match(fn, /storagePct == null \? '' : `\$\{storagePct\}% storage`/);
 });
 
 test('the move dialog is blocked when there are no other cluster members, or Ceph health disallows migration', () => {

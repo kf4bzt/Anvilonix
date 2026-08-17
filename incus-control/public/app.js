@@ -3198,7 +3198,12 @@ async function openMove(names) {
   try { const cluster = await api('GET', `/api/servers/${currentServer}/cluster`); members = cluster.enabled ? (cluster.members || []) : []; } catch { members = []; }
   for (const m of members) {
     const o = document.createElement('option'); o.value = m.name;
-    o.textContent = m.cpuModel ? `${m.name} — ${m.cpuModel}` : m.name;
+    // Storage %, not just CPU model: a migration target that's out of space fails with a
+    // cryptic Incus "no space left on device" error at move time — showing it here lets a
+    // human catch that before triggering the move, not after.
+    const storagePct = m.storageTotal ? Math.round((m.storageUsed / m.storageTotal) * 100) : null;
+    const bits = [m.cpuModel, storagePct == null ? '' : `${storagePct}% storage`].filter(Boolean);
+    o.textContent = bits.length ? `${m.name} — ${bits.join(', ')}` : m.name;
     sel.append(o);
   }
   const verb = names.length > 1 ? 'Stopped instances relocate; running instances attempt live migration.' : 'Stopped instances relocate; a running instance attempts live migration.';
