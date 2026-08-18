@@ -64,3 +64,19 @@ test('styles.css defines a warn state for the fleet-dot indicator (used by Ceph 
   assert.equal(res.status, 200);
   assert.match(res.text, /\.fleet-dot\.warn/);
 });
+
+test('serves the dashboard poller module', async () => {
+  const { app } = await makeApp();
+  const res = await request(app).get('/dashboardPoller.js');
+  assert.equal(res.status, 200);
+  assert.match(res.text, /export function createDashboardPoller/);
+});
+
+test('dashboard uses coordinated self-scheduling instead of the old interval', async () => {
+  const { app } = await makeApp();
+  const res = await request(app).get('/app.js');
+  assert.equal(res.status, 200);
+  assert.match(res.text, /createDashboardPoller/);
+  assert.match(res.text, /visibilitychange/);
+  assert.doesNotMatch(res.text, /setInterval\(refreshDashboard, 10000\)/);
+});

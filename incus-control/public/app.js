@@ -1,10 +1,12 @@
 import { cephMigrationBlock } from './cephMigrationBlock.js';
+import { createDashboardPoller } from '/dashboardPoller.js';
 const $ = (s) => document.querySelector(s);
-const api = async (method, path, body) => {
+const api = async (method, path, body, { signal } = {}) => {
   const res = await fetch(path, {
     method,
     headers: body ? { 'content-type': 'application/json' } : undefined,
     body: body ? JSON.stringify(body) : undefined,
+    signal,
   });
   const json = await res.json().catch(() => ({}));
   if (!res.ok) throw new Error(json.error || `${res.status}`);
@@ -65,6 +67,8 @@ $('#prompt-dialog-cancel').addEventListener('click', () => $('#prompt-dialog').c
 let servers = [];
 let currentServer = null;
 let currentInstances = [];
+let dashboardGeneratedAt = null;
+let dashboardSnapshotError = null;
 let imageFreshnessCache = {}; // `${serverId}:${instanceName}` -> {currentSerial, latestSerial, outdated}, populated by loadUpdatesCenter
 let lastAuditRows = []; // most recently fetched audit rows, indexed for the Explain click handler in refreshAudit
 let lastDaemonEntries = []; // [serverId, {version, outdated, mismatched}] pairs from the latest loadUpdatesCenter fetch
@@ -254,8 +258,8 @@ async function showApp(me) {
   $('#jarvis-voice-select')?.classList.toggle('hidden', !assistantEnabled);
   $('#nav-jarvis')?.classList.toggle('hidden', !assistantEnabled);
   $('#c-suggest')?.classList.toggle('hidden', !assistantEnabled);
-  loadAlerts();
-  startDashboardPolling();
+  startAlertPolling();
+  dashboardPoller.start();
 }
 
 async function loadServers(selectId) {
@@ -270,18 +274,99 @@ async function loadServers(selectId) {
     sel.append(o);
   }
   // Keep the requested selection if it still exists, else the previous one, else the first.
+  const previousServer = currentServer;
   const pick = [selectId, currentServer].find((id) => servers.some((s) => s.id === id)) || servers[0]?.id || null;
   currentServer = pick;
   if (pick) sel.value = pick;
   resetMetrics();
-  await refreshDashboard();
+  if (pick !== previousServer) refreshForServerChange();
 }
 
-// --- Dashboard-wide data (instances + health + resource counts + images) --
-async function refreshDashboard() {
-  // Cold load (no rows yet) shows the skeleton; once rows exist, refreshes reconcile in place.
-  await Promise.all([loadInstances({ background: currentInstances.length > 0 }), pollHealthAndResources(), loadConfidence()]);
-  loadAlerts();
+// --- Dashboard-wide data (one coherent server snapshot) -------------------
+function finishDashboardRefresh() {
+  setDashboardLoading(false);
+  const refresh = $('#refresh-instances');
+  if (refresh) { refresh.disabled = false; refresh.classList.remove('is-loading'); }
+}
+
+function renderDashboardSnapshot() {
+  renderConfidence();
+  renderInstances();
+  renderResourceUsage();
+  renderStatus();
+  renderGlobalRecoverySummary();
+  renderRecoveryRecommendations();
+  renderGlobalRecoveryRows();
+  renderTodaysFocus();
+  if (document.querySelector('.workspace main')?.classList.contains('workload-mode')) renderWorkloadCenterInsights();
+  if (selectedInstance) {
+    const fresh = currentInstances.find((instance) => instance.name === selectedInstance.name);
+    if (fresh) selectedInstance = fresh;
+    renderDrawerConfidence(selectedInstance);
+    renderDrawerMetrics();
+  }
+  if (dashboardSnapshotError && currentInstances.length === 0) {
+    $('.instances-table-wrap')?.classList.add('hidden');
+    $('#instances-cards')?.classList.add('hidden');
+    $('#empty').textContent = `Error: ${dashboardSnapshotError.message}`;
+    $('#empty').classList.remove('hidden');
+  }
+  finishDashboardRefresh();
+}
+
+async function loadDashboardSnapshot({ force = false, signal } = {}) {
+  const requestedServer = currentServer;
+  if (!requestedServer) return null;
+  if (!currentInstances.length) setDashboardLoading(true);
+  const refresh = $('#refresh-instances');
+  if (refresh) { refresh.disabled = true; refresh.classList.add('is-loading'); }
+
+  let snapshot;
+  let failure = null;
+  try {
+    const suffix = force ? '?refresh=1' : '';
+    snapshot = await api('GET', `/api/servers/${requestedServer}/dashboard-snapshot${suffix}`, undefined, { signal });
+    if (currentServer !== requestedServer) { finishDashboardRefresh(); return snapshot.generatedAt; }
+
+    dashboardSnapshotError = null;
+    dashboardGeneratedAt = snapshot.generatedAt;
+    currentInstances = snapshot.instances || [];
+    dashboardHealth = snapshot.health || null;
+    dashboardResourcesCount = {
+      networks: snapshot.resources?.networks || 0,
+      pools: snapshot.resources?.pools || 0,
+    };
+    localImagesCount = snapshot.resources?.localImages || 0;
+    confidenceData = snapshot.confidence || { infrastructure: null, workloads: [] };
+    confidenceByInstance.clear();
+    for (const item of (confidenceData.workloads || [])) confidenceByInstance.set(item.name, item.confidence);
+
+    globalRecoveryRows = currentInstances.map((instance) => {
+      const recovery = snapshot.recovery?.[instance.name] || {};
+      const snapshots = Array.isArray(recovery.snapshots) ? recovery.snapshots : [];
+      const schedule = recovery.schedule || {};
+      return { instance, snapshots, schedule, health: recoveryHealth(snapshots, schedule), confidence: recoveryConfidence(snapshots, schedule) };
+    });
+    recoveryHealthByInstance.clear();
+    globalRecoveryRows.forEach((row) => recoveryHealthByInstance.set(row.instance.name, row.health));
+    recoveryHealthLoadedServer = requestedServer;
+    serverOnline = true;
+    recordCpuSample(currentInstances, { render: false });
+    recordHealthSample(dashboardHealth);
+    const generatedTime = new Date(dashboardGeneratedAt);
+    $('#last-refreshed').textContent = Number.isFinite(generatedTime.getTime())
+      ? `Updated ${generatedTime.toLocaleTimeString([], { hour: 'numeric', minute: '2-digit' })}`
+      : 'Updated just now';
+  } catch (error) {
+    if (currentServer !== requestedServer || signal?.aborted) { finishDashboardRefresh(); return null; }
+    dashboardSnapshotError = error;
+    serverOnline = false;
+    failure = error;
+  }
+
+  renderDashboardSnapshot();
+  if (failure) throw failure;
+  return snapshot.generatedAt;
 }
 
 let alertsByKey = new Map(); // key -> alert object, refreshed by loadAlerts, used by the Explain click handler below
@@ -545,7 +630,8 @@ function renderInstances() {
   // Operations/Recovery) — that leaked the container grid onto those pages.
   const fleetOpen = $('#fleet-view') ? !$('#fleet-view').classList.contains('hidden') : false;
   const clusterOpen = $('#cluster-view') ? !$('#cluster-view').classList.contains('hidden') : false;
-  const fullView = main?.classList.contains('center-mode') || main?.classList.contains('recovery-mode') || fleetOpen || clusterOpen;
+  const fullView = ['center-mode', 'recovery-mode', 'fleet-mode', 'cluster-mode', 'jarvis-mode']
+    .some((mode) => main?.classList.contains(mode)) || fleetOpen || clusterOpen;
   if (!fullView) $('.instances-table-wrap')?.classList.remove('hidden');
   if (!fullView) $('#instances-cards')?.classList.remove('hidden');
   $('#empty').classList.add('hidden');
@@ -791,7 +877,7 @@ function showWorkloadCenter(cat = 'all') {
   activeCenter = null;
   categoryFilter = cat;
   const main = document.querySelector('.workspace main');
-  main.classList.remove('center-mode', 'recovery-mode');
+  main.classList.remove('center-mode', 'recovery-mode', 'fleet-mode', 'cluster-mode', 'jarvis-mode');
   main.classList.add('workload-mode');
   [...main.children].forEach((el) => el.classList.toggle('hidden', el.id === 'operations-center' || el.id === 'dashboard-loading' || el.id === 'fleet-view' || el.id === 'cluster-view'));
   $('#operations-center').classList.add('hidden');
@@ -809,6 +895,7 @@ function showWorkloadCenter(cat = 'all') {
   updateWorkloadWorkspace();
   renderWorkloadCenterInsights();
   renderInstances();
+  dashboardPoller.poke();
   window.scrollTo({ top: 0, behavior: 'smooth' });
 }
 
@@ -1686,7 +1773,6 @@ let localImagesCount = 0;
 let prevCpuSample = null; // { t, byName: Map(name -> cpu ns) }
 let instanceCpuPct = new Map(); // name -> % of one core (last computed)
 let cpuHistory = [], memHistory = [], storageHistory = [];
-let metricsTimer = null;
 
 function pushSample(arr, val) { arr.push(val); if (arr.length > 60) arr.shift(); }
 
@@ -1696,7 +1782,7 @@ function resetMetrics() {
   renderResourceUsage();
 }
 
-function recordCpuSample(instances) {
+function recordCpuSample(instances, { render = true } = {}) {
   const now = Date.now();
   const byName = new Map(instances.map((i) => [i.name, i.cpu || 0]));
   if (prevCpuSample && dashboardHealth && dashboardHealth.cpuThreads > 0) {
@@ -1716,8 +1802,8 @@ function recordCpuSample(instances) {
       }
       const coresUsed = usedNs / elapsedNs;
       pushSample(cpuHistory, Math.min(100, (coresUsed / dashboardHealth.cpuThreads) * 100));
-      renderResourceUsage();
-      if (selectedInstance) {
+      if (render) renderResourceUsage();
+      if (render && selectedInstance) {
         const fresh = instances.find((item) => item.name === selectedInstance.name);
         if (fresh) selectedInstance = fresh;
         renderDrawerMetrics();
@@ -1727,39 +1813,48 @@ function recordCpuSample(instances) {
   prevCpuSample = { t: now, byName };
 }
 
-async function pollHealthAndResources() {
-  if (!currentServer) {
-    dashboardHealth = null; dashboardResourcesCount = { networks: 0, pools: 0 }; localImagesCount = 0;
-    renderResourceUsage(); renderStatus(); updateStatCards(currentInstances);
-    return;
-  }
-  try {
-    const h = await api('GET', `/api/servers/${currentServer}/health`);
-    dashboardHealth = h;
-    const memPct = h.memoryTotal > 0 ? (h.memoryUsed / h.memoryTotal) * 100 : 0;
-    const totalStorage = (h.pools || []).reduce((s, p) => s + (p.total || 0), 0);
-    const usedStorage = (h.pools || []).reduce((s, p) => s + (p.used || 0), 0);
-    const storagePct = totalStorage > 0 ? (usedStorage / totalStorage) * 100 : 0;
-    pushSample(memHistory, memPct);
-    pushSample(storageHistory, storagePct);
-  } catch { dashboardHealth = null; }
-  try {
-    const r = await api('GET', `/api/servers/${currentServer}/resources`);
-    resourcesData = r;
-    dashboardResourcesCount = { networks: (r.networks || []).length, pools: (r.pools || []).length };
-  } catch { dashboardResourcesCount = { networks: 0, pools: 0 }; }
-  try {
-    const imgs = await api('GET', `/api/servers/${currentServer}/images/local`);
-    localImagesCount = imgs.length;
-  } catch { localImagesCount = 0; }
-  renderResourceUsage();
-  renderStatus();
-  updateStatCards(currentInstances);
-  renderTodaysFocus();
+function recordHealthSample(health) {
+  if (!health) return;
+  const memPct = health.memoryTotal > 0 ? (health.memoryUsed / health.memoryTotal) * 100 : 0;
+  const totalStorage = (health.pools || []).reduce((sum, pool) => sum + (pool.total || 0), 0);
+  const usedStorage = (health.pools || []).reduce((sum, pool) => sum + (pool.used || 0), 0);
+  const storagePct = totalStorage > 0 ? (usedStorage / totalStorage) * 100 : 0;
+  pushSample(memHistory, memPct);
+  pushSample(storageHistory, storagePct);
 }
 
-function startDashboardPolling() { if (!metricsTimer) metricsTimer = setInterval(refreshDashboard, 10000); }
-function stopDashboardPolling() { if (metricsTimer) { clearInterval(metricsTimer); metricsTimer = null; } }
+function shouldPollDashboard() {
+  const main = document.querySelector('.workspace main');
+  if (!currentServer || !main) return false;
+  return !['fleet-mode', 'cluster-mode', 'recovery-mode', 'jarvis-mode', 'center-mode']
+    .some((mode) => main.classList.contains(mode));
+}
+
+const dashboardPoller = createDashboardPoller({
+  refresh: loadDashboardSnapshot,
+  shouldPoll: shouldPollDashboard,
+  isHidden: () => document.hidden,
+  schedule: (fn, delay) => setTimeout(fn, delay),
+  cancel: (handle) => clearTimeout(handle),
+  now: () => Date.now(),
+});
+
+function refreshForServerChange() {
+  dashboardPoller.stop();
+  dashboardPoller.start();
+  dashboardPoller.poke({ force: true });
+}
+
+let alertTimer = null;
+function startAlertPolling() {
+  loadAlerts();
+  if (!alertTimer) alertTimer = setInterval(loadAlerts, 10_000);
+}
+function stopAlertPolling() {
+  if (!alertTimer) return;
+  clearInterval(alertTimer);
+  alertTimer = null;
+}
 
 function sparklinePoints(values, w, h) {
   const n = values.length;
@@ -2886,27 +2981,13 @@ function renderRecoveryRecommendations() {
   }
 }
 
-async function loadGlobalRecoveryCenter() {
-  const list = $('#global-recovery-list');
-  if (!list || !currentServer) return;
-  list.innerHTML = '<p class="events-empty">Checking recovery health across this environment…</p>';
-  const results = await Promise.allSettled(currentInstances.map(async (instance) => {
-    const data = await api('GET', `/api/servers/${currentServer}/instances/${encodeURIComponent(instance.name)}/snapshots`);
-    const snapshots = Array.isArray(data.snapshots) ? data.snapshots : [];
-    return { instance, snapshots, schedule: data.schedule || {}, health: recoveryHealth(snapshots, data.schedule || {}), confidence: recoveryConfidence(snapshots, data.schedule || {}) };
-  }));
-  globalRecoveryRows = results.map((result, index) => result.status === 'fulfilled'
-    ? result.value
-    : { instance: currentInstances[index], snapshots: [], schedule: {}, health: { score: 0, state: 'Unavailable', detail: 'Recovery information could not be loaded.', newest: null }, confidence: { score: 0, label: 'Unavailable' } });
-
+function renderGlobalRecoverySummary() {
   const total = globalRecoveryRows.length;
-  const protectedCount = globalRecoveryRows.filter((r) => r.health.score >= 80).length;
+  const protectedCount = globalRecoveryRows.filter((row) => row.health.score >= 80).length;
   const attentionCount = total - protectedCount;
-  const points = globalRecoveryRows.reduce((sum, r) => sum + r.snapshots.length, 0);
-  const average = total ? Math.round(globalRecoveryRows.reduce((sum, r) => sum + r.health.score, 0) / total) : 0;
-  const confidenceAverage = total ? Math.round(globalRecoveryRows.reduce((sum, r) => sum + r.confidence.score, 0) / total) : 0;
-  recoveryHealthByInstance.clear();
-  globalRecoveryRows.forEach((row) => recoveryHealthByInstance.set(row.instance.name, row.health));
+  const points = globalRecoveryRows.reduce((sum, row) => sum + row.snapshots.length, 0);
+  const average = total ? Math.round(globalRecoveryRows.reduce((sum, row) => sum + row.health.score, 0) / total) : 0;
+  const confidenceAverage = total ? Math.round(globalRecoveryRows.reduce((sum, row) => sum + row.confidence.score, 0) / total) : 0;
 
   $('#global-recovery-score').textContent = average;
   $('#global-recovery-score-label').textContent = average >= 80 ? 'Fleet is protected' : average >= 45 ? 'Protection needs attention' : 'Recovery risk detected';
@@ -2928,6 +3009,25 @@ async function loadGlobalRecoveryCenter() {
     protectionStatus.classList.add(attentionCount === 0 ? 'ok' : attentionCount >= 3 ? 'danger' : 'warning');
     protectionStatus.title = attentionCount === 0 ? 'All evaluated instances are protected' : `${attentionCount} instance${attentionCount === 1 ? '' : 's'} need recovery attention`;
   }
+}
+
+async function loadGlobalRecoveryCenter() {
+  const list = $('#global-recovery-list');
+  if (!list || !currentServer) return;
+  list.innerHTML = '<p class="events-empty">Checking recovery health across this environment…</p>';
+  const results = await Promise.allSettled(currentInstances.map(async (instance) => {
+    const data = await api('GET', `/api/servers/${currentServer}/instances/${encodeURIComponent(instance.name)}/snapshots`);
+    const snapshots = Array.isArray(data.snapshots) ? data.snapshots : [];
+    return { instance, snapshots, schedule: data.schedule || {}, health: recoveryHealth(snapshots, data.schedule || {}), confidence: recoveryConfidence(snapshots, data.schedule || {}) };
+  }));
+  globalRecoveryRows = results.map((result, index) => result.status === 'fulfilled'
+    ? result.value
+    : { instance: currentInstances[index], snapshots: [], schedule: {}, health: { score: 0, state: 'Unavailable', detail: 'Recovery information could not be loaded.', newest: null }, confidence: { score: 0, label: 'Unavailable' } });
+
+  recoveryHealthByInstance.clear();
+  globalRecoveryRows.forEach((row) => recoveryHealthByInstance.set(row.instance.name, row.health));
+
+  renderGlobalRecoverySummary();
   renderRecoveryRecommendations();
   renderGlobalRecoveryRows();
   renderInstances();
@@ -2938,7 +3038,7 @@ function openGlobalRecoveryCenter() {
   if (!currentServer) { alertDialog('Select a server first.'); return; }
   activeCenter = 'recovery';
   const main = document.querySelector('.workspace main');
-  main.classList.remove('workload-mode', 'center-mode');
+  main.classList.remove('workload-mode', 'center-mode', 'fleet-mode', 'cluster-mode', 'jarvis-mode');
   main.classList.add('recovery-mode');
   [...main.children].forEach((el) => el.classList.add('hidden'));
   $('#recovery-center')?.classList.remove('hidden');
@@ -2950,6 +3050,7 @@ function openGlobalRecoveryCenter() {
   loadGlobalRecoveryCenter().catch((error) => {
     $('#global-recovery-list').innerHTML = `<p class="events-empty">${escapeHtml(error.message)}</p>`;
   });
+  dashboardPoller.poke();
   window.scrollTo({ top: 0, behavior: 'smooth' });
 }
 
@@ -2960,7 +3061,7 @@ $('#login-form').addEventListener('submit', async (e) => {
     boot();
   } catch (err) { $('#login-error').textContent = err.message; }
 });
-$('#logout').addEventListener('click', async () => { stopDashboardPolling(); await api('POST', '/logout'); location.reload(); });
+$('#logout').addEventListener('click', async () => { dashboardPoller.stop(); stopAlertPolling(); await api('POST', '/logout'); location.reload(); });
 
 $('#instance-search').addEventListener('input', () => { $('#global-search').value = $('#instance-search').value; renderInstances(); });
 $('#global-search').addEventListener('input', () => { $('#instance-search').value = $('#global-search').value; renderInstances(); });
@@ -2982,8 +3083,8 @@ $('#bulk-clear')?.addEventListener('click', () => {
   updateBulkBar();
 });
 document.querySelectorAll('#bulk-bar [data-bulk]').forEach((b) => b.addEventListener('click', () => runBulk(b.dataset.bulk)));
-$('#refresh-instances').addEventListener('click', refreshDashboard);
-$('#today-focus-refresh')?.addEventListener('click', refreshDashboard);
+$('#refresh-instances').addEventListener('click', () => dashboardPoller.poke({ force: true }));
+$('#today-focus-refresh')?.addEventListener('click', () => dashboardPoller.poke({ force: true }));
 document.querySelectorAll('#cat-tabs .tab').forEach((b) => b.addEventListener('click', () => setCategoryFilter(b.dataset.cat)));
 document.querySelectorAll('.nav-subitem').forEach((b) => b.addEventListener('click', () => setCategoryFilter(b.dataset.cat)));
 
@@ -3028,7 +3129,7 @@ function setActiveNav(id) {
 function showDashboard() {
   activeCenter = null;
   const main = document.querySelector('.workspace main');
-  main.classList.remove('center-mode', 'workload-mode', 'recovery-mode');
+  main.classList.remove('center-mode', 'workload-mode', 'recovery-mode', 'fleet-mode', 'cluster-mode', 'jarvis-mode');
   [...main.children].forEach((el) => el.classList.toggle('hidden', el.id === 'operations-center' || el.id === 'dashboard-loading' || el.id === 'fleet-view' || el.id === 'cluster-view'));
   $('#workload-hero').classList.add('hidden');
   $('#workload-center-insights')?.classList.add('hidden');
@@ -3039,6 +3140,7 @@ function showDashboard() {
   $('.topbar .eyebrow').textContent = 'Infrastructure overview';
   $('.topbar h1').textContent = 'Dashboard';
   setActiveNav('nav-dashboard');
+  dashboardPoller.poke();
   window.scrollTo({ top: 0, behavior: 'smooth' });
 }
 
@@ -3047,12 +3149,14 @@ function showCluster() {
   if (!currentServer) { alertDialog('Select a server first.'); return; }
   activeCenter = null;
   const main = document.querySelector('.workspace main');
-  main.classList.remove('center-mode', 'workload-mode', 'recovery-mode');
+  main.classList.remove('center-mode', 'workload-mode', 'recovery-mode', 'fleet-mode', 'jarvis-mode');
+  main.classList.add('cluster-mode');
   [...main.children].forEach((el) => el.classList.add('hidden'));
   $('#cluster-view').classList.remove('hidden');
   $('.topbar .eyebrow').textContent = 'Infrastructure workspace';
   $('.topbar h1').textContent = 'Cluster';
   setActiveNav('nav-cluster');
+  dashboardPoller.poke();
   window.scrollTo({ top: 0, behavior: 'smooth' });
   loadCluster();
 }
@@ -3279,12 +3383,14 @@ async function doMove(names) {
 function showFleet() {
   activeCenter = null;
   const main = document.querySelector('.workspace main');
-  main.classList.remove('center-mode', 'workload-mode', 'recovery-mode');
+  main.classList.remove('center-mode', 'workload-mode', 'recovery-mode', 'cluster-mode', 'jarvis-mode');
+  main.classList.add('fleet-mode');
   [...main.children].forEach((el) => el.classList.add('hidden'));
   $('#fleet-view').classList.remove('hidden');
   $('.topbar .eyebrow').textContent = 'Fleet overview';
   $('.topbar h1').textContent = 'Fleet Overview';
   setActiveNav('nav-fleet');
+  dashboardPoller.poke();
   window.scrollTo({ top: 0, behavior: 'smooth' });
   loadFleet();
 }
@@ -3292,7 +3398,8 @@ function showFleet() {
 function showJarvisView() {
   activeCenter = null;
   const main = document.querySelector('.workspace main');
-  main.classList.remove('center-mode', 'workload-mode', 'recovery-mode');
+  main.classList.remove('center-mode', 'workload-mode', 'recovery-mode', 'fleet-mode', 'cluster-mode');
+  main.classList.add('jarvis-mode');
   [...main.children].forEach((el) => el.classList.add('hidden'));
   $('#jarvis-view').classList.remove('hidden');
   const panel = $('#jarvis-panel');
@@ -3301,6 +3408,7 @@ function showJarvisView() {
   $('.topbar .eyebrow').textContent = 'Ask Jarvis';
   $('.topbar h1').textContent = 'Jarvis';
   setActiveNav('nav-jarvis');
+  dashboardPoller.poke();
   $('#jarvis-launcher')?.classList.add('hidden');
   window.scrollTo({ top: 0, behavior: 'smooth' });
   $('#jarvis-input')?.focus();
@@ -3335,8 +3443,8 @@ async function selectFleetServer(id) {
   const sel = $('#server-select'); if (sel) sel.value = id;
   recoveryHealthLoadedServer = null; recoveryHealthByInstance.clear(); resetMetrics();
   showDashboard();
+  refreshForServerChange();
   await loadRecommendationStates();
-  refreshDashboard();
 }
 
 async function openCenter(kind) {
@@ -3346,7 +3454,7 @@ async function openCenter(kind) {
   const main = document.querySelector('.workspace main');
   // Centers are focused operational workspaces. Dashboard workload summaries and
   // the instance table must never remain visible behind a Center.
-  main.classList.remove('workload-mode', 'recovery-mode');
+  main.classList.remove('workload-mode', 'recovery-mode', 'fleet-mode', 'cluster-mode', 'jarvis-mode');
   main.classList.add('center-mode');
   [...main.children].forEach((el) => el.classList.add('hidden'));
   $('#operations-center').classList.remove('hidden');
@@ -3359,6 +3467,7 @@ async function openCenter(kind) {
   $('#center-health-label').textContent = 'Evaluating'; $('#center-health-score').textContent = '—';
   $('#center-recommendation-title').textContent = 'Reviewing this workspace'; $('#center-recommendation-text').textContent = 'Anvilonix is evaluating the available information.';
   $('#center-primary-action').classList.add('hidden');
+  dashboardPoller.poke();
   try {
     if (kind === 'operations') await renderOperationsCenter();
     else if (kind === 'images') await loadImageCenter();
@@ -3494,6 +3603,10 @@ async function renderJarvisTab() {
     catch (err) { $('#jarvis-result').textContent = `Clear failed: ${err.message}`; }
   });
 }
+async function refreshOperationsCenter() {
+  try { await loadDashboardSnapshot({ force: true }); await renderOperationsCenter(); }
+  catch (error) { toast(error.message, 'error'); }
+}
 async function renderOperationsCenter() {
   const infrastructure = confidenceData.infrastructure;
   const recommendations = infrastructure?.recommendations || [];
@@ -3511,7 +3624,7 @@ async function renderOperationsCenter() {
   const timeline = eventsLog.map((event) => `<article class="operations-event ${escapeHtml(event.kind)}"><span class="operations-event-icon">${event.kind === 'error' ? '!' : event.kind === 'success' ? '✓' : '•'}</span><div><strong>${escapeHtml(event.text)}</strong><p>${event.kind === 'error' ? 'Action requires review.' : event.kind === 'success' ? 'Operation completed successfully.' : 'Operational activity recorded.'}</p></div><time>${new Date(event.ts).toLocaleString()}</time></article>`).join('');
   $('#center-activity').innerHTML = `<div class="operations-timeline">${timeline || '<div class="center-empty">No operational activity has been recorded in this session.</div>'}</div><h3>Automation runs</h3><div id="center-activity-runs" class="center-table-wrap"><div class="center-empty">Loading…</div></div>`;
   $('#center-actions').innerHTML = `<div class="center-grid"><article class="center-card center-wide"><p class="eyebrow">Operating principle</p><h3>Observe → Understand → Prioritize → Act → Verify</h3><p>Use recommendations to address the highest-value issue, then refresh confidence to verify improvement.</p><button class="primary" type="button" id="operations-refresh">↻ Refresh operational picture</button></article></div>`;
-  $('#operations-refresh')?.addEventListener('click', refreshDashboard);
+  $('#operations-refresh')?.addEventListener('click', refreshOperationsCenter);
   const top = recommendations[0];
   $('#center-recommendation-title').textContent = top ? `${top.workload}: ${top.title || top.category}` : 'No urgent action identified';
   $('#center-recommendation-text').textContent = top ? `${top.text} Estimated time ${top.estimatedMinutes || 5} minutes; potential confidence gain +${top.potentialGain}.` : 'The evaluated operational signals do not currently identify a high-value next action.';
@@ -3984,7 +4097,18 @@ document.querySelectorAll('.side-nav .nav-item, .side-nav .nav-subitem').forEach
   if (button.id === 'nav-workloads') return; // expand/collapse toggle only — keep the mobile drawer open
   button.addEventListener('click', () => { $('#app').classList.remove('nav-open'); $('#mobile-nav-toggle').setAttribute('aria-expanded', 'false'); });
 });
-$('#server-select').addEventListener('change', async (e) => { currentServer = e.target.value; recoveryHealthLoadedServer = null; recoveryHealthByInstance.clear(); resetMetrics(); await loadRecommendationStates(); refreshDashboard(); });
+$('#server-select').addEventListener('change', async (e) => {
+  currentServer = e.target.value;
+  dashboardGeneratedAt = null;
+  dashboardSnapshotError = null;
+  recoveryHealthLoadedServer = null;
+  recoveryHealthByInstance.clear();
+  resetMetrics();
+  refreshForServerChange();
+  await loadRecommendationStates();
+});
+
+document.addEventListener('visibilitychange', () => dashboardPoller.poke());
 
 $('#add-server').addEventListener('click', () => {
   $('#server-error').textContent = '';

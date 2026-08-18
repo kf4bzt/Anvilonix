@@ -17,6 +17,29 @@ test('instance list refreshes rows in place, not by full rebuild', async () => {
   const js = await readFile(new URL('../public/app.js', import.meta.url), 'utf8');
   assert.match(js, /function updateInstanceRow\(/);            // in-place cell updater
   assert.match(js, /tbody\.insertBefore\(tr, ref\)/);          // minimal reorder/insert
-  assert.match(js, /loadInstances\(\{ background: currentInstances\.length > 0 \}\)/); // warm refresh skips skeleton; cold load shows it
+  assert.match(js, /async function loadDashboardSnapshot\(/);  // one envelope replaces the old request fan-out
   assert.match(js, /const current = \(\) => currentInstances\.find/); // handlers read fresh data
+});
+
+test('dashboard snapshot applies state once and coordinates one render', async () => {
+  const js = await readFile(new URL('../public/app.js', import.meta.url), 'utf8');
+  const start = js.indexOf('async function loadDashboardSnapshot(');
+  const end = js.indexOf('\n}\n', start) + 2;
+  const loader = js.slice(start, end);
+
+  assert.match(loader, /\/dashboard-snapshot/);
+  assert.match(loader, /const requestedServer = currentServer/);
+  assert.match(loader, /if \(currentServer !== requestedServer\)/);
+  assert.match(loader, /return snapshot\.generatedAt/);
+  assert.match(loader, /currentInstances = snapshot\.instances/);
+  assert.match(loader, /confidenceData = snapshot\.confidence/);
+  assert.match(loader, /snapshot\.recovery/);
+  assert.equal((loader.match(/renderDashboardSnapshot\(\)/g) || []).length, 1);
+  assert.doesNotMatch(loader, /loadGlobalRecoveryCenter\(/);
+});
+
+test('manual dashboard refresh forces snapshot regeneration', async () => {
+  const js = await readFile(new URL('../public/app.js', import.meta.url), 'utf8');
+  assert.match(js, /refresh-instances[^\n]+dashboardPoller\.poke\(\{ force: true \}\)/);
+  assert.match(js, /today-focus-refresh[^\n]+dashboardPoller\.poke\(\{ force: true \}\)/);
 });
