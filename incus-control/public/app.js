@@ -3494,9 +3494,9 @@ async function renderJarvisTab() {
     $('#center-jarvis').innerHTML = `<div class="center-grid"><article class="center-card center-wide">${statusLine}<p>Log and error explanations are available wherever this indicator shows Enabled. Ask an administrator to configure a provider.</p></article></div>`;
     return;
   }
-  const providerOptions = ['', 'anthropic', 'openai', 'gemini', 'ollama']
+  const providerOptions = ['', 'anthropic', 'openai', 'gemini', 'ollama', 'openrouter']
     .map((p) => `<option value="${p}" ${cfg?.provider === p ? 'selected' : ''}>${p === '' ? 'Not configured' : p}</option>`).join('');
-  const needsKey = cfg && ['anthropic', 'openai', 'gemini'].includes(cfg.provider);
+  const needsKey = cfg && ['anthropic', 'openai', 'gemini', 'openrouter'].includes(cfg.provider);
   // "openai" isn't just OpenAI itself — it's this app's generic OpenAI-compatible-API
   // provider (the same adapter Ollama already rides on via a custom baseUrl below), so
   // a custom base URL lets it target any OpenAI-compatible endpoint, e.g. a free-tier
@@ -3535,7 +3535,7 @@ async function renderJarvisTab() {
   const providerSel = $('#jarvis-provider');
   providerSel.addEventListener('change', () => {
     const p = providerSel.value;
-    $('#jarvis-key-row').classList.toggle('hidden', !['anthropic', 'openai', 'gemini'].includes(p));
+    $('#jarvis-key-row').classList.toggle('hidden', !['anthropic', 'openai', 'gemini', 'openrouter'].includes(p));
     $('#jarvis-baseurl-row').classList.toggle('hidden', !['ollama', 'openai'].includes(p));
     $('#jarvis-baseurl').placeholder = jarvisBaseUrlPlaceholder(p);
   });

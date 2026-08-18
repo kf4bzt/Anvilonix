@@ -64,6 +64,20 @@ test('PUT for ollama (baseUrl only, no apiKey) never requires BACKUP_SECRET', as
   assert.equal(res.body.hasCredential, false);
 });
 
+test('PUT accepts openrouter as a valid provider', async () => {
+  const { app } = await harness();
+  const res = await request(app).put('/api/assistant/config').send({ provider: 'openrouter', apiKey: 'sk-or-test' });
+  assert.equal(res.status, 200);
+  assert.equal(res.body.provider, 'openrouter');
+  assert.equal(res.body.hasCredential, true);
+});
+
+test('POST test-connection for openrouter requires an apiKey, same as anthropic/openai/gemini (not baseUrl-only like ollama)', async () => {
+  const { app } = await harness();
+  const res = await request(app).post('/api/assistant/config/test').send({ provider: 'openrouter' });
+  assert.equal(res.status, 400);
+});
+
 test('PUT with an apiKey encrypts it, and the response never leaks the raw key', async () => {
   const { app } = await harness();
   const res = await request(app).put('/api/assistant/config').send({ provider: 'anthropic', apiKey: 'sk-super-secret' });

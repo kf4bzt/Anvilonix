@@ -1,10 +1,10 @@
-// Factory that resolves ONE active provider (Anthropic, OpenAI, Gemini, or a
-// local Ollama instance reached via the OpenAI-compatible module) at
-// construction time, matching this codebase's established createXStore/
-// createIncusClient factory pattern. kind-based system-prompt selection is
-// provider-agnostic and lives here (for the single-shot explainText only —
-// chat's system prompt is caller-supplied, since it carries live snapshot
-// data this factory has no access to).
+// Factory that resolves ONE active provider (Anthropic, OpenAI, Gemini,
+// OpenRouter, or a local Ollama instance reached via the OpenAI-compatible
+// module) at construction time, matching this codebase's established
+// createXStore/createIncusClient factory pattern. kind-based system-prompt
+// selection is provider-agnostic and lives here (for the single-shot
+// explainText only — chat's system prompt is caller-supplied, since it
+// carries live snapshot data this factory has no access to).
 import { send as sendAnthropic, stream as streamAnthropic } from './assistantProviders/anthropic.js';
 import { send as sendOpenAI, stream as streamOpenAI } from './assistantProviders/openai.js';
 import { send as sendGemini, stream as streamGemini } from './assistantProviders/gemini.js';
@@ -33,11 +33,21 @@ const DEFAULT_MODELS = {
   // this depends entirely on what the operator has pulled locally. Almost
   // certainly needs a model override set explicitly (Jarvis AI tab) for a real deployment.
   ollama: 'llama3.1',
+  // UNVERIFIED placeholder — OpenRouter model IDs are "vendor/model" strings from
+  // its own catalog, not a provider-native name. Override via the Jarvis AI tab's
+  // model field; pick one that supports tool calling (OpenRouter's model listing
+  // flags this per-model) since Jarvis relies on it for read/write actions.
+  openrouter: 'openai/gpt-4o-mini',
 };
+
+// OpenRouter's baseUrl is fixed, not user-configurable — it rides the OpenAI-
+// compatible adapter the same way Ollama does, but unlike Ollama (a variable,
+// self-hosted address) there's only ever one correct OpenRouter endpoint.
+const OPENROUTER_BASE_URL = 'https://openrouter.ai/api/v1';
 
 function requiredCredentialPresent(provider, apiKey, baseUrl) {
   if (provider === 'ollama') return !!baseUrl;
-  if (provider === 'anthropic' || provider === 'openai' || provider === 'gemini') return !!apiKey;
+  if (provider === 'anthropic' || provider === 'openai' || provider === 'gemini' || provider === 'openrouter') return !!apiKey;
   return false;
 }
 
@@ -49,6 +59,7 @@ export function createAssistant({ provider, apiKey, baseUrl, model } = {}) {
     if (provider === 'openai') return sendOpenAI({ apiKey, baseUrl, model: resolvedModel, system, messages, tools });
     if (provider === 'gemini') return sendGemini({ apiKey, baseUrl, model: resolvedModel, system, messages, tools });
     if (provider === 'ollama') return sendOpenAI({ apiKey: '', baseUrl: `${baseUrl}/v1`, model: resolvedModel, system, messages, tools });
+    if (provider === 'openrouter') return sendOpenAI({ apiKey, baseUrl: OPENROUTER_BASE_URL, model: resolvedModel, system, messages, tools });
     throw Object.assign(new Error('no assistant provider configured'), { statusCode: 501, expose: true });
   }
 
@@ -57,6 +68,7 @@ export function createAssistant({ provider, apiKey, baseUrl, model } = {}) {
     if (provider === 'openai') return streamOpenAI({ apiKey, baseUrl, model: resolvedModel, system, messages, tools });
     if (provider === 'gemini') return streamGemini({ apiKey, baseUrl, model: resolvedModel, system, messages, tools });
     if (provider === 'ollama') return streamOpenAI({ apiKey: '', baseUrl: `${baseUrl}/v1`, model: resolvedModel, system, messages, tools });
+    if (provider === 'openrouter') return streamOpenAI({ apiKey, baseUrl: OPENROUTER_BASE_URL, model: resolvedModel, system, messages, tools });
     throw Object.assign(new Error('no assistant provider configured'), { statusCode: 501, expose: true });
   }
 

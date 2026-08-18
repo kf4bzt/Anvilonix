@@ -5,8 +5,8 @@ import { encryptSecret, decryptSecret } from '../lib/secretBox.js';
 import { createAssistant } from '../lib/assistant.js';
 import { WRITE_TOOL_KINDS } from '../lib/assistantDirective.js';
 
-const PROVIDERS = ['anthropic', 'openai', 'gemini', 'ollama'];
-const NEEDS_CREDENTIAL = new Set(['anthropic', 'openai', 'gemini']);
+const PROVIDERS = ['anthropic', 'openai', 'gemini', 'ollama', 'openrouter'];
+const NEEDS_CREDENTIAL = new Set(['anthropic', 'openai', 'gemini', 'openrouter']);
 const WRITE_TOOL_KIND_SET = new Set(WRITE_TOOL_KINDS);
 
 export function assistantConfigRoutes({ getAssistantConfigStore, getBackupSecret, createAssistantFn = createAssistant }) {

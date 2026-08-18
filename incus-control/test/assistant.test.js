@@ -10,6 +10,8 @@ test('enabled is true only for a recognized provider with its required credentia
   assert.equal(createAssistant({ provider: 'gemini', apiKey: 'k' }).enabled, true);
   assert.equal(createAssistant({ provider: 'ollama', baseUrl: 'http://x:11434' }).enabled, true); // no apiKey needed
   assert.equal(createAssistant({ provider: 'ollama', baseUrl: '' }).enabled, false);
+  assert.equal(createAssistant({ provider: 'openrouter', apiKey: 'k' }).enabled, true);
+  assert.equal(createAssistant({ provider: 'openrouter', apiKey: '' }).enabled, false);
   assert.equal(createAssistant({ provider: 'not-a-real-provider', apiKey: 'k' }).enabled, false);
   assert.equal(createAssistant({ provider: undefined }).enabled, false);
   assert.equal(createAssistant({}).enabled, false);
@@ -152,6 +154,44 @@ test('the ollama provider dispatches chat through the openai module, with apiKey
     await assistant.chat({ messages: [textMessage('user', 'x')], system: 's' });
     assert.equal(calls[0].url, 'http://ollama.local:11434/v1/chat/completions');
     assert.equal('Authorization' in calls[0].opts.headers, false);
+  } finally { globalThis.fetch = originalFetch; }
+});
+
+test('the openrouter provider dispatches chat through the openai module, at the fixed OpenRouter base URL, with the given apiKey (not baseUrl-configurable like ollama)', async () => {
+  const calls = [];
+  const originalFetch = globalThis.fetch;
+  globalThis.fetch = async (url, opts) => { calls.push({ url, opts }); return { ok: true, json: async () => ({ choices: [{ message: { content: 'ok' } }] }) }; };
+  try {
+    const assistant = createAssistant({ provider: 'openrouter', apiKey: 'sk-or-test', baseUrl: 'this-should-be-ignored' });
+    await assistant.chat({ messages: [textMessage('user', 'x')], system: 's' });
+    assert.equal(calls[0].url, 'https://openrouter.ai/api/v1/chat/completions');
+    assert.equal(calls[0].opts.headers.Authorization, 'Bearer sk-or-test');
+  } finally { globalThis.fetch = originalFetch; }
+});
+
+test('the openrouter provider dispatches chatStream through the openai module\'s stream(), at the fixed OpenRouter base URL', async () => {
+  const originalFetch = globalThis.fetch;
+  const encoder = new TextEncoder();
+  const calls = [];
+  globalThis.fetch = async (url, opts) => {
+    calls.push({ url, opts });
+    return {
+      ok: true,
+      body: new ReadableStream({
+        start(controller) {
+          controller.enqueue(encoder.encode('data: {"choices":[{"delta":{"content":"ok"}}]}\n\n'));
+          controller.enqueue(encoder.encode('data: [DONE]\n\n'));
+          controller.close();
+        },
+      }),
+    };
+  };
+  try {
+    const assistant = createAssistant({ provider: 'openrouter', apiKey: 'sk-or-test' });
+    const events = [];
+    for await (const e of assistant.chatStream({ messages: [textMessage('user', 'x')], system: 's' })) events.push(e);
+    assert.deepEqual(events, [{ type: 'text_delta', text: 'ok' }]);
+    assert.equal(calls[0].url, 'https://openrouter.ai/api/v1/chat/completions');
   } finally { globalThis.fetch = originalFetch; }
 });
 
