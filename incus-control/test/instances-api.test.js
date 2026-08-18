@@ -96,6 +96,137 @@ test('instance reads, validation failures, and failed upstream writes do not inv
   assert.deepEqual(invalidations, []);
 });
 
+test('every snapshot-relevant instance mutation invalidates once after its write completes', async () => {
+  let currentMutation = null;
+  const markMutationComplete = () => {
+    assert.ok(currentMutation, 'an upstream mutation ran outside the expected request');
+    currentMutation.complete = true;
+  };
+  const instance = {
+    name: 'web',
+    type: 'container',
+    status: 'Running',
+    architecture: 'x86_64',
+    config: {},
+    devices: {
+      'port-tcp-8080': { type: 'proxy', listen: 'tcp:0.0.0.0:8080', connect: 'tcp:127.0.0.1:80' },
+      eth1: { type: 'nic', name: 'eth1', nictype: 'bridged', parent: 'br0' },
+      root: { type: 'disk', pool: 'default', path: '/' },
+    },
+    expanded_devices: { root: { type: 'disk', pool: 'default', path: '/' } },
+    ephemeral: false,
+    profiles: ['default'],
+    description: '',
+  };
+  const factory = async () => ({
+    getInstance: async () => instance,
+    getNetwork: async () => ({ name: 'br0', type: 'bridge', managed: false }),
+    execNonInteractive: async (_name, command) => (
+      command.some((part) => typeof part === 'string' && part.includes('command -v'))
+        ? { returnCode: 0, stdout: '/usr/bin/apt-get\n' }
+        : { returnCode: 0, stdout: '2\n' }
+    ),
+    patchInstance: async () => { markMutationComplete(); return {}; },
+    putInstance: async () => { markMutationComplete(); return {}; },
+    moveInstance: async () => { markMutationComplete(); return { status: 'Success' }; },
+  });
+  const { app } = await makeApp({ clientFactory: factory });
+  const admin = await loggedInAgent(app);
+  const created = await admin.post('/api/servers').send({ name: 'p', apiUrl: 'https://x:8443', fingerprint: 'aa' });
+  const serverId = created.body.id;
+  const base = `/api/servers/${serverId}/instances/web`;
+  const invalidations = [];
+  const saveGuestUpdateEntry = app.locals.updatesStore.saveGuestUpdateEntry.bind(app.locals.updatesStore);
+  app.locals.updatesStore.saveGuestUpdateEntry = async (...args) => {
+    const result = await saveGuestUpdateEntry(...args);
+    markMutationComplete();
+    return result;
+  };
+  app.locals.dashboardSnapshotCache.invalidate = (id) => {
+    assert.equal(currentMutation?.complete, true, `invalidated before ${currentMutation?.name} completed`);
+    invalidations.push(id);
+    currentMutation = null;
+  };
+
+  async function expectInvalidation(name, send, expectedStatus) {
+    currentMutation = { name, complete: false };
+    const response = await send();
+    assert.equal(response.status, expectedStatus, name);
+    assert.equal(currentMutation, null, `${name} did not invalidate`);
+    assert.deepEqual(invalidations, Array(invalidations.length).fill(serverId));
+  }
+
+  await expectInvalidation('check updates', () => admin.post(`${base}/check-updates`), 200);
+  await expectInvalidation('add port', () => admin.post(`${base}/ports`).send({ host: 8081, container: 81, protocol: 'tcp' }), 201);
+  await expectInvalidation('delete port', () => admin.delete(`${base}/ports/port-tcp-8080`), 200);
+  await expectInvalidation('assign profiles', () => admin.put(`${base}/profiles`).send({ profiles: ['default', 'app'] }), 200);
+  await expectInvalidation('add nic', () => admin.post(`${base}/nics`).send({ network: 'br0', name: 'eth2' }), 201);
+  await expectInvalidation('delete nic', () => admin.delete(`${base}/nics/eth1`), 200);
+  await expectInvalidation('edit config', () => admin.put(`${base}/config`).send({ cpu: '2' }), 200);
+  await expectInvalidation('resize disk', () => admin.put(`${base}/disk`).send({ size: '20GiB' }), 200);
+  await expectInvalidation('move instance', () => admin.post(`${base}/move`).send({ target: 'node2' }), 200);
+  assert.equal(invalidations.length, 9);
+});
+
+test('failed, invalid, and missing-resource instance mutations do not invalidate', async () => {
+  const failed = (message, statusCode = 502) => {
+    const error = new Error(message);
+    error.statusCode = statusCode;
+    error.expose = true;
+    return error;
+  };
+  const instance = {
+    name: 'web',
+    type: 'container',
+    status: 'Running',
+    architecture: 'x86_64',
+    config: {},
+    devices: {
+      'port-tcp-8080': { type: 'proxy', listen: 'tcp:0.0.0.0:8080', connect: 'tcp:127.0.0.1:80' },
+      eth1: { type: 'nic', name: 'eth1', nictype: 'bridged', parent: 'br0' },
+      root: { type: 'disk', pool: 'default', path: '/' },
+    },
+    expanded_devices: { root: { type: 'disk', pool: 'default', path: '/' } },
+    ephemeral: false,
+    profiles: ['default'],
+    description: '',
+  };
+  const factory = async () => ({
+    getInstance: async () => instance,
+    getNetwork: async () => ({ name: 'br0', type: 'bridge', managed: false }),
+    execNonInteractive: async (_name, command) => (
+      command.some((part) => typeof part === 'string' && part.includes('command -v'))
+        ? { returnCode: 0, stdout: '/usr/bin/apt-get\n' }
+        : { returnCode: 0, stdout: '2\n' }
+    ),
+    patchInstance: async () => { throw failed('patch rejected'); },
+    putInstance: async () => { throw failed('put rejected'); },
+    moveInstance: async () => { throw failed('move rejected'); },
+  });
+  const { app } = await makeApp({ clientFactory: factory });
+  const admin = await loggedInAgent(app);
+  const created = await admin.post('/api/servers').send({ name: 'p', apiUrl: 'https://x:8443', fingerprint: 'aa' });
+  const base = `/api/servers/${created.body.id}/instances/web`;
+  const invalidations = [];
+  app.locals.dashboardSnapshotCache.invalidate = (id) => invalidations.push(id);
+  app.locals.updatesStore.saveGuestUpdateEntry = async () => { throw failed('update persistence rejected', 503); };
+
+  assert.equal((await admin.post(`${base}/check-updates`)).status, 503);
+  assert.equal((await admin.post(`${base}/ports`).send({ host: 8081, container: 81 })).status, 502);
+  assert.equal((await admin.delete(`${base}/ports/port-tcp-8080`)).status, 502);
+  assert.equal((await admin.delete(`${base}/ports/port-tcp-9999`)).status, 404);
+  assert.equal((await admin.put(`${base}/profiles`).send({ profiles: ['default', 'app'] })).status, 502);
+  assert.equal((await admin.post(`${base}/nics`).send({ network: 'br0', name: 'eth2' })).status, 502);
+  assert.equal((await admin.delete(`${base}/nics/eth1`)).status, 502);
+  assert.equal((await admin.delete(`${base}/nics/eth9`)).status, 404);
+  assert.equal((await admin.put(`${base}/config`).send({ cpu: '2' })).status, 502);
+  assert.equal((await admin.put(`${base}/disk`).send({ size: '20GiB' })).status, 502);
+  assert.equal((await admin.put(`${base}/disk`).send({ size: 'invalid' })).status, 400);
+  assert.equal((await admin.post(`${base}/move`).send({ target: 'node2' })).status, 502);
+  assert.equal((await admin.post(`${base}/move`).send({ target: 'bad target' })).status, 400);
+  assert.deepEqual(invalidations, []);
+});
+
 test('incus client errors surface with their status code, not a flat 500', async () => {
   const factory = async () => ({
     getInstance: async () => { const e = new Error('not found'); e.statusCode = 404; throw e; },

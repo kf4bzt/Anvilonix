@@ -73,6 +73,7 @@ export function instanceRoutes({ getServerStore, clientFactory, getUpdatesStore,
       entry = pending === null ? { checkedAt: nowIso, pending: null, available: false, os: pm } : { checkedAt: nowIso, pending, available: true, os: pm };
     }
     await getUpdatesStore().saveGuestUpdateEntry(req.params.serverId, req.params.name, entry);
+    invalidateDashboard(req.params.serverId);
     res.json(entry);
   }));
 
@@ -127,6 +128,7 @@ export function instanceRoutes({ getServerStore, clientFactory, getUpdatesStore,
       return res.status(409).json({ error: 'port mapping already exists' });
     }
     await c.patchInstance(req.params.name, { devices: { [entry.key]: entry.device } });
+    invalidateDashboard(req.params.serverId);
     res.status(201).json({ ok: true, key: entry.key });
   }));
 
@@ -148,6 +150,7 @@ export function instanceRoutes({ getServerStore, clientFactory, getUpdatesStore,
       profiles: inst.profiles,
       description: inst.description,
     });
+    invalidateDashboard(req.params.serverId);
     res.json({ ok: true });
   }));
 
@@ -186,6 +189,7 @@ export function instanceRoutes({ getServerStore, clientFactory, getUpdatesStore,
     }
     const c = await clientFor(req, res); if (!c) return;
     await c.patchInstance(req.params.name, { profiles });
+    invalidateDashboard(req.params.serverId);
     res.json({ ok: true });
   }));
 
@@ -201,6 +205,7 @@ export function instanceRoutes({ getServerStore, clientFactory, getUpdatesStore,
     let device;
     try { device = nicDeviceFor(net, name); } catch (e) { return res.status(400).json({ error: e.message }); }
     await c.patchInstance(req.params.name, { devices: { [name]: device } });
+    invalidateDashboard(req.params.serverId);
     res.status(201).json({ ok: true, key: name });
   }));
 
@@ -216,6 +221,7 @@ export function instanceRoutes({ getServerStore, clientFactory, getUpdatesStore,
       architecture: inst.architecture, config: inst.config, devices: newDevices,
       ephemeral: inst.ephemeral, profiles: inst.profiles, description: inst.description,
     });
+    invalidateDashboard(req.params.serverId);
     res.json({ ok: true });
   }));
 
@@ -236,6 +242,7 @@ export function instanceRoutes({ getServerStore, clientFactory, getUpdatesStore,
       profiles: inst.profiles,
       description: 'description' in intent ? intent.description : inst.description,
     });
+    invalidateDashboard(req.params.serverId);
     res.json({ ok: true, restartRequired: restartRequired({ type: inst.type, running: inst.status === 'Running', changed }) });
   }));
 
@@ -255,6 +262,7 @@ export function instanceRoutes({ getServerStore, clientFactory, getUpdatesStore,
     const nextRoot = { ...base };
     if (check.size) nextRoot.size = check.size; else delete nextRoot.size;
     await c.patchInstance(req.params.name, { devices: { root: nextRoot } });
+    invalidateDashboard(req.params.serverId);
     res.json({ ok: true });
   }));
 
@@ -264,7 +272,9 @@ export function instanceRoutes({ getServerStore, clientFactory, getUpdatesStore,
     const c = await clientFor(req, res); if (!c) return;
     const inst = await c.getInstance(req.params.name);
     const live = inst && inst.status === 'Running';
-    res.json(await c.moveInstance(req.params.name, target, live));
+    const result = await c.moveInstance(req.params.name, target, live);
+    invalidateDashboard(req.params.serverId);
+    res.json(result);
   }));
 
   return router;
