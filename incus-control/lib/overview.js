@@ -2,6 +2,7 @@ import { normalizeHostResources, normalizePool } from './health.js';
 import { projectInstance } from './instanceView.js';
 import { calculateInfrastructureConfidence, calculateWorkloadConfidence, detectPlacementSkew } from './confidenceEngine.js';
 import { normalizeMember } from './clusterView.js';
+import { mapLimit } from './mapLimit.js';
 
 // Compact cluster rollup for the fleet overview card — reuses the same normalizeMember()
 // the Cluster view and alert signal gathering already use, rather than a new per-member
@@ -26,6 +27,21 @@ async function summarizeCluster(client) {
   };
 }
 
+export function evaluateConfidenceFromInputs({ instances, host, snapshotsByInstance, placementRisk = null, guestUpdatesByInstance = {} }) {
+  const workloads = instances.map((instance) => ({
+    name: instance.name,
+    category: instance.category,
+    status: instance.status,
+    confidence: calculateWorkloadConfidence({
+      instance,
+      snapshots: snapshotsByInstance[instance.name] || [],
+      host,
+      guestUpdate: guestUpdatesByInstance[instance.name],
+    }),
+  }));
+  return { infrastructure: calculateInfrastructureConfidence(workloads, placementRisk), workloads };
+}
+
 // Full confidence evaluation for one server — the orchestration shared by the confidence
 // route and the fleet overview (extracted verbatim from routes/confidence.js).
 export async function evaluateServerConfidence(client, serverName, guestUpdatesByInstance = {}) {
@@ -40,10 +56,9 @@ export async function evaluateServerConfidence(client, serverName, guestUpdatesB
   }));
   const host = { ...normalizeHostResources(rawResources || {}), pools };
   const instances = (Array.isArray(rawInstances) ? rawInstances : []).map((item) => projectInstance(item, serverName));
-  const workloads = await Promise.all(instances.map(async (instance) => {
+  const snapshotsByInstance = Object.fromEntries(await mapLimit(instances, 4, async (instance) => {
     const snapshots = await client.listSnapshots(instance.name).catch(() => []);
-    const confidence = calculateWorkloadConfidence({ instance, snapshots, host, guestUpdate: guestUpdatesByInstance[instance.name] });
-    return { name: instance.name, category: instance.category, status: instance.status, confidence };
+    return [instance.name, snapshots];
   }));
   // Placement skew only makes sense on a real (2+ member) cluster — just the member NAMES
   // are needed here (unlike summarizeCluster below, no per-member state/memory fetch), so
@@ -57,7 +72,7 @@ export async function evaluateServerConfidence(client, serverName, guestUpdatesB
       placementRisk = detectPlacementSkew({ instances, memberNames });
     }
   } catch { /* not clustered, or the client doesn't implement getCluster at all — no risk to report */ }
-  return { infrastructure: calculateInfrastructureConfidence(workloads, placementRisk), workloads, host, instances };
+  return { ...evaluateConfidenceFromInputs({ instances, host, snapshotsByInstance, placementRisk, guestUpdatesByInstance }), host, instances };
 }
 
 // Compact per-server summary card for the fleet overview.

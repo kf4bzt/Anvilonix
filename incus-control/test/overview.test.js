@@ -1,6 +1,6 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { summarizeServer, evaluateServerConfidence } from '../lib/overview.js';
+import { summarizeServer, evaluateConfidenceFromInputs, evaluateServerConfidence } from '../lib/overview.js';
 
 function fakeClient({ instances = [], resources = {}, pools = [], poolSpace = {}, snapshots = [], cluster = null } = {}) {
   const base = {
@@ -89,6 +89,45 @@ test('evaluateServerConfidence returns infrastructure + workloads', async () => 
   const r = await evaluateServerConfidence(client, 'srv');
   assert.ok(r.infrastructure && typeof r.infrastructure.score === 'number');
   assert.equal(r.workloads.length, 1);
+});
+
+test('evaluateServerConfidence limits concurrent snapshot reads to four', async () => {
+  const instances = Array.from({ length: 5 }, (_, index) => ({ name: `workload-${index}`, status: 'Running', type: 'container', config: {}, state: {} }));
+  const client = fakeClient({ instances });
+  let active = 0;
+  let maximumActive = 0;
+  let release;
+  const wait = new Promise((resolve) => { release = resolve; });
+  client.listSnapshots = async () => {
+    active += 1;
+    maximumActive = Math.max(maximumActive, active);
+    await wait;
+    active -= 1;
+    return [];
+  };
+
+  const result = evaluateServerConfidence(client, 'srv');
+  await new Promise((resolve) => setImmediate(resolve));
+  assert.equal(maximumActive, 4);
+  release();
+  await result;
+});
+
+test('evaluateConfidenceFromInputs derives confidence without loading duplicate inputs', () => {
+  const instances = [{ name: 'a', status: 'Running', type: 'container', config: {}, state: {} }];
+  const host = { cpuThreads: 4, memoryUsed: 1, memoryTotal: 8, pools: [] };
+  const snapshotsByInstance = { a: [{ createdAt: '2026-08-17T06:00:00Z' }] };
+  const result = evaluateConfidenceFromInputs({
+    instances,
+    host,
+    snapshotsByInstance,
+    guestUpdatesByInstance: { a: { available: true, pending: 0, os: 'apt' } },
+  });
+
+  assert.equal(result.workloads.length, 1);
+  assert.equal(result.workloads[0].name, 'a');
+  assert.equal(result.workloads[0].confidence.factors.find((factor) => factor.key === 'maintenance').earned, 10);
+  assert.equal(result.infrastructure.workloadCount, 1);
 });
 
 test('evaluateServerConfidence.infrastructure.placementRisk is null for a standalone server', async () => {

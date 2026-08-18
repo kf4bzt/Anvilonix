@@ -7,7 +7,7 @@ import { pruneCachedImages } from '../lib/imagePrune.js';
 
 const DEFAULT_IMAGE_SERVER = 'https://images.linuxcontainers.org';
 
-export function imageRoutes({ getServerStore, clientFactory, fetchRemoteImages }) {
+export function imageRoutes({ getServerStore, clientFactory, fetchRemoteImages, invalidateDashboard = () => {} }) {
   const router = Router();
   const admin = requireRole('admin');
   const FINGERPRINT_RE = /^[a-f0-9]{6,64}$/i;
@@ -36,12 +36,15 @@ export function imageRoutes({ getServerStore, clientFactory, fetchRemoteImages }
     if (!FINGERPRINT_RE.test(req.params.fingerprint)) return res.status(400).json({ error: 'invalid image fingerprint' });
     const c = await clientFor(req, res); if (!c) return;
     await c.deleteImage(req.params.fingerprint);
+    invalidateDashboard(req.params.serverId);
     res.json({ ok: true });
   }));
 
   router.post('/api/servers/:serverId/images/prune', admin, asyncHandler(async (req, res) => {
     const c = await clientFor(req, res); if (!c) return;
-    res.json(await pruneCachedImages(c));
+    const result = await pruneCachedImages(c);
+    invalidateDashboard(req.params.serverId);
+    res.json(result);
   }));
 
   return router;

@@ -61,6 +61,9 @@ import { createAssistantConfigStore } from './lib/assistantConfigStore.js';
 import { assistantConfigRoutes } from './routes/assistantConfig.js';
 import { synthesizeSpeech as realSynthesizeSpeech } from './lib/piperTts.js';
 import { isAuditable, classifyAudit, auditActor, buildAuditEntry } from './lib/auditLog.js';
+import { buildDashboardSnapshot } from './lib/dashboardSnapshot.js';
+import { createDashboardSnapshotCache } from './lib/dashboardSnapshotCache.js';
+import { dashboardSnapshotRoutes } from './routes/dashboardSnapshot.js';
 
 const __dirname = dirname(fileURLToPath(import.meta.url));
 const appVersion = JSON.parse(readFileSync(join(__dirname, 'package.json'), 'utf8')).version;
@@ -178,6 +181,27 @@ export function createApp({ configPath, usersPath, serversPath, templatesPath, r
 
   const updatesStore = createUpdatesStore(updatesDataPath || join(__dirname, 'data', 'updates.json'));
   app.locals.updatesStore = updatesStore;
+  const dashboardSnapshotCache = createDashboardSnapshotCache({
+    generate: async (serverId) => {
+      const server = await serverStore.get(serverId);
+      if (!server) {
+        const error = new Error('unknown server');
+        error.statusCode = 404;
+        throw error;
+      }
+      const [client, updates] = await Promise.all([
+        resolvedClientFactory(server),
+        updatesStore.snapshot(),
+      ]);
+      return buildDashboardSnapshot({
+        client,
+        server,
+        guestUpdatesByInstance: (updates.guestUpdates || {})[serverId] || {},
+        getRecoveryMetadata: (id, instance) => recoveryMetadataStore.list(id, instance),
+      });
+    },
+  });
+  app.locals.dashboardSnapshotCache = dashboardSnapshotCache;
   const doBuildSnapshot = buildSnapshot || (() => buildFleetSnapshot({ getServerStore, clientFactory: resolvedClientFactory, getAlertStore: () => alertStore, getUpdatesStore: () => updatesStore }));
   const updateScanner = createUpdateScanner({
     listServers: () => serverStore.list(),
@@ -259,21 +283,23 @@ export function createApp({ configPath, usersPath, serversPath, templatesPath, r
   });
 
   app.use(authRoutes({ getUserStore }));
-  app.use('/api', requireAuth);
+  app.use('/api', requireAuth({ getUserStore }));
+  app.use(dashboardSnapshotRoutes({ getServerStore, getDashboardSnapshotCache: () => dashboardSnapshotCache }));
   app.use(meRoutes({ getUserStore }));
   app.use(userRoutes({ getUserStore }));
   app.use(serverRoutes({ getServerStore }));
   app.use(templateRoutes({ getTemplateStore }));
-  app.use(instanceRoutes({ getServerStore, clientFactory: resolvedClientFactory, getUpdatesStore: () => updatesStore }));
-  app.use(snapshotRoutes({ getServerStore, getRecoveryMetadataStore: () => recoveryMetadataStore, clientFactory: resolvedClientFactory }));
+  const invalidateDashboard = (serverId) => dashboardSnapshotCache.invalidate(serverId);
+  app.use(instanceRoutes({ getServerStore, clientFactory: resolvedClientFactory, getUpdatesStore: () => updatesStore, invalidateDashboard }));
+  app.use(snapshotRoutes({ getServerStore, getRecoveryMetadataStore: () => recoveryMetadataStore, clientFactory: resolvedClientFactory, invalidateDashboard }));
   app.use(backupRoutes({ getServerStore, clientFactory: resolvedClientFactory, openBackupStream: resolvedOpenBackupStream, getBackupStore: () => backupStore }));
   app.use(backupTargetRoutes({ getBackupStore: () => backupStore, getBackupSecret: () => backupSecret, makeUploader }));
   app.use(alertRoutes({ getAlertStore: () => alertStore, getBackupSecret: () => backupSecret, postWebhook }));
   app.use(updateRoutes({ getUpdatesStore: () => updatesStore, getUpdateScanner: () => updateScanner }));
   app.use(healthRoutes({ getServerStore, clientFactory: resolvedClientFactory }));
   app.use(cephRoutes({ getServerStore, cephClientFactory: resolvedCephClientFactory }));
-  app.use(resourceMgmtRoutes({ getServerStore, clientFactory: resolvedClientFactory }));
-  app.use(imageRoutes({ getServerStore, clientFactory: resolvedClientFactory, fetchRemoteImages: resolvedFetchRemoteImages }));
+  app.use(resourceMgmtRoutes({ getServerStore, clientFactory: resolvedClientFactory, invalidateDashboard }));
+  app.use(imageRoutes({ getServerStore, clientFactory: resolvedClientFactory, fetchRemoteImages: resolvedFetchRemoteImages, invalidateDashboard }));
   app.use(consoleRoutes({ getServerStore, tickets: consoleTickets }));
   app.use(confidenceRoutes({ getServerStore, clientFactory: resolvedClientFactory, getUpdatesStore: () => updatesStore, getConfidenceCache: () => confidenceCache }));
   app.use(overviewRoutes({ getServerStore, clientFactory: resolvedClientFactory, getUpdatesStore: () => updatesStore, getConfidenceCache: () => confidenceCache }));

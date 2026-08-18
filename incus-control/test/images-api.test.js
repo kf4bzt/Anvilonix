@@ -59,7 +59,7 @@ function pruneFactory() {
     ],
     deleteImage: async (fp) => { calls.push(fp); if (fp === 'cccc3333') throw Object.assign(new Error('image in use'), { statusCode: 400, expose: true }); return { status: 'Success' }; },
   };
-  const factory = async () => client; factory.calls = calls; return factory;
+  const factory = async () => client; factory.calls = calls; factory.client = client; return factory;
 }
 
 async function seededPrune(users) {
@@ -89,4 +89,24 @@ test('admin prune reports removed/freed/skipped; non-admin 403', async () => {
   assert.deepEqual(res.body, { removed: 1, freed: 100, skipped: 1 });
   const op = await login2(app, 'pw', 'op');
   assert.equal((await op.post(`/api/servers/${serverId}/images/prune`).send({})).status, 403);
+});
+
+test('successful image mutations invalidate the dashboard while failed mutations do not', async () => {
+  const { app, factory, serverId } = await seededPrune();
+  const invalidations = [];
+  app.locals.dashboardSnapshotCache.invalidate = (id) => invalidations.push(id);
+  const admin = await login2(app);
+
+  assert.equal((await admin.delete(`/api/servers/${serverId}/images/aaaa1111`)).status, 200);
+  assert.deepEqual(invalidations, [serverId]);
+
+  assert.equal((await admin.delete(`/api/servers/${serverId}/images/cccc3333`)).status, 400);
+  assert.deepEqual(invalidations, [serverId]);
+
+  assert.equal((await admin.post(`/api/servers/${serverId}/images/prune`).send({})).status, 200);
+  assert.deepEqual(invalidations, [serverId, serverId]);
+
+  factory.client.listImages = async () => { throw new Error('image inventory unavailable'); };
+  assert.equal((await admin.post(`/api/servers/${serverId}/images/prune`).send({})).status, 500);
+  assert.deepEqual(invalidations, [serverId, serverId]);
 });

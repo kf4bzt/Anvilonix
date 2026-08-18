@@ -9,9 +9,26 @@ export function verifyPassword(pw, hash) {
   return bcrypt.compare(pw, hash);
 }
 
-export function requireAuth(req, res, next) {
-  if (req.session && req.session.username) return next();
-  return res.status(401).json({ error: 'authentication required' });
+export function requireAuth({ getUserStore }) {
+  return async (req, res, next) => {
+    try {
+      if (!req.session?.userId) return res.status(401).json({ error: 'authentication required' });
+
+      const user = await getUserStore().get(req.session.userId);
+      if (!user) {
+        req.session = null;
+        return res.status(401).json({ error: 'authentication required' });
+      }
+
+      // Authorization always reflects persisted user state, not the role copied
+      // into the signed cookie at login time.
+      req.session.username = user.username;
+      req.session.role = user.role;
+      return next();
+    } catch (err) {
+      return next(err);
+    }
+  };
 }
 
 export const ROLE_RANK = { viewer: 1, operator: 2, admin: 3 };

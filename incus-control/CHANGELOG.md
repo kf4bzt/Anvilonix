@@ -1,3 +1,9 @@
+## v0.2.0-alpha.31 — Responsive Dashboard Pipeline
+
+- Dashboard data now comes from one coherent, cached server snapshot, reducing duplicate Incus reads during normal refreshes.
+- Dashboard polling pauses in hidden and non-dashboard views, and each refresh completes before another can begin.
+- Stalled ordinary Incus API requests now terminate safely instead of holding dashboard refreshes indefinitely.
+
 ## v0.2.0-alpha.30 — Cluster Management (Phase B)
 
 - Admins can enable clustering on a host and mint join tokens from the app; removing a member is done via the API (evacuate first).
