@@ -3476,6 +3476,9 @@ const JARVIS_ACTION_LABELS = [
   ['create_storage_pool', 'Create storage pool'],
   ['create_profile', 'Create profile'],
 ];
+function jarvisBaseUrlPlaceholder(provider) {
+  return provider === 'openai' ? 'https://api.groq.com/openai/v1' : 'http://ollama.local:11434';
+}
 async function renderJarvisTab() {
   const isAdmin = document.body.dataset.role === 'admin';
   let status = { enabled: false };
@@ -3494,14 +3497,19 @@ async function renderJarvisTab() {
   const providerOptions = ['', 'anthropic', 'openai', 'gemini', 'ollama']
     .map((p) => `<option value="${p}" ${cfg?.provider === p ? 'selected' : ''}>${p === '' ? 'Not configured' : p}</option>`).join('');
   const needsKey = cfg && ['anthropic', 'openai', 'gemini'].includes(cfg.provider);
-  const needsBaseUrl = cfg && cfg.provider === 'ollama';
+  // "openai" isn't just OpenAI itself — it's this app's generic OpenAI-compatible-API
+  // provider (the same adapter Ollama already rides on via a custom baseUrl below), so
+  // a custom base URL lets it target any OpenAI-compatible endpoint, e.g. a free-tier
+  // host like Groq (https://api.groq.com/openai/v1) or Cerebras, with the user's own
+  // key from that service — no separate provider entry needed.
+  const needsBaseUrl = cfg && ['ollama', 'openai'].includes(cfg.provider);
   $('#center-jarvis').innerHTML = `<div class="center-grid">
     <article class="center-card center-wide">
       ${statusLine}
       <form id="jarvis-config-form" class="jarvis-form">
         <label>Provider<select id="jarvis-provider">${providerOptions}</select></label>
         <label id="jarvis-key-row" class="${needsKey ? '' : 'hidden'}">API key<input id="jarvis-apikey" type="password" placeholder="${cfg?.hasCredential ? '(unchanged — leave blank to keep)' : ''}" autocomplete="off" /></label>
-        <label id="jarvis-baseurl-row" class="${needsBaseUrl ? '' : 'hidden'}">Base URL<input id="jarvis-baseurl" type="text" value="${escapeHtml(cfg?.baseUrl || '')}" placeholder="http://ollama.local:11434" /></label>
+        <label id="jarvis-baseurl-row" class="${needsBaseUrl ? '' : 'hidden'}">Base URL (optional)<input id="jarvis-baseurl" type="text" value="${escapeHtml(cfg?.baseUrl || '')}" placeholder="${jarvisBaseUrlPlaceholder(cfg?.provider)}" /><small class="muted">For "openai", point this at any OpenAI-compatible endpoint (e.g. a free-tier host like Groq — include the full path, such as https://api.groq.com/openai/v1) with that service's own API key above. Leave blank for the real OpenAI API.</small></label>
         <label>Model override (optional)<input id="jarvis-model" type="text" value="${escapeHtml(cfg?.model || '')}" placeholder="provider default" /></label>
         <div class="jarvis-actions">
           <button class="primary" type="submit">Save</button>
@@ -3528,7 +3536,8 @@ async function renderJarvisTab() {
   providerSel.addEventListener('change', () => {
     const p = providerSel.value;
     $('#jarvis-key-row').classList.toggle('hidden', !['anthropic', 'openai', 'gemini'].includes(p));
-    $('#jarvis-baseurl-row').classList.toggle('hidden', p !== 'ollama');
+    $('#jarvis-baseurl-row').classList.toggle('hidden', !['ollama', 'openai'].includes(p));
+    $('#jarvis-baseurl').placeholder = jarvisBaseUrlPlaceholder(p);
   });
   $('#jarvis-config-form').addEventListener('submit', async (e) => {
     e.preventDefault();
