@@ -5,6 +5,10 @@ export function createDashboardSnapshotCache({
 } = {}) {
   const values = new Map();
   const inFlight = new Map();
+  const serverEpochs = new Map();
+  let globalEpoch = 0;
+
+  const serverEpoch = (serverId) => serverEpochs.get(serverId) || 0;
 
   function elapsed(startedAt) {
     return Math.max(0, clock() - startedAt);
@@ -25,6 +29,8 @@ export function createDashboardSnapshotCache({
       }
 
       let generation;
+      const generationServerEpoch = serverEpoch(serverId);
+      const generationGlobalEpoch = globalEpoch;
       try {
         generation = Promise.resolve(generate(serverId));
       } catch (error) {
@@ -34,7 +40,9 @@ export function createDashboardSnapshotCache({
       let tracked;
       tracked = generation
         .then((value) => {
-          values.set(serverId, { value, generatedAt: clock() });
+          if (serverEpoch(serverId) === generationServerEpoch && globalEpoch === generationGlobalEpoch) {
+            values.set(serverId, { value, generatedAt: clock() });
+          }
           return value;
         })
         .finally(() => {
@@ -48,10 +56,14 @@ export function createDashboardSnapshotCache({
 
     invalidate(serverId) {
       values.delete(serverId);
+      serverEpochs.set(serverId, serverEpoch(serverId) + 1);
+      inFlight.delete(serverId);
     },
 
     clear() {
       values.clear();
+      globalEpoch += 1;
+      inFlight.clear();
     },
   };
 }

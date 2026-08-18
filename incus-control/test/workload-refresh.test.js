@@ -49,6 +49,23 @@ test('manual dashboard refresh forces snapshot regeneration', async () => {
   assert.doesNotMatch(operationsRefresh, /loadDashboardSnapshot\(/);
 });
 
+test('post-mutation dashboard refreshes no longer use the legacy instance loader', async () => {
+  const js = await readFile(new URL('../public/app.js', import.meta.url), 'utf8');
+
+  assert.doesNotMatch(js, /function loadInstances\(/);
+  assert.doesNotMatch(js, /await loadInstances\(\)/);
+  assert.doesNotMatch(js, /function loadConfidence\(/);
+  assert.doesNotMatch(js, /await loadConfidence\(\)/);
+  for (const functionName of ['applyBulk', 'act', 'del', 'addPort', 'removePort', 'saveProfiles', 'saveConfig', 'addNic', 'removeNic', 'doMove']) {
+    const start = js.indexOf(`function ${functionName}(`);
+    assert.notEqual(start, -1, `${functionName} must exist`);
+    const nextDeclaration = /\n(?:async )?function /.exec(js.slice(start + 1));
+    const end = nextDeclaration ? start + 1 + nextDeclaration.index : js.length;
+    const body = js.slice(start, end);
+    assert.match(body, /dashboardPoller\.poke\(\{ force: true \}\)/, `${functionName} must force the shared dashboard snapshot poller`);
+  }
+});
+
 test('app routes server switches through the tested dashboard state boundary', async () => {
   const js = await readFile(new URL('../public/app.js', import.meta.url), 'utf8');
   assert.match(js, /import \{ createDashboardState \} from ['"]\/dashboardState\.js['"]/);

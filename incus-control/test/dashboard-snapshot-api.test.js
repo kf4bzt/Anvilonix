@@ -72,3 +72,60 @@ test('dashboard snapshot refresh requests force cache regeneration', async () =>
   assert.deepEqual(calls, [[serverId, { force: true }]]);
   assert.match(response.headers['server-timing'], /cache;desc="generated"/);
 });
+
+test('dashboard recovery matches the specialist snapshot endpoint schedule and metadata', async () => {
+  const client = {
+    listInstances: async () => [{
+      name: 'web',
+      status: 'Running',
+      type: 'container',
+      config: {
+        'snapshots.schedule': '@daily',
+        'snapshots.expiry': '4w',
+        'snapshots.pattern': 'auto-%d',
+      },
+      state: {},
+    }],
+    getInstance: async () => ({
+      config: {
+        'snapshots.schedule': '@daily',
+        'snapshots.expiry': '4w',
+        'snapshots.pattern': 'auto-%d',
+      },
+    }),
+    listSnapshots: async () => [{
+      name: 'baseline-web',
+      created_at: '2026-08-17T06:00:00Z',
+      expires_at: '0001-01-01T00:00:00Z',
+      stateful: false,
+    }],
+    getResources: async () => ({}),
+    listStoragePools: async () => [],
+    listNetworks: async () => [],
+    listProfiles: async () => [],
+    listImages: async () => [],
+    getCluster: async () => ({ enabled: false }),
+    serverInfo: async () => ({ environment: {} }),
+  };
+  const { app } = await makeApp({ clientFactory: async () => client });
+  const admin = await loggedInAgent(app);
+  const created = await admin.post('/api/servers').send({
+    name: 'private-lab',
+    apiUrl: 'https://10.20.30.40:8443',
+    fingerprint: 'aa',
+  });
+  const metadata = {
+    purpose: 'baseline',
+    label: 'Known good',
+    notes: 'Before rollout',
+    milestone: true,
+  };
+  app.locals.recoveryMetadataStore.list = async () => ({ 'baseline-web': metadata });
+
+  const specialist = await admin.get(`/api/servers/${created.body.id}/instances/web/snapshots`);
+  const dashboard = await admin.get(`/api/servers/${created.body.id}/dashboard-snapshot?refresh=1`);
+
+  assert.equal(specialist.status, 200);
+  assert.equal(dashboard.status, 200);
+  assert.deepEqual(dashboard.body.recovery.web, specialist.body);
+});

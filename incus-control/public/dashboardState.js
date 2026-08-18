@@ -17,10 +17,11 @@ export function createDashboardState() {
   let latestRequest = null;
   let value = emptyDashboardState(null);
 
-  const isCurrent = (request) => request
+  const isCurrentSelection = (request) => request
     && request.selection === selection
-    && request.requestId === latestRequest
     && request.serverId === value.serverId;
+  const isCurrent = (request) => isCurrentSelection(request)
+    && request.requestId === latestRequest;
 
   return {
     selectServer(serverId) {
@@ -33,6 +34,13 @@ export function createDashboardState() {
       requestSequence += 1;
       latestRequest = requestSequence;
       return { serverId: value.serverId, selection, requestId: requestSequence };
+    },
+    async runForSelection(load, apply) {
+      const request = { serverId: value.serverId, selection };
+      const result = await load(request.serverId);
+      if (!isCurrentSelection(request)) return false;
+      apply(result);
+      return true;
     },
     applySnapshot(request, snapshot) {
       if (!isCurrent(request)) return false;

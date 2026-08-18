@@ -3,7 +3,7 @@ import { projectInstance } from './instanceView.js';
 import { evaluateConfidenceFromInputs } from './overview.js';
 import { detectPlacementSkew } from './confidenceEngine.js';
 import { mapLimit } from './mapLimit.js';
-import { normalizeSnapshot } from './snapshot.js';
+import { normalizeSnapshot, scheduleFromConfig } from './snapshot.js';
 
 async function optional(load, fallback) {
   try {
@@ -24,34 +24,39 @@ export async function buildDashboardSnapshot({
   client,
   server,
   guestUpdatesByInstance = {},
-  getBackupSchedule = async () => ({}),
+  getRecoveryMetadata = async () => ({}),
   clock = () => Date.now(),
   snapshotConcurrency = 4,
 } = {}) {
   const rawInstances = await client.listInstances();
-  const [rawResources, rawPools, rawNetworks, rawProfiles, rawImages, cluster] = await Promise.all([
+  const [rawResources, rawPools, rawNetworks, rawProfiles, rawImages, cluster, serverInfo] = await Promise.all([
     optional(() => client.getResources(), {}),
     optional(() => client.listStoragePools(), []),
     optional(() => client.listNetworks(), []),
     optional(() => client.listProfiles(), []),
     optional(() => client.listImages(), []),
     optional(() => client.getCluster(), { enabled: false }),
+    optional(() => client.serverInfo(), {}),
   ]);
   const instances = (Array.isArray(rawInstances) ? rawInstances : []).map((instance) => projectInstance(instance, server?.name));
   const pools = await mapLimit(rawPools, snapshotConcurrency, async (pool) => {
     const resources = await optional(() => client.storagePoolResources(pool.name), {});
     return normalizePool(pool, resources?.space || {});
   });
-  const health = { ...normalizeHostResources(rawResources || {}), pools };
+  const version = (serverInfo && serverInfo.environment && serverInfo.environment.server_version) || '';
+  const health = { ...normalizeHostResources(rawResources || {}), pools, version };
   const placementRisk = await placementRiskFor(client, instances, cluster);
-  const recoveryEntries = await mapLimit(instances, snapshotConcurrency, async (instance) => {
-    const [rawSnapshots, schedule] = await Promise.all([
+  const recoveryEntries = await mapLimit(instances, snapshotConcurrency, async (instance, index) => {
+    const [rawSnapshots, metadata] = await Promise.all([
       optional(() => client.listSnapshots(instance.name), []),
-      optional(() => getBackupSchedule(server?.id, instance.name), {}),
+      optional(() => getRecoveryMetadata(server?.id, instance.name), {}),
     ]);
     return [instance.name, {
-      snapshots: (Array.isArray(rawSnapshots) ? rawSnapshots : []).map(normalizeSnapshot),
-      schedule: schedule || {},
+      snapshots: (Array.isArray(rawSnapshots) ? rawSnapshots : []).map(normalizeSnapshot).map((snapshot) => {
+        const recoveryMetadata = metadata && metadata[snapshot.name];
+        return recoveryMetadata ? { ...snapshot, metadata: recoveryMetadata } : snapshot;
+      }),
+      schedule: scheduleFromConfig(rawInstances[index]?.config),
     }];
   });
   const recovery = Object.fromEntries(recoveryEntries);

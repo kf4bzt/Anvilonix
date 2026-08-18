@@ -1,6 +1,9 @@
 // Interprets the Incus REST envelope over an injected transport.
 // Envelope: { type: 'sync'|'async'|'error', metadata, operation, error, error_code, status_code }.
 export function createIncusClient({ request }) {
+  const operationWaitDeadlines = { headerTimeoutMs: null, totalTimeoutMs: null };
+  const execWaitDeadlines = { headerTimeoutMs: 35_000, totalTimeoutMs: 40_000 };
+
   async function call(method, path, body) {
     const { statusCode, json } = await request({ method, path, body });
     if (json.type === 'error') {
@@ -10,7 +13,7 @@ export function createIncusClient({ request }) {
       throw e;
     }
     if (json.type === 'async' && json.operation) {
-      const wait = await request({ method: 'GET', path: `${json.operation}/wait` });
+      const wait = await request({ method: 'GET', path: `${json.operation}/wait`, ...operationWaitDeadlines });
       const op = (wait.json && wait.json.metadata) || {};
       if (op.err || (op.status_code && op.status_code >= 400)) {
         // Incus operation status codes: 200 Success, 400 Failure, 401 Cancelled.
@@ -115,7 +118,7 @@ export function createIncusClient({ request }) {
       // Bound the wait — a hung guest command (e.g. a stuck package-manager lock) must not
       // block this /wait forever, since callers (the daily update scanner) await it
       // sequentially and a permanent hang would wedge the scanner's re-entrancy guard.
-      const wait = await request({ method: 'GET', path: `${json.operation}/wait?timeout=30` });
+      const wait = await request({ method: 'GET', path: `${json.operation}/wait?timeout=30`, ...execWaitDeadlines });
       const op = (wait.json && wait.json.metadata) || {};
       const outputPath = op.metadata && op.metadata.output && op.metadata.output['1'];
       let stdout = '';

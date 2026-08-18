@@ -111,7 +111,7 @@ async function applyBulk(action, names) {
   logEvent(`Bulk ${action}: ${summary.message}`, summary.failed ? 'error' : 'success');
   selectedInstances.clear();
   const selectAll = $('#select-all-instances'); if (selectAll) selectAll.checked = false;
-  await loadInstances();
+  await dashboardPoller.poke({ force: true });
   updateBulkBar();
 }
 
@@ -160,7 +160,6 @@ let drawerLogsWs = null;
 let drawerLogsConnecting = false;
 let drawerSnapshotsLoadedFor = null;
 const recoveryHealthByInstance = new Map();
-let recoveryHealthLoadedServer = null;
 let confidenceData = { infrastructure: null, workloads: [] };
 const confidenceByInstance = new Map();
 const recommendationStates = new Map();
@@ -261,7 +260,7 @@ async function showApp(me) {
   $('#nav-jarvis')?.classList.toggle('hidden', !assistantEnabled);
   $('#c-suggest')?.classList.toggle('hidden', !assistantEnabled);
   startAlertPolling();
-  dashboardPoller.start();
+  dashboardPoller.start({ force: true });
 }
 
 async function loadServers(selectId) {
@@ -310,7 +309,6 @@ function applyDashboardState(state) {
   });
   recoveryHealthByInstance.clear();
   globalRecoveryRows.forEach((row) => recoveryHealthByInstance.set(row.instance.name, row.health));
-  recoveryHealthLoadedServer = state.serverId;
 }
 
 function switchDashboardServer(serverId) {
@@ -481,21 +479,6 @@ async function testAlertWebhook() {
   catch (e) { toast(`Test failed: ${e.message}`, 'error'); }
 }
 
-async function loadConfidence() {
-  if (!currentServer) { confidenceData = { infrastructure: null, workloads: [] }; confidenceByInstance.clear(); renderConfidence(); return; }
-  try {
-    confidenceData = await api('GET', `/api/servers/${currentServer}/confidence`);
-    confidenceByInstance.clear();
-    for (const item of (confidenceData.workloads || [])) confidenceByInstance.set(item.name, item.confidence);
-  } catch (_e) {
-    confidenceData = { infrastructure: null, workloads: [] };
-    confidenceByInstance.clear();
-  }
-  renderConfidence();
-  renderInstances();
-  if (selectedInstance) renderDrawerConfidence(selectedInstance);
-}
-
 function renderConfidence() {
   const data = confidenceData.infrastructure;
   const scoreEl = $('#confidence-score');
@@ -561,54 +544,6 @@ function renderDrawerConfidence(inst) {
 function formatConfidenceForExplain(name, data) {
   const factorLines = data.factors.map((f) => `- ${f.label}: ${f.earned}/${f.maximum} — ${f.reason}`).join('\n');
   return `Workload: ${name}\nConfidence score: ${data.score}/100 (${data.label})\nFactor breakdown:\n${factorLines}`;
-}
-
-async function loadInstances({ background = false } = {}) {
-  // Background refreshes (the 10s poll) reconcile rows in place — no skeleton, no table
-  // hide. Show the loading skeleton only for a cold load (no rows on screen yet).
-  if (!background && !currentInstances.length) setDashboardLoading(true);
-  const refresh = $('#refresh-instances');
-  if (refresh) { refresh.disabled = true; refresh.classList.add('is-loading'); }
-  if (!currentServer) {
-    currentInstances = [];
-    serverOnline = false;
-    $('#instances-tbody').innerHTML = '';
-    $('.instances-table-wrap')?.classList.add('hidden');
-    $('#instances-cards')?.classList.add('hidden');
-    const isAdmin = document.body.dataset.role === 'admin';
-    $('#empty').textContent = servers.length === 0
-      ? (isAdmin ? 'No servers yet — click “Add server” to add one.' : 'No servers registered. Ask an admin to add one.')
-      : 'No server selected.';
-    $('#empty').classList.remove('hidden');
-    updateStatCards([]);
-    renderStatus();
-    if (refresh) { refresh.disabled = false; refresh.classList.remove('is-loading'); }
-    setDashboardLoading(false);
-    return;
-  }
-  try {
-    currentInstances = await api('GET', `/api/servers/${currentServer}/instances`);
-    serverOnline = true;
-    $('#last-refreshed').textContent = `Updated ${new Date().toLocaleTimeString([], { hour: 'numeric', minute: '2-digit' })}`;
-    recordCpuSample(currentInstances);
-    renderInstances();
-    if (recoveryHealthLoadedServer !== currentServer) {
-      recoveryHealthLoadedServer = currentServer;
-      loadGlobalRecoveryCenter().catch(() => { recoveryHealthLoadedServer = null; });
-    }
-  } catch (e) {
-    currentInstances = [];
-    serverOnline = false;
-    $('.instances-table-wrap')?.classList.add('hidden');
-    $('#instances-cards')?.classList.add('hidden');
-    $('#empty').textContent = `Error: ${e.message}`;
-    $('#empty').classList.remove('hidden');
-    updateStatCards([]);
-  } finally {
-    renderStatus();
-    setDashboardLoading(false);
-    if (refresh) { refresh.disabled = false; refresh.classList.remove('is-loading'); }
-  }
 }
 
 function updateStatCards(list) {
@@ -1645,7 +1580,7 @@ async function act(name, action) {
     const verb = action === 'start' ? 'started' : action === 'stop' ? 'stopped' : 'restarted';
     toast(`${name} ${action} request completed.`, 'success', 'Instance updated');
     logEvent(`Instance ${name} ${verb}`, 'success');
-    await loadInstances();
+    await dashboardPoller.poke({ force: true });
   } catch (e) {
     toast(e.message, 'error');
     logEvent(`Failed to ${action} ${name}: ${e.message}`, 'error');
@@ -1660,7 +1595,7 @@ async function del(name, { confirmed = false } = {}) {
     await api('DELETE', `/api/servers/${currentServer}/instances/${name}`);
     toast(`${name} was deleted.`, 'success', 'Instance deleted');
     logEvent(`Instance ${name} deleted`, 'success');
-    await loadInstances();
+    await dashboardPoller.poke({ force: true });
   } catch (e) {
     toast(e.message, 'error');
     logEvent(`Failed to delete ${name}: ${e.message}`, 'error');
@@ -1862,9 +1797,7 @@ const dashboardPoller = createDashboardPoller({
 });
 
 function refreshForServerChange() {
-  dashboardPoller.stop();
-  dashboardPoller.start();
-  dashboardPoller.poke({ force: true });
+  dashboardPoller.restart({ force: true });
 }
 
 let alertTimer = null;
@@ -2637,7 +2570,7 @@ async function addPort(e) {
     await api('POST', `/api/servers/${currentServer}/instances/${encodeURIComponent(portsInstance)}/ports`, body);
     $('#pm-host').value = ''; $('#pm-container').value = ''; $('#pm-proto').value = 'tcp'; $('#ports-error').textContent = '';
     await loadPorts();
-    await loadInstances();
+    await dashboardPoller.poke({ force: true });
   } catch (err) { $('#ports-error').textContent = err.message; }
 }
 
@@ -2646,7 +2579,7 @@ async function removePort(key) {
   try {
     await api('DELETE', `/api/servers/${currentServer}/instances/${encodeURIComponent(portsInstance)}/ports/${encodeURIComponent(key)}`);
     await loadPorts();
-    await loadInstances();
+    await dashboardPoller.poke({ force: true });
   } catch (e) { await alertDialog(e.message); }
 }
 
@@ -2841,7 +2774,7 @@ async function saveProfiles() {
   try {
     await api('PUT', `/api/servers/${currentServer}/instances/${encodeURIComponent(configInstance)}/profiles`, { profiles });
     $('#cfg-prof-error').textContent = '';
-    await loadConfig(); await loadInstances();
+    await loadConfig(); await dashboardPoller.poke({ force: true });
   } catch (e) { $('#cfg-prof-error').textContent = e.message; }
 }
 
@@ -2902,7 +2835,7 @@ async function saveConfig() {
       note.textContent = `Saved. Restart ${configInstance} for the new limits to take full effect.`;
       note.hidden = false;
     } else note.hidden = true;
-    await loadInstances();
+    await dashboardPoller.poke({ force: true });
   } catch (e) { err.textContent = e.message; }
 }
 
@@ -2912,7 +2845,7 @@ async function addNic(e) {
   try {
     await api('POST', `/api/servers/${currentServer}/instances/${encodeURIComponent(configInstance)}/nics`, body);
     $('#cfg-nic-name').value = ''; $('#cfg-nic-error').textContent = '';
-    await loadConfig(); await loadInstances();
+    await loadConfig(); await dashboardPoller.poke({ force: true });
   } catch (e2) { $('#cfg-nic-error').textContent = e2.message; }
 }
 
@@ -2920,7 +2853,7 @@ async function removeNic(key) {
   if (!(await confirmDialog(`Remove interface "${key}"?`))) return;
   try {
     await api('DELETE', `/api/servers/${currentServer}/instances/${encodeURIComponent(configInstance)}/nics/${encodeURIComponent(key)}`);
-    await loadConfig(); await loadInstances();
+    await loadConfig(); await dashboardPoller.poke({ force: true });
   } catch (e) { await alertDialog(e.message); }
 }
 
@@ -3036,24 +2969,29 @@ function renderGlobalRecoverySummary() {
 async function loadGlobalRecoveryCenter() {
   const list = $('#global-recovery-list');
   if (!list || !currentServer) return;
+  const requestedInstances = [...currentInstances];
   list.innerHTML = '<p class="events-empty">Checking recovery health across this environment…</p>';
-  const results = await Promise.allSettled(currentInstances.map(async (instance) => {
-    const data = await api('GET', `/api/servers/${currentServer}/instances/${encodeURIComponent(instance.name)}/snapshots`);
-    const snapshots = Array.isArray(data.snapshots) ? data.snapshots : [];
-    return { instance, snapshots, schedule: data.schedule || {}, health: recoveryHealth(snapshots, data.schedule || {}), confidence: recoveryConfidence(snapshots, data.schedule || {}) };
-  }));
-  globalRecoveryRows = results.map((result, index) => result.status === 'fulfilled'
-    ? result.value
-    : { instance: currentInstances[index], snapshots: [], schedule: {}, health: { score: 0, state: 'Unavailable', detail: 'Recovery information could not be loaded.', newest: null }, confidence: { score: 0, label: 'Unavailable' } });
+  return dashboardState.runForSelection(
+    (requestedServer) => Promise.allSettled(requestedInstances.map(async (instance) => {
+      const data = await api('GET', `/api/servers/${requestedServer}/instances/${encodeURIComponent(instance.name)}/snapshots`);
+      const snapshots = Array.isArray(data.snapshots) ? data.snapshots : [];
+      return { instance, snapshots, schedule: data.schedule || {}, health: recoveryHealth(snapshots, data.schedule || {}), confidence: recoveryConfidence(snapshots, data.schedule || {}) };
+    })),
+    (results) => {
+      globalRecoveryRows = results.map((result, index) => result.status === 'fulfilled'
+        ? result.value
+        : { instance: requestedInstances[index], snapshots: [], schedule: {}, health: { score: 0, state: 'Unavailable', detail: 'Recovery information could not be loaded.', newest: null }, confidence: { score: 0, label: 'Unavailable' } });
 
-  recoveryHealthByInstance.clear();
-  globalRecoveryRows.forEach((row) => recoveryHealthByInstance.set(row.instance.name, row.health));
+      recoveryHealthByInstance.clear();
+      globalRecoveryRows.forEach((row) => recoveryHealthByInstance.set(row.instance.name, row.health));
 
-  renderGlobalRecoverySummary();
-  renderRecoveryRecommendations();
-  renderGlobalRecoveryRows();
-  renderInstances();
-  renderTodaysFocus();
+      renderGlobalRecoverySummary();
+      renderRecoveryRecommendations();
+      renderGlobalRecoveryRows();
+      renderInstances();
+      renderTodaysFocus();
+    },
+  );
 }
 
 function openGlobalRecoveryCenter() {
@@ -3399,7 +3337,7 @@ async function doMove(names) {
     const selectAll = $('#select-all-instances'); if (selectAll) selectAll.checked = false;
     updateBulkBar();
   }
-  await loadInstances();
+  await dashboardPoller.poke({ force: true });
 }
 
 function showFleet() {
@@ -4393,7 +4331,7 @@ $('#create-form').addEventListener('submit', async (e) => {
     logEvent(`${body.type === 'virtual-machine' ? 'Virtual machine' : 'Container'} ${body.name} ${$('#c-start').checked ? 'launched' : 'created'}`, 'success');
     toast(`${body.name} is ${$('#c-start').checked ? 'starting' : 'ready'}.`, 'success', $('#c-start').checked ? 'Workload launched' : 'Workload created');
     selectedImage = null;
-    await loadInstances();
+    await dashboardPoller.poke({ force: true });
   } catch (err) { $('#create-error').textContent = err.message; }
 });
 
@@ -5115,7 +5053,7 @@ $('#drawer-check-updates')?.addEventListener('click', () => withSelectedInstance
   btn.disabled = true;
   try {
     await api('POST', `/api/servers/${currentServer}/instances/${encodeURIComponent(inst.name)}/check-updates`);
-    await loadConfidence();
+    await dashboardPoller.poke({ force: true });
     toast('Guest package updates checked.', 'success');
   } catch (e) {
     if (msg) msg.textContent = e.message; else await alertDialog(e.message);

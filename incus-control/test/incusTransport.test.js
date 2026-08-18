@@ -7,6 +7,7 @@ import {
   normalizeFingerprint,
   openPinnedStream,
 } from '../lib/incusTransport.js';
+import { createIncusClient } from '../lib/incusClient.js';
 
 const API_URL = 'https://192.0.2.10:8443';
 const FINGERPRINT = 'AA:BB:CC';
@@ -57,6 +58,15 @@ function assertSafeTimeout(error, message) {
   assert.equal(error.message, message);
   assert.equal(error.message.includes('192.0.2.10'), false);
   return true;
+}
+
+function emitJson(response, json) {
+  response.emit('data', JSON.stringify(json));
+  response.emit('end');
+}
+
+async function settle() {
+  await new Promise((resolve) => setImmediate(resolve));
 }
 
 test('normalizeFingerprint lowercases and strips colons/whitespace', () => {
@@ -251,6 +261,85 @@ test('ordinary request preserves certificate pinning and clears deadlines on mis
   assert.equal(requestOptions.rejectUnauthorized, false);
   assert.equal(requestOptions.agent, false);
   assert.deepEqual(timers.map(({ cleared }) => cleared), [true, true]);
+});
+
+test('generic Incus operation waits can receive delayed headers and bodies without ordinary deadlines', async (t) => {
+  const timers = installFakeTimers(t);
+  const pending = [];
+  t.mock.method(https, 'request', (options, callback) => {
+    const req = fakeRequest();
+    pending.push({ options, callback, req });
+    return req;
+  });
+  const request = createHttpsTransport({
+    apiUrl: API_URL,
+    fingerprint: FINGERPRINT,
+    clientCert: 'cert',
+    clientKey: 'key',
+    headerTimeoutMs: 17,
+    totalTimeoutMs: 41,
+  });
+  const client = createIncusClient({ request });
+
+  const action = client.instanceAction('web', 'start');
+  assert.deepEqual(timers.map(({ delay }) => delay), [17, 41]);
+  const initialResponse = fakeResponse({ statusCode: 202 });
+  pending[0].callback(initialResponse);
+  emitJson(initialResponse, { type: 'async', operation: '/1.0/operations/op1' });
+  await settle();
+
+  assert.equal(pending.length, 2);
+  assert.equal(pending[1].options.path, '/1.0/operations/op1/wait');
+  assert.deepEqual(timers.map(({ delay }) => delay), [17, 41]);
+  timers.forEach(({ callback }) => callback());
+  assert.equal(pending[1].req.destroyCalls, 0);
+
+  const waitResponse = fakeResponse();
+  pending[1].callback(waitResponse);
+  timers.forEach(({ callback }) => callback());
+  assert.equal(pending[1].req.destroyCalls, 0);
+  emitJson(waitResponse, { type: 'sync', metadata: { status_code: 200, status: 'Success' } });
+
+  assert.equal((await action).status, 'Success');
+});
+
+test('bounded exec operation wait has transport deadlines beyond its server-side timeout', async (t) => {
+  const timers = installFakeTimers(t);
+  const pending = [];
+  t.mock.method(https, 'request', (options, callback) => {
+    const req = fakeRequest();
+    pending.push({ options, callback, req });
+    return req;
+  });
+  const request = createHttpsTransport({
+    apiUrl: API_URL,
+    fingerprint: FINGERPRINT,
+    clientCert: 'cert',
+    clientKey: 'key',
+    headerTimeoutMs: 17,
+    totalTimeoutMs: 41,
+  });
+  const client = createIncusClient({ request });
+
+  const exec = client.execNonInteractive('web', ['true']);
+  assert.deepEqual(timers.map(({ delay }) => delay), [17, 41]);
+  const initialResponse = fakeResponse({ statusCode: 202 });
+  pending[0].callback(initialResponse);
+  emitJson(initialResponse, { type: 'async', operation: '/1.0/operations/op2' });
+  await settle();
+
+  assert.equal(pending[1].options.path, '/1.0/operations/op2/wait?timeout=30');
+  const waitDeadlines = timers.slice(2).map(({ delay }) => delay);
+  assert.equal(waitDeadlines.length, 2);
+  assert.equal(waitDeadlines.every((delay) => delay > 30_000), true);
+  const waitResponse = fakeResponse();
+  pending[1].callback(waitResponse);
+  emitJson(waitResponse, {
+    type: 'sync',
+    metadata: { status_code: 200, status: 'Success', metadata: { return: 0 } },
+  });
+
+  assert.deepEqual(await exec, { returnCode: 0, stdout: '' });
 });
 
 test('openPinnedStream retains its 600000 ms socket timeout', async (t) => {

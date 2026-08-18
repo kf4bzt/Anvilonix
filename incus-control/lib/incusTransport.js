@@ -62,7 +62,8 @@ export function openPinnedStream({ apiUrl, fingerprint, clientCert, clientKey, p
   });
 }
 
-// Returns a transport: ({ method, path, body }) -> Promise<{ statusCode, json }>.
+// Returns a transport: ({ method, path, body, headerTimeoutMs?, totalTimeoutMs? })
+// -> Promise<{ statusCode, json }>. Passing null for either per-request deadline disables it.
 // Server cert is self-signed, so TLS chain validation is disabled and the peer cert
 // is instead pinned by SHA-256 fingerprint before any response body is trusted.
 export function createHttpsTransport({
@@ -75,7 +76,13 @@ export function createHttpsTransport({
 }) {
   const base = new URL(apiUrl);
   const want = normalizeFingerprint(fingerprint);
-  return function request({ method, path, body }) {
+  return function request({
+    method,
+    path,
+    body,
+    headerTimeoutMs: requestHeaderTimeoutMs = headerTimeoutMs,
+    totalTimeoutMs: requestTotalTimeoutMs = totalTimeoutMs,
+  }) {
     return new Promise((resolve, reject) => {
       const data = body ? JSON.stringify(body) : null;
       let req;
@@ -112,14 +119,18 @@ export function createHttpsTransport({
         req?.destroy(err);
       };
 
-      headerTimer = setTimeout(() => {
-        if (!headerDeadlineActive) return;
-        headerDeadlineActive = false;
-        failTimeout('upstream Incus request timed out before response headers');
-      }, headerTimeoutMs);
-      totalTimer = setTimeout(() => {
-        failTimeout('upstream Incus request timed out before completion');
-      }, totalTimeoutMs);
+      if (requestHeaderTimeoutMs !== null) {
+        headerTimer = setTimeout(() => {
+          if (!headerDeadlineActive) return;
+          headerDeadlineActive = false;
+          failTimeout('upstream Incus request timed out before response headers');
+        }, requestHeaderTimeoutMs);
+      }
+      if (requestTotalTimeoutMs !== null) {
+        totalTimer = setTimeout(() => {
+          failTimeout('upstream Incus request timed out before completion');
+        }, requestTotalTimeoutMs);
+      }
 
       try {
         req = https.request({

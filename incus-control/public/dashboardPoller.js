@@ -12,7 +12,6 @@ export function createDashboardPoller({
   let timerHandle = null;
   let controller = null;
   let inFlight = null;
-  let inFlightForce = false;
   let inFlightLifecycle = null;
   let failureCount = 0;
   let lastSuccessAt = null;
@@ -52,7 +51,10 @@ export function createDashboardPoller({
 
   function run(force) {
     if (!refreshAllowed(force)) return Promise.resolve(null);
-    if (inFlight) return queueRefresh(force);
+    if (inFlight) {
+      if (inFlightLifecycle === lifecycle) return inFlight;
+      return queueRefresh(force);
+    }
     const runLifecycle = lifecycle;
     controller = new AbortController();
     const activeController = controller;
@@ -93,7 +95,6 @@ export function createDashboardPoller({
       }
     })();
     inFlight = operation;
-    inFlightForce = force;
     inFlightLifecycle = runLifecycle;
     operation.catch(() => {});
     return operation;
@@ -103,7 +104,7 @@ export function createDashboardPoller({
     clearTimer();
     if (!refreshAllowed(force)) return Promise.resolve(null);
     if (inFlight) {
-      if (inFlightLifecycle === lifecycle && (!force || inFlightForce)) return inFlight;
+      if (inFlightLifecycle === lifecycle) return inFlight;
       return queueRefresh(force);
     }
     const stale = lastSuccessAt === null || now() - lastSuccessAt >= successMs;
@@ -113,11 +114,15 @@ export function createDashboardPoller({
   }
 
   return {
-    start() {
-      if (running) return;
+    start({ force = false } = {}) {
+      if (running) return inFlight || Promise.resolve(lastSuccessAt);
       running = true;
       lifecycle += 1;
-      return poke();
+      return poke({ force });
+    },
+    restart({ force = false } = {}) {
+      this.stop();
+      return this.start({ force });
     },
     stop() {
       if (!running && !inFlight && timerHandle === null) return;

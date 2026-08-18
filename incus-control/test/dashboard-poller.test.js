@@ -147,6 +147,77 @@ test('forced poke bypasses freshness and marks the refresh as forced', async () 
   assert.deepEqual(forces, [false, true]);
 });
 
+test('forced startup issues exactly one forced refresh', async () => {
+  const timers = fakeTimers();
+  const calls = [];
+  const poller = createDashboardPoller({
+    refresh: async (options) => { calls.push(options); return new Date(5_000).toISOString(); },
+    shouldPoll: () => true,
+    isHidden: () => false,
+    schedule: timers.schedule,
+    cancel: timers.cancel,
+    now: () => 5_000,
+  });
+
+  await poller.start({ force: true });
+
+  assert.equal(calls.length, 1);
+  assert.equal(calls[0].force, true);
+});
+
+test('manual force during active automatic polling shares the active refresh', async () => {
+  const timers = fakeTimers();
+  const request = deferred();
+  const calls = [];
+  const poller = createDashboardPoller({
+    refresh: (options) => { calls.push(options); return request.promise; },
+    shouldPoll: () => true,
+    isHidden: () => false,
+    schedule: timers.schedule,
+    cancel: timers.cancel,
+    now: () => 5_000,
+  });
+
+  const automatic = poller.start();
+  const manual = poller.poke({ force: true });
+
+  assert.strictEqual(manual, automatic);
+  assert.equal(calls.length, 1);
+  request.resolve(new Date(5_000).toISOString());
+  await manual;
+  await settle();
+  assert.equal(calls.length, 1);
+});
+
+test('forced restart starts exactly one forced replacement after an obsolete refresh settles', async () => {
+  const timers = fakeTimers();
+  const obsolete = deferred();
+  const calls = [];
+  const poller = createDashboardPoller({
+    refresh: ({ force, signal }) => {
+      calls.push({ force, signal });
+      return calls.length === 1 ? obsolete.promise : Promise.resolve(new Date(20_000).toISOString());
+    },
+    shouldPoll: () => true,
+    isHidden: () => false,
+    schedule: timers.schedule,
+    cancel: timers.cancel,
+    now: () => 20_000,
+  });
+
+  poller.start();
+  const switched = poller.restart({ force: true });
+  assert.equal(calls.length, 1);
+  assert.equal(calls[0].signal.aborted, true);
+
+  obsolete.resolve(new Date(10_000).toISOString());
+  await switched;
+  await settle();
+
+  assert.equal(calls.length, 2);
+  assert.equal(calls[1].force, true);
+});
+
 test('backs off through 10, 20, 40, and 60 seconds after failures', async () => {
   const timers = fakeTimers();
   const poller = createDashboardPoller({

@@ -137,6 +137,65 @@ test('invalidation removes only the selected server value', async () => {
   assert.equal(generateCalls, 3);
 });
 
+test('invalidate detaches an active generation and prevents its later result from repopulating the cache', async () => {
+  const generations = [];
+  const cache = createDashboardSnapshotCache({
+    generate: async () => {
+      const generation = deferred();
+      generations.push(generation);
+      return generation.promise;
+    },
+  });
+
+  const obsoleteRequest = cache.get('s1');
+  cache.invalidate('s1');
+  const replacementRequest = cache.get('s1');
+
+  assert.equal(generations.length, 2);
+  generations[1].resolve({ generation: 2 });
+  assert.deepEqual((await replacementRequest).value, { generation: 2 });
+  generations[0].resolve({ generation: 1 });
+  assert.deepEqual((await obsoleteRequest).value, { generation: 1 });
+
+  const cached = await cache.get('s1');
+  assert.equal(cached.status, 'hit');
+  assert.deepEqual(cached.value, { generation: 2 });
+  assert.equal(generations.length, 2);
+});
+
+test('clear detaches every active generation and prevents obsolete results from repopulating the cache', async () => {
+  const generations = new Map();
+  const cache = createDashboardSnapshotCache({
+    generate: async (serverId) => {
+      const generation = deferred();
+      const pending = generations.get(serverId) || [];
+      pending.push(generation);
+      generations.set(serverId, pending);
+      return generation.promise;
+    },
+  });
+
+  const obsoleteS1 = cache.get('s1');
+  const obsoleteS2 = cache.get('s2');
+  cache.clear();
+  const replacementS1 = cache.get('s1');
+  const replacementS2 = cache.get('s2');
+
+  assert.equal(generations.get('s1').length, 2);
+  assert.equal(generations.get('s2').length, 2);
+  generations.get('s1')[1].resolve({ serverId: 's1', generation: 2 });
+  generations.get('s2')[1].resolve({ serverId: 's2', generation: 2 });
+  await Promise.all([replacementS1, replacementS2]);
+  generations.get('s1')[0].resolve({ serverId: 's1', generation: 1 });
+  generations.get('s2')[0].resolve({ serverId: 's2', generation: 1 });
+  await Promise.all([obsoleteS1, obsoleteS2]);
+
+  assert.deepEqual((await cache.get('s1')).value, { serverId: 's1', generation: 2 });
+  assert.deepEqual((await cache.get('s2')).value, { serverId: 's2', generation: 2 });
+  assert.equal(generations.get('s1').length, 2);
+  assert.equal(generations.get('s2').length, 2);
+});
+
 test('a rejected generation is not cached and a later request can succeed', async () => {
   let generateCalls = 0;
   const cache = createDashboardSnapshotCache({

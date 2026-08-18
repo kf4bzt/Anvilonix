@@ -14,7 +14,7 @@ test('GET /metrics is unauthenticated and reports servers + up, with no active a
   assert.equal(res.status, 200);
   assert.match(res.headers['content-type'], /text\/plain/);
   assert.match(res.text, /^incus_control_up 1$/m);
-  assert.match(res.text, /^incus_control_build_info\{version="[^"]+",node_version="[^"]+"\} 1$/m);
+  assert.match(res.text, /^incus_control_build_info\{version="0\.2\.0-alpha\.31",node_version="[^"]+"\} 1$/m);
   assert.match(res.text, /^incus_control_servers_total 1$/m);
   assert.match(res.text, /incus_control_server_reachable\{server="tardis-lab",server_id="[^"]+"\} 1/);
   assert.match(res.text, /^incus_control_alerts_active\{severity="critical"\} 0$/m);

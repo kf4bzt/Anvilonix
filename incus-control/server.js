@@ -197,7 +197,7 @@ export function createApp({ configPath, usersPath, serversPath, templatesPath, r
         client,
         server,
         guestUpdatesByInstance: (updates.guestUpdates || {})[serverId] || {},
-        getBackupSchedule: (id, instance) => backupStore.getSchedule(id, instance),
+        getRecoveryMetadata: (id, instance) => recoveryMetadataStore.list(id, instance),
       });
     },
   });
@@ -299,7 +299,7 @@ export function createApp({ configPath, usersPath, serversPath, templatesPath, r
   app.use(healthRoutes({ getServerStore, clientFactory: resolvedClientFactory }));
   app.use(cephRoutes({ getServerStore, cephClientFactory: resolvedCephClientFactory }));
   app.use(resourceMgmtRoutes({ getServerStore, clientFactory: resolvedClientFactory, invalidateDashboard }));
-  app.use(imageRoutes({ getServerStore, clientFactory: resolvedClientFactory, fetchRemoteImages: resolvedFetchRemoteImages }));
+  app.use(imageRoutes({ getServerStore, clientFactory: resolvedClientFactory, fetchRemoteImages: resolvedFetchRemoteImages, invalidateDashboard }));
   app.use(consoleRoutes({ getServerStore, tickets: consoleTickets }));
   app.use(confidenceRoutes({ getServerStore, clientFactory: resolvedClientFactory, getUpdatesStore: () => updatesStore, getConfidenceCache: () => confidenceCache }));
   app.use(overviewRoutes({ getServerStore, clientFactory: resolvedClientFactory, getUpdatesStore: () => updatesStore, getConfidenceCache: () => confidenceCache }));

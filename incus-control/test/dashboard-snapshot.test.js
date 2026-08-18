@@ -68,7 +68,6 @@ test('buildDashboardSnapshot fetches shared inputs once', async () => {
     client,
     server: { id: 's1', name: 'lab' },
     guestUpdatesByInstance: {},
-    getBackupSchedule: async (_serverId, name) => ({ enabled: name === 'web' }),
     clock: () => Date.parse('2026-08-17T12:00:00Z'),
   });
 
@@ -87,14 +86,109 @@ test('buildDashboardSnapshot fetches shared inputs once', async () => {
     memoryUsed: 100,
     memoryTotal: 1000,
     pools: [{ name: 'default', driver: 'zfs', used: 50, total: 100 }],
+    version: '',
   });
   assert.deepEqual(result.resources, { networks: 1, pools: 1, profiles: 2, localImages: 2 });
   assert.deepEqual(Object.keys(result.recovery).sort(), ['db', 'web']);
   assert.deepEqual(result.recovery.web, {
     snapshots: [{ name: 'web-snapshot', createdAt: '2026-08-17T06:00:00Z', stateful: false, expiresAt: null }],
-    schedule: { enabled: true },
+    schedule: { schedule: '', expiry: '', pattern: '' },
   });
   assert.equal(result.confidence.workloads.length, 2);
+});
+
+test('dashboard recovery matches the specialist snapshot schedule and metadata contract', async () => {
+  const instance = rawInstance('web');
+  instance.config = {
+    'snapshots.schedule': '@daily',
+    'snapshots.expiry': '4w',
+    'snapshots.pattern': 'auto-%d',
+  };
+  const { client } = fakeDashboardClient({ instances: [instance] });
+  client.listSnapshots = async () => [
+    {
+      name: 'baseline-web',
+      created_at: '2026-08-17T06:00:00Z',
+      expires_at: '0001-01-01T00:00:00Z',
+      stateful: false,
+    },
+  ];
+  const metadataCalls = [];
+
+  const result = await buildDashboardSnapshot({
+    client,
+    server: { id: 's1', name: 'lab' },
+    getRecoveryMetadata: async (serverId, instanceName) => {
+      metadataCalls.push([serverId, instanceName]);
+      return {
+        'baseline-web': {
+          purpose: 'baseline',
+          label: 'Known good',
+          notes: 'Before rollout',
+          milestone: true,
+        },
+      };
+    },
+  });
+
+  assert.deepEqual(metadataCalls, [['s1', 'web']]);
+  assert.deepEqual(result.recovery.web, {
+    snapshots: [{
+      name: 'baseline-web',
+      createdAt: '2026-08-17T06:00:00Z',
+      stateful: false,
+      expiresAt: null,
+      metadata: {
+        purpose: 'baseline',
+        label: 'Known good',
+        notes: 'Before rollout',
+        milestone: true,
+      },
+    }],
+    schedule: { schedule: '@daily', expiry: '4w', pattern: 'auto-%d' },
+  });
+});
+
+test('buildDashboardSnapshot fetches Incus server info once and includes the health endpoint version', async () => {
+  const { client } = fakeDashboardClient();
+  let serverInfoCalls = 0;
+  client.serverInfo = async () => {
+    serverInfoCalls += 1;
+    return { environment: { server_version: '6.7' } };
+  };
+
+  const result = await buildDashboardSnapshot({
+    client,
+    server: { id: 's1', name: 'lab' },
+  });
+
+  assert.equal(serverInfoCalls, 1);
+  assert.equal(result.health.version, '6.7');
+});
+
+test('buildDashboardSnapshot degrades failed Incus server info to an empty version', async () => {
+  const { client } = fakeDashboardClient();
+  client.serverInfo = async () => { throw new Error('server info unavailable'); };
+
+  const result = await buildDashboardSnapshot({
+    client,
+    server: { id: 's1', name: 'lab' },
+  });
+
+  assert.equal(result.health.version, '');
+  assert.equal(result.instances.length, 2);
+});
+
+test('buildDashboardSnapshot degrades empty Incus server info to an empty version', async () => {
+  const { client } = fakeDashboardClient();
+  client.serverInfo = async () => null;
+
+  const result = await buildDashboardSnapshot({
+    client,
+    server: { id: 's1', name: 'lab' },
+  });
+
+  assert.equal(result.health.version, '');
 });
 
 test('buildDashboardSnapshot degrades optional resources without discarding the snapshot', async () => {
@@ -102,7 +196,6 @@ test('buildDashboardSnapshot degrades optional resources without discarding the 
   const result = await buildDashboardSnapshot({
     client,
     server: { id: 's1', name: 'lab' },
-    getBackupSchedule: async () => ({}),
   });
 
   assert.equal(result.resources.profiles, 0);
@@ -112,12 +205,12 @@ test('buildDashboardSnapshot degrades optional resources without discarding the 
 test('buildDashboardSnapshot rejects when the essential instance list is unavailable', async () => {
   const { client } = fakeDashboardClient({ failInstances: true });
   await assert.rejects(
-    buildDashboardSnapshot({ client, server: { id: 's1', name: 'lab' }, getBackupSchedule: async () => ({}) }),
+    buildDashboardSnapshot({ client, server: { id: 's1', name: 'lab' } }),
     /instances unavailable/,
   );
 });
 
-test('buildDashboardSnapshot caps concurrent snapshot and schedule reads at four', async () => {
+test('buildDashboardSnapshot caps concurrent snapshot and metadata reads at four', async () => {
   const instances = Array.from({ length: 5 }, (_, index) => rawInstance(`workload-${index}`));
   const { client } = fakeDashboardClient({ instances });
   let active = 0;
@@ -135,7 +228,6 @@ test('buildDashboardSnapshot caps concurrent snapshot and schedule reads at four
   const snapshot = buildDashboardSnapshot({
     client,
     server: { id: 's1', name: 'lab' },
-    getBackupSchedule: async () => ({}),
     snapshotConcurrency: 100,
   });
   await new Promise((resolve) => setImmediate(resolve));
@@ -162,7 +254,6 @@ test('buildDashboardSnapshot clamps non-positive snapshot concurrency to one wor
   const snapshot = buildDashboardSnapshot({
     client,
     server: { id: 's1', name: 'lab' },
-    getBackupSchedule: async () => ({}),
     snapshotConcurrency: 0,
   });
   await new Promise((resolve) => setImmediate(resolve));
