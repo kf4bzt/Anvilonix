@@ -124,6 +124,49 @@ test('ordinary request rejects safely when the response body misses the total de
   assert.deepEqual(timers.map(({ cleared }) => cleared), [true, true]);
 });
 
+test('response headers deactivate an already queued header deadline before the body ends', async (t) => {
+  const timers = installFakeTimers(t);
+  const req = fakeRequest();
+  let onResponse;
+  t.mock.method(https, 'request', (_options, callback) => {
+    onResponse = callback;
+    return req;
+  });
+  const request = createHttpsTransport({
+    apiUrl: API_URL,
+    fingerprint: FINGERPRINT,
+    clientCert: 'cert',
+    clientKey: 'key',
+    headerTimeoutMs: 17,
+    totalTimeoutMs: 41,
+  });
+
+  const outcome = request({ method: 'GET', path: '/1.0' }).then(
+    (value) => ({ value }),
+    (error) => ({ error }),
+  );
+  const response = fakeResponse();
+  onResponse(response);
+  assert.equal(timers[0].cleared, true);
+  assert.equal(timers[1].cleared, false);
+
+  timers[0].callback();
+  assert.equal(req.destroyCalls, 0);
+  assert.equal(timers[1].cleared, false);
+  response.emit('data', '{"metadata":"ready"}');
+  response.emit('end');
+
+  assert.deepEqual(await outcome, {
+    value: {
+      statusCode: 200,
+      json: { metadata: 'ready' },
+      raw: '{"metadata":"ready"}',
+      headers: { 'content-type': 'application/json' },
+    },
+  });
+  assert.equal(timers[1].cleared, true);
+});
+
 test('ordinary request uses default deadlines and clears them after success', async (t) => {
   const timers = installFakeTimers(t);
   const req = fakeRequest();

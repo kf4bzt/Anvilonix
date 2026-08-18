@@ -80,10 +80,12 @@ export function createHttpsTransport({
       const data = body ? JSON.stringify(body) : null;
       let req;
       let settled = false;
+      let headerDeadlineActive = true;
       let headerTimer;
       let totalTimer;
 
       const cleanup = () => {
+        headerDeadlineActive = false;
         if (headerTimer) clearTimeout(headerTimer);
         if (totalTimer) clearTimeout(totalTimer);
         headerTimer = undefined;
@@ -111,6 +113,8 @@ export function createHttpsTransport({
       };
 
       headerTimer = setTimeout(() => {
+        if (!headerDeadlineActive) return;
+        headerDeadlineActive = false;
         failTimeout('upstream Incus request timed out before response headers');
       }, headerTimeoutMs);
       totalTimer = setTimeout(() => {
@@ -140,6 +144,7 @@ export function createHttpsTransport({
             res.destroy();
             return;
           }
+          headerDeadlineActive = false;
           if (headerTimer) clearTimeout(headerTimer);
           headerTimer = undefined;
           const peer = res.socket.getPeerCertificate();
