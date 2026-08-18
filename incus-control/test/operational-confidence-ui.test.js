@@ -12,7 +12,7 @@ test('Milestone One confidence UI is present and explainable', async () => {
   assert.match(html, /Why this score\?/);
   assert.match(html, /id="confidence-placement-risk"/);
   assert.match(app, /\/confidence/);
-  assert.match(app, /snapshot\.confidence/);
+  assert.match(app, /confidenceData = state\.confidence/);
   assert.match(app, /confidenceByInstance\.set\(item\.name, item\.confidence\)/);
   assert.match(app, /potentialGain/);
   assert.match(app, /placementRisk/);

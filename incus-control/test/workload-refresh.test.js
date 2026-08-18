@@ -28,12 +28,11 @@ test('dashboard snapshot applies state once and coordinates one render', async (
   const loader = js.slice(start, end);
 
   assert.match(loader, /\/dashboard-snapshot/);
-  assert.match(loader, /const requestedServer = currentServer/);
-  assert.match(loader, /if \(currentServer !== requestedServer\)/);
+  assert.match(loader, /const request = dashboardState\.beginRequest\(\)/);
+  assert.match(loader, /const requestedServer = request\.serverId/);
+  assert.match(loader, /dashboardState\.applySnapshot\(request, snapshot\)/);
   assert.match(loader, /return snapshot\.generatedAt/);
-  assert.match(loader, /currentInstances = snapshot\.instances/);
-  assert.match(loader, /confidenceData = snapshot\.confidence/);
-  assert.match(loader, /snapshot\.recovery/);
+  assert.match(loader, /applyDashboardState\(dashboardState\.current\(\)\)/);
   assert.equal((loader.match(/renderDashboardSnapshot\(\)/g) || []).length, 1);
   assert.doesNotMatch(loader, /loadGlobalRecoveryCenter\(/);
 });
@@ -42,4 +41,32 @@ test('manual dashboard refresh forces snapshot regeneration', async () => {
   const js = await readFile(new URL('../public/app.js', import.meta.url), 'utf8');
   assert.match(js, /refresh-instances[^\n]+dashboardPoller\.poke\(\{ force: true \}\)/);
   assert.match(js, /today-focus-refresh[^\n]+dashboardPoller\.poke\(\{ force: true \}\)/);
+
+  const start = js.indexOf('async function refreshOperationsCenter()');
+  const end = js.indexOf('\n}', start) + 2;
+  const operationsRefresh = js.slice(start, end);
+  assert.match(operationsRefresh, /await dashboardPoller\.poke\(\{ force: true \}\)/);
+  assert.doesNotMatch(operationsRefresh, /loadDashboardSnapshot\(/);
+});
+
+test('app routes server switches through the tested dashboard state boundary', async () => {
+  const js = await readFile(new URL('../public/app.js', import.meta.url), 'utf8');
+  assert.match(js, /import \{ createDashboardState \} from ['"]\/dashboardState\.js['"]/);
+  assert.match(js, /dashboardState\.selectServer\(serverId\)/);
+  assert.match(js, /dashboardState\.beginRequest\(\)/);
+  assert.match(js, /dashboardState\.applySnapshot\(request, snapshot\)/);
+  assert.match(js, /dashboardState\.applyFailure\(request, error\)/);
+
+  const switchStart = js.indexOf('function switchDashboardServer(');
+  const switchEnd = js.indexOf('\n}', switchStart) + 2;
+  const serverSwitch = js.slice(switchStart, switchEnd);
+  assert.match(serverSwitch, /applyDashboardState\(dashboardState\.selectServer\(serverId\)\)/);
+  assert.match(serverSwitch, /resourcesData = \{ networks: \[\], pools: \[\], profiles: \[\] \}/);
+  assert.match(serverSwitch, /selectedInstances\.clear\(\)/);
+  assert.match(serverSwitch, /renderDashboardSnapshot\(\)/);
+
+  assert.match(js, /if \(pick !== previousServer\) \{\s+switchDashboardServer\(pick\)/);
+  assert.match(js, /\$\('#server-select'\)\.addEventListener\('change',[\s\S]+?switchDashboardServer\(e\.target\.value\)/);
+  const fleetStart = js.indexOf('async function selectFleetServer(');
+  assert.match(js.slice(fleetStart, fleetStart + 300), /switchDashboardServer\(id\)/);
 });

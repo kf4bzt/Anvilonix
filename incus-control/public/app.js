@@ -1,5 +1,6 @@
 import { cephMigrationBlock } from './cephMigrationBlock.js';
 import { createDashboardPoller } from '/dashboardPoller.js';
+import { createDashboardState } from '/dashboardState.js';
 const $ = (s) => document.querySelector(s);
 const api = async (method, path, body, { signal } = {}) => {
   const res = await fetch(path, {
@@ -69,6 +70,7 @@ let currentServer = null;
 let currentInstances = [];
 let dashboardGeneratedAt = null;
 let dashboardSnapshotError = null;
+const dashboardState = createDashboardState();
 let imageFreshnessCache = {}; // `${serverId}:${instanceName}` -> {currentSerial, latestSerial, outdated}, populated by loadUpdatesCenter
 let lastAuditRows = []; // most recently fetched audit rows, indexed for the Explain click handler in refreshAudit
 let lastDaemonEntries = []; // [serverId, {version, outdated, mismatched}] pairs from the latest loadUpdatesCenter fetch
@@ -276,13 +278,54 @@ async function loadServers(selectId) {
   // Keep the requested selection if it still exists, else the previous one, else the first.
   const previousServer = currentServer;
   const pick = [selectId, currentServer].find((id) => servers.some((s) => s.id === id)) || servers[0]?.id || null;
-  currentServer = pick;
   if (pick) sel.value = pick;
-  resetMetrics();
-  if (pick !== previousServer) refreshForServerChange();
+  if (pick !== previousServer) {
+    switchDashboardServer(pick);
+    refreshForServerChange();
+  } else {
+    currentServer = pick;
+  }
 }
 
 // --- Dashboard-wide data (one coherent server snapshot) -------------------
+function applyDashboardState(state) {
+  dashboardGeneratedAt = state.generatedAt;
+  dashboardSnapshotError = state.error;
+  currentInstances = state.instances;
+  dashboardHealth = state.health;
+  dashboardResourcesCount = {
+    networks: state.resources.networks,
+    pools: state.resources.pools,
+  };
+  localImagesCount = state.resources.localImages;
+  confidenceData = state.confidence;
+  confidenceByInstance.clear();
+  for (const item of (confidenceData.workloads || [])) confidenceByInstance.set(item.name, item.confidence);
+
+  globalRecoveryRows = currentInstances.map((instance) => {
+    const recovery = state.recovery[instance.name] || {};
+    const snapshots = Array.isArray(recovery.snapshots) ? recovery.snapshots : [];
+    const schedule = recovery.schedule || {};
+    return { instance, snapshots, schedule, health: recoveryHealth(snapshots, schedule), confidence: recoveryConfidence(snapshots, schedule) };
+  });
+  recoveryHealthByInstance.clear();
+  globalRecoveryRows.forEach((row) => recoveryHealthByInstance.set(row.instance.name, row.health));
+  recoveryHealthLoadedServer = state.serverId;
+}
+
+function switchDashboardServer(serverId) {
+  currentServer = serverId;
+  applyDashboardState(dashboardState.selectServer(serverId));
+  resetMetrics();
+  resourcesData = { networks: [], pools: [], profiles: [] };
+  recommendationStates.clear();
+  selectedInstances.clear();
+  closeRowMenu();
+  if (selectedInstance) closeInstanceDrawer();
+  serverOnline = false;
+  renderDashboardSnapshot();
+}
+
 function finishDashboardRefresh() {
   setDashboardLoading(false);
   const refresh = $('#refresh-instances');
@@ -315,7 +358,8 @@ function renderDashboardSnapshot() {
 }
 
 async function loadDashboardSnapshot({ force = false, signal } = {}) {
-  const requestedServer = currentServer;
+  const request = dashboardState.beginRequest();
+  const requestedServer = request.serverId;
   if (!requestedServer) return null;
   if (!currentInstances.length) setDashboardLoading(true);
   const refresh = $('#refresh-instances');
@@ -326,30 +370,8 @@ async function loadDashboardSnapshot({ force = false, signal } = {}) {
   try {
     const suffix = force ? '?refresh=1' : '';
     snapshot = await api('GET', `/api/servers/${requestedServer}/dashboard-snapshot${suffix}`, undefined, { signal });
-    if (currentServer !== requestedServer) { finishDashboardRefresh(); return snapshot.generatedAt; }
-
-    dashboardSnapshotError = null;
-    dashboardGeneratedAt = snapshot.generatedAt;
-    currentInstances = snapshot.instances || [];
-    dashboardHealth = snapshot.health || null;
-    dashboardResourcesCount = {
-      networks: snapshot.resources?.networks || 0,
-      pools: snapshot.resources?.pools || 0,
-    };
-    localImagesCount = snapshot.resources?.localImages || 0;
-    confidenceData = snapshot.confidence || { infrastructure: null, workloads: [] };
-    confidenceByInstance.clear();
-    for (const item of (confidenceData.workloads || [])) confidenceByInstance.set(item.name, item.confidence);
-
-    globalRecoveryRows = currentInstances.map((instance) => {
-      const recovery = snapshot.recovery?.[instance.name] || {};
-      const snapshots = Array.isArray(recovery.snapshots) ? recovery.snapshots : [];
-      const schedule = recovery.schedule || {};
-      return { instance, snapshots, schedule, health: recoveryHealth(snapshots, schedule), confidence: recoveryConfidence(snapshots, schedule) };
-    });
-    recoveryHealthByInstance.clear();
-    globalRecoveryRows.forEach((row) => recoveryHealthByInstance.set(row.instance.name, row.health));
-    recoveryHealthLoadedServer = requestedServer;
+    if (!dashboardState.applySnapshot(request, snapshot)) { finishDashboardRefresh(); return snapshot.generatedAt; }
+    applyDashboardState(dashboardState.current());
     serverOnline = true;
     recordCpuSample(currentInstances, { render: false });
     recordHealthSample(dashboardHealth);
@@ -358,8 +380,8 @@ async function loadDashboardSnapshot({ force = false, signal } = {}) {
       ? `Updated ${generatedTime.toLocaleTimeString([], { hour: 'numeric', minute: '2-digit' })}`
       : 'Updated just now';
   } catch (error) {
-    if (currentServer !== requestedServer || signal?.aborted) { finishDashboardRefresh(); return null; }
-    dashboardSnapshotError = error;
+    if (signal?.aborted || !dashboardState.applyFailure(request, error)) { finishDashboardRefresh(); return null; }
+    applyDashboardState(dashboardState.current());
     serverOnline = false;
     failure = error;
   }
@@ -3439,9 +3461,8 @@ async function loadFleet() {
 
 async function selectFleetServer(id) {
   if (!id) return;
-  currentServer = id;
+  switchDashboardServer(id);
   const sel = $('#server-select'); if (sel) sel.value = id;
-  recoveryHealthLoadedServer = null; recoveryHealthByInstance.clear(); resetMetrics();
   showDashboard();
   refreshForServerChange();
   await loadRecommendationStates();
@@ -3604,7 +3625,7 @@ async function renderJarvisTab() {
   });
 }
 async function refreshOperationsCenter() {
-  try { await loadDashboardSnapshot({ force: true }); await renderOperationsCenter(); }
+  try { await dashboardPoller.poke({ force: true }); await renderOperationsCenter(); }
   catch (error) { toast(error.message, 'error'); }
 }
 async function renderOperationsCenter() {
@@ -4098,12 +4119,7 @@ document.querySelectorAll('.side-nav .nav-item, .side-nav .nav-subitem').forEach
   button.addEventListener('click', () => { $('#app').classList.remove('nav-open'); $('#mobile-nav-toggle').setAttribute('aria-expanded', 'false'); });
 });
 $('#server-select').addEventListener('change', async (e) => {
-  currentServer = e.target.value;
-  dashboardGeneratedAt = null;
-  dashboardSnapshotError = null;
-  recoveryHealthLoadedServer = null;
-  recoveryHealthByInstance.clear();
-  resetMetrics();
+  switchDashboardServer(e.target.value);
   refreshForServerChange();
   await loadRecommendationStates();
 });
@@ -4136,7 +4152,6 @@ $('#remove-server').addEventListener('click', async () => {
   if (!(await confirmDialog(`Remove server "${name}" from the registry? (Instances on it are not affected.)`))) return;
   try {
     await api('DELETE', `/api/servers/${currentServer}`);
-    currentServer = null;
     await loadServers();
   } catch (e) { await alertDialog(e.message); }
 });

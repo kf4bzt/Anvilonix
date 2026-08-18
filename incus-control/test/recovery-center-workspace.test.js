@@ -24,12 +24,12 @@ test('Recovery navigation activates the workspace instead of a modal', () => {
 });
 
 test('ordinary dashboard refresh derives recovery rows from the shared snapshot', () => {
-  const start = js.indexOf('async function loadDashboardSnapshot(');
+  const start = js.indexOf('function applyDashboardState(');
   const end = js.indexOf('\n}\n', start) + 2;
-  const loader = js.slice(start, end);
-  assert.match(loader, /snapshot\.recovery/);
-  assert.match(loader, /recoveryHealth\(snapshots, schedule\)/);
-  assert.doesNotMatch(loader, /loadGlobalRecoveryCenter\(/);
+  const stateApplication = js.slice(start, end);
+  assert.match(stateApplication, /state\.recovery/);
+  assert.match(stateApplication, /recoveryHealth\(snapshots, schedule\)/);
+  assert.doesNotMatch(stateApplication, /loadGlobalRecoveryCenter\(/);
 
   // The specialist Recovery workspace still owns its explicit per-instance detail refresh.
   assert.match(js, /async function loadGlobalRecoveryCenter\(\)/);

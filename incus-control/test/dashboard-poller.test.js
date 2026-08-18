@@ -247,3 +247,59 @@ test('a forced refresh after restart waits for the aborted request to settle', a
   assert.equal(calls.length, 2);
   assert.equal(calls[1].force, true);
 });
+
+test('manual forced pokes share one awaitable refresh while automatic polling is paused', async () => {
+  const timers = fakeTimers();
+  const request = deferred();
+  const calls = [];
+  const poller = createDashboardPoller({
+    refresh: (options) => { calls.push(options); return request.promise; },
+    shouldPoll: () => false,
+    isHidden: () => false,
+    schedule: timers.schedule,
+    cancel: timers.cancel,
+    now: () => 20_000,
+  });
+
+  poller.start();
+  const firstClick = poller.poke({ force: true });
+  const secondClick = poller.poke({ force: true });
+
+  assert.equal(calls.length, 1);
+  assert.ok(firstClick instanceof Promise);
+  assert.strictEqual(secondClick, firstClick);
+
+  request.resolve(new Date(20_000).toISOString());
+  assert.equal(await firstClick, new Date(20_000).toISOString());
+  assert.deepEqual(timers.delays(), []);
+});
+
+test('start after stop guarantees a refresh after the aborted request settles', async () => {
+  const timers = fakeTimers();
+  const obsolete = deferred();
+  const calls = [];
+  const poller = createDashboardPoller({
+    refresh: ({ signal }) => {
+      calls.push(signal);
+      return calls.length === 1 ? obsolete.promise : Promise.resolve(new Date(20_000).toISOString());
+    },
+    shouldPoll: () => true,
+    isHidden: () => false,
+    schedule: timers.schedule,
+    cancel: timers.cancel,
+    now: () => 20_000,
+  });
+
+  poller.start();
+  poller.stop();
+  poller.start();
+  assert.equal(calls.length, 1);
+
+  obsolete.resolve(new Date(10_000).toISOString());
+  await settle();
+
+  assert.equal(calls.length, 2);
+  assert.equal(calls[0].aborted, true);
+  assert.equal(poller.state().running, true);
+  assert.deepEqual(timers.delays(), [10_000]);
+});
