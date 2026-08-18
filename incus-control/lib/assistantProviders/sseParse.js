@@ -11,6 +11,11 @@ export async function* parseSSELines(body) {
     const { done, value } = await reader.read();
     if (done) break;
     buffer += decoder.decode(value, { stream: true });
+    // Normalize CRLF to LF — Gemini's streamGenerateContent SSE frames are
+    // separated by \r\n\r\n, not \n\n, unlike Anthropic/OpenAI. Done on the
+    // whole accumulated buffer (not per-chunk) so a \r/\n pair split across
+    // two reads is still normalized correctly.
+    buffer = buffer.replace(/\r\n/g, '\n');
     let idx;
     while ((idx = buffer.indexOf('\n\n')) !== -1) {
       const frame = buffer.slice(0, idx);

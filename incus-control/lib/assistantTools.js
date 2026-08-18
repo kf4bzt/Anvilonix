@@ -15,6 +15,7 @@
 import { WRITE_TOOLS } from './assistantDirective.js';
 import { NETWORK_TYPES } from './networkForm.js';
 import { POOL_DRIVERS } from './storagePoolForm.js';
+import { DEVICE_TYPES } from './profileForm.js';
 
 const serverProp = { type: 'string', description: 'Exact server name from the fleet snapshot.' };
 const instanceProp = { type: 'string', description: 'Exact instance name.' };
@@ -209,7 +210,11 @@ export const TOOL_DEFS = [
             memory: { type: 'string' },
             ...CLOUD_INIT_PROPS,
             config: { type: 'object' },
-            devices: { type: 'array' },
+            devices: {
+              type: 'array',
+              description: 'Each entry: {name, type: "nic"|"disk"|"gpu"|"proxy", values: {<type-specific fields>}}.',
+              items: { type: 'object', properties: { name: { type: 'string' }, type: { type: 'string', enum: DEVICE_TYPES }, values: { type: 'object' } } },
+            },
           },
           required: ['name'],
         },

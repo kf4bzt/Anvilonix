@@ -17,6 +17,20 @@ test('a frame is correctly reassembled even when split across multiple stream ch
   assert.deepEqual(frames, ['{"a":1}', '{"a":2}']);
 });
 
+test('CRLF (\\r\\n\\r\\n) frame separators are handled — Gemini\'s streamGenerateContent uses these, not \\n\\n', async () => {
+  const body = streamOf(['data: {"a":1}\r\n\r\n', 'data: {"a":2}\r\n\r\n']);
+  const frames = [];
+  for await (const f of parseSSELines(body)) frames.push(f);
+  assert.deepEqual(frames, ['{"a":1}', '{"a":2}']);
+});
+
+test('a CRLF frame separator split across two stream chunks is still reassembled correctly', async () => {
+  const body = streamOf(['data: {"a":1}\r', '\n\r\n', 'data: {"a":2}\r\n\r\n']);
+  const frames = [];
+  for await (const f of parseSSELines(body)) frames.push(f);
+  assert.deepEqual(frames, ['{"a":1}', '{"a":2}']);
+});
+
 test('a named event: line is ignored — only the data: line is yielded', async () => {
   const body = streamOf(['event: content_block_delta\ndata: {"a":1}\n\n']);
   const frames = [];

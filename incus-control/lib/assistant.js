@@ -26,8 +26,9 @@ const DEFAULT_MODELS = {
   // UNVERIFIED placeholder — this plan could not confirm OpenAI's current model
   // catalog. Override via the Jarvis AI tab's model field if this has since changed/retired.
   openai: 'gpt-4o-mini',
-  // UNVERIFIED placeholder — same caveat as openai, for Gemini's catalog.
-  gemini: 'gemini-2.0-flash',
+  // Confirmed live 2026-08-18: gemini-2.0-flash is retired — the Gemini API's own
+  // error response for that model ID names gemini-3.6-flash as its replacement.
+  gemini: 'gemini-3.6-flash',
   // No universally-correct default exists for a self-hosted Ollama instance —
   // this depends entirely on what the operator has pulled locally. Almost
   // certainly needs a model override set explicitly (Jarvis AI tab) for a real deployment.
