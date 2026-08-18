@@ -2,48 +2,77 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import { send, stream } from '../lib/assistantProviders/anthropic.js';
 import { streamOf } from './_sse.js';
+import { textMessage } from '../lib/assistantMessages.js';
 
-test('send posts to the Anthropic Messages API with the messages array as given and parses the response text', async () => {
+test('send posts to the Anthropic Messages API and returns a canonical text-only assistant message', async () => {
   const calls = [];
   const fetchFn = async (url, opts) => {
     calls.push({ url, opts });
     return { ok: true, json: async () => ({ content: [{ type: 'text', text: 'Explanation here.' }] }) };
   };
-  const messages = [{ role: 'user', content: 'log line' }];
+  const messages = [textMessage('user', 'log line')];
   const result = await send({ apiKey: 'sk-test', model: 'claude-haiku-4-5-20251001', system: 'You explain logs.', messages, fetchFn });
-  assert.equal(result, 'Explanation here.');
+  assert.deepEqual(result, { role: 'assistant', content: [{ type: 'text', text: 'Explanation here.' }] });
   assert.equal(calls[0].url, 'https://api.anthropic.com/v1/messages');
   assert.equal(calls[0].opts.headers['x-api-key'], 'sk-test');
   const body = JSON.parse(calls[0].opts.body);
   assert.equal(body.model, 'claude-haiku-4-5-20251001');
   assert.equal(body.system, 'You explain logs.');
-  assert.deepEqual(body.messages, messages);
+  assert.deepEqual(body.messages, [{ role: 'user', content: [{ type: 'text', text: 'log line' }] }]);
+  assert.equal(body.tools, undefined);
 });
 
-test('a multi-turn messages array is sent through unchanged (Anthropic already uses this shape natively)', async () => {
+test('a multi-turn messages array is translated to Anthropic\'s content-block shape unchanged (it is what the canonical shape was modeled on)', async () => {
   const calls = [];
-  const fetchFn = async (url, opts) => { calls.push(opts); return { ok: true, json: async () => ({ content: [{ text: 'ok' }] }) }; };
-  const messages = [{ role: 'user', content: 'first' }, { role: 'assistant', content: 'reply' }, { role: 'user', content: 'second' }];
+  const fetchFn = async (url, opts) => { calls.push(opts); return { ok: true, json: async () => ({ content: [{ type: 'text', text: 'ok' }] }) }; };
+  const messages = [textMessage('user', 'first'), textMessage('assistant', 'reply'), textMessage('user', 'second')];
   await send({ apiKey: 'k', model: 'm', system: 's', messages, fetchFn });
   assert.deepEqual(JSON.parse(calls[0].body).messages, messages);
 });
 
 test('a custom baseUrl is respected', async () => {
   const calls = [];
-  const fetchFn = async (url) => { calls.push(url); return { ok: true, json: async () => ({ content: [{ text: 'ok' }] }) }; };
-  await send({ apiKey: 'sk-test', baseUrl: 'https://my-proxy.example', model: 'm', system: 's', messages: [{ role: 'user', content: 't' }], fetchFn });
+  const fetchFn = async (url) => { calls.push(url); return { ok: true, json: async () => ({ content: [{ type: 'text', text: 'ok' }] }) }; };
+  await send({ apiKey: 'sk-test', baseUrl: 'https://my-proxy.example', model: 'm', system: 's', messages: [textMessage('user', 't')], fetchFn });
   assert.equal(calls[0], 'https://my-proxy.example/v1/messages');
 });
 
 test('a non-OK response throws an exposed error with the HTTP status code', async () => {
   const fetchFn = async () => ({ ok: false, status: 401, json: async () => ({ error: { message: 'invalid x-api-key' } }) });
   await assert.rejects(
-    () => send({ apiKey: 'bad', model: 'm', system: 's', messages: [{ role: 'user', content: 't' }], fetchFn }),
+    () => send({ apiKey: 'bad', model: 'm', system: 's', messages: [textMessage('user', 't')], fetchFn }),
     (e) => e.statusCode === 401 && e.expose === true && /invalid x-api-key/.test(e.message),
   );
 });
 
-test('stream() requests stream:true and yields each content_block_delta text_delta in order', async () => {
+test('when tools are provided, they are translated to Anthropic\'s {name, description, input_schema} shape', async () => {
+  const calls = [];
+  const fetchFn = async (url, opts) => { calls.push(opts); return { ok: true, json: async () => ({ content: [{ type: 'text', text: 'ok' }] }) }; };
+  const tools = [{ name: 'list_instances', kind: 'read', description: 'List instances.', parameters: { type: 'object', properties: { server: { type: 'string' } }, required: ['server'] } }];
+  await send({ apiKey: 'k', model: 'm', system: 's', messages: [textMessage('user', 'hi')], tools, fetchFn });
+  const body = JSON.parse(calls[0].body);
+  assert.deepEqual(body.tools, [{ name: 'list_instances', description: 'List instances.', input_schema: tools[0].parameters }]);
+});
+
+test('a response containing a tool_use content block is parsed into a canonical tool_use block', async () => {
+  const fetchFn = async () => ({ ok: true, json: async () => ({ content: [{ type: 'text', text: 'Checking now.' }, { type: 'tool_use', id: 'toolu_1', name: 'list_instances', input: { server: 'tardis-lab' } }] }) });
+  const result = await send({ apiKey: 'k', model: 'm', system: 's', messages: [textMessage('user', 'hi')], fetchFn });
+  assert.deepEqual(result, { role: 'assistant', content: [{ type: 'text', text: 'Checking now.' }, { type: 'tool_use', id: 'toolu_1', name: 'list_instances', input: { server: 'tardis-lab' } }] });
+});
+
+test('a tool_result content block in an outgoing message is translated to Anthropic\'s tool_use_id field', async () => {
+  const calls = [];
+  const fetchFn = async (url, opts) => { calls.push(opts); return { ok: true, json: async () => ({ content: [{ type: 'text', text: 'ok' }] }) }; };
+  const messages = [
+    { role: 'assistant', content: [{ type: 'tool_use', id: 'toolu_1', name: 'list_instances', input: { server: 's' } }] },
+    { role: 'user', content: [{ type: 'tool_result', toolUseId: 'toolu_1', toolName: 'list_instances', content: '[]' }] },
+  ];
+  await send({ apiKey: 'k', model: 'm', system: 's', messages, fetchFn });
+  const body = JSON.parse(calls[0].body);
+  assert.deepEqual(body.messages[1], { role: 'user', content: [{ type: 'tool_result', tool_use_id: 'toolu_1', content: '[]' }] });
+});
+
+test('stream() requests stream:true and yields each content_block_delta text_delta in order as discriminated text_delta events', async () => {
   const calls = [];
   const sse = [
     'event: message_start\ndata: {"type":"message_start"}\n\n',
@@ -52,15 +81,15 @@ test('stream() requests stream:true and yields each content_block_delta text_del
     'event: message_stop\ndata: {"type":"message_stop"}\n\n',
   ];
   const fetchFn = async (url, opts) => { calls.push({ url, opts }); return { ok: true, body: streamOf(sse) }; };
-  const tokens = [];
-  for await (const t of stream({ apiKey: 'sk-test', model: 'm', system: 's', messages: [{ role: 'user', content: 'hi' }], fetchFn })) tokens.push(t);
-  assert.deepEqual(tokens, ['Hello', ' world']);
+  const events = [];
+  for await (const e of stream({ apiKey: 'sk-test', model: 'm', system: 's', messages: [textMessage('user', 'hi')], fetchFn })) events.push(e);
+  assert.deepEqual(events, [{ type: 'text_delta', text: 'Hello' }, { type: 'text_delta', text: ' world' }]);
   assert.equal(JSON.parse(calls[0].opts.body).stream, true);
 });
 
 test('stream() throws the same shaped exposed error as send() on a non-OK response, without ever reading body as a stream', async () => {
   const fetchFn = async () => ({ ok: false, status: 401, json: async () => ({ error: { message: 'invalid x-api-key' } }) });
-  const gen = stream({ apiKey: 'bad', model: 'm', system: 's', messages: [{ role: 'user', content: 't' }], fetchFn });
+  const gen = stream({ apiKey: 'bad', model: 'm', system: 's', messages: [textMessage('user', 't')], fetchFn });
   await assert.rejects(
     () => gen.next(),
     (e) => e.statusCode === 401 && e.expose === true && /invalid x-api-key/.test(e.message),
@@ -74,7 +103,36 @@ test('stream() ignores non-text-delta events (e.g. message_start/message_stop) a
     'event: content_block_delta\ndata: {"type":"content_block_delta","index":0,"delta":{"type":"text_delta","text":"ok"}}\n\n',
   ];
   const fetchFn = async () => ({ ok: true, body: streamOf(sse) });
-  const tokens = [];
-  for await (const t of stream({ apiKey: 'k', model: 'm', system: 's', messages: [], fetchFn })) tokens.push(t);
-  assert.deepEqual(tokens, ['ok']);
+  const events = [];
+  for await (const e of stream({ apiKey: 'k', model: 'm', system: 's', messages: [], fetchFn })) events.push(e);
+  assert.deepEqual(events, [{ type: 'text_delta', text: 'ok' }]);
+});
+
+test('stream() accumulates a tool_use block across content_block_start/input_json_delta/content_block_stop and yields it once complete', async () => {
+  const sse = [
+    'event: content_block_start\ndata: {"type":"content_block_start","index":0,"content_block":{"type":"tool_use","id":"toolu_1","name":"list_instances","input":{}}}\n\n',
+    'event: content_block_delta\ndata: {"type":"content_block_delta","index":0,"delta":{"type":"input_json_delta","partial_json":"{\\"server\\""}}\n\n',
+    'event: content_block_delta\ndata: {"type":"content_block_delta","index":0,"delta":{"type":"input_json_delta","partial_json":":\\"tardis-lab\\"}"}}\n\n',
+    'event: content_block_stop\ndata: {"type":"content_block_stop","index":0}\n\n',
+  ];
+  const fetchFn = async () => ({ ok: true, body: streamOf(sse) });
+  const events = [];
+  for await (const e of stream({ apiKey: 'k', model: 'm', system: 's', messages: [textMessage('user', 'hi')], fetchFn })) events.push(e);
+  assert.deepEqual(events, [{ type: 'tool_use', id: 'toolu_1', name: 'list_instances', input: { server: 'tardis-lab' } }]);
+});
+
+test('stream() yields text_delta and tool_use events in the order they arrive, when a round mixes both', async () => {
+  const sse = [
+    'event: content_block_delta\ndata: {"type":"content_block_delta","index":0,"delta":{"type":"text_delta","text":"Checking now."}}\n\n',
+    'event: content_block_start\ndata: {"type":"content_block_start","index":1,"content_block":{"type":"tool_use","id":"toolu_2","name":"list_networks","input":{}}}\n\n',
+    'event: content_block_delta\ndata: {"type":"content_block_delta","index":1,"delta":{"type":"input_json_delta","partial_json":"{\\"server\\":\\"s\\"}"}}\n\n',
+    'event: content_block_stop\ndata: {"type":"content_block_stop","index":1}\n\n',
+  ];
+  const fetchFn = async () => ({ ok: true, body: streamOf(sse) });
+  const events = [];
+  for await (const e of stream({ apiKey: 'k', model: 'm', system: 's', messages: [textMessage('user', 'hi')], fetchFn })) events.push(e);
+  assert.deepEqual(events, [
+    { type: 'text_delta', text: 'Checking now.' },
+    { type: 'tool_use', id: 'toolu_2', name: 'list_networks', input: { server: 's' } },
+  ]);
 });

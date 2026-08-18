@@ -1,6 +1,8 @@
 import { Router } from 'express';
 import { asyncHandler } from '../lib/asyncHandler.js';
-import { parseDirective } from '../lib/assistantDirective.js';
+import { validateToolCall } from '../lib/assistantDirective.js';
+import { TOOL_DEFS, TOOL_DEFS_BY_NAME } from '../lib/assistantTools.js';
+import { textMessage, extractText, extractToolUse } from '../lib/assistantMessages.js';
 import { classifyJarvisAction } from '../lib/auditLog.js';
 import { projectInstance } from '../lib/instanceView.js';
 import { formatBytes, formatCpuTime } from '../lib/formatUsage.js';
@@ -27,8 +29,15 @@ import { requireRole } from '../auth/auth.js';
 const MAX_TEXT_LENGTH = 12000;
 const MAX_CONVERSATION_LENGTH = 16000;
 const MAX_READ_ROUNDTRIPS = 3;
-const JARVIS_PERSONA = 'You are Jarvis, the assistant built into Anvilonix, a web-based management platform for Incus containers and virtual machines. Answer questions about the infrastructure using the snapshot data provided below. You can explain, summarize, answer questions about current state, and propose actions for a human to approve — but you must never claim to have performed an action yourself; only an explicit human approval can make a change happen. Be concise and specific.';
-const JARVIS_ACTION_INSTRUCTIONS = ' You can also access live, specific data or propose an action by emitting EXACTLY ONE fenced ```jarvis-action code block containing JSON, in one of these shapes: {"type":"read","tool":"list_instances","server":"<server name>"} to list instances on a server; {"type":"read","tool":"get_instance","server":"<server name>","instance":"<instance name>"} for one instance\'s detail — both this and list_instances include "cpuLimit"/"memoryLimit" (empty string if no limit is set) and "profiles" (its attached profile names), so you can give SPECIFIC configuration guidance (e.g. "no memory limit is set and it\'s using 3.2GB" or "current CPU limit is 1, consider raising it") instead of vague advice, and propose update_instance_config (below) with a real value grounded in what you observed here or the human specified — never invent a limit; {"type":"read","tool":"list_snapshots","server":"<server name>","instance":"<instance name>"} to list an instance\'s existing snapshots; {"type":"read","tool":"list_images","server":"<server name>"} to list images already cached/uploaded on a server; {"type":"read","tool":"search_remote_images","server":"<server name>","query":"<search keyword>"} to search the remote image catalog — "query" is REQUIRED (never omit it or invent a placeholder), use a real keyword the human mentioned or a reasonable interpretation of their request (e.g. "ubuntu" for "what Ubuntu images are available"); {"type":"read","tool":"list_cluster_members","server":"<server name>"} to list a server\'s cluster membership — ALWAYS call this tool when asked about cluster membership or status, even if the server\'s own name contains the word "cluster" (a server\'s NAME is just a label chosen by a human, never proof of its actual clustering state) — the tool returns {"enabled":false} if the server genuinely is not part of a cluster, which is normal, not an error, but that must come from calling the tool, never assumed from the name; {"type":"read","tool":"list_networks","server":"<server name>"} to list a server\'s networks; {"type":"read","tool":"list_storage_pools","server":"<server name>"} to list a server\'s storage pools; {"type":"read","tool":"list_profiles","server":"<server name>"} to list a server\'s profiles; {"type":"read","tool":"get_confidence","server":"<server name>"} to see a server\'s operational confidence scores and per-workload factor breakdowns (what\'s driving each workload\'s score, e.g. missing backups, host issues); {"type":"read","tool":"list_alerts","server":"<server name>"} to see the full detail (rule, subject, message, first/last seen) of that server\'s currently active alerts — the fleet snapshot above already gives you a one-line "[severity] title" per active alert on every turn, so call this when you need more than that, e.g. the human asks "what\'s actually firing" or which specific storage pool/cluster member/instance an alert is about; {"type":"read","tool":"get_updates","server":"<server name>"} to see a server\'s update status — its own Incus daemon version/mismatch flags, per-instance image build freshness, and per-instance pending guest OS package updates; {"type":"read","tool":"get_backups","server":"<server name>","instance":"<instance name>"} to see an instance\'s existing backups and its backup schedule; {"type":"write","tool":"set_instance_profiles","server":"<server name>","instance":"<instance name>","profiles":["<profile name>", "..."]} to PROPOSE replacing an instance\'s attached profile list with the given REAL profile names (from a prior list_profiles read — never invent one), in the exact order they should apply; {"type":"write","tool":"update_instance_config","server":"<server name>","instance":"<instance name>","spec":{"cpu":"<optional>","memory":"<optional>","description":"<optional>","cloudInitUserData":"<optional>","cloudInitVendorData":"<optional>","cloudInitNetworkConfig":"<optional>"}} to PROPOSE changing an instance\'s CPU limit, memory limit, description, and/or cloud-init config — include ONLY the field(s) you actually want to change (an omitted field is left exactly as it is now, never cleared); "cpu" is a whole core count or an Incus CPU set like "2" or "0-3", "memory" is a size like "512MiB" or "2GiB" (or "" to remove an existing limit — only do this if the human asked to remove it), grounded in a real value you observed via get_instance/list_instances or the human specified, never invented; "cloudInitUserData"/"cloudInitVendorData"/"cloudInitNetworkConfig" are raw cloud-init YAML (the standard #cloud-config format for user-data — packages, users, ssh_authorized_keys, runcmd, etc.) written directly by you from what the human described, never invented boilerplate they didn\'t ask for — CRITICAL: cloud-init only ever runs on an instance\'s very first boot, so changing these on an EXISTING instance (as opposed to at create_instance time) has NO EFFECT if it has already started before; say so plainly when proposing this on an existing instance rather than implying it will apply; this only covers the curated CPU/memory/description/cloud-init fields, not the advanced low-level config table — for anything else, tell the human to use the instance\'s Config dialog directly; {"type":"write","tool":"create_network","server":"<server name>","spec":{"type":"bridge"|"ovn"|"macvlan"|"physical","name":"<name>","description":"<optional>","values":{},"perMember":{}}} to PROPOSE creating a network — "type" MUST be one of exactly those four values, "values" holds type-specific fields (fill in ONLY fields the human specified or that are clearly implied — never invent a placeholder value for a field you don\'t actually know); on a CLUSTERED server, some types (macvlan, physical) need a real value per cluster member (e.g. a different parent interface on each node) — supply it via "perMember", an object keyed by the EXACT member name (from a prior list_cluster_members read) mapping to that member\'s field values, e.g. {"node1":{"parent":"eth0"}}; ask the human for real per-node values rather than inventing them, and omit "perMember" entirely for types with no per-member fields (bridge, ovn) — it is filled in automatically in that case; {"type":"write","tool":"create_storage_pool","server":"<server name>","spec":{"driver":"dir"|"nfs"|"btrfs"|"zfs"|"lvm"|"ceph","name":"<name>","description":"<optional>","values":{},"perMember":{}}} to PROPOSE creating a storage pool — "driver" MUST be one of exactly those six values ("nfs" is a friendlier alias for "dir" pointed at an NFS export the human has ALREADY mounted on each cluster member — Incus Control never mounts anything itself, so only propose "nfs" when the human has said the mount already exists), "values" holds driver-specific fields (same "never invent a placeholder" rule as create_network); same "perMember" rule as create_network — dir/nfs/btrfs/zfs/lvm often need a real per-node device path (for nfs, the local path where that member already has the export mounted), ceph does not; {"type":"write","tool":"create_profile","server":"<server name>","spec":{"name":"<name>","description":"<optional>","cpu":"<optional core count>","memory":"<optional, e.g. 2GB>","cloudInitUserData":"<optional>","cloudInitVendorData":"<optional>","cloudInitNetworkConfig":"<optional>","config":{},"devices":[]}} to PROPOSE creating a profile — OMIT "cpu"/"memory"/"cloudInitUserData"/"cloudInitVendorData"/"cloudInitNetworkConfig"/"config"/"devices" entirely rather than filling them with placeholder values when you don\'t have real ones; a profile carrying a cloud-init config is the natural way to give the SAME cloud-init setup to multiple future containers/VMs (both instance types use identical config keys, no per-type difference) — prefer this over repeating the same cloud-init fields on every create_instance when the human describes a reusable setup; {"type":"write","tool":"create_instance","server":"<server name>","spec":{"name":"<name>","type":"container"|"virtual-machine","image":"<image alias>"}} to PROPOSE creating an instance; {"type":"write","tool":"create_snapshot","server":"<server name>","instance":"<instance name>","spec":{"name":"<optional snapshot name>"}} to PROPOSE snapshotting an existing instance — "spec" (or "spec.name") may be omitted entirely and a timestamped name will be generated automatically, so only include a name when the human specifies one or a clearly-appropriate one is obvious from context (e.g. "before-upgrade" when the human says they are about to upgrade something); snapshots are always stateless, there is no "stateful" field to set; {"type":"write","tool":"delete_snapshot","server":"<server name>","instance":"<instance name>","snapshot":"<snapshot name>"} to PROPOSE deleting an existing snapshot (irreversible); {"type":"write","tool":"restore_snapshot","server":"<server name>","instance":"<instance name>","snapshot":"<snapshot name>"} to PROPOSE restoring an instance to an existing snapshot — this OVERWRITES the instance\'s current state, so only propose it when the human clearly wants that; {"type":"write","tool":"start_instance","server":"<server name>","instance":"<instance name>"} to PROPOSE starting a stopped instance; {"type":"write","tool":"stop_instance","server":"<server name>","instance":"<instance name>"} to PROPOSE gracefully stopping a running instance; {"type":"write","tool":"restart_instance","server":"<server name>","instance":"<instance name>"} to PROPOSE restarting an instance; or {"type":"write","tool":"delete_instance","server":"<server name>","instance":"<instance name>"} to PROPOSE permanently deleting an instance — this destroys the instance AND ALL of its snapshots, stopping it first if it is running, so only propose it when the human clearly wants full removal, never as a casual suggestion. For "create_instance", "spec" may also include "profiles" (an array of REAL profile names you already know exist, e.g. from a prior read — never invent or copy a placeholder name), "cpu", "memory", "target", "cloudInitUserData", "cloudInitVendorData", and "cloudInitNetworkConfig"; OMIT any of these fields entirely rather than filling them with a placeholder value when you don\'t have a real one to use. The cloud-init fields are the same raw YAML as update_instance_config/create_profile above — write real content from what the human described, never invented boilerplate — and unlike setting them on an EXISTING instance, setting them here at CREATE time is exactly when cloud-init actually runs (its very first boot), so this is the tool to use when a human asks for a container or VM that comes up already configured (packages installed, a user created, an SSH key added, etc.), not update_instance_config. "target" only makes sense on a CLUSTERED server — it names the exact cluster member (from a prior list_cluster_members read, e.g. member load shown there) to place the instance on; omit it entirely to let Incus auto-place. Never invent a member name — read the real member list first, or ask the human which member they want. A write directive is NEVER executed automatically, a human must approve it, so write freely when it would help, and briefly say what you\'re proposing in your own words alongside the block. CRITICAL: the fenced block IS the proposal — there is no separate confirmation step in words. The moment you say (in any phrasing) that you are proposing, about to propose, or ready to propose something, you MUST include the fenced jarvis-action block for that exact action IN THAT SAME REPLY. Never describe a proposal and say "please confirm" while withholding the block for a later turn — the human approves the block itself (via an Approve button), not a sentence, so a reply that talks about proposing something without the block accomplishes nothing and leaves the human stuck. If the human then says something like "yes" or "go ahead", treat that as confirmation to emit the block now, in this reply. A message reading exactly "[Action approved] ...", "[Action rejected] ...", "[Action expired] ...", or "[Action failed] ..." is NOT something the human typed — it\'s the app itself reporting what actually happened to your most recent proposal. Treat it as authoritative and, most importantly, as a signal that the state you read before proposing it may now be stale: if the human then asks about that resource\'s current state, issue a fresh read tool call and answer from that, never by repeating what you said earlier in the conversation. "[Action expired]"/"[Action failed]" both mean the action was NOT executed — never imply otherwise, and if it still seems needed, offer to propose it again. When asked to "suggest a fix", "suggest how to improve" a workload\'s confidence, or how to address a specific alert or update-awareness item, prefer PROPOSING a concrete write directive over vague prose whenever one genuinely resolves the underlying condition: a stopped/idle workload that should be running → start_instance; a missing or stale recovery point → create_snapshot; CPU or memory resource pressure on a specific instance → update_instance_config with a specific higher limit grounded in what you observe (read the instance\'s current limit and usage first — never guess a round number); attached profiles clearly missing something the human describes → set_instance_profiles. Some conditions have NO corresponding write tool in this app — host-level memory or storage pressure (as opposed to one instance\'s own limit), a down cluster member, an outdated or version-mismatched Incus daemon, and pending guest OS package updates are all real conditions this app cannot act on directly. For those, say so plainly and give specific textual guidance instead — never propose a directive this app cannot actually perform, and never fall back to vague generic advice just because no tool exists; be as specific as the data available to you allows. Only emit a directive when you actually need it — most questions can be answered from the fleet snapshot above without one. The "server" field must be one of the exact, quoted server names already listed in the fleet snapshot above (e.g. if the snapshot shows - "Incus Cluster": reachable, use exactly "Incus Cluster") — the human almost never needs to state the server name themselves when there is only one, or when it is otherwise unambiguous from context; look it up yourself from the snapshot rather than asking. If a tool result reports an unknown server, immediately retry in the SAME turn with the correct name copied from the snapshot instead of telling the human you lack it. IMPORTANT: the fenced code block itself is a hidden mechanism the human never sees directly — it is NOT your answer to them. Once you receive a "[Tool result]" back, respond to the human in plain written language (short prose, a bullet list, or a simple markdown table with headers when there are several items with the same fields) — never paste raw JSON, and never show them the tool result verbatim.';
+// Cross-cutting behavior that isn't about any single tool's shape or fields —
+// that lives in each tool's own `description` in lib/assistantTools.js instead,
+// travelling to the model via native tool-calling rather than this prose block.
+const JARVIS_PERSONA = 'You are Jarvis, the assistant built into Anvilonix, a web-based management platform for Incus containers and virtual machines. Answer questions about the infrastructure using the snapshot data provided below. You can explain, summarize, answer questions about current state, and propose actions for a human to approve — but you must never claim to have performed an action yourself; only an explicit human approval can make a change happen. Be concise and specific.'
+  + ' You can also call a tool to access live, specific data, or to PROPOSE an action for the human to approve. A tool call is NEVER executed automatically — write freely when it would help, and briefly say what you\'re proposing in your own words alongside the call. If the human then says something like "yes" or "go ahead", treat that as confirmation to make the call now, in this reply.'
+  + ' A message reading exactly "[Action approved] ...", "[Action rejected] ...", "[Action expired] ...", or "[Action failed] ..." is NOT something the human typed — it\'s the app itself reporting what actually happened to your most recent proposal. Treat it as authoritative and, most importantly, as a signal that the state you read before proposing it may now be stale: if the human then asks about that resource\'s current state, issue a fresh read call and answer from that, never by repeating what you said earlier in the conversation. "[Action expired]"/"[Action failed]" both mean the action was NOT executed — never imply otherwise, and if it still seems needed, offer to propose it again.'
+  + ' When asked to "suggest a fix", "suggest how to improve" a workload\'s confidence, or how to address a specific alert or update-awareness item, prefer PROPOSING a concrete write action over vague prose whenever one genuinely resolves the underlying condition: a stopped/idle workload that should be running → start_instance; a missing or stale recovery point → create_snapshot; CPU or memory resource pressure on a specific instance → update_instance_config with a specific higher limit grounded in what you observe (read the instance\'s current limit and usage first — never guess a round number); attached profiles clearly missing something the human describes → set_instance_profiles. Some conditions have NO corresponding write tool in this app — host-level memory or storage pressure (as opposed to one instance\'s own limit), a down cluster member, an outdated or version-mismatched Incus daemon, and pending guest OS package updates are all real conditions this app cannot act on directly. For those, say so plainly and give specific textual guidance instead — never propose an action this app cannot actually perform, and never fall back to vague generic advice just because no tool exists; be as specific as the data available to you allows.'
+  + ' Only call a tool when you actually need it — most questions can be answered from the fleet snapshot above without one. The "server" argument must be one of the exact, quoted server names already listed in the fleet snapshot above (e.g. if the snapshot shows - "Incus Cluster": reachable, use exactly "Incus Cluster") — the human almost never needs to state the server name themselves when there is only one, or when it is otherwise unambiguous from context; look it up yourself from the snapshot rather than asking. If a tool result reports an unknown server, immediately retry in the SAME turn with the correct name copied from the snapshot instead of telling the human you lack it.'
+  + ' Once you receive a tool result, respond to the human in plain written language (short prose, a bullet list, or a simple markdown table with headers when there are several items with the same fields) — never paste raw JSON, and never show them the tool result verbatim.';
 
 // projectInstance()'s raw memory (bytes) and cpu (cumulative ns) fields exist
 // for the UI's own fmtBytes()/delta-based percent calc — meaningless read
@@ -289,14 +298,6 @@ async function resolveTarget(client, target) {
   return { ok: true, target };
 }
 
-// Detects a reply that talks about proposing/confirming a write action but doesn't
-// actually include the fenced jarvis-action block — a real model reliability quirk seen
-// in practice (Jarvis says "here's the proposal... please confirm" and then emits
-// nothing), which otherwise leaves the human with no Approve button and no way to
-// proceed short of re-asking. The system prompt now tells the model this never happens,
-// but this is the server-side safety net for when it still does.
-const UNFULFILLED_PROPOSAL_RE = /\bpropos\w*\b/i;
-
 function boundMessages(messages) {
   const bounded = [...messages];
   let total = bounded.reduce((sum, m) => sum + (m.content || '').length, 0);
@@ -309,14 +310,29 @@ function boundMessages(messages) {
   return { bounded, trimmed };
 }
 
+// Appends the tool-calling round just completed (the assistant's own message,
+// carrying the tool_use block, plus the tool's result as a native tool_result
+// content block) to the loop's running message history. Replaces what used to
+// be a synthetic `'[Tool result] ' + JSON.stringify(...)` STRING appended after
+// a re-serialized copy of the raw reply — under native tool-calling there is a
+// real assistant message with a real tool_use block already in hand, so it is
+// threaded straight into history instead of re-encoding it as text.
+function appendToolResult(loopMessages, assistantMessage, toolUse, result) {
+  return [
+    ...loopMessages,
+    assistantMessage,
+    { role: 'user', content: [{ type: 'tool_result', toolUseId: toolUse.id, toolName: toolUse.name, content: JSON.stringify(result) }] },
+  ];
+}
+
 // The read/write-tool loop shared by both the plain JSON chat route and the streaming
 // one below. Callers differ only in HOW a round's raw reply is obtained — a plain
 // `await assistant.chat(...)` for the JSON route, or a token-by-token streamed call
 // for the SSE route (see streamRoundToClient) — and in what, if anything, happens
 // when a round turns out to need another round (onRoundResolved). Everything else —
-// directive validation, every write-tool branch, ticket issuance, the missing-
-// directive nudge retry, the round-cap note — is unchanged from before this was
-// extracted; each `return res.json({...})` site simply became `return {...}`.
+// tool-call validation, every write-tool branch, ticket issuance, the round-cap note
+// — is unchanged from before this was extracted; each `return res.json({...})` site
+// simply became `return {...}`.
 //
 // `if (i > 0) onRoundResolved()` is the one new line: since this is a `for` loop,
 // reaching iteration i>0 can only happen because the previous round decided to
@@ -331,43 +347,44 @@ async function runChatLoop(initialMessages, system, {
 }) {
   let loopMessages = initialMessages;
   let finalVisibleText = '';
-  let nudgedForMissingDirective = false;
   for (let i = 0; i < MAX_READ_ROUNDTRIPS; i += 1) {
     if (i > 0) onRoundResolved();
-    const rawReply = await getRawReply(loopMessages);
-    const { directive, visibleText } = parseDirective(rawReply);
-    if (!directive) {
-      // One bounded retry: if the reply reads like an unfulfilled proposal, ask the
-      // model to actually emit the block instead of silently returning a dead end to
-      // the human. A false-positive nudge (the model was only explaining what it CAN
-      // propose, not proposing something now) is harmless — the retry just clarifies
-      // that instead of forcing a fake action.
-      if (!nudgedForMissingDirective && UNFULFILLED_PROPOSAL_RE.test(visibleText)) {
-        nudgedForMissingDirective = true;
-        loopMessages = [...loopMessages, { role: 'assistant', content: rawReply }, { role: 'user', content: 'You described a proposal but did not include the fenced ```jarvis-action code block, so nothing was actually proposed and no Approve button was shown. If you meant to propose a specific action right now, emit the fenced block for it in this reply. If you were only explaining what you can do in general, say so instead.' }];
-        continue;
-      }
+    const assistantMessage = await getRawReply(loopMessages);
+    const visibleText = extractText(assistantMessage);
+    const toolUse = extractToolUse(assistantMessage);
+    if (!toolUse) {
       finalVisibleText = visibleText;
       break;
     }
-    if (directive.type === 'write') {
+    // Re-validates the call's arguments as defense-in-depth — a provider's own
+    // JSON-Schema enforcement of the tools array varies in strictness, so this
+    // never simply trusts it. An unrecognized tool name or malformed arguments
+    // both degrade to the same "no directive" outcome the fenced-block parser
+    // used to produce for the analogous cases.
+    const directive = validateToolCall(toolUse.name, toolUse.input);
+    if (!directive) {
+      loopMessages = appendToolResult(loopMessages, assistantMessage, toolUse, { error: `invalid arguments for tool "${toolUse.name}"` });
+      continue;
+    }
+    const kind = TOOL_DEFS_BY_NAME.get(directive.tool).kind;
+    if (kind === 'write') {
       // Hard server-side gate — the policy note above is a courtesy to keep the model
-      // from proposing a disabled action at all, but a write directive is never trusted
+      // from proposing a disabled action at all, but a write call is never trusted
       // just because the model omitted or ignored the note.
       if (disabledSet.has(directive.tool)) {
-        loopMessages = [...loopMessages, { role: 'assistant', content: rawReply }, { role: 'user', content: `[Tool result] ${JSON.stringify({ error: `the "${directive.tool}" action is disabled by administrator policy` })}` }];
+        loopMessages = appendToolResult(loopMessages, assistantMessage, toolUse, { error: `the "${directive.tool}" action is disabled by administrator policy` });
         continue;
       }
       const servers = await getServerStore().list();
       const server = servers.find((s) => s.name === directive.server);
       if (!server) {
-        loopMessages = [...loopMessages, { role: 'assistant', content: rawReply }, { role: 'user', content: `[Tool result] ${JSON.stringify({ error: `unknown server "${directive.server}"` })}` }];
+        loopMessages = appendToolResult(loopMessages, assistantMessage, toolUse, { error: `unknown server "${directive.server}"` });
         continue;
       }
       if (directive.tool === 'create_snapshot') {
         const snapName = directive.spec.name || snapshotName();
         if (!isValidSnapshotName(snapName)) {
-          loopMessages = [...loopMessages, { role: 'assistant', content: rawReply }, { role: 'user', content: `[Tool result] ${JSON.stringify({ error: 'invalid snapshot name' })}` }];
+          loopMessages = appendToolResult(loopMessages, assistantMessage, toolUse, { error: 'invalid snapshot name' });
           continue;
         }
         const description = describeSnapshotAction(directive.instance, snapName, server.name);
@@ -419,7 +436,7 @@ async function runChatLoop(initialMessages, system, {
         let inst;
         try { inst = await client.getInstance(directive.instance); }
         catch {
-          loopMessages = [...loopMessages, { role: 'assistant', content: rawReply }, { role: 'user', content: `[Tool result] ${JSON.stringify({ error: `unknown instance "${directive.instance}" on "${server.name}"` })}` }];
+          loopMessages = appendToolResult(loopMessages, assistantMessage, toolUse, { error: `unknown instance "${directive.instance}" on "${server.name}"` });
           continue;
         }
         const current = inst.config || {};
@@ -444,7 +461,7 @@ async function runChatLoop(initialMessages, system, {
         let intent;
         try { intent = validateConfigEdit(specForValidation); }
         catch (e) {
-          loopMessages = [...loopMessages, { role: 'assistant', content: rawReply }, { role: 'user', content: `[Tool result] ${JSON.stringify({ error: e.expose ? e.message : 'invalid configuration' })}` }];
+          loopMessages = appendToolResult(loopMessages, assistantMessage, toolUse, { error: e.expose ? e.message : 'invalid configuration' });
           continue;
         }
         const nextConfig = mergeConfig(current, intent);
@@ -460,7 +477,7 @@ async function runChatLoop(initialMessages, system, {
         const perMember = await resolvePerMember(client, directive.spec.perMember);
         const v = validateNetworkForm(directive.spec.type, { name: directive.spec.name, ...directive.spec.values }, perMember);
         if (!v.ok) {
-          loopMessages = [...loopMessages, { role: 'assistant', content: rawReply }, { role: 'user', content: `[Tool result] ${JSON.stringify({ error: v.errors.join('; ') })}` }];
+          loopMessages = appendToolResult(loopMessages, assistantMessage, toolUse, { error: v.errors.join('; ') });
           continue;
         }
         const description = describeCreateNetworkAction(directive.spec.type, directive.spec.name, server.name);
@@ -473,7 +490,7 @@ async function runChatLoop(initialMessages, system, {
         const perMember = await resolvePerMember(client, directive.spec.perMember);
         const v = validatePoolForm(directive.spec.driver, { name: directive.spec.name, ...directive.spec.values });
         if (!v.ok) {
-          loopMessages = [...loopMessages, { role: 'assistant', content: rawReply }, { role: 'user', content: `[Tool result] ${JSON.stringify({ error: v.errors.join('; ') })}` }];
+          loopMessages = appendToolResult(loopMessages, assistantMessage, toolUse, { error: v.errors.join('; ') });
           continue;
         }
         const description = describeCreateStoragePoolAction(directive.spec.driver, directive.spec.name, server.name);
@@ -484,7 +501,7 @@ async function runChatLoop(initialMessages, system, {
       if (directive.tool === 'create_profile') {
         const pv = validateProfile({ name: directive.spec.name, devices: directive.spec.devices });
         if (!pv.ok) {
-          loopMessages = [...loopMessages, { role: 'assistant', content: rawReply }, { role: 'user', content: `[Tool result] ${JSON.stringify({ error: pv.errors.join('; ') })}` }];
+          loopMessages = appendToolResult(loopMessages, assistantMessage, toolUse, { error: pv.errors.join('; ') });
           continue;
         }
         try {
@@ -494,7 +511,7 @@ async function runChatLoop(initialMessages, system, {
             config: directive.spec.config,
           });
         } catch (e) {
-          loopMessages = [...loopMessages, { role: 'assistant', content: rawReply }, { role: 'user', content: `[Tool result] ${JSON.stringify({ error: e.expose ? e.message : 'invalid profile configuration' })}` }];
+          loopMessages = appendToolResult(loopMessages, assistantMessage, toolUse, { error: e.expose ? e.message : 'invalid profile configuration' });
           continue;
         }
         const description = describeCreateProfileAction(directive.spec.name, server.name);
@@ -503,13 +520,13 @@ async function runChatLoop(initialMessages, system, {
         return { reply: visibleText, trimmed, pendingAction: { id, description, rollback } };
       }
       if (!isValidInstanceName(directive.spec.name)) {
-        loopMessages = [...loopMessages, { role: 'assistant', content: rawReply }, { role: 'user', content: `[Tool result] ${JSON.stringify({ error: 'invalid instance name' })}` }];
+        loopMessages = appendToolResult(loopMessages, assistantMessage, toolUse, { error: 'invalid instance name' });
         continue;
       }
       const client = await clientFactory(server);
       const resolvedTarget = await resolveTarget(client, directive.spec.target);
       if (!resolvedTarget.ok) {
-        loopMessages = [...loopMessages, { role: 'assistant', content: rawReply }, { role: 'user', content: `[Tool result] ${JSON.stringify({ error: resolvedTarget.error })}` }];
+        loopMessages = appendToolResult(loopMessages, assistantMessage, toolUse, { error: resolvedTarget.error });
         continue;
       }
       const incusSpec = buildCreateSpec(directive.spec);
@@ -518,13 +535,9 @@ async function runChatLoop(initialMessages, system, {
       const id = getPendingActionTickets().issue({ kind: 'create_instance', userId: req.session.userId, serverId: server.id, spec: incusSpec, target: resolvedTarget.target, description });
       return { reply: visibleText, trimmed, pendingAction: { id, description, rollback } };
     }
-    if (directive.type !== 'read') { finalVisibleText = visibleText; break; }
+    if (kind !== 'read') { finalVisibleText = visibleText; break; }
     const toolResult = await executeReadTool(directive, { getServerStore, clientFactory, fetchRemoteImages, getUpdatesStore, getBackupStore, getConfidenceCache, getAlertStore });
-    loopMessages = [
-      ...loopMessages,
-      { role: 'assistant', content: rawReply },
-      { role: 'user', content: `[Tool result] ${JSON.stringify(toolResult)}` },
-    ];
+    loopMessages = appendToolResult(loopMessages, assistantMessage, toolUse, toolResult);
     if (i === MAX_READ_ROUNDTRIPS - 1) {
       finalVisibleText = `${visibleText} (Note: I stopped checking more details to keep this response fast — ask again if you need more.)`.trim();
     }
@@ -532,39 +545,32 @@ async function runChatLoop(initialMessages, system, {
   return { reply: finalVisibleText, trimmed };
 }
 
-// Streams one round's reply token-by-token to the client over an already-open SSE
-// response, filtering out the fenced jarvis-action/json block entirely (it was never
-// shown to the human even in the non-streaming path — parseDirective strips it before
-// visibleText ever reaches a response) while still returning the FULL raw text
-// (fence included) once done, since runChatLoop needs the complete text to run
-// parseDirective on, exactly as the non-streaming path already does.
-//
-// Buffers only the current incomplete line — fences are always emitted on their own
-// line (see JARVIS_ACTION_INSTRUCTIONS / FENCE_RE), so holding back a partial last
-// line is enough to avoid ever forwarding a fence marker that arrived split across
-// two stream chunks.
-async function streamRoundToClient(res, writeSSE, assistant, messages, system) {
-  const OPEN_RE = /^```(?:jarvis-action|json)[ \t]*$/;
-  let acc = '';
-  let sent = 0;
-  let inFence = false;
-  for await (const token of assistant.chatStream({ messages, system })) {
-    acc += token;
-    let nl;
-    while ((nl = acc.indexOf('\n', sent)) !== -1) {
-      const line = acc.slice(sent, nl);
-      if (!inFence && OPEN_RE.test(line.trimEnd())) {
-        inFence = true;
-      } else if (inFence && line.trim() === '```') {
-        inFence = false;
-      } else if (!inFence) {
-        writeSSE('token', { text: `${line}\n` });
-      }
-      sent = nl + 1;
+// Streams one round's reply to the client over an already-open SSE response,
+// forwarding only text_delta events as `token` frames — a tool_use event is
+// never forwarded, the direct replacement for the fenced-block protocol's old
+// fence-detection state machine, since a provider's streaming API emits a
+// tool call as distinctly-typed events (never interleaved into the same
+// channel as prose text deltas the way a fenced block used to be). Returns
+// the same canonical Message shape non-streaming getRawReply calls return,
+// so runChatLoop treats both call sites identically.
+async function streamRoundToClient(res, writeSSE, assistant, messages, system, tools) {
+  let assembledText = '';
+  let toolUse = null;
+  for await (const ev of assistant.chatStream({ messages, system, tools })) {
+    if (ev.type === 'text_delta') {
+      assembledText += ev.text;
+      writeSSE('token', { text: ev.text });
+    } else if (ev.type === 'tool_use') {
+      toolUse = ev; // never forwarded to the client as a token
     }
   }
-  if (!inFence && sent < acc.length) writeSSE('token', { text: acc.slice(sent) });
-  return acc;
+  return {
+    role: 'assistant',
+    content: [
+      ...(assembledText ? [{ type: 'text', text: assembledText }] : []),
+      ...(toolUse ? [{ type: 'tool_use', id: toolUse.id, name: toolUse.name, input: toolUse.input }] : []),
+    ],
+  };
 }
 
 export function assistantRoutes({ resolveAssistant, buildSnapshot, getServerStore, clientFactory, getPendingActionTickets, synthesizeSpeech, fetchRemoteImages, getUpdatesStore, getBackupStore, getAssistantConfigStore, getConfidenceCache, getAlertStore }) {
@@ -612,17 +618,27 @@ export function assistantRoutes({ resolveAssistant, buildSnapshot, getServerStor
     const policyNote = disabledSet.size
       ? ` Administrator policy has DISABLED the following action tools — never emit a write directive for any of these, no matter how clearly the human asks; instead say plainly that it's disabled by policy: ${[...disabledSet].join(', ')}.`
       : '';
-    const system = `${JARVIS_PERSONA}${JARVIS_ACTION_INSTRUCTIONS}${policyNote}\n\n${snapshot}`;
+    const system = `${JARVIS_PERSONA}${policyNote}\n\n${snapshot}`;
+    // Additive 4th layer of the disabled-tools policy gate (on top of, not replacing,
+    // the prompt note above, the hard loop gate, and the approval-time recheck below):
+    // a disabled write tool is omitted from the tools array sent to the provider
+    // entirely, not just discouraged in prose.
+    const tools = TOOL_DEFS.filter((t) => t.kind !== 'write' || !disabledSet.has(t.name));
     const { bounded, trimmed } = boundMessages(messages);
-    return { assistant, disabledSet, system, bounded, trimmed };
+    // The seam between the client-facing flat {role, content:string}[] shape and the
+    // canonical Message[] shape runChatLoop operates on internally for this request's
+    // lifetime only (see lib/assistantMessages.js) — nothing downstream of this line
+    // ever sees the flat shape again.
+    const canonicalMessages = bounded.map((m) => textMessage(m.role, m.content));
+    return { assistant, disabledSet, system, tools, bounded: canonicalMessages, trimmed };
   }
 
   router.post('/api/assistant/chat', asyncHandler(async (req, res) => {
     const prepared = await prepareChat(req, res);
     if (!prepared) return;
-    const { assistant, disabledSet, system, bounded, trimmed } = prepared;
+    const { assistant, disabledSet, system, tools, bounded, trimmed } = prepared;
     const result = await runChatLoop(bounded, system, {
-      assistant, getRawReply: (msgs) => assistant.chat({ messages: msgs, system }), trimmed,
+      assistant, getRawReply: (msgs) => assistant.chat({ messages: msgs, system, tools }), trimmed,
       disabledSet, getServerStore, clientFactory, getPendingActionTickets, req,
       fetchRemoteImages, getUpdatesStore, getBackupStore, getConfidenceCache, getAlertStore,
     });
@@ -637,11 +653,11 @@ export function assistantRoutes({ resolveAssistant, buildSnapshot, getServerStor
     try {
       const prepared = await prepareChat(req, res);
       if (!prepared) return;
-      const { assistant, disabledSet, system, bounded, trimmed } = prepared;
+      const { assistant, disabledSet, system, tools, bounded, trimmed } = prepared;
       res.writeHead(200, { 'Content-Type': 'text/event-stream', 'Cache-Control': 'no-cache', Connection: 'keep-alive' });
       const writeSSE = (type, payload) => res.write(`data: ${JSON.stringify({ type, ...payload })}\n\n`);
       const result = await runChatLoop(bounded, system, {
-        assistant, getRawReply: (msgs) => streamRoundToClient(res, writeSSE, assistant, msgs, system), trimmed,
+        assistant, getRawReply: (msgs) => streamRoundToClient(res, writeSSE, assistant, msgs, system, tools), trimmed,
         onRoundResolved: () => writeSSE('round_continue', {}),
         disabledSet, getServerStore, clientFactory, getPendingActionTickets, req,
         fetchRemoteImages, getUpdatesStore, getBackupStore, getConfidenceCache, getAlertStore,

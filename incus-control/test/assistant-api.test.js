@@ -4,6 +4,20 @@ import { writeFile } from 'node:fs/promises';
 import { join } from 'node:path';
 import { makeApp, loggedInAgent } from './_agent.js';
 
+function toolReply(prose, name, input) {
+  return { role: 'assistant', content: [...(prose ? [{ type: 'text', text: prose }] : []), { type: 'tool_use', id: 'toolu_test', name, input }] };
+}
+function textReply(text) {
+  return { role: 'assistant', content: [{ type: 'text', text }] };
+}
+function findToolResult(messages) {
+  const msg = [...messages].reverse().find((m) => m.role === 'user' && Array.isArray(m.content) && m.content.some((b) => b.type === 'tool_result'));
+  return msg && msg.content.find((b) => b.type === 'tool_result');
+}
+function hasToolResultContaining(messages, substr) {
+  return messages.some((m) => m.role === 'user' && Array.isArray(m.content) && m.content.some((b) => b.type === 'tool_result' && b.content.includes(substr)));
+}
+
 test('GET /api/assistant/status reflects whether an API key is configured', async () => {
   const off = await makeApp({ resolveAssistant: async () => ({ enabled: false, explainText: async () => 'unused' }) });
   const adOff = await loggedInAgent(off.app);
@@ -77,7 +91,7 @@ test('POST /api/assistant/chat returns 501 when disabled', async () => {
 });
 
 test('POST /api/assistant/chat returns 400 when messages is missing or empty', async () => {
-  const { app } = await makeApp({ resolveAssistant: async () => ({ enabled: true, chat: async () => 'unused' }) });
+  const { app } = await makeApp({ resolveAssistant: async () => ({ enabled: true, chat: async () => textReply('unused') }) });
   const agent = await loggedInAgent(app);
   const missing = await agent.post('/api/assistant/chat').send({});
   assert.equal(missing.status, 400);
@@ -87,7 +101,7 @@ test('POST /api/assistant/chat returns 400 when messages is missing or empty', a
 
 test('POST /api/assistant/chat builds the system prompt from the persona + snapshot and returns the reply', async () => {
   const chatCalls = [];
-  const resolveAssistant = async () => ({ enabled: true, chat: async (args) => { chatCalls.push(args); return 'Jarvis reply text.'; } });
+  const resolveAssistant = async () => ({ enabled: true, chat: async (args) => { chatCalls.push(args); return textReply('Jarvis reply text.'); } });
   const buildSnapshot = async () => 'Fleet snapshot (1 server):\n- tardis-lab: reachable, 2/3 instances running, confidence 90% (excellent), worst storage pool 40%\n\nActive alerts (0):\nNo active alerts.';
   const { app } = await makeApp({ resolveAssistant, buildSnapshot });
   const agent = await loggedInAgent(app);
@@ -96,12 +110,12 @@ test('POST /api/assistant/chat builds the system prompt from the persona + snaps
   assert.equal(res.body.reply, 'Jarvis reply text.');
   assert.equal(res.body.trimmed, false);
   assert.match(chatCalls[0].system, /tardis-lab: reachable/);
-  assert.deepEqual(chatCalls[0].messages, [{ role: 'user', content: 'which servers are unhealthy?' }]);
+  assert.deepEqual(chatCalls[0].messages, [{ role: 'user', content: [{ type: 'text', text: 'which servers are unhealthy?' }] }]);
 });
 
 test('POST /api/assistant/chat system prompt maps fixable conditions to real write tools when asked to suggest a fix', async () => {
   const chatCalls = [];
-  const resolveAssistant = async () => ({ enabled: true, chat: async (args) => { chatCalls.push(args); return 'ok'; } });
+  const resolveAssistant = async () => ({ enabled: true, chat: async (args) => { chatCalls.push(args); return textReply('ok'); } });
   const buildSnapshot = async () => 'snapshot';
   const { app } = await makeApp({ resolveAssistant, buildSnapshot });
   const agent = await loggedInAgent(app);
@@ -115,19 +129,19 @@ test('POST /api/assistant/chat system prompt maps fixable conditions to real wri
 
 test('POST /api/assistant/chat system prompt tells Jarvis to say so plainly, not invent an action, for conditions with no matching write tool', async () => {
   const chatCalls = [];
-  const resolveAssistant = async () => ({ enabled: true, chat: async (args) => { chatCalls.push(args); return 'ok'; } });
+  const resolveAssistant = async () => ({ enabled: true, chat: async (args) => { chatCalls.push(args); return textReply('ok'); } });
   const buildSnapshot = async () => 'snapshot';
   const { app } = await makeApp({ resolveAssistant, buildSnapshot });
   const agent = await loggedInAgent(app);
   await agent.post('/api/assistant/chat').send({ messages: [{ role: 'user', content: 'suggest a fix for this' }] });
   const system = chatCalls[0].system;
   assert.match(system, /NO corresponding write tool in this app/);
-  assert.match(system, /never propose a directive this app cannot actually perform/);
+  assert.match(system, /never propose an action this app cannot actually perform/);
 });
 
 test('POST /api/assistant/chat trims the oldest messages when the conversation exceeds the length cap, and reports trimmed:true', async () => {
   const chatCalls = [];
-  const resolveAssistant = async () => ({ enabled: true, chat: async (args) => { chatCalls.push(args); return 'ok'; } });
+  const resolveAssistant = async () => ({ enabled: true, chat: async (args) => { chatCalls.push(args); return textReply('ok'); } });
   const buildSnapshot = async () => 'Fleet snapshot (0 servers):\n(no servers registered)\n\nActive alerts (0):\nNo active alerts.';
   const { app } = await makeApp({ resolveAssistant, buildSnapshot });
   const agent = await loggedInAgent(app);
@@ -137,13 +151,13 @@ test('POST /api/assistant/chat trims the oldest messages when the conversation e
   const res = await agent.post('/api/assistant/chat').send({ messages: [oldest, middle, newest] });
   assert.equal(res.status, 200);
   assert.equal(res.body.trimmed, true);
-  assert.equal(chatCalls[0].messages.some((m) => m === newest || m.content === newest.content), true);
-  assert.equal(chatCalls[0].messages.some((m) => m.content === oldest.content), false);
+  assert.equal(chatCalls[0].messages.some((m) => m.content.some((b) => b.type === 'text' && b.text === newest.content)), true);
+  assert.equal(chatCalls[0].messages.some((m) => m.content.some((b) => b.type === 'text' && b.text === oldest.content)), false);
 });
 
 test('POST /api/assistant/chat never drops the single most recent message, even if it alone exceeds the cap', async () => {
   const chatCalls = [];
-  const resolveAssistant = async () => ({ enabled: true, chat: async (args) => { chatCalls.push(args); return 'ok'; } });
+  const resolveAssistant = async () => ({ enabled: true, chat: async (args) => { chatCalls.push(args); return textReply('ok'); } });
   const buildSnapshot = async () => 'snapshot';
   const { app } = await makeApp({ resolveAssistant, buildSnapshot });
   const agent = await loggedInAgent(app);
@@ -155,7 +169,7 @@ test('POST /api/assistant/chat never drops the single most recent message, even 
 
 test('POST /api/assistant/chat strips any role:"system" entries (e.g. client-side trim/error notices) before calling the provider', async () => {
   const chatCalls = [];
-  const resolveAssistant = async () => ({ enabled: true, chat: async (args) => { chatCalls.push(args); return 'ok'; } });
+  const resolveAssistant = async () => ({ enabled: true, chat: async (args) => { chatCalls.push(args); return textReply('ok'); } });
   const buildSnapshot = async () => 'snapshot';
   const { app } = await makeApp({ resolveAssistant, buildSnapshot });
   const agent = await loggedInAgent(app);
@@ -164,12 +178,15 @@ test('POST /api/assistant/chat strips any role:"system" entries (e.g. client-sid
   const second = { role: 'user', content: 'second' };
   const res = await agent.post('/api/assistant/chat').send({ messages: [first, junk, second] });
   assert.equal(res.status, 200);
-  assert.deepEqual(chatCalls[0].messages, [first, second]);
+  assert.deepEqual(chatCalls[0].messages, [
+    { role: 'user', content: [{ type: 'text', text: 'first' }] },
+    { role: 'user', content: [{ type: 'text', text: 'second' }] },
+  ]);
   assert.equal(chatCalls[0].messages.some((m) => m.role === 'system'), false);
 });
 
 test('POST /api/assistant/chat returns 400 when messages contains only system-role junk after filtering', async () => {
-  const { app } = await makeApp({ resolveAssistant: async () => ({ enabled: true, chat: async () => 'unused' }) });
+  const { app } = await makeApp({ resolveAssistant: async () => ({ enabled: true, chat: async () => textReply('unused') }) });
   const agent = await loggedInAgent(app);
   const res = await agent.post('/api/assistant/chat').send({ messages: [{ role: 'system', content: 'only junk' }] });
   assert.equal(res.status, 400);
@@ -181,8 +198,8 @@ test('POST /api/assistant/chat executes a list_instances read directive and loop
     enabled: true,
     chat: async (args) => {
       chatCalls.push(args);
-      if (chatCalls.length === 1) return '```jarvis-action\n{"type":"read","tool":"list_instances","server":"tardis-lab"}\n```';
-      return 'You have 1 running instance: myapp.';
+      if (chatCalls.length === 1) return toolReply(null, "list_instances", {"server":"tardis-lab"});
+      return textReply('You have 1 running instance: myapp.');
     },
   });
   const buildSnapshot = async () => 'snapshot text';
@@ -194,7 +211,7 @@ test('POST /api/assistant/chat executes a list_instances read directive and loop
   assert.equal(res.status, 200);
   assert.equal(res.body.reply, 'You have 1 running instance: myapp.');
   assert.equal(chatCalls.length, 2);
-  assert.equal(chatCalls[1].messages.some((m) => m.role === 'user' && m.content.includes('[Tool result]') && m.content.includes('myapp')), true);
+  assert.equal(hasToolResultContaining(chatCalls[1].messages, 'myapp'), true);
 });
 
 test('POST /api/assistant/chat executes a get_instance read directive via listInstances (not the plain getInstance call), so live state like memory usage is populated', async () => {
@@ -203,8 +220,8 @@ test('POST /api/assistant/chat executes a get_instance read directive via listIn
     enabled: true,
     chat: async (args) => {
       chatCalls.push(args);
-      if (chatCalls.length === 1) return '```jarvis-action\n{"type":"read","tool":"get_instance","server":"tardis-lab","instance":"myapp"}\n```';
-      return 'myapp is using 512MB of memory.';
+      if (chatCalls.length === 1) return toolReply(null, "get_instance", {"server":"tardis-lab","instance":"myapp"});
+      return textReply('myapp is using 512MB of memory.');
     },
   });
   const buildSnapshot = async () => 'snapshot text';
@@ -218,7 +235,7 @@ test('POST /api/assistant/chat executes a get_instance read directive via listIn
   const res = await agent.post('/api/assistant/chat').send({ messages: [{ role: 'user', content: 'how much memory is myapp using?' }] });
   assert.equal(res.status, 200);
   assert.equal(res.body.reply, 'myapp is using 512MB of memory.');
-  const toolResultMessage = chatCalls[1].messages.find((m) => m.role === 'user' && m.content.includes('[Tool result]'));
+  const toolResultMessage = findToolResult(chatCalls[1].messages);
   // The raw byte count Incus reports must never reach the model directly — it's
   // reformatted into human units (see lib/formatUsage.js) before the tool result
   // is serialized, so a reply like this one can only quote a sensible unit.
@@ -232,8 +249,8 @@ test('POST /api/assistant/chat surfaces cpuLimit, memoryLimit, and profiles on a
     enabled: true,
     chat: async (args) => {
       chatCalls.push(args);
-      if (chatCalls.length === 1) return '```jarvis-action\n{"type":"read","tool":"get_instance","server":"tardis-lab","instance":"myapp"}\n```';
-      return 'myapp has a 2GiB memory limit and no CPU limit, with profile "default".';
+      if (chatCalls.length === 1) return toolReply(null, "get_instance", {"server":"tardis-lab","instance":"myapp"});
+      return textReply('myapp has a 2GiB memory limit and no CPU limit, with profile "default".');
     },
   });
   const buildSnapshot = async () => 'snapshot text';
@@ -249,7 +266,7 @@ test('POST /api/assistant/chat surfaces cpuLimit, memoryLimit, and profiles on a
   await agent.post('/api/servers').send({ name: 'tardis-lab', apiUrl: 'https://x:8443', fingerprint: 'aa' });
   const res = await agent.post('/api/assistant/chat').send({ messages: [{ role: 'user', content: 'what is myapp configured with?' }] });
   assert.equal(res.status, 200);
-  const toolResultMessage = chatCalls[1].messages.find((m) => m.role === 'user' && m.content.includes('[Tool result]'));
+  const toolResultMessage = findToolResult(chatCalls[1].messages);
   assert.match(toolResultMessage.content, /"cpuLimit":""/);
   assert.match(toolResultMessage.content, /"memoryLimit":"2GiB"/);
   assert.match(toolResultMessage.content, /"profiles":\["default"\]/);
@@ -258,7 +275,7 @@ test('POST /api/assistant/chat surfaces cpuLimit, memoryLimit, and profiles on a
 test('POST /api/assistant/chat proposes update_instance_config as a pendingAction, describing only the field Jarvis actually specified', async () => {
   const resolveAssistant = async () => ({
     enabled: true,
-    chat: async () => 'Raising the memory limit.\n```jarvis-action\n{"type":"write","tool":"update_instance_config","server":"tardis-lab","instance":"myapp","spec":{"memory":"1GiB"}}\n```',
+    chat: async () => toolReply("Raising the memory limit.", "update_instance_config", {"server":"tardis-lab","instance":"myapp","spec":{"memory":"1GiB"}}),
   });
   const buildSnapshot = async () => 'snapshot text';
   const putCalls = [];
@@ -279,7 +296,7 @@ test('POST /api/assistant/chat proposes update_instance_config as a pendingActio
 test('POST /api/assistant/chat -> approve for update_instance_config preserves the existing CPU limit when Jarvis only specified memory (regression: omitted fields must not be cleared)', async () => {
   const resolveAssistant = async () => ({
     enabled: true,
-    chat: async () => '```jarvis-action\n{"type":"write","tool":"update_instance_config","server":"tardis-lab","instance":"myapp","spec":{"memory":"1GiB"}}\n```',
+    chat: async () => toolReply(null, "update_instance_config", {"server":"tardis-lab","instance":"myapp","spec":{"memory":"1GiB"}}),
   });
   const buildSnapshot = async () => 'snapshot text';
   const putCalls = [];
@@ -307,7 +324,7 @@ test('POST /api/assistant/chat -> approve for update_instance_config preserves t
 test('POST /api/assistant/chat proposes a cloud-init update, describing it honestly (only applies on first boot)', async () => {
   const resolveAssistant = async () => ({
     enabled: true,
-    chat: async () => '```jarvis-action\n{"type":"write","tool":"update_instance_config","server":"tardis-lab","instance":"myapp","spec":{"cloudInitUserData":"#cloud-config\\npackages:\\n  - htop"}}\n```',
+    chat: async () => toolReply(null, "update_instance_config", {"server":"tardis-lab","instance":"myapp","spec":{"cloudInitUserData":"#cloud-config\npackages:\n  - htop"}}),
   });
   const buildSnapshot = async () => 'snapshot text';
   const clientFactory = async () => ({
@@ -326,7 +343,7 @@ test('POST /api/assistant/chat proposes a cloud-init update, describing it hones
 test('POST /api/assistant/chat -> approve for update_instance_config preserves an existing cloud-init.user-data when Jarvis only specified an unrelated field (same omitted-fields-not-cleared regression as CPU/memory)', async () => {
   const resolveAssistant = async () => ({
     enabled: true,
-    chat: async () => '```jarvis-action\n{"type":"write","tool":"update_instance_config","server":"tardis-lab","instance":"myapp","spec":{"memory":"1GiB"}}\n```',
+    chat: async () => toolReply(null, "update_instance_config", {"server":"tardis-lab","instance":"myapp","spec":{"memory":"1GiB"}}),
   });
   const buildSnapshot = async () => 'snapshot text';
   const putCalls = [];
@@ -350,8 +367,8 @@ test('POST /api/assistant/chat treats an invalid update_instance_config memory v
     enabled: true,
     chat: async (args) => {
       chatCalls.push(args);
-      if (chatCalls.length === 1) return '```jarvis-action\n{"type":"write","tool":"update_instance_config","server":"tardis-lab","instance":"myapp","spec":{"memory":"not-a-size"}}\n```';
-      return 'That is not a valid memory size — how much would you like?';
+      if (chatCalls.length === 1) return toolReply(null, "update_instance_config", {"server":"tardis-lab","instance":"myapp","spec":{"memory":"not-a-size"}});
+      return textReply('That is not a valid memory size — how much would you like?');
     },
   });
   const buildSnapshot = async () => 'snapshot text';
@@ -365,7 +382,7 @@ test('POST /api/assistant/chat treats an invalid update_instance_config memory v
   const res = await agent.post('/api/assistant/chat').send({ messages: [{ role: 'user', content: 'set memory to garbage on myapp' }] });
   assert.equal(res.status, 200);
   assert.equal(res.body.pendingAction, undefined);
-  assert.equal(chatCalls[1].messages.some((m) => m.role === 'user' && m.content.includes('[Tool result]') && m.content.includes('Memory limit must be')), true);
+  assert.equal(hasToolResultContaining(chatCalls[1].messages, 'Memory limit must be'), true);
 });
 
 test('POST /api/assistant/chat treats an update_instance_config for an unknown instance as a tool error', async () => {
@@ -374,8 +391,8 @@ test('POST /api/assistant/chat treats an update_instance_config for an unknown i
     enabled: true,
     chat: async (args) => {
       chatCalls.push(args);
-      if (chatCalls.length === 1) return '```jarvis-action\n{"type":"write","tool":"update_instance_config","server":"tardis-lab","instance":"does-not-exist","spec":{"memory":"1GiB"}}\n```';
-      return 'I could not find that instance.';
+      if (chatCalls.length === 1) return toolReply(null, "update_instance_config", {"server":"tardis-lab","instance":"does-not-exist","spec":{"memory":"1GiB"}});
+      return textReply('I could not find that instance.');
     },
   });
   const buildSnapshot = async () => 'snapshot text';
@@ -386,13 +403,13 @@ test('POST /api/assistant/chat treats an update_instance_config for an unknown i
   const res = await agent.post('/api/assistant/chat').send({ messages: [{ role: 'user', content: 'update does-not-exist' }] });
   assert.equal(res.status, 200);
   assert.equal(res.body.pendingAction, undefined);
-  assert.equal(chatCalls[1].messages.some((m) => m.role === 'user' && m.content.includes('[Tool result]') && m.content.includes('unknown instance')), true);
+  assert.equal(hasToolResultContaining(chatCalls[1].messages, 'unknown instance'), true);
 });
 
 test('POST /api/assistant/chat update_instance_config notes when a restart is required (running VM)', async () => {
   const resolveAssistant = async () => ({
     enabled: true,
-    chat: async () => '```jarvis-action\n{"type":"write","tool":"update_instance_config","server":"tardis-lab","instance":"myvm","spec":{"cpu":"4"}}\n```',
+    chat: async () => toolReply(null, "update_instance_config", {"server":"tardis-lab","instance":"myvm","spec":{"cpu":"4"}}),
   });
   const buildSnapshot = async () => 'snapshot text';
   const clientFactory = async () => ({ getInstance: async () => ({ name: 'myvm', type: 'virtual-machine', status: 'Running', description: '', config: { 'limits.cpu': '2' } }) });
@@ -409,8 +426,8 @@ test('POST /api/assistant/chat executes a list_snapshots read directive and fold
     enabled: true,
     chat: async (args) => {
       chatCalls.push(args);
-      if (chatCalls.length === 1) return '```jarvis-action\n{"type":"read","tool":"list_snapshots","server":"tardis-lab","instance":"myapp"}\n```';
-      return 'myapp has 2 snapshots: before-upgrade and nightly-1.';
+      if (chatCalls.length === 1) return toolReply(null, "list_snapshots", {"server":"tardis-lab","instance":"myapp"});
+      return textReply('myapp has 2 snapshots: before-upgrade and nightly-1.');
     },
   });
   const buildSnapshot = async () => 'snapshot text';
@@ -429,7 +446,7 @@ test('POST /api/assistant/chat executes a list_snapshots read directive and fold
   const res = await agent.post('/api/assistant/chat').send({ messages: [{ role: 'user', content: 'what snapshots does myapp have?' }] });
   assert.equal(res.status, 200);
   assert.equal(res.body.reply, 'myapp has 2 snapshots: before-upgrade and nightly-1.');
-  const toolResultMessage = chatCalls[1].messages.find((m) => m.role === 'user' && m.content.includes('[Tool result]'));
+  const toolResultMessage = findToolResult(chatCalls[1].messages);
   assert.match(toolResultMessage.content, /"name":"before-upgrade"/);
   assert.match(toolResultMessage.content, /"name":"nightly-1"/);
   assert.match(toolResultMessage.content, /"expiresAt":null/);
@@ -441,8 +458,8 @@ test('POST /api/assistant/chat executes a list_images read directive, formatting
     enabled: true,
     chat: async (args) => {
       chatCalls.push(args);
-      if (chatCalls.length === 1) return '```jarvis-action\n{"type":"read","tool":"list_images","server":"tardis-lab"}\n```';
-      return 'tardis-lab has one cached image: debian 12.';
+      if (chatCalls.length === 1) return toolReply(null, "list_images", {"server":"tardis-lab"});
+      return textReply('tardis-lab has one cached image: debian 12.');
     },
   });
   const buildSnapshot = async () => 'snapshot text';
@@ -455,7 +472,7 @@ test('POST /api/assistant/chat executes a list_images read directive, formatting
   const res = await agent.post('/api/assistant/chat').send({ messages: [{ role: 'user', content: 'what images are cached on tardis-lab?' }] });
   assert.equal(res.status, 200);
   assert.equal(res.body.reply, 'tardis-lab has one cached image: debian 12.');
-  const toolResultMessage = chatCalls[1].messages.find((m) => m.role === 'user' && m.content.includes('[Tool result]'));
+  const toolResultMessage = findToolResult(chatCalls[1].messages);
   assert.match(toolResultMessage.content, /"size":"512\.0 MiB"/);
   assert.doesNotMatch(toolResultMessage.content, /536870912/);
 });
@@ -466,8 +483,8 @@ test('POST /api/assistant/chat executes a search_remote_images read directive, f
     enabled: true,
     chat: async (args) => {
       chatCalls.push(args);
-      if (chatCalls.length === 1) return '```jarvis-action\n{"type":"read","tool":"search_remote_images","server":"tardis-lab","query":"UBUNTU"}\n```';
-      return 'There are Ubuntu Noble and Ubuntu Jammy images available.';
+      if (chatCalls.length === 1) return toolReply(null, "search_remote_images", {"server":"tardis-lab","query":"UBUNTU"});
+      return textReply('There are Ubuntu Noble and Ubuntu Jammy images available.');
     },
   });
   const buildSnapshot = async () => 'snapshot text';
@@ -485,7 +502,7 @@ test('POST /api/assistant/chat executes a search_remote_images read directive, f
   await agent.post('/api/servers').send({ name: 'tardis-lab', apiUrl: 'https://x:8443', fingerprint: 'aa' });
   const res = await agent.post('/api/assistant/chat').send({ messages: [{ role: 'user', content: 'what ubuntu images are available on tardis-lab?' }] });
   assert.equal(res.status, 200);
-  const toolResultMessage = chatCalls[1].messages.find((m) => m.role === 'user' && m.content.includes('[Tool result]'));
+  const toolResultMessage = findToolResult(chatCalls[1].messages);
   assert.match(toolResultMessage.content, /ubuntu\/noble/);
   assert.match(toolResultMessage.content, /ubuntu\/jammy/);
   assert.doesNotMatch(toolResultMessage.content, /debian/);
@@ -497,8 +514,8 @@ test('POST /api/assistant/chat executes a list_cluster_members read directive on
     enabled: true,
     chat: async (args) => {
       chatCalls.push(args);
-      if (chatCalls.length === 1) return '```jarvis-action\n{"type":"read","tool":"list_cluster_members","server":"tardis-lab"}\n```';
-      return 'tardis-lab is not part of a cluster.';
+      if (chatCalls.length === 1) return toolReply(null, "list_cluster_members", {"server":"tardis-lab"});
+      return textReply('tardis-lab is not part of a cluster.');
     },
   });
   const buildSnapshot = async () => 'snapshot text';
@@ -508,7 +525,7 @@ test('POST /api/assistant/chat executes a list_cluster_members read directive on
   await agent.post('/api/servers').send({ name: 'tardis-lab', apiUrl: 'https://x:8443', fingerprint: 'aa' });
   const res = await agent.post('/api/assistant/chat').send({ messages: [{ role: 'user', content: 'is tardis-lab clustered?' }] });
   assert.equal(res.status, 200);
-  const toolResultMessage = chatCalls[1].messages.find((m) => m.role === 'user' && m.content.includes('[Tool result]'));
+  const toolResultMessage = findToolResult(chatCalls[1].messages);
   assert.match(toolResultMessage.content, /"enabled":false/);
 });
 
@@ -518,8 +535,8 @@ test('POST /api/assistant/chat executes a list_cluster_members read directive on
     enabled: true,
     chat: async (args) => {
       chatCalls.push(args);
-      if (chatCalls.length === 1) return '```jarvis-action\n{"type":"read","tool":"list_cluster_members","server":"tardis-lab"}\n```';
-      return 'tardis-lab has 2 cluster members.';
+      if (chatCalls.length === 1) return toolReply(null, "list_cluster_members", {"server":"tardis-lab"});
+      return textReply('tardis-lab has 2 cluster members.');
     },
   });
   const buildSnapshot = async () => 'snapshot text';
@@ -533,7 +550,7 @@ test('POST /api/assistant/chat executes a list_cluster_members read directive on
   await agent.post('/api/servers').send({ name: 'tardis-lab', apiUrl: 'https://x:8443', fingerprint: 'aa' });
   const res = await agent.post('/api/assistant/chat').send({ messages: [{ role: 'user', content: 'what are the cluster members on tardis-lab?' }] });
   assert.equal(res.status, 200);
-  const toolResultMessage = chatCalls[1].messages.find((m) => m.role === 'user' && m.content.includes('[Tool result]'));
+  const toolResultMessage = findToolResult(chatCalls[1].messages);
   assert.match(toolResultMessage.content, /"name":"node1"/);
   assert.match(toolResultMessage.content, /"memoryTotal":"16\.0 GiB"/);
   assert.match(toolResultMessage.content, /"memoryUsed":"8\.0 GiB"/);
@@ -546,8 +563,8 @@ test('POST /api/assistant/chat executes a get_confidence read directive, returni
     enabled: true,
     chat: async (args) => {
       chatCalls.push(args);
-      if (chatCalls.length === 1) return '```jarvis-action\n{"type":"read","tool":"get_confidence","server":"tardis-lab"}\n```';
-      return 'The workload "web" has a confidence score reflecting its current state.';
+      if (chatCalls.length === 1) return toolReply(null, "get_confidence", {"server":"tardis-lab"});
+      return textReply('The workload "web" has a confidence score reflecting its current state.');
     },
   });
   const buildSnapshot = async () => 'snapshot text';
@@ -562,7 +579,7 @@ test('POST /api/assistant/chat executes a get_confidence read directive, returni
   await agent.post('/api/servers').send({ name: 'tardis-lab', apiUrl: 'https://x:8443', fingerprint: 'aa' });
   const res = await agent.post('/api/assistant/chat').send({ messages: [{ role: 'user', content: 'why does web have a low confidence score on tardis-lab?' }] });
   assert.equal(res.status, 200);
-  const toolResultMessage = chatCalls[1].messages.find((m) => m.role === 'user' && m.content.includes('[Tool result]'));
+  const toolResultMessage = findToolResult(chatCalls[1].messages);
   assert.match(toolResultMessage.content, /"name":"web"/);
   assert.match(toolResultMessage.content, /infrastructure/);
 });
@@ -574,8 +591,8 @@ test('POST /api/assistant/chat executes a get_updates read directive, scoped to 
     enabled: true,
     chat: async (args) => {
       chatCalls.push(args);
-      if (chatCalls.length === 1) return '```jarvis-action\n{"type":"read","tool":"get_updates","server":"tardis-lab"}\n```';
-      return 'tardis-lab is running an outdated Incus version.';
+      if (chatCalls.length === 1) return toolReply(null, "get_updates", {"server":"tardis-lab"});
+      return textReply('tardis-lab is running an outdated Incus version.');
     },
   });
   const buildSnapshot = async () => 'snapshot text';
@@ -588,7 +605,7 @@ test('POST /api/assistant/chat executes a get_updates read directive, scoped to 
   await updatesStore.saveDaemonScan({ [serverId]: { version: '7.0.1', outdated: true, mismatched: false }, [otherId]: { version: '7.3.0', outdated: false, mismatched: false } });
   const res = await agent.post('/api/assistant/chat').send({ messages: [{ role: 'user', content: 'is tardis-lab up to date?' }] });
   assert.equal(res.status, 200);
-  const toolResultMessage = chatCalls[1].messages.find((m) => m.role === 'user' && m.content.includes('[Tool result]'));
+  const toolResultMessage = findToolResult(chatCalls[1].messages);
   assert.match(toolResultMessage.content, /"outdated":true/);
   assert.doesNotMatch(toolResultMessage.content, /7\.3\.0/);
 });
@@ -599,8 +616,8 @@ test('POST /api/assistant/chat executes a list_alerts read directive, scoped to 
     enabled: true,
     chat: async (args) => {
       chatCalls.push(args);
-      if (chatCalls.length === 1) return '```jarvis-action\n{"type":"read","tool":"list_alerts","server":"tardis-lab"}\n```';
-      return 'tardis-lab has one active warning: a storage pool is 92% full.';
+      if (chatCalls.length === 1) return toolReply(null, "list_alerts", {"server":"tardis-lab"});
+      return textReply('tardis-lab has one active warning: a storage pool is 92% full.');
     },
   });
   const buildSnapshot = async () => 'snapshot text';
@@ -622,7 +639,7 @@ test('POST /api/assistant/chat executes a list_alerts read directive, scoped to 
   await writeFile(join(dir, 'alerts.json'), JSON.stringify(alertsFile, null, 2));
   const res = await agent.post('/api/assistant/chat').send({ messages: [{ role: 'user', content: 'what alerts are active on tardis-lab?' }] });
   assert.equal(res.status, 200);
-  const toolResultMessage = chatCalls[1].messages.find((m) => m.role === 'user' && m.content.includes('[Tool result]'));
+  const toolResultMessage = findToolResult(chatCalls[1].messages);
   assert.match(toolResultMessage.content, /storage-pressure/);
   assert.match(toolResultMessage.content, /Pool default on tardis-lab is 92% full/);
   assert.match(toolResultMessage.content, /"subject":"default"/);
@@ -635,8 +652,8 @@ test('POST /api/assistant/chat executes a get_backups read directive, combining 
     enabled: true,
     chat: async (args) => {
       chatCalls.push(args);
-      if (chatCalls.length === 1) return '```jarvis-action\n{"type":"read","tool":"get_backups","server":"tardis-lab","instance":"web"}\n```';
-      return 'web has one backup and a daily schedule.';
+      if (chatCalls.length === 1) return toolReply(null, "get_backups", {"server":"tardis-lab","instance":"web"});
+      return textReply('web has one backup and a daily schedule.');
     },
   });
   const buildSnapshot = async () => 'snapshot text';
@@ -650,7 +667,7 @@ test('POST /api/assistant/chat executes a get_backups read directive, combining 
   await admin.put(`/api/servers/${serverId}/instances/web/backup-schedule`).send({ enabled: true, kind: 'daily', hour: 3, minute: 0, keepLast: 5 });
   const res = await agent.post('/api/assistant/chat').send({ messages: [{ role: 'user', content: 'what backups exist for web on tardis-lab?' }] });
   assert.equal(res.status, 200);
-  const toolResultMessage = chatCalls[1].messages.find((m) => m.role === 'user' && m.content.includes('[Tool result]'));
+  const toolResultMessage = findToolResult(chatCalls[1].messages);
   assert.match(toolResultMessage.content, /backup-1/);
   assert.match(toolResultMessage.content, /daily/);
 });
@@ -661,8 +678,8 @@ test('POST /api/assistant/chat executes a list_networks read directive', async (
     enabled: true,
     chat: async (args) => {
       chatCalls.push(args);
-      if (chatCalls.length === 1) return '```jarvis-action\n{"type":"read","tool":"list_networks","server":"tardis-lab"}\n```';
-      return 'tardis-lab has one network: br0 (bridge).';
+      if (chatCalls.length === 1) return toolReply(null, "list_networks", {"server":"tardis-lab"});
+      return textReply('tardis-lab has one network: br0 (bridge).');
     },
   });
   const buildSnapshot = async () => 'snapshot text';
@@ -672,7 +689,7 @@ test('POST /api/assistant/chat executes a list_networks read directive', async (
   await agent.post('/api/servers').send({ name: 'tardis-lab', apiUrl: 'https://x:8443', fingerprint: 'aa' });
   const res = await agent.post('/api/assistant/chat').send({ messages: [{ role: 'user', content: 'what networks does tardis-lab have?' }] });
   assert.equal(res.status, 200);
-  const toolResultMessage = chatCalls[1].messages.find((m) => m.role === 'user' && m.content.includes('[Tool result]'));
+  const toolResultMessage = findToolResult(chatCalls[1].messages);
   assert.match(toolResultMessage.content, /"name":"br0"/);
   assert.match(toolResultMessage.content, /"type":"bridge"/);
 });
@@ -683,8 +700,8 @@ test('POST /api/assistant/chat executes a list_storage_pools read directive, for
     enabled: true,
     chat: async (args) => {
       chatCalls.push(args);
-      if (chatCalls.length === 1) return '```jarvis-action\n{"type":"read","tool":"list_storage_pools","server":"tardis-lab"}\n```';
-      return 'tardis-lab has one storage pool: default, using 1.0 GiB of 10.0 GiB.';
+      if (chatCalls.length === 1) return toolReply(null, "list_storage_pools", {"server":"tardis-lab"});
+      return textReply('tardis-lab has one storage pool: default, using 1.0 GiB of 10.0 GiB.');
     },
   });
   const buildSnapshot = async () => 'snapshot text';
@@ -697,7 +714,7 @@ test('POST /api/assistant/chat executes a list_storage_pools read directive, for
   await agent.post('/api/servers').send({ name: 'tardis-lab', apiUrl: 'https://x:8443', fingerprint: 'aa' });
   const res = await agent.post('/api/assistant/chat').send({ messages: [{ role: 'user', content: 'what storage pools does tardis-lab have?' }] });
   assert.equal(res.status, 200);
-  const toolResultMessage = chatCalls[1].messages.find((m) => m.role === 'user' && m.content.includes('[Tool result]'));
+  const toolResultMessage = findToolResult(chatCalls[1].messages);
   assert.match(toolResultMessage.content, /"used":"1\.0 GiB"/);
   assert.match(toolResultMessage.content, /"total":"10\.0 GiB"/);
   assert.doesNotMatch(toolResultMessage.content, /1073741824/);
@@ -709,8 +726,8 @@ test('POST /api/assistant/chat executes a list_profiles read directive', async (
     enabled: true,
     chat: async (args) => {
       chatCalls.push(args);
-      if (chatCalls.length === 1) return '```jarvis-action\n{"type":"read","tool":"list_profiles","server":"tardis-lab"}\n```';
-      return 'tardis-lab has one profile: default, used by 3 instances.';
+      if (chatCalls.length === 1) return toolReply(null, "list_profiles", {"server":"tardis-lab"});
+      return textReply('tardis-lab has one profile: default, used by 3 instances.');
     },
   });
   const buildSnapshot = async () => 'snapshot text';
@@ -720,7 +737,7 @@ test('POST /api/assistant/chat executes a list_profiles read directive', async (
   await agent.post('/api/servers').send({ name: 'tardis-lab', apiUrl: 'https://x:8443', fingerprint: 'aa' });
   const res = await agent.post('/api/assistant/chat').send({ messages: [{ role: 'user', content: 'what profiles does tardis-lab have?' }] });
   assert.equal(res.status, 200);
-  const toolResultMessage = chatCalls[1].messages.find((m) => m.role === 'user' && m.content.includes('[Tool result]'));
+  const toolResultMessage = findToolResult(chatCalls[1].messages);
   assert.match(toolResultMessage.content, /"name":"default"/);
   assert.match(toolResultMessage.content, /"usedBy":3/);
 });
@@ -731,8 +748,8 @@ test('POST /api/assistant/chat treats a list_snapshots directive naming an unkno
     enabled: true,
     chat: async (args) => {
       chatCalls.push(args);
-      if (chatCalls.length === 1) return '```jarvis-action\n{"type":"read","tool":"list_snapshots","server":"nonexistent","instance":"myapp"}\n```';
-      return 'Sorry, I could not find that server.';
+      if (chatCalls.length === 1) return toolReply(null, "list_snapshots", {"server":"nonexistent","instance":"myapp"});
+      return textReply('Sorry, I could not find that server.');
     },
   });
   const buildSnapshot = async () => 'snapshot text';
@@ -742,7 +759,7 @@ test('POST /api/assistant/chat treats a list_snapshots directive naming an unkno
   const res = await agent.post('/api/assistant/chat').send({ messages: [{ role: 'user', content: 'what snapshots does myapp have?' }] });
   assert.equal(res.status, 200);
   assert.equal(res.body.reply, 'Sorry, I could not find that server.');
-  assert.equal(chatCalls[1].messages.some((m) => m.role === 'user' && m.content.includes('unknown server')), true);
+  assert.equal(hasToolResultContaining(chatCalls[1].messages, 'unknown server'), true);
 });
 
 test('POST /api/assistant/chat formats a list_instances tool result\'s cpu field as a human duration, not a raw nanosecond counter', async () => {
@@ -751,8 +768,8 @@ test('POST /api/assistant/chat formats a list_instances tool result\'s cpu field
     enabled: true,
     chat: async (args) => {
       chatCalls.push(args);
-      if (chatCalls.length === 1) return '```jarvis-action\n{"type":"read","tool":"list_instances","server":"tardis-lab"}\n```';
-      return 'myapp has used a bit of CPU time.';
+      if (chatCalls.length === 1) return toolReply(null, "list_instances", {"server":"tardis-lab"});
+      return textReply('myapp has used a bit of CPU time.');
     },
   });
   const buildSnapshot = async () => 'snapshot text';
@@ -764,7 +781,7 @@ test('POST /api/assistant/chat formats a list_instances tool result\'s cpu field
   await agent.post('/api/servers').send({ name: 'tardis-lab', apiUrl: 'https://x:8443', fingerprint: 'aa' });
   const res = await agent.post('/api/assistant/chat').send({ messages: [{ role: 'user', content: 'how much cpu has myapp used?' }] });
   assert.equal(res.status, 200);
-  const toolResultMessage = chatCalls[1].messages.find((m) => m.role === 'user' && m.content.includes('[Tool result]'));
+  const toolResultMessage = findToolResult(chatCalls[1].messages);
   assert.match(toolResultMessage.content, /"cpuTime":"2h 15m of CPU time \(cumulative since start\)"/);
   assert.doesNotMatch(toolResultMessage.content, /8100000000000/);
 });
@@ -774,9 +791,9 @@ test('POST /api/assistant/chat treats a get_instance directive naming an unknown
   const resolveAssistant = async () => ({
     enabled: true,
     chat: async (args) => {
-      if (!secondCallMessages) { secondCallMessages = 'pending'; return '```jarvis-action\n{"type":"read","tool":"get_instance","server":"tardis-lab","instance":"does-not-exist"}\n```'; }
+      if (!secondCallMessages) { secondCallMessages = 'pending'; return toolReply(null, "get_instance", {"server":"tardis-lab","instance":"does-not-exist"}); }
       secondCallMessages = args.messages;
-      return 'I could not find that instance.';
+      return textReply('I could not find that instance.');
     },
   });
   const buildSnapshot = async () => 'snapshot';
@@ -787,7 +804,7 @@ test('POST /api/assistant/chat treats a get_instance directive naming an unknown
   const res = await agent.post('/api/assistant/chat').send({ messages: [{ role: 'user', content: 'q' }] });
   assert.equal(res.status, 200);
   assert.equal(res.body.reply, 'I could not find that instance.');
-  assert.equal(secondCallMessages.some((m) => m.content.includes('unknown instance')), true);
+  assert.equal(hasToolResultContaining(secondCallMessages, 'unknown instance'), true);
 });
 
 test('POST /api/assistant/chat never returns the intermediate tool-loop messages to the client — only the final reply', async () => {
@@ -797,8 +814,8 @@ test('POST /api/assistant/chat never returns the intermediate tool-loop messages
     chat: async () => {
       calls += 1;
       return calls === 1
-        ? '```jarvis-action\n{"type":"read","tool":"list_instances","server":"tardis-lab"}\n```'
-        : 'Final answer.';
+        ? toolReply(null, "list_instances", {"server":"tardis-lab"})
+        : textReply('Final answer.');
     },
   });
   const buildSnapshot = async () => 'snapshot';
@@ -817,9 +834,9 @@ test('POST /api/assistant/chat treats a directive naming an unknown server as a 
   const resolveAssistant = async () => ({
     enabled: true,
     chat: async (args) => {
-      if (!secondCallMessages) { secondCallMessages = 'pending'; return '```jarvis-action\n{"type":"read","tool":"list_instances","server":"does-not-exist"}\n```'; }
+      if (!secondCallMessages) { secondCallMessages = 'pending'; return toolReply(null, "list_instances", {"server":"does-not-exist"}); }
       secondCallMessages = args.messages;
-      return 'I could not find that server.';
+      return textReply('I could not find that server.');
     },
   });
   const buildSnapshot = async () => 'snapshot';
@@ -828,14 +845,14 @@ test('POST /api/assistant/chat treats a directive naming an unknown server as a 
   const res = await agent.post('/api/assistant/chat').send({ messages: [{ role: 'user', content: 'q' }] });
   assert.equal(res.status, 200);
   assert.equal(res.body.reply, 'I could not find that server.');
-  assert.equal(secondCallMessages.some((m) => m.content.includes('unknown server')), true);
+  assert.equal(hasToolResultContaining(secondCallMessages, 'unknown server'), true);
 });
 
 test('POST /api/assistant/chat caps read-tool round-trips at 3 and returns the last visible text with a note', async () => {
   let calls = 0;
   const resolveAssistant = async () => ({
     enabled: true,
-    chat: async () => { calls += 1; return `still checking\n\`\`\`jarvis-action\n{"type":"read","tool":"list_instances","server":"tardis-lab"}\n\`\`\``; },
+    chat: async () => { calls += 1; return toolReply('still checking', 'list_instances', { server: 'tardis-lab' }); },
   });
   const buildSnapshot = async () => 'snapshot';
   const clientFactory = async () => ({ listInstances: async () => [] });
@@ -849,65 +866,11 @@ test('POST /api/assistant/chat caps read-tool round-trips at 3 and returns the l
   assert.match(res.body.reply, /stopped checking more details/);
 });
 
-test('POST /api/assistant/chat nudges the model to retry when it describes a proposal without emitting the fenced block, then proposes normally on the retry', async () => {
-  const chatCalls = [];
-  const resolveAssistant = async () => ({
-    enabled: true,
-    chat: async (args) => {
-      chatCalls.push(args);
-      if (chatCalls.length === 1) return 'I will propose deleting "myapp". Here\'s the proposal:\n\nPlease confirm to proceed.';
-      return 'Deleting it now.\n```jarvis-action\n{"type":"write","tool":"delete_instance","server":"tardis-lab","instance":"myapp"}\n```';
-    },
-  });
-  const buildSnapshot = async () => 'snapshot';
-  const clientFactory = async () => ({});
-  const { app } = await makeApp({ resolveAssistant, buildSnapshot, clientFactory });
-  const agent = await loggedInAgent(app);
-  await agent.post('/api/servers').send({ name: 'tardis-lab', apiUrl: 'https://x:8443', fingerprint: 'aa' });
-  const res = await agent.post('/api/assistant/chat').send({ messages: [{ role: 'user', content: 'delete myapp' }] });
-  assert.equal(res.status, 200);
-  assert.equal(chatCalls.length, 2);
-  assert.ok(res.body.pendingAction, 'expected the retry to actually produce a pendingAction');
-  assert.match(res.body.pendingAction.description, /myapp/);
-  assert.equal(chatCalls[1].messages.some((m) => m.role === 'user' && m.content.includes('did not include the fenced')), true);
-});
-
-test('POST /api/assistant/chat only nudges once, then returns the dead-end prose as-is if the model still does not emit a block', async () => {
-  let calls = 0;
-  const resolveAssistant = async () => ({
-    enabled: true,
-    chat: async () => { calls += 1; return `I will propose this again (attempt ${calls}). Here's the proposal:`; },
-  });
-  const buildSnapshot = async () => 'snapshot';
-  const { app } = await makeApp({ resolveAssistant, buildSnapshot });
-  const agent = await loggedInAgent(app);
-  const res = await agent.post('/api/assistant/chat').send({ messages: [{ role: 'user', content: 'do something' }] });
-  assert.equal(res.status, 200);
-  assert.equal(calls, 2); // one original reply + exactly one nudge retry, not looping further
-  assert.equal(res.body.pendingAction, undefined);
-  assert.match(res.body.reply, /attempt 2/);
-});
-
-test('POST /api/assistant/chat does not nudge a directive-less reply that never mentions proposing anything', async () => {
-  let calls = 0;
-  const resolveAssistant = async () => ({
-    enabled: true,
-    chat: async () => { calls += 1; return 'tardis-lab has 3 running instances and 1 stopped.'; },
-  });
-  const buildSnapshot = async () => 'snapshot';
-  const { app } = await makeApp({ resolveAssistant, buildSnapshot });
-  const agent = await loggedInAgent(app);
-  const res = await agent.post('/api/assistant/chat').send({ messages: [{ role: 'user', content: 'how many instances' }] });
-  assert.equal(res.status, 200);
-  assert.equal(calls, 1); // plain informational answer, no retry triggered
-  assert.equal(res.body.reply, 'tardis-lab has 3 running instances and 1 stopped.');
-});
-
 test('POST /api/assistant/chat proposes a create_instance write directive as a pendingAction instead of executing it', async () => {
   const createCalls = [];
   const resolveAssistant = async () => ({
     enabled: true,
-    chat: async () => 'I can set that up.\n```jarvis-action\n{"type":"write","tool":"create_instance","server":"tardis-lab","spec":{"name":"myapp","type":"container","image":"images:debian/12"}}\n```',
+    chat: async () => toolReply("I can set that up.", "create_instance", {"server":"tardis-lab","spec":{"name":"myapp","type":"container","image":"images:debian/12"}}),
   });
   const buildSnapshot = async () => 'snapshot';
   const clientFactory = async () => ({ createInstance: async (spec) => { createCalls.push(spec); return { ok: true }; } });
@@ -926,7 +889,7 @@ test('POST /api/assistant/chat proposes a create_snapshot write directive (expli
   const snapshotCalls = [];
   const resolveAssistant = async () => ({
     enabled: true,
-    chat: async () => 'I can snapshot that.\n```jarvis-action\n{"type":"write","tool":"create_snapshot","server":"tardis-lab","instance":"myapp","spec":{"name":"before-upgrade"}}\n```',
+    chat: async () => toolReply("I can snapshot that.", "create_snapshot", {"server":"tardis-lab","instance":"myapp","spec":{"name":"before-upgrade"}}),
   });
   const buildSnapshot = async () => 'snapshot text';
   const clientFactory = async () => ({ createSnapshot: async (name, snap, stateful) => { snapshotCalls.push({ name, snap, stateful }); return { ok: true }; } });
@@ -943,7 +906,7 @@ test('POST /api/assistant/chat proposes a create_snapshot write directive (expli
 test('POST /api/assistant/chat proposes a create_snapshot write directive with no name, auto-generating a timestamped one', async () => {
   const resolveAssistant = async () => ({
     enabled: true,
-    chat: async () => '```jarvis-action\n{"type":"write","tool":"create_snapshot","server":"tardis-lab","instance":"myapp","spec":{}}\n```',
+    chat: async () => toolReply(null, "create_snapshot", {"server":"tardis-lab","instance":"myapp","spec":{}}),
   });
   const buildSnapshot = async () => 'snapshot text';
   const clientFactory = async () => ({ createSnapshot: async () => ({ ok: true }) });
@@ -961,8 +924,8 @@ test('POST /api/assistant/chat treats a create_snapshot directive naming an unkn
     enabled: true,
     chat: async (args) => {
       chatCalls.push(args);
-      if (chatCalls.length === 1) return '```jarvis-action\n{"type":"write","tool":"create_snapshot","server":"nonexistent","instance":"myapp","spec":{}}\n```';
-      return 'Sorry, I could not find that server.';
+      if (chatCalls.length === 1) return toolReply(null, "create_snapshot", {"server":"nonexistent","instance":"myapp","spec":{}});
+      return textReply('Sorry, I could not find that server.');
     },
   });
   const buildSnapshot = async () => 'snapshot text';
@@ -972,14 +935,14 @@ test('POST /api/assistant/chat treats a create_snapshot directive naming an unkn
   const res = await agent.post('/api/assistant/chat').send({ messages: [{ role: 'user', content: 'snapshot myapp' }] });
   assert.equal(res.status, 200);
   assert.equal(res.body.reply, 'Sorry, I could not find that server.');
-  assert.equal(chatCalls[1].messages.some((m) => m.role === 'user' && m.content.includes('unknown server')), true);
+  assert.equal(hasToolResultContaining(chatCalls[1].messages, 'unknown server'), true);
 });
 
 test('POST /api/assistant/chat proposes a delete_snapshot write directive as a pendingAction instead of executing it', async () => {
   const deleteCalls = [];
   const resolveAssistant = async () => ({
     enabled: true,
-    chat: async () => 'I can remove that.\n```jarvis-action\n{"type":"write","tool":"delete_snapshot","server":"tardis-lab","instance":"myapp","snapshot":"before-upgrade"}\n```',
+    chat: async () => toolReply("I can remove that.", "delete_snapshot", {"server":"tardis-lab","instance":"myapp","snapshot":"before-upgrade"}),
   });
   const buildSnapshot = async () => 'snapshot text';
   const clientFactory = async () => ({ deleteSnapshot: async (name, snap) => { deleteCalls.push({ name, snap }); return { ok: true }; } });
@@ -997,7 +960,7 @@ test('POST /api/assistant/chat proposes a restore_snapshot write directive with 
   const restoreCalls = [];
   const resolveAssistant = async () => ({
     enabled: true,
-    chat: async () => 'I can restore that.\n```jarvis-action\n{"type":"write","tool":"restore_snapshot","server":"tardis-lab","instance":"myapp","snapshot":"before-upgrade"}\n```',
+    chat: async () => toolReply("I can restore that.", "restore_snapshot", {"server":"tardis-lab","instance":"myapp","snapshot":"before-upgrade"}),
   });
   const buildSnapshot = async () => 'snapshot text';
   const clientFactory = async () => ({ restoreSnapshot: async (name, snap) => { restoreCalls.push({ name, snap }); return { ok: true }; } });
@@ -1014,7 +977,7 @@ test('POST /api/assistant/chat proposes a start_instance write directive as a pe
   const actionCalls = [];
   const resolveAssistant = async () => ({
     enabled: true,
-    chat: async () => 'Starting it up.\n```jarvis-action\n{"type":"write","tool":"start_instance","server":"tardis-lab","instance":"myapp"}\n```',
+    chat: async () => toolReply("Starting it up.", "start_instance", {"server":"tardis-lab","instance":"myapp"}),
   });
   const buildSnapshot = async () => 'snapshot text';
   const clientFactory = async () => ({ instanceAction: async (name, action) => { actionCalls.push({ name, action }); return { ok: true }; } });
@@ -1032,7 +995,7 @@ test('POST /api/assistant/chat proposes a stop_instance write directive as a pen
   const actionCalls = [];
   const resolveAssistant = async () => ({
     enabled: true,
-    chat: async () => 'Stopping it.\n```jarvis-action\n{"type":"write","tool":"stop_instance","server":"tardis-lab","instance":"myapp"}\n```',
+    chat: async () => toolReply("Stopping it.", "stop_instance", {"server":"tardis-lab","instance":"myapp"}),
   });
   const buildSnapshot = async () => 'snapshot text';
   const clientFactory = async () => ({ instanceAction: async (name, action) => { actionCalls.push({ name, action }); return { ok: true }; } });
@@ -1049,7 +1012,7 @@ test('POST /api/assistant/chat proposes a restart_instance write directive as a 
   const actionCalls = [];
   const resolveAssistant = async () => ({
     enabled: true,
-    chat: async () => 'Restarting it.\n```jarvis-action\n{"type":"write","tool":"restart_instance","server":"tardis-lab","instance":"myapp"}\n```',
+    chat: async () => toolReply("Restarting it.", "restart_instance", {"server":"tardis-lab","instance":"myapp"}),
   });
   const buildSnapshot = async () => 'snapshot text';
   const clientFactory = async () => ({ instanceAction: async (name, action) => { actionCalls.push({ name, action }); return { ok: true }; } });
@@ -1066,7 +1029,7 @@ test('POST /api/assistant/chat proposes a delete_instance write directive with a
   const deleteCalls = [];
   const resolveAssistant = async () => ({
     enabled: true,
-    chat: async () => 'I will remove it.\n```jarvis-action\n{"type":"write","tool":"delete_instance","server":"tardis-lab","instance":"myapp"}\n```',
+    chat: async () => toolReply("I will remove it.", "delete_instance", {"server":"tardis-lab","instance":"myapp"}),
   });
   const buildSnapshot = async () => 'snapshot text';
   const clientFactory = async () => ({ deleteInstance: async (name) => { deleteCalls.push(name); return { ok: true }; } });
@@ -1084,7 +1047,7 @@ test('POST /api/assistant/chat proposes a set_instance_profiles write directive 
   const patchCalls = [];
   const resolveAssistant = async () => ({
     enabled: true,
-    chat: async () => 'I will set that.\n```jarvis-action\n{"type":"write","tool":"set_instance_profiles","server":"tardis-lab","instance":"myapp","profiles":["default","high-cpu"]}\n```',
+    chat: async () => toolReply("I will set that.", "set_instance_profiles", {"server":"tardis-lab","instance":"myapp","profiles":["default","high-cpu"]}),
   });
   const buildSnapshot = async () => 'snapshot text';
   const clientFactory = async () => ({ patchInstance: async (name, body) => { patchCalls.push({ name, body }); return { ok: true }; } });
@@ -1102,79 +1065,79 @@ test('every proposed write directive includes rollback guidance appropriate to t
   const buildSnapshot = async () => 'snapshot';
   const cases = [
     {
-      chatReply: '```jarvis-action\n{"type":"write","tool":"create_instance","server":"tardis-lab","spec":{"name":"myapp","type":"container","image":"i"}}\n```',
+      chatMessage: toolReply(null, "create_instance", {"server":"tardis-lab","spec":{"name":"myapp","type":"container","image":"i"}}),
       clientFactory: async () => ({}),
       expected: /To undo: delete instance "myapp" on tardis-lab\./,
     },
     {
-      chatReply: '```jarvis-action\n{"type":"write","tool":"create_snapshot","server":"tardis-lab","instance":"myapp","spec":{"name":"before-upgrade"}}\n```',
+      chatMessage: toolReply(null, "create_snapshot", {"server":"tardis-lab","instance":"myapp","spec":{"name":"before-upgrade"}}),
       clientFactory: async () => ({}),
       expected: /To undo: delete snapshot "before-upgrade" of myapp on tardis-lab.*instance itself is untouched/,
     },
     {
-      chatReply: '```jarvis-action\n{"type":"write","tool":"delete_snapshot","server":"tardis-lab","instance":"myapp","snapshot":"old"}\n```',
+      chatMessage: toolReply(null, "delete_snapshot", {"server":"tardis-lab","instance":"myapp","snapshot":"old"}),
       clientFactory: async () => ({}),
       expected: /cannot be undone.*snapshot.*data is gone/,
     },
     {
-      chatReply: '```jarvis-action\n{"type":"write","tool":"restore_snapshot","server":"tardis-lab","instance":"myapp","snapshot":"old"}\n```',
+      chatMessage: toolReply(null, "restore_snapshot", {"server":"tardis-lab","instance":"myapp","snapshot":"old"}),
       clientFactory: async () => ({}),
       expected: /cannot be undone automatically.*overwrites the instance's current state/,
     },
     {
-      chatReply: '```jarvis-action\n{"type":"write","tool":"start_instance","server":"tardis-lab","instance":"myapp"}\n```',
+      chatMessage: toolReply(null, "start_instance", {"server":"tardis-lab","instance":"myapp"}),
       clientFactory: async () => ({}),
       expected: /To undo: stop instance "myapp" on tardis-lab\./,
     },
     {
-      chatReply: '```jarvis-action\n{"type":"write","tool":"stop_instance","server":"tardis-lab","instance":"myapp"}\n```',
+      chatMessage: toolReply(null, "stop_instance", {"server":"tardis-lab","instance":"myapp"}),
       clientFactory: async () => ({}),
       expected: /To undo: start instance "myapp" on tardis-lab\./,
     },
     {
-      chatReply: '```jarvis-action\n{"type":"write","tool":"restart_instance","server":"tardis-lab","instance":"myapp"}\n```',
+      chatMessage: toolReply(null, "restart_instance", {"server":"tardis-lab","instance":"myapp"}),
       clientFactory: async () => ({}),
       expected: /Nothing to undo/,
     },
     {
-      chatReply: '```jarvis-action\n{"type":"write","tool":"delete_instance","server":"tardis-lab","instance":"myapp"}\n```',
+      chatMessage: toolReply(null, "delete_instance", {"server":"tardis-lab","instance":"myapp"}),
       clientFactory: async () => ({}),
       expected: /cannot be undone.*instance and all its snapshots are permanently gone/,
     },
     {
-      chatReply: '```jarvis-action\n{"type":"write","tool":"set_instance_profiles","server":"tardis-lab","instance":"myapp","profiles":["high-cpu"]}\n```',
+      chatMessage: toolReply(null, "set_instance_profiles", {"server":"tardis-lab","instance":"myapp","profiles":["high-cpu"]}),
       clientFactory: async () => ({ getInstance: async () => ({ profiles: ['default'] }) }),
       expected: /To undo: set profiles for "myapp" on tardis-lab back to \[default\]\./,
     },
     {
-      chatReply: '```jarvis-action\n{"type":"write","tool":"create_network","server":"tardis-lab","spec":{"type":"bridge","name":"net0"}}\n```',
+      chatMessage: toolReply(null, "create_network", {"server":"tardis-lab","spec":{"type":"bridge","name":"net0"}}),
       clientFactory: async () => ({}),
       expected: /To undo: delete network "net0" on tardis-lab\./,
     },
     {
-      chatReply: '```jarvis-action\n{"type":"write","tool":"create_storage_pool","server":"tardis-lab","spec":{"driver":"dir","name":"pool0"}}\n```',
+      chatMessage: toolReply(null, "create_storage_pool", {"server":"tardis-lab","spec":{"driver":"dir","name":"pool0"}}),
       clientFactory: async () => ({}),
       expected: /To undo: delete storage pool "pool0" on tardis-lab.*only possible while nothing is using it/,
     },
     {
-      chatReply: '```jarvis-action\n{"type":"write","tool":"create_profile","server":"tardis-lab","spec":{"name":"prof0"}}\n```',
+      chatMessage: toolReply(null, "create_profile", {"server":"tardis-lab","spec":{"name":"prof0"}}),
       clientFactory: async () => ({}),
       expected: /To undo: delete profile "prof0" on tardis-lab.*only possible while no instance uses it/,
     },
   ];
-  for (const { chatReply, clientFactory, expected } of cases) {
-    const resolveAssistant = async () => ({ enabled: true, chat: async () => chatReply });
+  for (const { chatMessage, clientFactory, expected } of cases) {
+    const resolveAssistant = async () => ({ enabled: true, chat: async () => chatMessage });
     const { app } = await makeApp({ resolveAssistant, buildSnapshot, clientFactory });
     const agent = await loggedInAgent(app);
     await agent.post('/api/servers').send({ name: 'tardis-lab', apiUrl: 'https://x:8443', fingerprint: 'aa' });
     const res = await agent.post('/api/assistant/chat').send({ messages: [{ role: 'user', content: 'do it' }] });
-    assert.equal(res.status, 200, `unexpected status for ${chatReply}`);
-    assert.match(res.body.pendingAction.rollback, expected, `for directive: ${chatReply}`);
+    assert.equal(res.status, 200, `unexpected status for ${JSON.stringify(chatMessage)}`);
+    assert.match(res.body.pendingAction.rollback, expected, `for directive: ${JSON.stringify(chatMessage)}`);
   }
 });
 
 test('a set_instance_profiles rollback falls back to generic guidance when the instance lookup fails', async () => {
-  const resolveAssistant = async () => ({ enabled: true, chat: async () => '```jarvis-action\n{"type":"write","tool":"set_instance_profiles","server":"tardis-lab","instance":"myapp","profiles":["high-cpu"]}\n```' });
+  const resolveAssistant = async () => ({ enabled: true, chat: async () => toolReply(null, "set_instance_profiles", {"server":"tardis-lab","instance":"myapp","profiles":["high-cpu"]}) });
   const buildSnapshot = async () => 'snapshot';
   const clientFactory = async () => ({ getInstance: async () => { throw new Error('not found'); } });
   const { app } = await makeApp({ resolveAssistant, buildSnapshot, clientFactory });
@@ -1190,9 +1153,9 @@ test('POST /api/assistant/chat refuses to propose a write directive for a tool d
   const resolveAssistant = async () => ({
     enabled: true,
     chat: async (args) => {
-      if (!secondCallMessages) { secondCallMessages = 'pending'; return '```jarvis-action\n{"type":"write","tool":"delete_instance","server":"tardis-lab","instance":"myapp"}\n```'; }
+      if (!secondCallMessages) { secondCallMessages = 'pending'; return toolReply(null, "delete_instance", {"server":"tardis-lab","instance":"myapp"}); }
       secondCallMessages = args.messages;
-      return 'Deleting instances is disabled by policy, so I cannot do that.';
+      return textReply('Deleting instances is disabled by policy, so I cannot do that.');
     },
   });
   const buildSnapshot = async () => 'snapshot';
@@ -1205,12 +1168,12 @@ test('POST /api/assistant/chat refuses to propose a write directive for a tool d
   assert.equal(res.status, 200);
   assert.equal(res.body.pendingAction, undefined);
   assert.equal(res.body.reply, 'Deleting instances is disabled by policy, so I cannot do that.');
-  assert.equal(secondCallMessages.some((m) => m.content.includes('disabled by administrator policy')), true);
+  assert.equal(hasToolResultContaining(secondCallMessages, 'disabled by administrator policy'), true);
 });
 
 test('POST /api/assistant/chat includes disabled tool names in the system prompt sent to the provider', async () => {
   const chatCalls = [];
-  const resolveAssistant = async () => ({ enabled: true, chat: async (args) => { chatCalls.push(args); return 'ok'; } });
+  const resolveAssistant = async () => ({ enabled: true, chat: async (args) => { chatCalls.push(args); return textReply('ok'); } });
   const buildSnapshot = async () => 'snapshot';
   const { app } = await makeApp({ resolveAssistant, buildSnapshot });
   const agent = await loggedInAgent(app);
@@ -1221,7 +1184,7 @@ test('POST /api/assistant/chat includes disabled tool names in the system prompt
 });
 
 test('POST /api/assistant/actions/:id/approve rejects a ticket whose action was disabled by policy after it was proposed', async () => {
-  const resolveAssistant = async () => ({ enabled: true, chat: async () => '```jarvis-action\n{"type":"write","tool":"delete_instance","server":"tardis-lab","instance":"myapp"}\n```' });
+  const resolveAssistant = async () => ({ enabled: true, chat: async () => toolReply(null, "delete_instance", {"server":"tardis-lab","instance":"myapp"}) });
   const buildSnapshot = async () => 'snapshot';
   const deleteCalls = [];
   const clientFactory = async () => ({ instanceAction: async () => ({}), deleteInstance: async (n) => { deleteCalls.push(n); return {}; }, getInstance: async () => ({ status: 'Stopped' }) });
@@ -1242,7 +1205,7 @@ test('POST /api/assistant/actions/:id/approve rejects a ticket whose action was 
 });
 
 test('POST /api/assistant/actions/:id/approve requires operator role', async () => {
-  const resolveAssistant = async () => ({ enabled: true, chat: async () => '```jarvis-action\n{"type":"write","tool":"create_instance","server":"tardis-lab","spec":{"name":"myapp","type":"container","image":"i"}}\n```' });
+  const resolveAssistant = async () => ({ enabled: true, chat: async () => toolReply(null, "create_instance", {"server":"tardis-lab","spec":{"name":"myapp","type":"container","image":"i"}}) });
   const buildSnapshot = async () => 'snapshot';
   const clientFactory = async () => ({ createInstance: async () => ({}) });
   const { app } = await makeApp({ resolveAssistant, buildSnapshot, clientFactory, users: [{ username: 'viewer1', role: 'viewer' }] });
@@ -1256,7 +1219,7 @@ test('POST /api/assistant/actions/:id/approve requires operator role', async () 
 });
 
 test('POST /api/assistant/actions/:id/approve requires the SAME session that proposed it', async () => {
-  const resolveAssistant = async () => ({ enabled: true, chat: async () => '```jarvis-action\n{"type":"write","tool":"create_instance","server":"tardis-lab","spec":{"name":"myapp","type":"container","image":"i"}}\n```' });
+  const resolveAssistant = async () => ({ enabled: true, chat: async () => toolReply(null, "create_instance", {"server":"tardis-lab","spec":{"name":"myapp","type":"container","image":"i"}}) });
   const buildSnapshot = async () => 'snapshot';
   const clientFactory = async () => ({ createInstance: async () => ({}) });
   const { app } = await makeApp({ resolveAssistant, buildSnapshot, clientFactory, users: [{ username: 'admin2', role: 'admin' }] });
@@ -1271,7 +1234,7 @@ test('POST /api/assistant/actions/:id/approve requires the SAME session that pro
 
 test('POST /api/assistant/actions/:id/approve executes the exact spec Jarvis proposed, via the SAME createInstance the direct API uses, then a second approve on the same id 404s', async () => {
   const createCalls = [];
-  const resolveAssistant = async () => ({ enabled: true, chat: async () => '```jarvis-action\n{"type":"write","tool":"create_instance","server":"tardis-lab","spec":{"name":"myapp","type":"container","image":"images:debian/12"}}\n```' });
+  const resolveAssistant = async () => ({ enabled: true, chat: async () => toolReply(null, "create_instance", {"server":"tardis-lab","spec":{"name":"myapp","type":"container","image":"images:debian/12"}}) });
   const buildSnapshot = async () => 'snapshot';
   const clientFactory = async () => ({ createInstance: async (spec) => { createCalls.push(spec); return { ok: true }; } });
   const { app } = await makeApp({ resolveAssistant, buildSnapshot, clientFactory });
@@ -1290,7 +1253,7 @@ test('POST /api/assistant/actions/:id/approve executes the exact spec Jarvis pro
 
 test('POST /api/assistant/actions/:id/approve dispatches a create_snapshot ticket to client.createSnapshot with (instance, name, false)', async () => {
   const snapshotCalls = [];
-  const resolveAssistant = async () => ({ enabled: true, chat: async () => '```jarvis-action\n{"type":"write","tool":"create_snapshot","server":"tardis-lab","instance":"myapp","spec":{"name":"before-upgrade"}}\n```' });
+  const resolveAssistant = async () => ({ enabled: true, chat: async () => toolReply(null, "create_snapshot", {"server":"tardis-lab","instance":"myapp","spec":{"name":"before-upgrade"}}) });
   const buildSnapshot = async () => 'snapshot text';
   const clientFactory = async () => ({ createSnapshot: async (name, snap, stateful) => { snapshotCalls.push({ name, snap, stateful }); return { ok: true }; } });
   const { app } = await makeApp({ resolveAssistant, buildSnapshot, clientFactory });
@@ -1307,7 +1270,7 @@ test('POST /api/assistant/actions/:id/approve dispatches a create_snapshot ticke
 
 test('POST /api/assistant/actions/:id/approve dispatches a delete_snapshot ticket to client.deleteSnapshot and returns 200', async () => {
   const deleteCalls = [];
-  const resolveAssistant = async () => ({ enabled: true, chat: async () => '```jarvis-action\n{"type":"write","tool":"delete_snapshot","server":"tardis-lab","instance":"myapp","snapshot":"before-upgrade"}\n```' });
+  const resolveAssistant = async () => ({ enabled: true, chat: async () => toolReply(null, "delete_snapshot", {"server":"tardis-lab","instance":"myapp","snapshot":"before-upgrade"}) });
   const buildSnapshot = async () => 'snapshot text';
   const clientFactory = async () => ({ deleteSnapshot: async (name, snap) => { deleteCalls.push({ name, snap }); return { ok: true }; } });
   const { app } = await makeApp({ resolveAssistant, buildSnapshot, clientFactory });
@@ -1324,7 +1287,7 @@ test('POST /api/assistant/actions/:id/approve dispatches a delete_snapshot ticke
 
 test('POST /api/assistant/actions/:id/approve dispatches a restore_snapshot ticket to client.restoreSnapshot and returns 200', async () => {
   const restoreCalls = [];
-  const resolveAssistant = async () => ({ enabled: true, chat: async () => '```jarvis-action\n{"type":"write","tool":"restore_snapshot","server":"tardis-lab","instance":"myapp","snapshot":"before-upgrade"}\n```' });
+  const resolveAssistant = async () => ({ enabled: true, chat: async () => toolReply(null, "restore_snapshot", {"server":"tardis-lab","instance":"myapp","snapshot":"before-upgrade"}) });
   const buildSnapshot = async () => 'snapshot text';
   const clientFactory = async () => ({ restoreSnapshot: async (name, snap) => { restoreCalls.push({ name, snap }); return { ok: true }; } });
   const { app } = await makeApp({ resolveAssistant, buildSnapshot, clientFactory });
@@ -1341,7 +1304,7 @@ test('POST /api/assistant/actions/:id/approve dispatches a restore_snapshot tick
 
 test('POST /api/assistant/actions/:id/approve dispatches a start_instance ticket to client.instanceAction with (instance, "start") and returns 200', async () => {
   const actionCalls = [];
-  const resolveAssistant = async () => ({ enabled: true, chat: async () => '```jarvis-action\n{"type":"write","tool":"start_instance","server":"tardis-lab","instance":"myapp"}\n```' });
+  const resolveAssistant = async () => ({ enabled: true, chat: async () => toolReply(null, "start_instance", {"server":"tardis-lab","instance":"myapp"}) });
   const buildSnapshot = async () => 'snapshot text';
   const clientFactory = async () => ({ instanceAction: async (name, action) => { actionCalls.push({ name, action }); return { ok: true }; } });
   const { app } = await makeApp({ resolveAssistant, buildSnapshot, clientFactory });
@@ -1358,7 +1321,7 @@ test('POST /api/assistant/actions/:id/approve dispatches a start_instance ticket
 
 test('POST /api/assistant/actions/:id/approve dispatches a stop_instance ticket to client.instanceAction with (instance, "stop") and returns 200', async () => {
   const actionCalls = [];
-  const resolveAssistant = async () => ({ enabled: true, chat: async () => '```jarvis-action\n{"type":"write","tool":"stop_instance","server":"tardis-lab","instance":"myapp"}\n```' });
+  const resolveAssistant = async () => ({ enabled: true, chat: async () => toolReply(null, "stop_instance", {"server":"tardis-lab","instance":"myapp"}) });
   const buildSnapshot = async () => 'snapshot text';
   const clientFactory = async () => ({ instanceAction: async (name, action) => { actionCalls.push({ name, action }); return { ok: true }; } });
   const { app } = await makeApp({ resolveAssistant, buildSnapshot, clientFactory });
@@ -1374,7 +1337,7 @@ test('POST /api/assistant/actions/:id/approve dispatches a stop_instance ticket 
 
 test('POST /api/assistant/actions/:id/approve dispatches a restart_instance ticket to client.instanceAction with (instance, "restart") and returns 200', async () => {
   const actionCalls = [];
-  const resolveAssistant = async () => ({ enabled: true, chat: async () => '```jarvis-action\n{"type":"write","tool":"restart_instance","server":"tardis-lab","instance":"myapp"}\n```' });
+  const resolveAssistant = async () => ({ enabled: true, chat: async () => toolReply(null, "restart_instance", {"server":"tardis-lab","instance":"myapp"}) });
   const buildSnapshot = async () => 'snapshot text';
   const clientFactory = async () => ({ instanceAction: async (name, action) => { actionCalls.push({ name, action }); return { ok: true }; } });
   const { app } = await makeApp({ resolveAssistant, buildSnapshot, clientFactory });
@@ -1390,7 +1353,7 @@ test('POST /api/assistant/actions/:id/approve dispatches a restart_instance tick
 
 test('POST /api/assistant/actions/:id/approve dispatches a delete_instance ticket to deleteInstanceWithStop (via the shared function, stopping a running instance first) and returns 200', async () => {
   const calls = [];
-  const resolveAssistant = async () => ({ enabled: true, chat: async () => '```jarvis-action\n{"type":"write","tool":"delete_instance","server":"tardis-lab","instance":"myapp"}\n```' });
+  const resolveAssistant = async () => ({ enabled: true, chat: async () => toolReply(null, "delete_instance", {"server":"tardis-lab","instance":"myapp"}) });
   const buildSnapshot = async () => 'snapshot text';
   const clientFactory = async () => ({
     getInstance: async () => ({ name: 'myapp', status: 'Running' }),
@@ -1412,7 +1375,7 @@ test('POST /api/assistant/actions/:id/approve dispatches a delete_instance ticke
 
 test('POST /api/assistant/actions/:id/approve dispatches a set_instance_profiles ticket to client.patchInstance and returns 200', async () => {
   const patchCalls = [];
-  const resolveAssistant = async () => ({ enabled: true, chat: async () => '```jarvis-action\n{"type":"write","tool":"set_instance_profiles","server":"tardis-lab","instance":"myapp","profiles":["default","high-cpu"]}\n```' });
+  const resolveAssistant = async () => ({ enabled: true, chat: async () => toolReply(null, "set_instance_profiles", {"server":"tardis-lab","instance":"myapp","profiles":["default","high-cpu"]}) });
   const buildSnapshot = async () => 'snapshot text';
   const clientFactory = async () => ({ patchInstance: async (name, body) => { patchCalls.push({ name, body }); return { ok: true }; } });
   const { app } = await makeApp({ resolveAssistant, buildSnapshot, clientFactory });
@@ -1431,7 +1394,7 @@ test('POST /api/assistant/chat proposes a create_network write directive as a pe
   const createCalls = [];
   const resolveAssistant = async () => ({
     enabled: true,
-    chat: async () => 'I can create that.\n```jarvis-action\n{"type":"write","tool":"create_network","server":"tardis-lab","spec":{"type":"bridge","name":"br-jarvis","description":"","values":{}}}\n```',
+    chat: async () => toolReply("I can create that.", "create_network", {"server":"tardis-lab","spec":{"type":"bridge","name":"br-jarvis","description":"","values":{}}}),
   });
   const buildSnapshot = async () => 'snapshot text';
   const clientFactory = async () => ({ createNetwork: async (body, target) => { createCalls.push({ body, target }); return {}; } });
@@ -1450,8 +1413,8 @@ test('POST /api/assistant/chat treats an invalid create_network proposal (bad va
     enabled: true,
     chat: async (args) => {
       chatCalls.push(args);
-      if (chatCalls.length === 1) return '```jarvis-action\n{"type":"write","tool":"create_network","server":"tardis-lab","spec":{"type":"macvlan","name":"mv0","values":{}}}\n```';
-      return 'That network needs a parent interface — which one should I use?';
+      if (chatCalls.length === 1) return toolReply(null, "create_network", {"server":"tardis-lab","spec":{"type":"macvlan","name":"mv0","values":{}}});
+      return textReply('That network needs a parent interface — which one should I use?');
     },
   });
   const buildSnapshot = async () => 'snapshot text';
@@ -1462,12 +1425,12 @@ test('POST /api/assistant/chat treats an invalid create_network proposal (bad va
   const res = await agent.post('/api/assistant/chat').send({ messages: [{ role: 'user', content: 'create a macvlan network called mv0' }] });
   assert.equal(res.status, 200);
   assert.equal(res.body.reply, 'That network needs a parent interface — which one should I use?');
-  assert.equal(chatCalls[1].messages.some((m) => m.role === 'user' && m.content.includes('[Tool result]')), true);
+  assert.equal(chatCalls[1].messages.some((m) => m.role === 'user' && Array.isArray(m.content) && m.content.some((b) => b.type === 'tool_result')), true);
 });
 
 test('POST /api/assistant/actions/:id/approve dispatches a create_network ticket to createNetworkWithRollback and returns 201', async () => {
   const createCalls = [];
-  const resolveAssistant = async () => ({ enabled: true, chat: async () => '```jarvis-action\n{"type":"write","tool":"create_network","server":"tardis-lab","spec":{"type":"bridge","name":"br-jarvis","description":"","values":{}}}\n```' });
+  const resolveAssistant = async () => ({ enabled: true, chat: async () => toolReply(null, "create_network", {"server":"tardis-lab","spec":{"type":"bridge","name":"br-jarvis","description":"","values":{}}}) });
   const buildSnapshot = async () => 'snapshot text';
   const clientFactory = async () => ({ createNetwork: async (body, target) => { createCalls.push({ body, target: target || null }); return {}; } });
   const { app } = await makeApp({ resolveAssistant, buildSnapshot, clientFactory });
@@ -1487,7 +1450,7 @@ test('POST /api/assistant/actions/:id/approve dispatches a create_network ticket
 test('POST /api/assistant/chat resolves a real perMember array from the cluster member list before issuing a create_network ticket (clustered server)', async () => {
   const resolveAssistant = async () => ({
     enabled: true,
-    chat: async () => 'I can create that.\n```jarvis-action\n{"type":"write","tool":"create_network","server":"tardis-lab","spec":{"type":"bridge","name":"br-jarvis"}}\n```',
+    chat: async () => toolReply("I can create that.", "create_network", {"server":"tardis-lab","spec":{"type":"bridge","name":"br-jarvis"}}),
   });
   const buildSnapshot = async () => 'snapshot text';
   const clientFactory = async () => ({
@@ -1507,7 +1470,7 @@ test('POST /api/assistant/chat leaves perMember empty for a non-clustered server
   const createCalls = [];
   const resolveAssistant = async () => ({
     enabled: true,
-    chat: async () => '```jarvis-action\n{"type":"write","tool":"create_network","server":"tardis-lab","spec":{"type":"bridge","name":"br-jarvis"}}\n```',
+    chat: async () => toolReply(null, "create_network", {"server":"tardis-lab","spec":{"type":"bridge","name":"br-jarvis"}}),
   });
   const buildSnapshot = async () => 'snapshot text';
   const clientFactory = async () => ({
@@ -1531,8 +1494,8 @@ test('POST /api/assistant/chat treats an incomplete spec.perMember for a network
     enabled: true,
     chat: async (args) => {
       chatCalls.push(args);
-      if (chatCalls.length === 1) return '```jarvis-action\n{"type":"write","tool":"create_network","server":"tardis-lab","spec":{"type":"macvlan","name":"mv0","perMember":{"node1":{"parent":"eth0"}}}}\n```';
-      return 'I need a parent interface for node2 as well — which one should I use there?';
+      if (chatCalls.length === 1) return toolReply(null, "create_network", {"server":"tardis-lab","spec":{"type":"macvlan","name":"mv0","perMember":{"node1":{"parent":"eth0"}}}});
+      return textReply('I need a parent interface for node2 as well — which one should I use there?');
     },
   });
   const buildSnapshot = async () => 'snapshot text';
@@ -1547,12 +1510,12 @@ test('POST /api/assistant/chat treats an incomplete spec.perMember for a network
   const res = await agent.post('/api/assistant/chat').send({ messages: [{ role: 'user', content: 'create a macvlan network called mv0, parent eth0 on node1' }] });
   assert.equal(res.status, 200);
   assert.equal(res.body.reply, 'I need a parent interface for node2 as well — which one should I use there?');
-  assert.equal(chatCalls[1].messages.some((m) => m.role === 'user' && m.content.includes('[Tool result]') && m.content.includes('every member')), true);
+  assert.equal(hasToolResultContaining(chatCalls[1].messages, 'every member'), true);
 });
 
 test('POST /api/assistant/actions/:id/approve dispatches a create_network ticket with a resolved clustered perMember, producing per-member-then-final calls', async () => {
   const createCalls = [];
-  const resolveAssistant = async () => ({ enabled: true, chat: async () => '```jarvis-action\n{"type":"write","tool":"create_network","server":"tardis-lab","spec":{"type":"macvlan","name":"mv0","perMember":{"node1":{"parent":"eth0"},"node2":{"parent":"eth1"}}}}\n```' });
+  const resolveAssistant = async () => ({ enabled: true, chat: async () => toolReply(null, "create_network", {"server":"tardis-lab","spec":{"type":"macvlan","name":"mv0","perMember":{"node1":{"parent":"eth0"},"node2":{"parent":"eth1"}}}}) });
   const buildSnapshot = async () => 'snapshot text';
   const clientFactory = async () => ({
     getCluster: async () => ({ enabled: true }),
@@ -1576,7 +1539,7 @@ test('POST /api/assistant/chat proposes a create_storage_pool write directive as
   const createCalls = [];
   const resolveAssistant = async () => ({
     enabled: true,
-    chat: async () => 'I can create that.\n```jarvis-action\n{"type":"write","tool":"create_storage_pool","server":"tardis-lab","spec":{"driver":"dir","name":"pool-jarvis","description":"","values":{}}}\n```',
+    chat: async () => toolReply("I can create that.", "create_storage_pool", {"server":"tardis-lab","spec":{"driver":"dir","name":"pool-jarvis","description":"","values":{}}}),
   });
   const buildSnapshot = async () => 'snapshot text';
   const clientFactory = async () => ({ createStoragePool: async (body, target) => { createCalls.push({ body, target }); return {}; } });
@@ -1595,8 +1558,8 @@ test('POST /api/assistant/chat treats an invalid create_storage_pool proposal (m
     enabled: true,
     chat: async (args) => {
       chatCalls.push(args);
-      if (chatCalls.length === 1) return '```jarvis-action\n{"type":"write","tool":"create_storage_pool","server":"tardis-lab","spec":{"driver":"ceph","name":"cephpool","values":{}}}\n```';
-      return 'That pool needs an OSD pool name — which one should I use?';
+      if (chatCalls.length === 1) return toolReply(null, "create_storage_pool", {"server":"tardis-lab","spec":{"driver":"ceph","name":"cephpool","values":{}}});
+      return textReply('That pool needs an OSD pool name — which one should I use?');
     },
   });
   const buildSnapshot = async () => 'snapshot text';
@@ -1607,12 +1570,12 @@ test('POST /api/assistant/chat treats an invalid create_storage_pool proposal (m
   const res = await agent.post('/api/assistant/chat').send({ messages: [{ role: 'user', content: 'create a ceph pool called cephpool' }] });
   assert.equal(res.status, 200);
   assert.equal(res.body.reply, 'That pool needs an OSD pool name — which one should I use?');
-  assert.equal(chatCalls[1].messages.some((m) => m.role === 'user' && m.content.includes('[Tool result]')), true);
+  assert.equal(chatCalls[1].messages.some((m) => m.role === 'user' && Array.isArray(m.content) && m.content.some((b) => b.type === 'tool_result')), true);
 });
 
 test('POST /api/assistant/actions/:id/approve dispatches a create_storage_pool ticket to createStoragePoolWithRollback and returns 201', async () => {
   const createCalls = [];
-  const resolveAssistant = async () => ({ enabled: true, chat: async () => '```jarvis-action\n{"type":"write","tool":"create_storage_pool","server":"tardis-lab","spec":{"driver":"dir","name":"pool-jarvis","description":"","values":{}}}\n```' });
+  const resolveAssistant = async () => ({ enabled: true, chat: async () => toolReply(null, "create_storage_pool", {"server":"tardis-lab","spec":{"driver":"dir","name":"pool-jarvis","description":"","values":{}}}) });
   const buildSnapshot = async () => 'snapshot text';
   const clientFactory = async () => ({ createStoragePool: async (body, target) => { createCalls.push({ body, target: target || null }); return {}; } });
   const { app } = await makeApp({ resolveAssistant, buildSnapshot, clientFactory });
@@ -1633,7 +1596,7 @@ test('POST /api/assistant/chat proposes a create_profile write directive as a pe
   const createCalls = [];
   const resolveAssistant = async () => ({
     enabled: true,
-    chat: async () => 'I can create that.\n```jarvis-action\n{"type":"write","tool":"create_profile","server":"tardis-lab","spec":{"name":"high-cpu","description":"","cpu":"4","memory":"","config":{},"devices":[]}}\n```',
+    chat: async () => toolReply("I can create that.", "create_profile", {"server":"tardis-lab","spec":{"name":"high-cpu","description":"","cpu":"4","memory":"","config":{},"devices":[]}}),
   });
   const buildSnapshot = async () => 'snapshot text';
   const clientFactory = async () => ({ createProfile: async (body) => { createCalls.push(body); return {}; } });
@@ -1652,8 +1615,8 @@ test('POST /api/assistant/chat treats an invalid create_profile proposal (bad cp
     enabled: true,
     chat: async (args) => {
       chatCalls.push(args);
-      if (chatCalls.length === 1) return '```jarvis-action\n{"type":"write","tool":"create_profile","server":"tardis-lab","spec":{"name":"bad-cpu","cpu":"not-a-number"}}\n```';
-      return 'That CPU value is not valid — how many cores would you like?';
+      if (chatCalls.length === 1) return toolReply(null, "create_profile", {"server":"tardis-lab","spec":{"name":"bad-cpu","cpu":"not-a-number"}});
+      return textReply('That CPU value is not valid — how many cores would you like?');
     },
   });
   const buildSnapshot = async () => 'snapshot text';
@@ -1664,12 +1627,12 @@ test('POST /api/assistant/chat treats an invalid create_profile proposal (bad cp
   const res = await agent.post('/api/assistant/chat').send({ messages: [{ role: 'user', content: 'create a profile called bad-cpu with weird cpu' }] });
   assert.equal(res.status, 200);
   assert.equal(res.body.reply, 'That CPU value is not valid — how many cores would you like?');
-  assert.equal(chatCalls[1].messages.some((m) => m.role === 'user' && m.content.includes('[Tool result]')), true);
+  assert.equal(chatCalls[1].messages.some((m) => m.role === 'user' && Array.isArray(m.content) && m.content.some((b) => b.type === 'tool_result')), true);
 });
 
 test('POST /api/assistant/actions/:id/approve dispatches a create_profile ticket to client.createProfile with merged config and returns 201', async () => {
   const createCalls = [];
-  const resolveAssistant = async () => ({ enabled: true, chat: async () => '```jarvis-action\n{"type":"write","tool":"create_profile","server":"tardis-lab","spec":{"name":"high-cpu","description":"","cpu":"4","memory":"","config":{},"devices":[]}}\n```' });
+  const resolveAssistant = async () => ({ enabled: true, chat: async () => toolReply(null, "create_profile", {"server":"tardis-lab","spec":{"name":"high-cpu","description":"","cpu":"4","memory":"","config":{},"devices":[]}}) });
   const buildSnapshot = async () => 'snapshot text';
   const clientFactory = async () => ({ createProfile: async (body) => { createCalls.push(body); return {}; } });
   const { app } = await makeApp({ resolveAssistant, buildSnapshot, clientFactory });
@@ -1689,7 +1652,7 @@ test('POST /api/assistant/actions/:id/approve dispatches a create_profile ticket
   const createCalls = [];
   const resolveAssistant = async () => ({
     enabled: true,
-    chat: async () => '```jarvis-action\n{"type":"write","tool":"create_profile","server":"tardis-lab","spec":{"name":"cloudinit-base","cloudInitUserData":"#cloud-config\\npackages:\\n  - htop"}}\n```',
+    chat: async () => toolReply(null, "create_profile", {"server":"tardis-lab","spec":{"name":"cloudinit-base","cloudInitUserData":"#cloud-config\npackages:\n  - htop"}}),
   });
   const buildSnapshot = async () => 'snapshot text';
   const clientFactory = async () => ({ createProfile: async (body) => { createCalls.push(body); return {}; } });
@@ -1707,7 +1670,7 @@ test('POST /api/assistant/actions/:id/approve dispatches a create_instance ticke
   const createCalls = [];
   const resolveAssistant = async () => ({
     enabled: true,
-    chat: async () => '```jarvis-action\n{"type":"write","tool":"create_instance","server":"tardis-lab","spec":{"name":"myvm","type":"virtual-machine","image":"images:debian/12","cloudInitUserData":"#cloud-config\\npackages:\\n  - htop"}}\n```',
+    chat: async () => toolReply(null, "create_instance", {"server":"tardis-lab","spec":{"name":"myvm","type":"virtual-machine","image":"images:debian/12","cloudInitUserData":"#cloud-config\npackages:\n  - htop"}}),
   });
   const buildSnapshot = async () => 'snapshot text';
   const clientFactory = async () => ({ createInstance: async (spec) => { createCalls.push(spec); return { ok: true }; } });
@@ -1723,7 +1686,7 @@ test('POST /api/assistant/actions/:id/approve dispatches a create_instance ticke
 
 test('POST /api/assistant/actions/:id/approve still dispatches a create_instance ticket to client.createInstance exactly as before (regression check for the kind-based dispatch)', async () => {
   const createCalls = [];
-  const resolveAssistant = async () => ({ enabled: true, chat: async () => '```jarvis-action\n{"type":"write","tool":"create_instance","server":"tardis-lab","spec":{"name":"myapp","type":"container","image":"images:debian/12"}}\n```' });
+  const resolveAssistant = async () => ({ enabled: true, chat: async () => toolReply(null, "create_instance", {"server":"tardis-lab","spec":{"name":"myapp","type":"container","image":"images:debian/12"}}) });
   const buildSnapshot = async () => 'snapshot text';
   const clientFactory = async () => ({ createInstance: async (spec) => { createCalls.push(spec); return { ok: true }; } });
   const { app } = await makeApp({ resolveAssistant, buildSnapshot, clientFactory });
@@ -1741,7 +1704,7 @@ test('POST /api/assistant/chat resolves a create_instance target member against 
   const createCalls = [];
   const resolveAssistant = async () => ({
     enabled: true,
-    chat: async () => 'Placing it on node2.\n```jarvis-action\n{"type":"write","tool":"create_instance","server":"tardis-lab","spec":{"name":"myapp","type":"container","image":"i","target":"node2"}}\n```',
+    chat: async () => toolReply("Placing it on node2.", "create_instance", {"server":"tardis-lab","spec":{"name":"myapp","type":"container","image":"i","target":"node2"}}),
   });
   const buildSnapshot = async () => 'snapshot text';
   const clientFactory = async () => ({
@@ -1769,8 +1732,8 @@ test('POST /api/assistant/chat treats an unknown create_instance target member a
     enabled: true,
     chat: async (args) => {
       chatCalls.push(args);
-      if (chatCalls.length === 1) return '```jarvis-action\n{"type":"write","tool":"create_instance","server":"tardis-lab","spec":{"name":"myapp","type":"container","image":"i","target":"node9"}}\n```';
-      return 'node9 does not exist — did you mean node1 or node2?';
+      if (chatCalls.length === 1) return toolReply(null, "create_instance", {"server":"tardis-lab","spec":{"name":"myapp","type":"container","image":"i","target":"node9"}});
+      return textReply('node9 does not exist — did you mean node1 or node2?');
     },
   });
   const buildSnapshot = async () => 'snapshot text';
@@ -1785,7 +1748,7 @@ test('POST /api/assistant/chat treats an unknown create_instance target member a
   const res = await agent.post('/api/assistant/chat').send({ messages: [{ role: 'user', content: 'create myapp on node9' }] });
   assert.equal(res.status, 200);
   assert.equal(res.body.pendingAction, undefined);
-  assert.equal(chatCalls[1].messages.some((m) => m.role === 'user' && m.content.includes('[Tool result]') && m.content.includes('unknown cluster member') && m.content.includes('node9')), true);
+  assert.equal(hasToolResultContaining(chatCalls[1].messages, 'unknown cluster member') && hasToolResultContaining(chatCalls[1].messages, 'node9'), true);
 });
 
 test('POST /api/assistant/chat rejects a create_instance target member on a non-clustered server as a tool error', async () => {
@@ -1794,8 +1757,8 @@ test('POST /api/assistant/chat rejects a create_instance target member on a non-
     enabled: true,
     chat: async (args) => {
       chatCalls.push(args);
-      if (chatCalls.length === 1) return '```jarvis-action\n{"type":"write","tool":"create_instance","server":"tardis-lab","spec":{"name":"myapp","type":"container","image":"i","target":"node1"}}\n```';
-      return 'This server is not clustered, so I cannot target a specific member.';
+      if (chatCalls.length === 1) return toolReply(null, "create_instance", {"server":"tardis-lab","spec":{"name":"myapp","type":"container","image":"i","target":"node1"}});
+      return textReply('This server is not clustered, so I cannot target a specific member.');
     },
   });
   const buildSnapshot = async () => 'snapshot text';
@@ -1809,12 +1772,12 @@ test('POST /api/assistant/chat rejects a create_instance target member on a non-
   const res = await agent.post('/api/assistant/chat').send({ messages: [{ role: 'user', content: 'create myapp on node1' }] });
   assert.equal(res.status, 200);
   assert.equal(res.body.pendingAction, undefined);
-  assert.equal(chatCalls[1].messages.some((m) => m.role === 'user' && m.content.includes('[Tool result]') && m.content.includes('not part of a cluster')), true);
+  assert.equal(hasToolResultContaining(chatCalls[1].messages, 'not part of a cluster'), true);
 });
 
 test('POST /api/assistant/actions/:id/reject discards the proposal without executing it, and does not require operator role', async () => {
   const createCalls = [];
-  const resolveAssistant = async () => ({ enabled: true, chat: async () => '```jarvis-action\n{"type":"write","tool":"create_instance","server":"tardis-lab","spec":{"name":"myapp","type":"container","image":"i"}}\n```' });
+  const resolveAssistant = async () => ({ enabled: true, chat: async () => toolReply(null, "create_instance", {"server":"tardis-lab","spec":{"name":"myapp","type":"container","image":"i"}}) });
   const buildSnapshot = async () => 'snapshot';
   const clientFactory = async () => ({ createInstance: async (spec) => { createCalls.push(spec); return {}; } });
   const { app } = await makeApp({ resolveAssistant, buildSnapshot, clientFactory, users: [{ username: 'viewer2', role: 'viewer' }] });

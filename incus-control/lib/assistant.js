@@ -8,6 +8,7 @@
 import { send as sendAnthropic, stream as streamAnthropic } from './assistantProviders/anthropic.js';
 import { send as sendOpenAI, stream as streamOpenAI } from './assistantProviders/openai.js';
 import { send as sendGemini, stream as streamGemini } from './assistantProviders/gemini.js';
+import { textMessage, extractText } from './assistantMessages.js';
 
 const SYSTEM_PROMPTS = {
   log: 'You are helping a system administrator understand log output from Anvilonix, a web-based management platform for Incus containers and virtual machines. Explain what the following log output means in plain language: what happened, whether it indicates a problem, and what (if anything) the administrator should look into. Be concise — a few sentences, not an essay.',
@@ -42,36 +43,46 @@ function requiredCredentialPresent(provider, apiKey, baseUrl) {
 export function createAssistant({ provider, apiKey, baseUrl, model } = {}) {
   const enabled = requiredCredentialPresent(provider, apiKey, baseUrl);
 
-  function dispatch({ system, messages, resolvedModel }) {
-    if (provider === 'anthropic') return sendAnthropic({ apiKey, baseUrl, model: resolvedModel, system, messages });
-    if (provider === 'openai') return sendOpenAI({ apiKey, baseUrl, model: resolvedModel, system, messages });
-    if (provider === 'gemini') return sendGemini({ apiKey, baseUrl, model: resolvedModel, system, messages });
-    if (provider === 'ollama') return sendOpenAI({ apiKey: '', baseUrl: `${baseUrl}/v1`, model: resolvedModel, system, messages });
+  function dispatch({ system, messages, tools, resolvedModel }) {
+    if (provider === 'anthropic') return sendAnthropic({ apiKey, baseUrl, model: resolvedModel, system, messages, tools });
+    if (provider === 'openai') return sendOpenAI({ apiKey, baseUrl, model: resolvedModel, system, messages, tools });
+    if (provider === 'gemini') return sendGemini({ apiKey, baseUrl, model: resolvedModel, system, messages, tools });
+    if (provider === 'ollama') return sendOpenAI({ apiKey: '', baseUrl: `${baseUrl}/v1`, model: resolvedModel, system, messages, tools });
     throw Object.assign(new Error('no assistant provider configured'), { statusCode: 501, expose: true });
   }
 
-  function dispatchStream({ system, messages, resolvedModel }) {
-    if (provider === 'anthropic') return streamAnthropic({ apiKey, baseUrl, model: resolvedModel, system, messages });
-    if (provider === 'openai') return streamOpenAI({ apiKey, baseUrl, model: resolvedModel, system, messages });
-    if (provider === 'gemini') return streamGemini({ apiKey, baseUrl, model: resolvedModel, system, messages });
-    if (provider === 'ollama') return streamOpenAI({ apiKey: '', baseUrl: `${baseUrl}/v1`, model: resolvedModel, system, messages });
+  function dispatchStream({ system, messages, tools, resolvedModel }) {
+    if (provider === 'anthropic') return streamAnthropic({ apiKey, baseUrl, model: resolvedModel, system, messages, tools });
+    if (provider === 'openai') return streamOpenAI({ apiKey, baseUrl, model: resolvedModel, system, messages, tools });
+    if (provider === 'gemini') return streamGemini({ apiKey, baseUrl, model: resolvedModel, system, messages, tools });
+    if (provider === 'ollama') return streamOpenAI({ apiKey: '', baseUrl: `${baseUrl}/v1`, model: resolvedModel, system, messages, tools });
     throw Object.assign(new Error('no assistant provider configured'), { statusCode: 501, expose: true });
   }
 
+  // Never uses tools and has no multi-turn loop — unwraps the canonical
+  // Message dispatch() now always returns back down to the plain string this
+  // caller has always expected, keeping send()'s own contract uniform for
+  // every caller rather than special-casing inside the adapters.
   async function explainText({ text, kind }) {
     const system = SYSTEM_PROMPTS[kind] || DEFAULT_SYSTEM_PROMPT;
     const resolvedModel = model || DEFAULT_MODELS[provider];
-    return dispatch({ system, messages: [{ role: 'user', content: text }], resolvedModel });
+    const reply = await dispatch({ system, messages: [textMessage('user', text)], resolvedModel });
+    return extractText(reply);
   }
 
-  async function chat({ messages, system }) {
+  // `messages` in and the returned Message are both the canonical shape from
+  // lib/assistantMessages.js — routes/assistant.js's runChatLoop is the only
+  // caller and operates on that shape directly.
+  async function chat({ messages, system, tools }) {
     const resolvedModel = model || DEFAULT_MODELS[provider];
-    return dispatch({ system, messages, resolvedModel });
+    return dispatch({ system, messages, tools, resolvedModel });
   }
 
-  function chatStream({ messages, system }) {
+  // Yields the discriminated {type:'text_delta'|'tool_use', ...} event shape
+  // each provider adapter's stream() produces, not raw text tokens.
+  function chatStream({ messages, system, tools }) {
     const resolvedModel = model || DEFAULT_MODELS[provider];
-    return dispatchStream({ system, messages, resolvedModel });
+    return dispatchStream({ system, messages, tools, resolvedModel });
   }
 
   return { enabled, explainText, chat, chatStream };

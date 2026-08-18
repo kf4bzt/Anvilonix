@@ -1,6 +1,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { createAssistant } from '../lib/assistant.js';
+import { textMessage } from '../lib/assistantMessages.js';
 
 test('enabled is true only for a recognized provider with its required credential present', () => {
   assert.equal(createAssistant({ provider: 'anthropic', apiKey: 'k' }).enabled, true);
@@ -14,10 +15,10 @@ test('enabled is true only for a recognized provider with its required credentia
   assert.equal(createAssistant({}).enabled, false);
 });
 
-test('explainText dispatches to the anthropic provider module with the resolved kind-based system prompt and default model', async () => {
+test('explainText dispatches to the anthropic provider module with the resolved kind-based system prompt and default model, unwrapping the canonical reply to a plain string', async () => {
   const calls = [];
   const originalFetch = globalThis.fetch;
-  globalThis.fetch = async (url, opts) => { calls.push({ url, opts }); return { ok: true, json: async () => ({ content: [{ text: 'ok' }] }) }; };
+  globalThis.fetch = async (url, opts) => { calls.push({ url, opts }); return { ok: true, json: async () => ({ content: [{ type: 'text', text: 'ok' }] }) }; };
   try {
     const assistant = createAssistant({ provider: 'anthropic', apiKey: 'sk-test' });
     const result = await assistant.explainText({ text: 'log line', kind: 'log' });
@@ -26,7 +27,7 @@ test('explainText dispatches to the anthropic provider module with the resolved 
     const body = JSON.parse(calls[0].opts.body);
     assert.equal(body.model, 'claude-haiku-4-5-20251001');
     assert.match(body.system, /log/i);
-    assert.deepEqual(body.messages, [{ role: 'user', content: 'log line' }]);
+    assert.deepEqual(body.messages, [{ role: 'user', content: [{ type: 'text', text: 'log line' }] }]);
   } finally { globalThis.fetch = originalFetch; }
 });
 
@@ -45,7 +46,7 @@ test('the ollama provider dispatches through the openai module, with apiKey clea
 test('an explicit model overrides the per-provider default', async () => {
   const calls = [];
   const originalFetch = globalThis.fetch;
-  globalThis.fetch = async (url, opts) => { calls.push(opts); return { ok: true, json: async () => ({ content: [{ text: 'ok' }] }) }; };
+  globalThis.fetch = async (url, opts) => { calls.push(opts); return { ok: true, json: async () => ({ content: [{ type: 'text', text: 'ok' }] }) }; };
   try {
     const assistant = createAssistant({ provider: 'anthropic', apiKey: 'k', model: 'some-other-model' });
     await assistant.explainText({ text: 'x', kind: 'log' });
@@ -53,34 +54,48 @@ test('an explicit model overrides the per-provider default', async () => {
   } finally { globalThis.fetch = originalFetch; }
 });
 
-test('chat dispatches to the anthropic provider module with the caller-supplied system prompt and full messages array', async () => {
+test('chat dispatches to the anthropic provider module with the caller-supplied system prompt and full canonical messages array, returning the canonical reply', async () => {
   const calls = [];
   const originalFetch = globalThis.fetch;
-  globalThis.fetch = async (url, opts) => { calls.push({ url, opts }); return { ok: true, json: async () => ({ content: [{ text: 'ok' }] }) }; };
+  globalThis.fetch = async (url, opts) => { calls.push({ url, opts }); return { ok: true, json: async () => ({ content: [{ type: 'text', text: 'ok' }] }) }; };
   try {
     const assistant = createAssistant({ provider: 'anthropic', apiKey: 'sk-test' });
-    const messages = [{ role: 'user', content: 'first' }, { role: 'assistant', content: 'reply' }, { role: 'user', content: 'second' }];
+    const messages = [textMessage('user', 'first'), textMessage('assistant', 'reply'), textMessage('user', 'second')];
     const result = await assistant.chat({ messages, system: 'You are Jarvis. Fleet snapshot: 2 servers.' });
-    assert.equal(result, 'ok');
+    assert.deepEqual(result, { role: 'assistant', content: [{ type: 'text', text: 'ok' }] });
     const body = JSON.parse(calls[0].opts.body);
     assert.equal(body.system, 'You are Jarvis. Fleet snapshot: 2 servers.');
     assert.deepEqual(body.messages, messages);
     assert.equal(body.model, 'claude-haiku-4-5-20251001'); // default model still resolved the same way
+    assert.equal(body.tools, undefined);
+  } finally { globalThis.fetch = originalFetch; }
+});
+
+test('chat passes tools through to the provider module when supplied', async () => {
+  const calls = [];
+  const originalFetch = globalThis.fetch;
+  globalThis.fetch = async (url, opts) => { calls.push(opts); return { ok: true, json: async () => ({ content: [{ type: 'text', text: 'ok' }] }) }; };
+  try {
+    const assistant = createAssistant({ provider: 'anthropic', apiKey: 'k' });
+    const tools = [{ name: 'list_instances', kind: 'read', description: 'List instances.', parameters: { type: 'object', properties: { server: { type: 'string' } }, required: ['server'] } }];
+    await assistant.chat({ messages: [textMessage('user', 'x')], system: 's', tools });
+    const body = JSON.parse(calls[0].body);
+    assert.deepEqual(body.tools, [{ name: 'list_instances', description: 'List instances.', input_schema: tools[0].parameters }]);
   } finally { globalThis.fetch = originalFetch; }
 });
 
 test('chat does NOT perform kind-based system prompt lookup — it always uses the caller-supplied system string verbatim', async () => {
   const originalFetch = globalThis.fetch;
   let capturedSystem;
-  globalThis.fetch = async (url, opts) => { capturedSystem = JSON.parse(opts.body).system; return { ok: true, json: async () => ({ content: [{ text: 'ok' }] }) }; };
+  globalThis.fetch = async (url, opts) => { capturedSystem = JSON.parse(opts.body).system; return { ok: true, json: async () => ({ content: [{ type: 'text', text: 'ok' }] }) }; };
   try {
     const assistant = createAssistant({ provider: 'anthropic', apiKey: 'k' });
-    await assistant.chat({ messages: [{ role: 'user', content: 'x' }], system: 'custom snapshot text, not a kind lookup' });
+    await assistant.chat({ messages: [textMessage('user', 'x')], system: 'custom snapshot text, not a kind lookup' });
     assert.equal(capturedSystem, 'custom snapshot text, not a kind lookup');
   } finally { globalThis.fetch = originalFetch; }
 });
 
-test('chatStream dispatches to the anthropic provider module\'s stream(), yielding tokens as they arrive', async () => {
+test('chatStream dispatches to the anthropic provider module\'s stream(), yielding discriminated text_delta events as they arrive', async () => {
   const originalFetch = globalThis.fetch;
   const encoder = new TextEncoder();
   globalThis.fetch = async () => ({
@@ -95,9 +110,9 @@ test('chatStream dispatches to the anthropic provider module\'s stream(), yieldi
   });
   try {
     const assistant = createAssistant({ provider: 'anthropic', apiKey: 'sk-test' });
-    const tokens = [];
-    for await (const t of assistant.chatStream({ messages: [{ role: 'user', content: 'hi' }], system: 's' })) tokens.push(t);
-    assert.deepEqual(tokens, ['Hello', ' world']);
+    const events = [];
+    for await (const e of assistant.chatStream({ messages: [textMessage('user', 'hi')], system: 's' })) events.push(e);
+    assert.deepEqual(events, [{ type: 'text_delta', text: 'Hello' }, { type: 'text_delta', text: ' world' }]);
   } finally { globalThis.fetch = originalFetch; }
 });
 
@@ -120,9 +135,9 @@ test('the ollama provider dispatches chatStream through the openai module\'s str
   };
   try {
     const assistant = createAssistant({ provider: 'ollama', apiKey: 'should-be-ignored', baseUrl: 'http://ollama.local:11434' });
-    const tokens = [];
-    for await (const t of assistant.chatStream({ messages: [{ role: 'user', content: 'x' }], system: 's' })) tokens.push(t);
-    assert.deepEqual(tokens, ['ok']);
+    const events = [];
+    for await (const e of assistant.chatStream({ messages: [textMessage('user', 'x')], system: 's' })) events.push(e);
+    assert.deepEqual(events, [{ type: 'text_delta', text: 'ok' }]);
     assert.equal(calls[0].url, 'http://ollama.local:11434/v1/chat/completions');
     assert.equal('Authorization' in calls[0].opts.headers, false);
   } finally { globalThis.fetch = originalFetch; }
@@ -134,7 +149,7 @@ test('the ollama provider dispatches chat through the openai module, with apiKey
   globalThis.fetch = async (url, opts) => { calls.push({ url, opts }); return { ok: true, json: async () => ({ choices: [{ message: { content: 'ok' } }] }) }; };
   try {
     const assistant = createAssistant({ provider: 'ollama', apiKey: 'should-be-ignored', baseUrl: 'http://ollama.local:11434' });
-    await assistant.chat({ messages: [{ role: 'user', content: 'x' }], system: 's' });
+    await assistant.chat({ messages: [textMessage('user', 'x')], system: 's' });
     assert.equal(calls[0].url, 'http://ollama.local:11434/v1/chat/completions');
     assert.equal('Authorization' in calls[0].opts.headers, false);
   } finally { globalThis.fetch = originalFetch; }
@@ -143,7 +158,7 @@ test('the ollama provider dispatches chat through the openai module, with apiKey
 test('explainText resolves a distinct system prompt for each of the alert/confidence/audit/update kinds, and an unrecognized kind still falls back to the default', async () => {
   const originalFetch = globalThis.fetch;
   const systems = [];
-  globalThis.fetch = async (_url, opts) => { systems.push(JSON.parse(opts.body).system); return { ok: true, json: async () => ({ content: [{ text: 'ok' }] }) }; };
+  globalThis.fetch = async (_url, opts) => { systems.push(JSON.parse(opts.body).system); return { ok: true, json: async () => ({ content: [{ type: 'text', text: 'ok' }] }) }; };
   try {
     const assistant = createAssistant({ provider: 'anthropic', apiKey: 'k' });
     for (const kind of ['alert', 'confidence', 'audit', 'update', 'not-a-real-kind']) {
@@ -163,7 +178,7 @@ test('explainText resolves a distinct system prompt for each of the alert/confid
 test('explainText resolves a distinct system prompt for the createInstance kind, reviewing a proposed spec rather than an existing one', async () => {
   const originalFetch = globalThis.fetch;
   let capturedSystem;
-  globalThis.fetch = async (_url, opts) => { capturedSystem = JSON.parse(opts.body).system; return { ok: true, json: async () => ({ content: [{ text: 'ok' }] }) }; };
+  globalThis.fetch = async (_url, opts) => { capturedSystem = JSON.parse(opts.body).system; return { ok: true, json: async () => ({ content: [{ type: 'text', text: 'ok' }] }) }; };
   try {
     const assistant = createAssistant({ provider: 'anthropic', apiKey: 'k' });
     await assistant.explainText({ text: 'x', kind: 'createInstance' });

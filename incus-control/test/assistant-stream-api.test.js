@@ -10,14 +10,17 @@ function parseSSE(text) {
   });
 }
 
-async function* genOf(chunks) {
-  for (const c of chunks) yield c;
+async function* genOf(events) {
+  for (const e of events) yield e;
 }
+
+function textDelta(text) { return { type: 'text_delta', text }; }
+function toolUse(name, input) { return { type: 'tool_use', id: 'toolu_test', name, input }; }
 
 test('POST /api/assistant/chat/stream streams a plain reply token-by-token, then a matching done event', async () => {
   const resolveAssistant = async () => ({
     enabled: true,
-    chatStream: () => genOf(['tardis-lab has ', '3 running instances.']),
+    chatStream: () => genOf([textDelta('tardis-lab has '), textDelta('3 running instances.')]),
   });
   const buildSnapshot = async () => 'snapshot text';
   const { app } = await makeApp({ resolveAssistant, buildSnapshot });
@@ -35,11 +38,10 @@ test('POST /api/assistant/chat/stream streams a plain reply token-by-token, then
   assert.equal(done.pendingAction, undefined);
 });
 
-test('POST /api/assistant/chat/stream never forwards the fenced jarvis-action block as token text, but still resolves a pendingAction in the done event', async () => {
-  const reply = 'I will start it.\n```jarvis-action\n{"type":"write","tool":"start_instance","server":"tardis-lab","instance":"web"}\n```';
+test('POST /api/assistant/chat/stream never forwards a tool_use event as token text, but still resolves a pendingAction in the done event', async () => {
   const resolveAssistant = async () => ({
     enabled: true,
-    chatStream: () => genOf([reply]),
+    chatStream: () => genOf([textDelta('I will start it.\n'), toolUse('start_instance', { server: 'tardis-lab', instance: 'web' })]),
   });
   const buildSnapshot = async () => 'snapshot text';
   const { app } = await makeApp({ resolveAssistant, buildSnapshot });
@@ -49,11 +51,10 @@ test('POST /api/assistant/chat/stream never forwards the fenced jarvis-action bl
   const events = parseSSE(res.text);
   const tokenText = events.filter((e) => e.type === 'token').map((e) => e.text).join('');
   assert.equal(tokenText, 'I will start it.\n');
-  assert.doesNotMatch(tokenText, /jarvis-action/);
-  assert.doesNotMatch(tokenText, /"tool":"start_instance"/);
+  assert.doesNotMatch(tokenText, /start_instance/);
   const done = events.at(-1);
   assert.equal(done.type, 'done');
-  assert.equal(done.reply, 'I will start it.');
+  assert.equal(done.reply, 'I will start it.\n');
   assert.equal(typeof done.pendingAction.id, 'string');
   assert.match(done.pendingAction.description, /web/);
 });
@@ -64,8 +65,8 @@ test('POST /api/assistant/chat/stream emits round_continue when a round turns ou
     enabled: true,
     chatStream: () => {
       calls += 1;
-      if (calls === 1) return genOf(['```jarvis-action\n{"type":"read","tool":"list_instances","server":"tardis-lab"}\n```']);
-      return genOf(['tardis-lab has 1 instance.']);
+      if (calls === 1) return genOf([toolUse('list_instances', { server: 'tardis-lab' })]);
+      return genOf([textDelta('tardis-lab has 1 instance.')]);
     },
   });
   const buildSnapshot = async () => 'snapshot text';
@@ -78,8 +79,8 @@ test('POST /api/assistant/chat/stream emits round_continue when a round turns ou
   assert.equal(events.some((e) => e.type === 'round_continue'), true);
   const continueIdx = events.findIndex((e) => e.type === 'round_continue');
   const beforeContinue = events.slice(0, continueIdx).filter((e) => e.type === 'token');
-  // The read-tool round's fence produced no visible prose alongside it, so nothing
-  // should have streamed before the round_continue signal.
+  // The read-tool round produced no visible prose alongside it, so nothing should
+  // have streamed before the round_continue signal.
   assert.equal(beforeContinue.length, 0);
   const afterContinue = events.slice(continueIdx + 1);
   assert.equal(afterContinue.filter((e) => e.type === 'token').map((e) => e.text).join(''), 'tardis-lab has 1 instance.');
@@ -118,7 +119,7 @@ test('POST /api/assistant/chat/stream frames a mid-stream failure as an error ev
 });
 
 test('POST /api/assistant/chat/stream returns 400 when messages is missing, same as the non-streaming route', async () => {
-  const resolveAssistant = async () => ({ enabled: true, chatStream: () => genOf(['unused']) });
+  const resolveAssistant = async () => ({ enabled: true, chatStream: () => genOf([textDelta('unused')]) });
   const { app } = await makeApp({ resolveAssistant, buildSnapshot: async () => 's' });
   const agent = await loggedInAgent(app);
   const res = await agent.post('/api/assistant/chat/stream').send({});

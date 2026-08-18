@@ -1,18 +1,12 @@
-// Parses the single fenced ```jarvis-action JSON block Jarvis may emit when it
-// wants to read specific data or propose a write. Anything malformed or
+// validateToolCall(name, args) re-validates a tool call's arguments after
+// they come back from a provider's native tool-calling API, as
+// defense-in-depth — provider-side JSON-Schema enforcement strictness varies
+// by provider/model, so this never simply trusts it. Anything malformed or
 // unrecognized degrades to "no directive" rather than erroring — this is
 // parsed from model output, which is never fully trustworthy input.
-//
-// Also accepts a plain ```json tag — models occasionally use the generic
-// language tag instead of the custom one even when told otherwise. Content
-// still has to pass strict shape validation either way, so accepting this
-// near-miss doesn't widen what counts as a valid directive, only how
-// forgivingly it's recognized.
 
 import { NETWORK_TYPES } from './networkForm.js';
 import { POOL_DRIVERS } from './storagePoolForm.js';
-
-const FENCE_RE = /```(?:jarvis-action|json)\s*\n([\s\S]*?)\n```/;
 
 // Canonical list of write-directive tool kinds, with an admin-facing label for
 // each. Shared by the policy config API/UI (which tools an admin can disable)
@@ -42,61 +36,66 @@ function isPerMemberMap(v) {
   return Object.values(v).every((mv) => typeof mv === 'object' && mv !== null && !Array.isArray(mv));
 }
 
-function validate(parsed) {
-  if (!parsed || typeof parsed !== 'object') return null;
-  if (parsed.type === 'read' && parsed.tool === 'list_instances') {
+// Re-validates a native tool call's arguments, returning either null (malformed
+// or unrecognized) or a clean `{tool, ...fields}` object — the same shape the
+// old fenced-block `validate()` used to return, minus the `type` field (read
+// vs write is now looked up from TOOL_DEFS_BY_NAME by the caller, not trusted
+// from anything the model sends).
+export function validateToolCall(name, args) {
+  const parsed = args && typeof args === 'object' ? args : {};
+  if (name === 'list_instances') {
     if (!isNonEmptyString(parsed.server)) return null;
-    return { type: 'read', tool: 'list_instances', server: parsed.server };
+    return { tool: 'list_instances', server: parsed.server };
   }
-  if (parsed.type === 'read' && parsed.tool === 'get_instance') {
+  if (name === 'get_instance') {
     if (!isNonEmptyString(parsed.server) || !isNonEmptyString(parsed.instance)) return null;
-    return { type: 'read', tool: 'get_instance', server: parsed.server, instance: parsed.instance };
+    return { tool: 'get_instance', server: parsed.server, instance: parsed.instance };
   }
-  if (parsed.type === 'read' && parsed.tool === 'list_snapshots') {
+  if (name === 'list_snapshots') {
     if (!isNonEmptyString(parsed.server) || !isNonEmptyString(parsed.instance)) return null;
-    return { type: 'read', tool: 'list_snapshots', server: parsed.server, instance: parsed.instance };
+    return { tool: 'list_snapshots', server: parsed.server, instance: parsed.instance };
   }
-  if (parsed.type === 'read' && parsed.tool === 'list_images') {
+  if (name === 'list_images') {
     if (!isNonEmptyString(parsed.server)) return null;
-    return { type: 'read', tool: 'list_images', server: parsed.server };
+    return { tool: 'list_images', server: parsed.server };
   }
-  if (parsed.type === 'read' && parsed.tool === 'search_remote_images') {
+  if (name === 'search_remote_images') {
     if (!isNonEmptyString(parsed.server) || !isNonEmptyString(parsed.query)) return null;
-    return { type: 'read', tool: 'search_remote_images', server: parsed.server, query: parsed.query };
+    return { tool: 'search_remote_images', server: parsed.server, query: parsed.query };
   }
-  if (parsed.type === 'read' && parsed.tool === 'list_cluster_members') {
+  if (name === 'list_cluster_members') {
     if (!isNonEmptyString(parsed.server)) return null;
-    return { type: 'read', tool: 'list_cluster_members', server: parsed.server };
+    return { tool: 'list_cluster_members', server: parsed.server };
   }
-  if (parsed.type === 'read' && parsed.tool === 'list_networks') {
+  if (name === 'list_networks') {
     if (!isNonEmptyString(parsed.server)) return null;
-    return { type: 'read', tool: 'list_networks', server: parsed.server };
+    return { tool: 'list_networks', server: parsed.server };
   }
-  if (parsed.type === 'read' && parsed.tool === 'list_storage_pools') {
+  if (name === 'list_storage_pools') {
     if (!isNonEmptyString(parsed.server)) return null;
-    return { type: 'read', tool: 'list_storage_pools', server: parsed.server };
+    return { tool: 'list_storage_pools', server: parsed.server };
   }
-  if (parsed.type === 'read' && parsed.tool === 'list_profiles') {
+  if (name === 'list_profiles') {
     if (!isNonEmptyString(parsed.server)) return null;
-    return { type: 'read', tool: 'list_profiles', server: parsed.server };
+    return { tool: 'list_profiles', server: parsed.server };
   }
-  if (parsed.type === 'read' && parsed.tool === 'get_confidence') {
+  if (name === 'get_confidence') {
     if (!isNonEmptyString(parsed.server)) return null;
-    return { type: 'read', tool: 'get_confidence', server: parsed.server };
+    return { tool: 'get_confidence', server: parsed.server };
   }
-  if (parsed.type === 'read' && parsed.tool === 'list_alerts') {
+  if (name === 'list_alerts') {
     if (!isNonEmptyString(parsed.server)) return null;
-    return { type: 'read', tool: 'list_alerts', server: parsed.server };
+    return { tool: 'list_alerts', server: parsed.server };
   }
-  if (parsed.type === 'read' && parsed.tool === 'get_updates') {
+  if (name === 'get_updates') {
     if (!isNonEmptyString(parsed.server)) return null;
-    return { type: 'read', tool: 'get_updates', server: parsed.server };
+    return { tool: 'get_updates', server: parsed.server };
   }
-  if (parsed.type === 'read' && parsed.tool === 'get_backups') {
+  if (name === 'get_backups') {
     if (!isNonEmptyString(parsed.server) || !isNonEmptyString(parsed.instance)) return null;
-    return { type: 'read', tool: 'get_backups', server: parsed.server, instance: parsed.instance };
+    return { tool: 'get_backups', server: parsed.server, instance: parsed.instance };
   }
-  if (parsed.type === 'write' && parsed.tool === 'create_instance') {
+  if (name === 'create_instance') {
     if (!isNonEmptyString(parsed.server)) return null;
     const spec = parsed.spec;
     if (!spec || typeof spec !== 'object') return null;
@@ -120,47 +119,47 @@ function validate(parsed) {
     if (spec.cloudInitUserData) cleanSpec.cloudInitUserData = spec.cloudInitUserData;
     if (spec.cloudInitVendorData) cleanSpec.cloudInitVendorData = spec.cloudInitVendorData;
     if (spec.cloudInitNetworkConfig) cleanSpec.cloudInitNetworkConfig = spec.cloudInitNetworkConfig;
-    return { type: 'write', tool: 'create_instance', server: parsed.server, spec: cleanSpec };
+    return { tool: 'create_instance', server: parsed.server, spec: cleanSpec };
   }
-  if (parsed.type === 'write' && parsed.tool === 'create_snapshot') {
+  if (name === 'create_snapshot') {
     if (!isNonEmptyString(parsed.server) || !isNonEmptyString(parsed.instance)) return null;
     const spec = parsed.spec;
     if (spec !== undefined && (typeof spec !== 'object' || spec === null)) return null;
     if (spec && 'name' in spec && !isNonEmptyString(spec.name)) return null;
     const cleanSpec = {};
     if (spec && isNonEmptyString(spec.name)) cleanSpec.name = spec.name;
-    return { type: 'write', tool: 'create_snapshot', server: parsed.server, instance: parsed.instance, spec: cleanSpec };
+    return { tool: 'create_snapshot', server: parsed.server, instance: parsed.instance, spec: cleanSpec };
   }
-  if (parsed.type === 'write' && parsed.tool === 'delete_snapshot') {
+  if (name === 'delete_snapshot') {
     if (!isNonEmptyString(parsed.server) || !isNonEmptyString(parsed.instance) || !isNonEmptyString(parsed.snapshot)) return null;
-    return { type: 'write', tool: 'delete_snapshot', server: parsed.server, instance: parsed.instance, snapshot: parsed.snapshot };
+    return { tool: 'delete_snapshot', server: parsed.server, instance: parsed.instance, snapshot: parsed.snapshot };
   }
-  if (parsed.type === 'write' && parsed.tool === 'restore_snapshot') {
+  if (name === 'restore_snapshot') {
     if (!isNonEmptyString(parsed.server) || !isNonEmptyString(parsed.instance) || !isNonEmptyString(parsed.snapshot)) return null;
-    return { type: 'write', tool: 'restore_snapshot', server: parsed.server, instance: parsed.instance, snapshot: parsed.snapshot };
+    return { tool: 'restore_snapshot', server: parsed.server, instance: parsed.instance, snapshot: parsed.snapshot };
   }
-  if (parsed.type === 'write' && parsed.tool === 'start_instance') {
+  if (name === 'start_instance') {
     if (!isNonEmptyString(parsed.server) || !isNonEmptyString(parsed.instance)) return null;
-    return { type: 'write', tool: 'start_instance', server: parsed.server, instance: parsed.instance };
+    return { tool: 'start_instance', server: parsed.server, instance: parsed.instance };
   }
-  if (parsed.type === 'write' && parsed.tool === 'stop_instance') {
+  if (name === 'stop_instance') {
     if (!isNonEmptyString(parsed.server) || !isNonEmptyString(parsed.instance)) return null;
-    return { type: 'write', tool: 'stop_instance', server: parsed.server, instance: parsed.instance };
+    return { tool: 'stop_instance', server: parsed.server, instance: parsed.instance };
   }
-  if (parsed.type === 'write' && parsed.tool === 'restart_instance') {
+  if (name === 'restart_instance') {
     if (!isNonEmptyString(parsed.server) || !isNonEmptyString(parsed.instance)) return null;
-    return { type: 'write', tool: 'restart_instance', server: parsed.server, instance: parsed.instance };
+    return { tool: 'restart_instance', server: parsed.server, instance: parsed.instance };
   }
-  if (parsed.type === 'write' && parsed.tool === 'delete_instance') {
+  if (name === 'delete_instance') {
     if (!isNonEmptyString(parsed.server) || !isNonEmptyString(parsed.instance)) return null;
-    return { type: 'write', tool: 'delete_instance', server: parsed.server, instance: parsed.instance };
+    return { tool: 'delete_instance', server: parsed.server, instance: parsed.instance };
   }
-  if (parsed.type === 'write' && parsed.tool === 'set_instance_profiles') {
+  if (name === 'set_instance_profiles') {
     if (!isNonEmptyString(parsed.server) || !isNonEmptyString(parsed.instance)) return null;
     if (!isStringArray(parsed.profiles) || parsed.profiles.length === 0 || !parsed.profiles.every((p) => p.length > 0)) return null;
-    return { type: 'write', tool: 'set_instance_profiles', server: parsed.server, instance: parsed.instance, profiles: parsed.profiles };
+    return { tool: 'set_instance_profiles', server: parsed.server, instance: parsed.instance, profiles: parsed.profiles };
   }
-  if (parsed.type === 'write' && parsed.tool === 'update_instance_config') {
+  if (name === 'update_instance_config') {
     if (!isNonEmptyString(parsed.server) || !isNonEmptyString(parsed.instance)) return null;
     const spec = parsed.spec;
     if (!spec || typeof spec !== 'object') return null;
@@ -178,9 +177,9 @@ function validate(parsed) {
     if (!curatedFields.some((f) => f in spec)) return null;
     const cleanSpec = {};
     for (const f of curatedFields) if (f in spec) cleanSpec[f] = spec[f];
-    return { type: 'write', tool: 'update_instance_config', server: parsed.server, instance: parsed.instance, spec: cleanSpec };
+    return { tool: 'update_instance_config', server: parsed.server, instance: parsed.instance, spec: cleanSpec };
   }
-  if (parsed.type === 'write' && parsed.tool === 'create_network') {
+  if (name === 'create_network') {
     if (!isNonEmptyString(parsed.server)) return null;
     const spec = parsed.spec;
     if (!spec || typeof spec !== 'object') return null;
@@ -189,9 +188,9 @@ function validate(parsed) {
     if ('description' in spec && typeof spec.description !== 'string') return null;
     if ('values' in spec && (typeof spec.values !== 'object' || spec.values === null || Array.isArray(spec.values))) return null;
     if ('perMember' in spec && !isPerMemberMap(spec.perMember)) return null;
-    return { type: 'write', tool: 'create_network', server: parsed.server, spec: { type: spec.type, name: spec.name, description: spec.description || '', values: spec.values || {}, perMember: spec.perMember || {} } };
+    return { tool: 'create_network', server: parsed.server, spec: { type: spec.type, name: spec.name, description: spec.description || '', values: spec.values || {}, perMember: spec.perMember || {} } };
   }
-  if (parsed.type === 'write' && parsed.tool === 'create_storage_pool') {
+  if (name === 'create_storage_pool') {
     if (!isNonEmptyString(parsed.server)) return null;
     const spec = parsed.spec;
     if (!spec || typeof spec !== 'object') return null;
@@ -200,9 +199,9 @@ function validate(parsed) {
     if ('description' in spec && typeof spec.description !== 'string') return null;
     if ('values' in spec && (typeof spec.values !== 'object' || spec.values === null || Array.isArray(spec.values))) return null;
     if ('perMember' in spec && !isPerMemberMap(spec.perMember)) return null;
-    return { type: 'write', tool: 'create_storage_pool', server: parsed.server, spec: { driver: spec.driver, name: spec.name, description: spec.description || '', values: spec.values || {}, perMember: spec.perMember || {} } };
+    return { tool: 'create_storage_pool', server: parsed.server, spec: { driver: spec.driver, name: spec.name, description: spec.description || '', values: spec.values || {}, perMember: spec.perMember || {} } };
   }
-  if (parsed.type === 'write' && parsed.tool === 'create_profile') {
+  if (name === 'create_profile') {
     if (!isNonEmptyString(parsed.server)) return null;
     const spec = parsed.spec;
     if (!spec || typeof spec !== 'object') return null;
@@ -216,7 +215,6 @@ function validate(parsed) {
     if ('config' in spec && (typeof spec.config !== 'object' || spec.config === null || Array.isArray(spec.config))) return null;
     if ('devices' in spec && !Array.isArray(spec.devices)) return null;
     return {
-      type: 'write',
       tool: 'create_profile',
       server: parsed.server,
       spec: {
@@ -227,14 +225,4 @@ function validate(parsed) {
     };
   }
   return null;
-}
-
-export function parseDirective(replyText) {
-  const match = FENCE_RE.exec(replyText);
-  if (!match) return { directive: null, visibleText: replyText };
-  const visibleText = (replyText.slice(0, match.index) + replyText.slice(match.index + match[0].length)).trim();
-  let parsed;
-  try { parsed = JSON.parse(match[1]); }
-  catch { return { directive: null, visibleText }; }
-  return { directive: validate(parsed), visibleText };
 }
