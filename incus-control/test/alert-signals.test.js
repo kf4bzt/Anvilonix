@@ -17,20 +17,20 @@ test('gatherSignals leaves members and memberPools empty for a non-clustered ser
   assert.deepEqual(signals.pools, [{ name: 'default', used: 5, total: 10 }]);
 });
 
-test('gatherSignals enriches each cluster member with normalized cpu/memory via getClusterMemberState', async () => {
+test('gatherSignals enriches each cluster member with normalized memory via getClusterMemberState (cpuThreads stays 0 — alert evaluation never makes the extra per-member resources call cpuThreads requires)', async () => {
   const client = {
     listInstances: async () => [],
     listStoragePools: async () => [],
     getCluster: async () => ({ enabled: true }),
     listClusterMembers: async () => [{ server_name: 'node-a', status: 'Online' }, { server_name: 'node-b', status: 'Online' }],
     getClusterMemberState: async (name) => (name === 'node-a'
-      ? { sysinfo: { cpu_threads: 8, total_ram: 16000, free_ram: 4000 } }
-      : { sysinfo: { cpu_threads: 4, total_ram: 8000, free_ram: 8000 } }),
+      ? { sysinfo: { total_ram: 16000, free_ram: 4000 } }
+      : { sysinfo: { total_ram: 8000, free_ram: 8000 } }),
   };
   const signals = await gatherSignals(client, server);
   assert.deepEqual(signals.members, [
-    { name: 'node-a', url: '', status: 'Online', available: true, roles: [], architecture: '', message: '', cpuThreads: 8, cpuVendor: '', cpuModel: '', memoryTotal: 16000, memoryUsed: 12000, storageTotal: 0, storageUsed: 0, incusVersion: '' },
-    { name: 'node-b', url: '', status: 'Online', available: true, roles: [], architecture: '', message: '', cpuThreads: 4, cpuVendor: '', cpuModel: '', memoryTotal: 8000, memoryUsed: 0, storageTotal: 0, storageUsed: 0, incusVersion: '' },
+    { name: 'node-a', url: '', status: 'Online', available: true, roles: [], architecture: '', message: '', cpuThreads: 0, cpuVendor: '', cpuModel: '', memoryTotal: 16000, memoryUsed: 12000, storageTotal: 0, storageUsed: 0, incusVersion: '' },
+    { name: 'node-b', url: '', status: 'Online', available: true, roles: [], architecture: '', message: '', cpuThreads: 0, cpuVendor: '', cpuModel: '', memoryTotal: 8000, memoryUsed: 0, storageTotal: 0, storageUsed: 0, incusVersion: '' },
   ]);
 });
 
@@ -62,7 +62,7 @@ test('gatherSignals splits clustered pools: shared (ceph) stays in signals.pools
     },
     getCluster: async () => ({ enabled: true }),
     listClusterMembers: async () => [{ server_name: 'node-a', status: 'Online' }, { server_name: 'node-b', status: 'Online' }],
-    getClusterMemberState: async () => ({ sysinfo: { cpu_threads: 4, total_ram: 8000, free_ram: 4000 } }),
+    getClusterMemberState: async () => ({ sysinfo: { total_ram: 8000, free_ram: 4000 } }),
   };
   const signals = await gatherSignals(client, server);
   assert.deepEqual(signals.pools, [{ name: 'shared', used: 100, total: 1000 }]);
@@ -83,7 +83,7 @@ test('gatherSignals tolerates a per-member pool resource fetch failing for one m
     storagePoolResources: async (name, target) => { if (target === 'node-a') throw new Error('unreachable'); return { space: { used: 1, total: 2 } }; },
     getCluster: async () => ({ enabled: true }),
     listClusterMembers: async () => [{ server_name: 'node-a', status: 'Online' }, { server_name: 'node-b', status: 'Online' }],
-    getClusterMemberState: async () => ({ sysinfo: { cpu_threads: 4, total_ram: 8000, free_ram: 4000 } }),
+    getClusterMemberState: async () => ({ sysinfo: { total_ram: 8000, free_ram: 4000 } }),
   };
   const signals = await gatherSignals(client, server);
   assert.deepEqual(signals.memberPools, [{ member: 'node-b', name: 'local', used: 1, total: 2 }]);

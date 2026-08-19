@@ -2,14 +2,18 @@ import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { summarizeServer, evaluateConfidenceFromInputs, evaluateServerConfidence } from '../lib/overview.js';
 
-// storagePoolResources is called two ways in production: untargeted (pool.name only, for the
-// single-server/host-level pools evaluateServerConfidence reads) and per-member-targeted
-// (pool.name + member name, for summarizeCluster's cluster-wide storage sum) — cluster.memberPoolSpace,
-// keyed by member name, lets a test fixture answer the second shape distinctly from the first.
+// getResources and storagePoolResources are each called two ways in production: untargeted
+// (for the single-server/host-level view evaluateServerConfidence reads) and per-member-
+// targeted (for summarizeCluster's cluster-wide CPU/storage sum) — cluster.memberResources/
+// cluster.memberPoolSpace, keyed by member name, let a test fixture answer the targeted shape
+// distinctly from the untargeted one.
 function fakeClient({ instances = [], resources = {}, pools = [], poolSpace = {}, snapshots = [], cluster = null } = {}) {
   const base = {
     listInstances: async () => instances,
-    getResources: async () => resources,
+    getResources: async (memberName) => {
+      if (memberName && cluster?.memberResources) return cluster.memberResources[memberName] ?? {};
+      return resources;
+    },
     listStoragePools: async () => pools,
     storagePoolResources: async (_poolName, memberName) => {
       if (memberName && cluster?.memberPoolSpace) return cluster.memberPoolSpace[memberName] ?? {};
@@ -75,6 +79,11 @@ test('summarizeServer.cluster rolls up member count, availability, and worst mem
         'node-b': { sysinfo: { total_ram: 100, free_ram: 80 } }, // 20% used
         // node-c: no state (offline) — memoryTotal stays 0, excluded from the worst-pct calc
       },
+      // Empty (not omitted): without this, per-member getResources() would fall back to the
+      // fixture's top-level `resources` (meant for the untargeted/host-level call) and every
+      // member would incidentally pick up its cpuThreads — this test isn't about CPU, so keep
+      // it explicitly zero.
+      memberResources: {},
     },
   });
   const s = await summarizeServer(client, 'srv');
@@ -88,7 +97,7 @@ test('summarizeServer.cluster.worstMemberMemoryPct is null when no member has us
   const client = fakeClient({
     instances: [],
     resources: { cpu: { total: 4 }, memory: { used: 1, total: 8 } },
-    cluster: { members: [{ server_name: 'node-a', status: 'Offline' }], states: {} },
+    cluster: { members: [{ server_name: 'node-a', status: 'Offline' }], states: {}, memberResources: {} },
   });
   const s = await summarizeServer(client, 'srv');
   assert.deepEqual(s.cluster, {
@@ -109,9 +118,17 @@ test('summarizeServer.cluster sums cpuThreads and storage across members, matchi
         { server_name: 'node-c', status: 'Offline' },
       ],
       states: {
-        'node-a': { sysinfo: { total_ram: 100, free_ram: 40, logical_cpus: 8 } },
-        'node-b': { sysinfo: { total_ram: 100, free_ram: 60, logical_cpus: 16 } },
-        // node-c: no state — contributes 0 cpuThreads/memory, same as the existing offline handling
+        'node-a': { sysinfo: { total_ram: 100, free_ram: 40 } },
+        'node-b': { sysinfo: { total_ram: 100, free_ram: 60 } },
+        // node-c: no state — contributes 0 memory, same as the existing offline handling
+      },
+      // cpuThreads comes from the per-member getResources() call, NOT cluster-member-state
+      // sysinfo (which has no CPU field at all) — see normalizeMember's comment.
+      memberResources: {
+        'node-a': { cpu: { total: 8 } },
+        'node-b': { cpu: { total: 16 } },
+        // node-c: no entry — getResources('node-c') resolves to {} via the fixture's default,
+        // and normalizeMember already treats a missing resources.cpu.total as 0
       },
       memberPoolSpace: {
         'node-a': { space: { used: 30, total: 100 } },
@@ -156,8 +173,12 @@ test('summarizeServer.fleetCapacity uses cluster-wide sums (not the single conta
         { server_name: 'node-b', status: 'Online' },
       ],
       states: {
-        'node-a': { sysinfo: { total_ram: 100, free_ram: 40, logical_cpus: 8 } },
-        'node-b': { sysinfo: { total_ram: 100, free_ram: 60, logical_cpus: 16 } },
+        'node-a': { sysinfo: { total_ram: 100, free_ram: 40 } },
+        'node-b': { sysinfo: { total_ram: 100, free_ram: 60 } },
+      },
+      memberResources: {
+        'node-a': { cpu: { total: 8 } },
+        'node-b': { cpu: { total: 16 } },
       },
       memberPoolSpace: {
         'node-a': { space: { used: 30, total: 100 } },

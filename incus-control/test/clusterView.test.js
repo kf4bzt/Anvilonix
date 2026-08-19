@@ -17,7 +17,8 @@ test('normalizeCpuModel extracts vendor/model from the first socket, tolerating 
 test('normalizeMember merges member + state, tolerates missing state', () => {
   const m = normalizeMember(
     { server_name: 'node-a', url: 'https://a:8443', status: 'Online', roles: ['database'], architecture: 'x86_64', message: 'fully operational' },
-    { sysinfo: { logical_cpus: 12, total_ram: 32000, free_ram: 20000 } },
+    { sysinfo: { total_ram: 32000, free_ram: 20000 } },
+    '', { cpu: { total: 12 } },
   );
   assert.equal(m.name, 'node-a');
   assert.equal(m.url, 'https://a:8443');
@@ -38,20 +39,23 @@ test('normalizeMember merges member + state, tolerates missing state', () => {
   assert.equal(full.memoryUsed, 16000);
 });
 
-// Regression: production showed 0 CPU threads for every cluster member because this field
-// was originally read from "cpu_threads", a name Incus's real ClusterMemberSysInfo API never
-// actually returns — the true field is "logical_cpus". cpu_threads is kept as a defensive
-// fallback (in case some Incus version really does use it), but logical_cpus must win when
-// both are present, since that's the name real Incus responses actually carry.
-test('normalizeMember reads cpuThreads from the real Incus field name "logical_cpus", falling back to "cpu_threads" only if logical_cpus is absent', () => {
-  const real = normalizeMember({ server_name: 'node-a', status: 'Online' }, { sysinfo: { logical_cpus: 16 } });
-  assert.equal(real.cpuThreads, 16);
-  const fallback = normalizeMember({ server_name: 'node-b', status: 'Online' }, { sysinfo: { cpu_threads: 8 } });
-  assert.equal(fallback.cpuThreads, 8);
-  const bothPresent = normalizeMember({ server_name: 'node-c', status: 'Online' }, { sysinfo: { logical_cpus: 32, cpu_threads: 4 } });
-  assert.equal(bothPresent.cpuThreads, 32);
-  const neither = normalizeMember({ server_name: 'node-d', status: 'Online' }, { sysinfo: {} });
-  assert.equal(neither.cpuThreads, 0);
+// Regression: production showed 0 CPU threads for every cluster member no matter what field
+// name was tried on cluster-member-state's sysinfo ("cpu_threads", then "logical_cpus") —
+// confirmed against a real cluster's actual /1.0/cluster/members/<name>/state response that
+// ClusterMemberSysInfo has NO cpu-count field at all (only buffered_ram/free_ram/free_swap/
+// load_averages/processes/shared_ram/total_ram/total_swap/uptime). The real source is the
+// per-member /1.0/resources?target=<name> call's resources.cpu.total — the exact same field
+// normalizeHostResources (lib/health.js) already reads for a standalone server's cpuThreads —
+// via the `resources` param, same one cpuVendor/cpuModel already use.
+test('normalizeMember reads cpuThreads from resources.cpu.total, never from cluster-member-state sysinfo (which has no CPU field)', () => {
+  const withResources = normalizeMember({ server_name: 'node-a', status: 'Online' }, { sysinfo: { total_ram: 100, free_ram: 50 } }, '', { cpu: { total: 16 } });
+  assert.equal(withResources.cpuThreads, 16);
+  // A sysinfo blob carrying either of the previously-guessed (wrong) field names must be
+  // ignored entirely — cpuThreads only ever comes from resources now.
+  const sysinfoGuessesIgnored = normalizeMember({ server_name: 'node-b', status: 'Online' }, { sysinfo: { logical_cpus: 99, cpu_threads: 99 } });
+  assert.equal(sysinfoGuessesIgnored.cpuThreads, 0);
+  const noResources = normalizeMember({ server_name: 'node-c', status: 'Online' }, { sysinfo: { total_ram: 100, free_ram: 50 } });
+  assert.equal(noResources.cpuThreads, 0);
 });
 
 test('normalizeMember flags availability from status (Online only)', () => {
@@ -69,16 +73,18 @@ test('normalizeMember includes incusVersion when provided, empty string when not
   assert.equal(withoutVersion.incusVersion, '');
 });
 
-test('normalizeMember includes cpuVendor/cpuModel when resources is provided, empty strings when not', () => {
-  const resources = { cpu: { sockets: [{ vendor: 'AuthenticAMD', name: 'AMD Ryzen 5 3600' }] } };
+test('normalizeMember includes cpuVendor/cpuModel/cpuThreads when resources is provided, empty/zero when not', () => {
+  const resources = { cpu: { total: 8, sockets: [{ vendor: 'AuthenticAMD', name: 'AMD Ryzen 5 3600' }] } };
   const withResources = normalizeMember({ server_name: 'node-a', status: 'Online' }, null, '', resources);
   assert.equal(withResources.cpuVendor, 'AuthenticAMD');
   assert.equal(withResources.cpuModel, 'AMD Ryzen 5 3600');
-  // Existing callers (alert evaluation, Fleet Overview, Jarvis) don't pass resources at
-  // all — must not throw, and must report empty rather than undefined.
+  assert.equal(withResources.cpuThreads, 8);
+  // Existing callers (alert evaluation, Jarvis) don't pass resources at all — must not
+  // throw, and must report empty/zero rather than undefined.
   const withoutResources = normalizeMember({ server_name: 'node-b', status: 'Online' });
   assert.equal(withoutResources.cpuVendor, '');
   assert.equal(withoutResources.cpuModel, '');
+  assert.equal(withoutResources.cpuThreads, 0);
 });
 
 test('sumMemberStorage sums used/total across pool resource responses, tolerating null (failed fetch) entries', () => {

@@ -49,7 +49,7 @@ test('overview rolls up cluster membership per server and counts clustered serve
   const clientFactory = () => async (server) => {
     const base = {
       listInstances: async () => [],
-      getResources: async () => ({ cpu: { total: 4 }, memory: { used: 1, total: 8 } }),
+      getResources: async (target) => (target ? {} : { cpu: { total: 4 }, memory: { used: 1, total: 8 } }),
       listStoragePools: async () => [],
       storagePoolResources: async () => ({}),
       listSnapshots: async () => [],

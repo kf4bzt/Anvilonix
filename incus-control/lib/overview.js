@@ -27,11 +27,17 @@ async function summarizeCluster(client) {
   const pools = await client.listStoragePools().catch(() => []);
   const members = await Promise.all((Array.isArray(raw) ? raw : []).map(async (m) => {
     const name = m.server_name || m.name;
-    const [state, poolSpaces] = await Promise.all([
+    // getResources(name) is the ONLY source of a member's CPU thread count (see
+    // normalizeMember's comment) — cluster member state's sysinfo has no CPU field at all,
+    // confirmed against a real Incus API response, so this fetch isn't optional for a
+    // correct cpuThreads sum the way it's treated as optional (cpuVendor/cpuModel only) for
+    // callers like alert evaluation that don't need the number.
+    const [state, resources, poolSpaces] = await Promise.all([
       client.getClusterMemberState(name).catch(() => null),
+      client.getResources(name).catch(() => null),
       Promise.all((Array.isArray(pools) ? pools : []).map((p) => client.storagePoolResources(p.name, name).catch(() => null))),
     ]);
-    return normalizeMember(m, state, '', null, sumMemberStorage(poolSpaces));
+    return normalizeMember(m, state, '', resources, sumMemberStorage(poolSpaces));
   }));
   const memoryPcts = members.filter((m) => m.memoryTotal > 0).map((m) => (m.memoryUsed / m.memoryTotal) * 100);
   return {

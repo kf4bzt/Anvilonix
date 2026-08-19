@@ -10,8 +10,10 @@ function fakeFactory(opts = {}) {
       { server_name: 'node-a', url: 'https://a:8443', status: 'Online', roles: ['database'], architecture: 'x86_64' },
       { server_name: 'node-b', url: 'https://b:8443', status: 'Offline', roles: [], architecture: 'x86_64' },
     ],
-    getClusterMemberState: async (n) => { if (n === 'node-b') throw new Error('offline'); return { sysinfo: { cpu_threads: 8, total_ram: 16000, free_ram: 8000 } }; },
-    getResources: opts.getResources || (async (target) => { if (target === 'node-a') return { cpu: { sockets: [{ vendor: 'AuthenticAMD', name: 'AMD Ryzen 5 3600' }] } }; return { cpu: { sockets: [] } }; }),
+    getClusterMemberState: async (n) => { if (n === 'node-b') throw new Error('offline'); return { sysinfo: { total_ram: 16000, free_ram: 8000 } }; },
+    // cpuThreads comes from resources.cpu.total (cluster-member-state sysinfo has no CPU
+    // field at all) — same per-member resources call cpuVendor/cpuModel already use below.
+    getResources: opts.getResources || (async (target) => { if (target === 'node-a') return { cpu: { total: 8, sockets: [{ vendor: 'AuthenticAMD', name: 'AMD Ryzen 5 3600' }] } }; return { cpu: { sockets: [] } }; }),
     listStoragePools: opts.listStoragePools || (async () => [{ name: 'default' }]),
     storagePoolResources: opts.storagePoolResources || (async (pool, target) => { if (target === 'node-a') return { space: { used: 3000, total: 10000 } }; return { space: {} }; }),
     updateClusterMemberState: async (n, a) => { calls.push(['state', n, a]); return { status: 'Success' }; },

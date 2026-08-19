@@ -26,11 +26,11 @@ export function sumMemberStorage(poolSpaces = []) {
 // Pure normalizer for a cluster member + its state (member state may be missing when
 // the member is offline). No I/O — unit-tested here, consumed by routes/cluster.js.
 // `resources` is optional and separate from `state`: it comes from a per-member
-// `/1.0/resources?target=<name>` call, which existing callers (alert evaluation, Fleet
-// Overview, Jarvis's list_cluster_members) don't make — they get empty cpuVendor/cpuModel,
-// same as before this field existed, rather than an extra Incus API call on every cycle.
+// `/1.0/resources?target=<name>` call, which existing callers (alert evaluation, Jarvis's
+// list_cluster_members) don't make — they get empty cpuVendor/cpuModel/cpuThreads, same as
+// before this field existed, rather than an extra Incus API call on every cycle.
 // `storage` is the same kind of optional addition: an already-summed { used, total } from
-// sumMemberStorage, absent for the same set of callers that skip the CPU fetch.
+// sumMemberStorage, absent for the same set of callers that skip the resources fetch.
 export function normalizeMember(member = {}, state = null, version = '', resources = null, storage = null) {
   const info = (state && state.sysinfo) || {};
   const total = Number(info.total_ram) || 0;
@@ -45,12 +45,15 @@ export function normalizeMember(member = {}, state = null, version = '', resourc
     roles: Array.isArray(member.roles) ? member.roles : [],
     architecture: member.architecture || '',
     message: member.message || '',
-    // Incus's real ClusterMemberSysInfo API field is "logical_cpus" — "cpu_threads" (the
-    // original guess here) isn't a field Incus actually returns, which is why this always
-    // read 0 in production despite memory (total_ram/free_ram, correctly named) working.
-    // Falls back to cpu_threads too, defensively, in case a future/older Incus version ever
-    // does use that name.
-    cpuThreads: Number(info.logical_cpus ?? info.cpu_threads) || 0,
+    // Confirmed against a live cluster's real /1.0/cluster/members/<name>/state response:
+    // ClusterMemberSysInfo has NO cpu-count field at all (only buffered_ram/free_ram/
+    // free_swap/load_averages/processes/shared_ram/total_ram/total_swap/uptime) — the
+    // earlier "cpu_threads" then "logical_cpus" guesses were both wrong, which is why this
+    // always read 0 in production. The real source of a member's thread count is the same
+    // per-member /1.0/resources?target=<name> call cpuVendor/cpuModel already use below
+    // (resources.cpu.total — identical field normalizeHostResources reads for a standalone
+    // server's own cpuThreads in lib/health.js).
+    cpuThreads: Number(resources && resources.cpu && resources.cpu.total) || 0,
     cpuVendor: cpuModel.vendor,
     cpuModel: cpuModel.model,
     memoryTotal: total,
