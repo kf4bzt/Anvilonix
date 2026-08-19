@@ -45,7 +45,12 @@ export function normalizeMember(member = {}, state = null, version = '', resourc
     roles: Array.isArray(member.roles) ? member.roles : [],
     architecture: member.architecture || '',
     message: member.message || '',
-    cpuThreads: Number(info.cpu_threads) || 0,
+    // Incus's real ClusterMemberSysInfo API field is "logical_cpus" — "cpu_threads" (the
+    // original guess here) isn't a field Incus actually returns, which is why this always
+    // read 0 in production despite memory (total_ram/free_ram, correctly named) working.
+    // Falls back to cpu_threads too, defensively, in case a future/older Incus version ever
+    // does use that name.
+    cpuThreads: Number(info.logical_cpus ?? info.cpu_threads) || 0,
     cpuVendor: cpuModel.vendor,
     cpuModel: cpuModel.model,
     memoryTotal: total,

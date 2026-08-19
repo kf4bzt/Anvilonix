@@ -17,7 +17,7 @@ test('normalizeCpuModel extracts vendor/model from the first socket, tolerating 
 test('normalizeMember merges member + state, tolerates missing state', () => {
   const m = normalizeMember(
     { server_name: 'node-a', url: 'https://a:8443', status: 'Online', roles: ['database'], architecture: 'x86_64', message: 'fully operational' },
-    { sysinfo: { cpu_threads: 12, total_ram: 32000, free_ram: 20000 } },
+    { sysinfo: { logical_cpus: 12, total_ram: 32000, free_ram: 20000 } },
   );
   assert.equal(m.name, 'node-a');
   assert.equal(m.url, 'https://a:8443');
@@ -36,6 +36,22 @@ test('normalizeMember merges member + state, tolerates missing state', () => {
   // Fully-used RAM (free_ram 0) must report all of total as used, not 0.
   const full = normalizeMember({ server_name: 'node-c' }, { sysinfo: { total_ram: 16000, free_ram: 0 } });
   assert.equal(full.memoryUsed, 16000);
+});
+
+// Regression: production showed 0 CPU threads for every cluster member because this field
+// was originally read from "cpu_threads", a name Incus's real ClusterMemberSysInfo API never
+// actually returns — the true field is "logical_cpus". cpu_threads is kept as a defensive
+// fallback (in case some Incus version really does use it), but logical_cpus must win when
+// both are present, since that's the name real Incus responses actually carry.
+test('normalizeMember reads cpuThreads from the real Incus field name "logical_cpus", falling back to "cpu_threads" only if logical_cpus is absent', () => {
+  const real = normalizeMember({ server_name: 'node-a', status: 'Online' }, { sysinfo: { logical_cpus: 16 } });
+  assert.equal(real.cpuThreads, 16);
+  const fallback = normalizeMember({ server_name: 'node-b', status: 'Online' }, { sysinfo: { cpu_threads: 8 } });
+  assert.equal(fallback.cpuThreads, 8);
+  const bothPresent = normalizeMember({ server_name: 'node-c', status: 'Online' }, { sysinfo: { logical_cpus: 32, cpu_threads: 4 } });
+  assert.equal(bothPresent.cpuThreads, 32);
+  const neither = normalizeMember({ server_name: 'node-d', status: 'Online' }, { sysinfo: {} });
+  assert.equal(neither.cpuThreads, 0);
 });
 
 test('normalizeMember flags availability from status (Online only)', () => {

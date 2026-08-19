@@ -109,8 +109,8 @@ test('summarizeServer.cluster sums cpuThreads and storage across members, matchi
         { server_name: 'node-c', status: 'Offline' },
       ],
       states: {
-        'node-a': { sysinfo: { total_ram: 100, free_ram: 40, cpu_threads: 8 } },
-        'node-b': { sysinfo: { total_ram: 100, free_ram: 60, cpu_threads: 16 } },
+        'node-a': { sysinfo: { total_ram: 100, free_ram: 40, logical_cpus: 8 } },
+        'node-b': { sysinfo: { total_ram: 100, free_ram: 60, logical_cpus: 16 } },
         // node-c: no state — contributes 0 cpuThreads/memory, same as the existing offline handling
       },
       memberPoolSpace: {
@@ -156,8 +156,8 @@ test('summarizeServer.fleetCapacity uses cluster-wide sums (not the single conta
         { server_name: 'node-b', status: 'Online' },
       ],
       states: {
-        'node-a': { sysinfo: { total_ram: 100, free_ram: 40, cpu_threads: 8 } },
-        'node-b': { sysinfo: { total_ram: 100, free_ram: 60, cpu_threads: 16 } },
+        'node-a': { sysinfo: { total_ram: 100, free_ram: 40, logical_cpus: 8 } },
+        'node-b': { sysinfo: { total_ram: 100, free_ram: 60, logical_cpus: 16 } },
       },
       memberPoolSpace: {
         'node-a': { space: { used: 30, total: 100 } },
