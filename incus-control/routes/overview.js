@@ -22,9 +22,15 @@ export function overviewRoutes({ getServerStore, clientFactory, getUpdatesStore,
         acc.instances += s.instances.total;
         acc.running += s.instances.running;
         if (s.cluster?.enabled) acc.clusters += 1;
+        const fc = s.fleetCapacity || {};
+        acc.cpuThreads += fc.cpuThreads || 0;
+        acc.memoryUsed += fc.memoryUsed || 0;
+        acc.memoryTotal += fc.memoryTotal || 0;
+        acc.storageUsed += fc.storageUsed || 0;
+        acc.storageTotal += fc.storageTotal || 0;
       }
       return acc;
-    }, { servers: summaries.length, instances: 0, running: 0, clusters: 0 });
+    }, { servers: summaries.length, instances: 0, running: 0, clusters: 0, cpuThreads: 0, memoryUsed: 0, memoryTotal: 0, storageUsed: 0, storageTotal: 0 });
     res.json({ totals, servers: summaries });
   }));
   return router;

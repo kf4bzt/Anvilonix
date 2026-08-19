@@ -3374,13 +3374,28 @@ function showJarvisView() {
   $('#jarvis-input')?.focus();
 }
 
+// Fleet-wide sibling of barElHtml (public/app.js) — that one only shows a bare percent,
+// which is enough for a single pool/instance's own bar, but the fleet-wide tiles need the
+// hard "X out of Y" byte numbers the user actually asked for, not just a percentage.
+function capacityBarHtml(label, used, total) {
+  const pct = total ? Math.min(100, Math.round((used / total) * 100)) : 0;
+  return `<div class="bar-row"><div><span>${escapeHtml(label)}</span><strong>${fmtBytes(used)} / ${fmtBytes(total)} (${pct}%)</strong></div><div class="bar"><span style="width:${pct}%"></span></div></div>`;
+}
 async function loadFleet() {
   const view = $('#fleet-view');
   view.innerHTML = '<p class="muted">Loading fleet…</p>';
   let data;
   try { data = await api('GET', '/api/overview'); }
   catch (e) { view.innerHTML = `<p class="error">${escapeHtml(e.message)}</p>`; return; }
-  const t = data.totals || { servers: 0, instances: 0, running: 0 };
+  const t = data.totals || { servers: 0, instances: 0, running: 0, cpuThreads: 0, memoryUsed: 0, memoryTotal: 0, storageUsed: 0, storageTotal: 0 };
+  // No "CPU used" figure exists — Incus never exposes live host CPU utilization, only
+  // thread/core counts — so CPU gets a plain capacity stat, not a used/total bar like
+  // memory and storage.
+  const capacity = `<div class="center-grid fleet-capacity">
+    <article class="center-card center-wide">${capacityBarHtml('Memory', t.memoryUsed || 0, t.memoryTotal || 0)}</article>
+    <article class="center-card center-wide">${capacityBarHtml('Storage', t.storageUsed || 0, t.storageTotal || 0)}</article>
+    ${centerMetric('CPU capacity', Number(t.cpuThreads || 0), 'Logical threads available across the fleet')}
+  </div>`;
   const cards = (data.servers || []).map((s) => {
     if (!s.reachable) {
       return `<article class="fleet-card unreachable" data-fleet-server="${escapeHtml(s.id)}"><header><h3>${escapeHtml(s.name)}</h3><span class="fleet-dot risk"></span></header><p class="muted">Unreachable</p></article>`;
@@ -3392,7 +3407,7 @@ async function loadFleet() {
       : '';
     return `<article class="fleet-card" data-fleet-server="${escapeHtml(s.id)}"><header><h3>${escapeHtml(s.name)}</h3><span class="fleet-dot good"></span></header><div class="fleet-metrics"><div><span>Instances</span><strong>${s.instances.total} / ${s.instances.running} running</strong></div><div><span>CPU threads</span><strong>${escapeHtml(String(s.cpuThreads ?? '—'))}</strong></div><div><span>Memory</span><strong>${memPct}%</strong></div><div><span>Worst pool</span><strong>${s.worstPoolPct == null ? '—' : `${s.worstPoolPct}%`}</strong></div><div><span>Confidence</span><strong>${conf.score == null ? '—' : `${conf.score}% (${escapeHtml(conf.label || '')})`}</strong></div>${cluster}</div></article>`;
   }).join('') || '<p class="muted">No servers registered.</p>';
-  view.innerHTML = `<div class="fleet-head"><div><p class="eyebrow">Infrastructure workspace</p><h2>Fleet Overview</h2></div><div class="fleet-totals"><span>${Number(t.servers)} servers</span><span>${Number(t.instances)} instances</span><span>${Number(t.running)} running</span>${t.clusters ? `<span>${Number(t.clusters)} clustered</span>` : ''}</div><button class="ghost" id="fleet-refresh" type="button">↻ Refresh</button></div><div class="fleet-grid">${cards}</div>`;
+  view.innerHTML = `<div class="fleet-head"><div><p class="eyebrow">Infrastructure workspace</p><h2>Fleet Overview</h2></div><div class="fleet-totals"><span>${Number(t.servers)} servers</span><span>${Number(t.instances)} instances</span><span>${Number(t.running)} running</span>${t.clusters ? `<span>${Number(t.clusters)} clustered</span>` : ''}</div><button class="ghost" id="fleet-refresh" type="button">↻ Refresh</button></div>${capacity}<div class="fleet-grid">${cards}</div>`;
   const refresh = $('#fleet-refresh'); if (refresh) refresh.addEventListener('click', loadFleet);
   document.querySelectorAll('[data-fleet-server]').forEach((card) => card.addEventListener('click', () => selectFleetServer(card.dataset.fleetServer)));
 }

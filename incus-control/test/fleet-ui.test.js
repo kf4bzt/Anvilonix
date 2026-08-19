@@ -13,4 +13,7 @@ test('fleet overview view is wired', async () => {
   assert.match(js, /nav-fleet'\)\.addEventListener\('click', \(\) => showFleet\(\)\)/);
   // #fleet-view must be excluded from the dashboard/workload blanket un-hide
   assert.match(js, /el\.id === 'operations-center' \|\| el\.id === 'dashboard-loading' \|\| el\.id === 'fleet-view'/);
+  // Fleet-wide hardware capacity tiles (memory/storage used-of-total, CPU capacity)
+  assert.match(js, /function capacityBarHtml\(/);
+  assert.match(js, /fleet-capacity/);
 });

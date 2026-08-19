@@ -2,12 +2,19 @@ import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { summarizeServer, evaluateConfidenceFromInputs, evaluateServerConfidence } from '../lib/overview.js';
 
+// storagePoolResources is called two ways in production: untargeted (pool.name only, for the
+// single-server/host-level pools evaluateServerConfidence reads) and per-member-targeted
+// (pool.name + member name, for summarizeCluster's cluster-wide storage sum) — cluster.memberPoolSpace,
+// keyed by member name, lets a test fixture answer the second shape distinctly from the first.
 function fakeClient({ instances = [], resources = {}, pools = [], poolSpace = {}, snapshots = [], cluster = null } = {}) {
   const base = {
     listInstances: async () => instances,
     getResources: async () => resources,
     listStoragePools: async () => pools,
-    storagePoolResources: async () => poolSpace,
+    storagePoolResources: async (_poolName, memberName) => {
+      if (memberName && cluster?.memberPoolSpace) return cluster.memberPoolSpace[memberName] ?? {};
+      return poolSpace;
+    },
     listSnapshots: async () => snapshots,
   };
   if (!cluster) return base; // omits getCluster entirely — summarizeCluster must tolerate that, not just a rejection
@@ -71,7 +78,10 @@ test('summarizeServer.cluster rolls up member count, availability, and worst mem
     },
   });
   const s = await summarizeServer(client, 'srv');
-  assert.deepEqual(s.cluster, { enabled: true, memberCount: 3, availableCount: 2, worstMemberMemoryPct: 90 });
+  assert.deepEqual(s.cluster, {
+    enabled: true, memberCount: 3, availableCount: 2, worstMemberMemoryPct: 90,
+    cpuThreads: 0, memoryTotal: 200, memoryUsed: 110, storageTotal: 0, storageUsed: 0,
+  });
 });
 
 test('summarizeServer.cluster.worstMemberMemoryPct is null when no member has usable memory data', async () => {
@@ -81,7 +91,82 @@ test('summarizeServer.cluster.worstMemberMemoryPct is null when no member has us
     cluster: { members: [{ server_name: 'node-a', status: 'Offline' }], states: {} },
   });
   const s = await summarizeServer(client, 'srv');
-  assert.deepEqual(s.cluster, { enabled: true, memberCount: 1, availableCount: 0, worstMemberMemoryPct: null });
+  assert.deepEqual(s.cluster, {
+    enabled: true, memberCount: 1, availableCount: 0, worstMemberMemoryPct: null,
+    cpuThreads: 0, memoryTotal: 0, memoryUsed: 0, storageTotal: 0, storageUsed: 0,
+  });
+});
+
+test('summarizeServer.cluster sums cpuThreads and storage across members, matching routes/cluster.js\'s per-member-targeted storagePoolResources pattern (offline member contributes 0 to every sum)', async () => {
+  const client = fakeClient({
+    instances: [],
+    resources: { cpu: { total: 4 }, memory: { used: 1, total: 8 } },
+    pools: [{ name: 'default', driver: 'dir' }],
+    cluster: {
+      members: [
+        { server_name: 'node-a', status: 'Online' },
+        { server_name: 'node-b', status: 'Online' },
+        { server_name: 'node-c', status: 'Offline' },
+      ],
+      states: {
+        'node-a': { sysinfo: { total_ram: 100, free_ram: 40, cpu_threads: 8 } },
+        'node-b': { sysinfo: { total_ram: 100, free_ram: 60, cpu_threads: 16 } },
+        // node-c: no state — contributes 0 cpuThreads/memory, same as the existing offline handling
+      },
+      memberPoolSpace: {
+        'node-a': { space: { used: 30, total: 100 } },
+        'node-b': { space: { used: 10, total: 50 } },
+        // node-c: no entry — storagePoolResources(pool, 'node-c') resolves to {} via the fixture's
+        // default, and sumMemberStorage already treats a missing/empty space as 0 used/0 total
+      },
+    },
+  });
+  const s = await summarizeServer(client, 'srv');
+  assert.equal(s.cluster.cpuThreads, 24); // 8 + 16 + 0
+  assert.equal(s.cluster.memoryTotal, 200); // 100 + 100 + 0
+  assert.equal(s.cluster.memoryUsed, 100); // 60 + 40 + 0
+  assert.equal(s.cluster.storageTotal, 150); // 100 + 50 + 0
+  assert.equal(s.cluster.storageUsed, 40); // 30 + 10 + 0
+});
+
+test('summarizeServer.fleetCapacity uses the plain host numbers for a standalone server', async () => {
+  const client = fakeClient({
+    instances: [],
+    resources: { cpu: { total: 8 }, memory: { used: 4, total: 16 } },
+    pools: [{ name: 'default', driver: 'btrfs' }],
+    poolSpace: { space: { used: 20, total: 200 } },
+  });
+  const s = await summarizeServer(client, 'srv');
+  assert.deepEqual(s.fleetCapacity, { cpuThreads: 8, memoryUsed: 4, memoryTotal: 16, storageUsed: 20, storageTotal: 200 });
+});
+
+// Regression guard: it's easy to accidentally wire fleetCapacity to the single-node host.*
+// fields for a clustered server too — those only reflect whichever member was actually
+// contacted, not the cluster's true total, so this asserts fleetCapacity uses the cluster-wide
+// sums (deliberately different from the host.* numbers below) rather than host.*.
+test('summarizeServer.fleetCapacity uses cluster-wide sums (not the single contacted node\'s host.* numbers) for a clustered server', async () => {
+  const client = fakeClient({
+    instances: [],
+    resources: { cpu: { total: 4 }, memory: { used: 1, total: 8 } }, // the ONE contacted node's own view — must NOT appear in fleetCapacity
+    pools: [{ name: 'default', driver: 'dir' }],
+    poolSpace: { space: { used: 999, total: 999 } }, // likewise must NOT appear — this is the untargeted/host-level call
+    cluster: {
+      members: [
+        { server_name: 'node-a', status: 'Online' },
+        { server_name: 'node-b', status: 'Online' },
+      ],
+      states: {
+        'node-a': { sysinfo: { total_ram: 100, free_ram: 40, cpu_threads: 8 } },
+        'node-b': { sysinfo: { total_ram: 100, free_ram: 60, cpu_threads: 16 } },
+      },
+      memberPoolSpace: {
+        'node-a': { space: { used: 30, total: 100 } },
+        'node-b': { space: { used: 10, total: 50 } },
+      },
+    },
+  });
+  const s = await summarizeServer(client, 'srv');
+  assert.deepEqual(s.fleetCapacity, { cpuThreads: 24, memoryUsed: 100, memoryTotal: 200, storageUsed: 40, storageTotal: 150 });
 });
 
 test('evaluateServerConfidence returns infrastructure + workloads', async () => {

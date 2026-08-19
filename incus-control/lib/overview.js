@@ -1,22 +1,37 @@
 import { normalizeHostResources, normalizePool } from './health.js';
 import { projectInstance } from './instanceView.js';
 import { calculateInfrastructureConfidence, calculateWorkloadConfidence, detectPlacementSkew } from './confidenceEngine.js';
-import { normalizeMember } from './clusterView.js';
+import { normalizeMember, sumMemberStorage } from './clusterView.js';
 import { mapLimit } from './mapLimit.js';
 
 // Compact cluster rollup for the fleet overview card — reuses the same normalizeMember()
 // the Cluster view and alert signal gathering already use, rather than a new per-member
 // shape. try/catch (not just .catch on the call) because a fake/partial client in tests
 // may not implement getCluster at all, which throws synchronously, not as a rejection.
+//
+// Also sums cpuThreads/memoryTotal/memoryUsed/storageTotal/storageUsed across every member —
+// the ONLY correct source of a clustered server's true capacity, since a plain (untargeted)
+// getResources()/storagePoolResources() call only reflects whichever member was actually
+// contacted, not the cluster total. Mirrors routes/cluster.js's established per-member
+// aggregation (list pools once, then storagePoolResources(pool.name, memberName) per member,
+// summed via sumMemberStorage) rather than inventing a new pattern. An offline/unreachable
+// member naturally contributes 0 to every sum — normalizeMember already zeroes memory when
+// state is missing, and a failed storagePoolResources call resolves to null, which
+// sumMemberStorage already skips — same "best effort, no member is required" spirit
+// worstMemberMemoryPct already had.
 async function summarizeCluster(client) {
   let cluster;
   try { cluster = await client.getCluster(); } catch { cluster = { enabled: false }; }
   if (!cluster || !cluster.enabled) return { enabled: false };
   const raw = await client.listClusterMembers().catch(() => []);
+  const pools = await client.listStoragePools().catch(() => []);
   const members = await Promise.all((Array.isArray(raw) ? raw : []).map(async (m) => {
     const name = m.server_name || m.name;
-    const state = await client.getClusterMemberState(name).catch(() => null);
-    return normalizeMember(m, state);
+    const [state, poolSpaces] = await Promise.all([
+      client.getClusterMemberState(name).catch(() => null),
+      Promise.all((Array.isArray(pools) ? pools : []).map((p) => client.storagePoolResources(p.name, name).catch(() => null))),
+    ]);
+    return normalizeMember(m, state, '', null, sumMemberStorage(poolSpaces));
   }));
   const memoryPcts = members.filter((m) => m.memoryTotal > 0).map((m) => (m.memoryUsed / m.memoryTotal) * 100);
   return {
@@ -24,6 +39,11 @@ async function summarizeCluster(client) {
     memberCount: members.length,
     availableCount: members.filter((m) => m.available).length,
     worstMemberMemoryPct: memoryPcts.length ? Math.round(Math.max(...memoryPcts)) : null,
+    cpuThreads: members.reduce((sum, m) => sum + m.cpuThreads, 0),
+    memoryTotal: members.reduce((sum, m) => sum + m.memoryTotal, 0),
+    memoryUsed: members.reduce((sum, m) => sum + m.memoryUsed, 0),
+    storageTotal: members.reduce((sum, m) => sum + m.storageTotal, 0),
+    storageUsed: members.reduce((sum, m) => sum + m.storageUsed, 0),
   };
 }
 
@@ -82,6 +102,15 @@ export async function summarizeServer(client, serverName, guestUpdatesByInstance
   const poolPcts = (host.pools || []).filter((p) => p.total > 0).map((p) => (p.used / p.total) * 100);
   const worstPoolPct = poolPcts.length ? Math.round(Math.max(...poolPcts)) : null;
   const cluster = await summarizeCluster(client);
+  // The correct capacity source depends on whether this server is a cluster: a clustered
+  // server's own host.* fields only reflect the ONE member actually contacted (undercounting
+  // the cluster), so a clustered server must use summarizeCluster's already-correct member-wide
+  // sums instead — never host.* — while a standalone server's host.* IS the whole truth.
+  const storageUsed = (host.pools || []).reduce((sum, p) => sum + p.used, 0);
+  const storageTotal = (host.pools || []).reduce((sum, p) => sum + p.total, 0);
+  const fleetCapacity = cluster.enabled
+    ? { cpuThreads: cluster.cpuThreads, memoryUsed: cluster.memoryUsed, memoryTotal: cluster.memoryTotal, storageUsed: cluster.storageUsed, storageTotal: cluster.storageTotal }
+    : { cpuThreads: host.cpuThreads, memoryUsed: host.memoryUsed, memoryTotal: host.memoryTotal, storageUsed, storageTotal };
   return {
     reachable: true,
     instances: { total: instances.length, running },
@@ -89,6 +118,7 @@ export async function summarizeServer(client, serverName, guestUpdatesByInstance
     memoryUsed: host.memoryUsed,
     memoryTotal: host.memoryTotal,
     worstPoolPct,
+    fleetCapacity,
     confidence: { score: infrastructure.score, label: infrastructure.label },
     cluster,
   };

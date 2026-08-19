@@ -72,5 +72,35 @@ test('overview rolls up cluster membership per server and counts clustered serve
   const standalone = res.body.servers.find((s) => s.name === 'standalone');
   const clustered = res.body.servers.find((s) => s.name === 'clustered');
   assert.deepEqual(standalone.cluster, { enabled: false });
-  assert.deepEqual(clustered.cluster, { enabled: true, memberCount: 2, availableCount: 1, worstMemberMemoryPct: 80 });
+  assert.deepEqual(clustered.cluster, {
+    enabled: true, memberCount: 2, availableCount: 1, worstMemberMemoryPct: 80,
+    cpuThreads: 0, memoryTotal: 100, memoryUsed: 80, storageTotal: 0, storageUsed: 0,
+  });
+});
+
+test('overview totals sum fleetCapacity (cpuThreads/memory/storage) across reachable servers only', async () => {
+  const clientFactory = () => async (server) => {
+    if (server.name === 'bad') throw new Error('unreachable');
+    return {
+      listInstances: async () => [],
+      getResources: async () => ({ cpu: { total: 8 }, memory: { used: 2, total: 16 } }),
+      listStoragePools: async () => [{ name: 'default', driver: 'dir' }],
+      storagePoolResources: async () => ({ space: { used: 5, total: 50 } }),
+      listSnapshots: async () => [],
+    };
+  };
+  const { app } = await makeApp({ clientFactory: clientFactory() });
+  const admin = await loggedInAgent(app);
+  await admin.post('/api/servers').send({ name: 'good-1', apiUrl: 'https://x:8443', fingerprint: 'aa' });
+  await admin.post('/api/servers').send({ name: 'good-2', apiUrl: 'https://y:8443', fingerprint: 'bb' });
+  await admin.post('/api/servers').send({ name: 'bad', apiUrl: 'https://z:8443', fingerprint: 'cc' });
+  const res = await admin.get('/api/overview');
+  assert.equal(res.status, 200);
+  // Two reachable standalone servers, each contributing the same fixture numbers; the
+  // unreachable third server must contribute nothing.
+  assert.equal(res.body.totals.cpuThreads, 16); // 8 + 8
+  assert.equal(res.body.totals.memoryUsed, 4); // 2 + 2
+  assert.equal(res.body.totals.memoryTotal, 32); // 16 + 16
+  assert.equal(res.body.totals.storageUsed, 10); // 5 + 5
+  assert.equal(res.body.totals.storageTotal, 100); // 50 + 50
 });
