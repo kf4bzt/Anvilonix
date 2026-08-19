@@ -3385,6 +3385,16 @@ function fleetCapacityCardHtml(t) {
   const storPct = t.storageTotal ? Math.round((t.storageUsed / t.storageTotal) * 100) : 0;
   return `<article class="fleet-card fleet-capacity-card"><header><h3>Total Fleet Capacity</h3><span class="fleet-dot good"></span></header><div class="fleet-metrics"><div><span>Memory</span><strong>${fmtBytes(t.memoryUsed || 0)} / ${fmtBytes(t.memoryTotal || 0)} (${memPct}%)</strong></div><div><span>Storage</span><strong>${fmtBytes(t.storageUsed || 0)} / ${fmtBytes(t.storageTotal || 0)} (${storPct}%)</strong></div><div><span>CPU threads</span><strong>${Number(t.cpuThreads || 0)} available</strong></div></div></article>`;
 }
+function fleetHealthCardHtml(t) {
+  const alerts = t.alerts || { total: 0, critical: 0, warning: 0 };
+  const alertsText = alerts.total ? `${alerts.total} active${alerts.critical ? ` (${alerts.critical} critical)` : ''}` : 'None active';
+  const dotClass = alerts.critical ? 'risk' : alerts.warning ? 'warn' : 'good';
+  const conf = t.confidence;
+  const confText = conf == null ? '—' : `${conf.score}% (${escapeHtml(conf.label || '')})`;
+  const outdated = Number(t.outdatedServers || 0);
+  const updatesText = outdated ? `${outdated} server${outdated === 1 ? '' : 's'} outdated` : 'All up to date';
+  return `<article class="fleet-card fleet-health-card"><header><h3>Fleet Health</h3><span class="fleet-dot ${dotClass}"></span></header><div class="fleet-metrics"><div><span>Active alerts</span><strong>${escapeHtml(alertsText)}</strong></div><div><span>Confidence</span><strong>${confText}</strong></div><div><span>Updates</span><strong>${escapeHtml(updatesText)}</strong></div></div></article>`;
+}
 async function loadFleet() {
   const view = $('#fleet-view');
   view.innerHTML = '<p class="muted">Loading fleet…</p>';
@@ -3392,7 +3402,7 @@ async function loadFleet() {
   try { data = await api('GET', '/api/overview'); }
   catch (e) { view.innerHTML = `<p class="error">${escapeHtml(e.message)}</p>`; return; }
   const t = data.totals || { servers: 0, instances: 0, running: 0, cpuThreads: 0, memoryUsed: 0, memoryTotal: 0, storageUsed: 0, storageTotal: 0 };
-  const capacityCard = (data.servers || []).length ? fleetCapacityCardHtml(t) : '';
+  const capacityCard = (data.servers || []).length ? fleetCapacityCardHtml(t) + fleetHealthCardHtml(t) : '';
   const cards = (data.servers || []).map((s) => {
     if (!s.reachable) {
       return `<article class="fleet-card unreachable" data-fleet-server="${escapeHtml(s.id)}"><header><h3>${escapeHtml(s.name)}</h3><span class="fleet-dot risk"></span></header><p class="muted">Unreachable</p></article>`;

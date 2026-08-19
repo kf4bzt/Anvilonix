@@ -16,4 +16,7 @@ test('fleet overview view is wired', async () => {
   // Fleet-wide hardware capacity card (memory/storage used-of-total, CPU capacity)
   assert.match(js, /function fleetCapacityCardHtml\(/);
   assert.match(js, /fleet-capacity-card/);
+  // Fleet-wide health card (active alerts, average confidence, outdated servers)
+  assert.match(js, /function fleetHealthCardHtml\(/);
+  assert.match(js, /fleet-health-card/);
 });

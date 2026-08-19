@@ -1,6 +1,9 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
+import { writeFile } from 'node:fs/promises';
+import { join } from 'node:path';
 import { makeApp, loggedInAgent } from './_agent.js';
+import { createUpdatesStore } from '../lib/updatesStore.js';
 
 // clientFactory: the 'bad' server's client throws on connect → reachable:false.
 function factory() {
@@ -103,4 +106,34 @@ test('overview totals sum fleetCapacity (cpuThreads/memory/storage) across reach
   assert.equal(res.body.totals.memoryTotal, 32); // 16 + 16
   assert.equal(res.body.totals.storageUsed, 10); // 5 + 5
   assert.equal(res.body.totals.storageTotal, 100); // 50 + 50
+});
+
+test('overview totals include fleet-wide alerts, average confidence, and outdated-server counts', async () => {
+  const { app, dir } = await makeApp({ clientFactory: factory() });
+  const admin = await loggedInAgent(app);
+  const goodId = (await admin.post('/api/servers').send({ name: 'good', apiUrl: 'https://x:8443', fingerprint: 'aa' })).body.id;
+  const badId = (await admin.post('/api/servers').send({ name: 'bad', apiUrl: 'https://y:8443', fingerprint: 'bb' })).body.id;
+
+  const alertsFile = {
+    schemaVersion: 1,
+    config: { rules: {}, webhook: null },
+    active: {
+      [`${goodId}:storage-pressure:default`]: { key: `${goodId}:storage-pressure:default`, rule: 'storage-pressure', serverId: goodId, subject: 'default', severity: 'critical', title: 'Storage pool default critical', message: 'x', state: 'active', firstSeen: '2026-08-01T00:00:00Z', lastSeen: '2026-08-14T00:00:00Z' },
+      [`${badId}:server-unreachable:`]: { key: `${badId}:server-unreachable:`, rule: 'server-unreachable', serverId: badId, subject: '', severity: 'warning', title: 'bad is unreachable', message: 'x', state: 'active', firstSeen: '2026-08-01T00:00:00Z', lastSeen: '2026-08-14T00:00:00Z' },
+    },
+    history: [],
+    evaluatorState: { seenRunning: [], lastRunCursor: null },
+  };
+  await writeFile(join(dir, 'alerts.json'), JSON.stringify(alertsFile, null, 2));
+
+  const updatesStore = createUpdatesStore(join(dir, 'updates.json'));
+  // 'bad' is unreachable in factory() — its outdated flag must not count toward outdatedServers.
+  await updatesStore.saveDaemonScan({ [goodId]: { version: '7.0.1', outdated: true, mismatched: false }, [badId]: { version: '7.0.1', outdated: true, mismatched: false } });
+
+  const res = await admin.get('/api/overview');
+  assert.equal(res.status, 200);
+  assert.deepEqual(res.body.totals.alerts, { total: 2, critical: 1, warning: 1 });
+  assert.equal(res.body.totals.outdatedServers, 1);
+  assert.equal(typeof res.body.totals.confidence.score, 'number');
+  assert.equal(typeof res.body.totals.confidence.label, 'string');
 });

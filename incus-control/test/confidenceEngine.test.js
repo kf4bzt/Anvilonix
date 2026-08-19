@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { calculateInfrastructureConfidence, calculateWorkloadConfidence, detectPlacementSkew } from '../lib/confidenceEngine.js';
+import { calculateInfrastructureConfidence, calculateWorkloadConfidence, detectPlacementSkew, labelFor } from '../lib/confidenceEngine.js';
 
 const healthyHost = { cpuThreads: 8, memoryTotal: 16_000, memoryUsed: 4_000, pools: [{ total: 1000, used: 300 }] };
 
@@ -105,4 +105,15 @@ test('calculateInfrastructureConfidence: placementRisk passes through and defaul
   const withRisk = calculateInfrastructureConfidence([{ name: 'one', confidence: one }], risk);
   assert.deepEqual(withRisk.placementRisk, risk);
   assert.equal(withRisk.score, withoutRisk.score);
+});
+
+test('labelFor: maps score thresholds to Excellent/Good/Needs attention/At risk', () => {
+  assert.equal(labelFor(100), 'Excellent');
+  assert.equal(labelFor(90), 'Excellent');
+  assert.equal(labelFor(89), 'Good');
+  assert.equal(labelFor(75), 'Good');
+  assert.equal(labelFor(74), 'Needs attention');
+  assert.equal(labelFor(55), 'Needs attention');
+  assert.equal(labelFor(54), 'At risk');
+  assert.equal(labelFor(0), 'At risk');
 });

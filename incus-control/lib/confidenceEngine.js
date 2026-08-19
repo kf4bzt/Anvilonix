@@ -12,7 +12,7 @@ export const CONFIDENCE_WEIGHTS = Object.freeze({
 });
 
 function clamp(value, min, max) { return Math.max(min, Math.min(max, value)); }
-function labelFor(score) {
+export function labelFor(score) {
   if (score >= 90) return 'Excellent';
   if (score >= 75) return 'Good';
   if (score >= 55) return 'Needs attention';
