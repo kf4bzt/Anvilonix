@@ -556,12 +556,15 @@ async function runChatLoop(initialMessages, system, {
 async function streamRoundToClient(res, writeSSE, assistant, messages, system, tools) {
   let assembledText = '';
   let toolUse = null;
+  let usage = null;
   for await (const ev of assistant.chatStream({ messages, system, tools })) {
     if (ev.type === 'text_delta') {
       assembledText += ev.text;
       writeSSE('token', { text: ev.text });
     } else if (ev.type === 'tool_use') {
       toolUse = ev; // never forwarded to the client as a token
+    } else if (ev.type === 'usage') {
+      usage = { inputTokens: ev.inputTokens, outputTokens: ev.outputTokens };
     }
   }
   return {
@@ -570,11 +573,31 @@ async function streamRoundToClient(res, writeSSE, assistant, messages, system, t
       ...(assembledText ? [{ type: 'text', text: assembledText }] : []),
       ...(toolUse ? [{ type: 'tool_use', id: toolUse.id, name: toolUse.name, input: toolUse.input }] : []),
     ],
+    ...(usage ? { usage } : {}),
   };
 }
 
-export function assistantRoutes({ resolveAssistant, buildSnapshot, getServerStore, clientFactory, getPendingActionTickets, synthesizeSpeech, fetchRemoteImages, getUpdatesStore, getBackupStore, getAssistantConfigStore, getConfidenceCache, getAlertStore }) {
+export function assistantRoutes({ resolveAssistant, buildSnapshot, getServerStore, clientFactory, getPendingActionTickets, synthesizeSpeech, fetchRemoteImages, getUpdatesStore, getBackupStore, getAssistantConfigStore, getConfidenceCache, getAlertStore, getAssistantUsageStore }) {
   const router = Router();
+
+  // Accumulates as a side effect of getRawReply, which every runChatLoop return path
+  // (including its ~10 write-tool-proposal early returns) already flows through — this
+  // way usage tracking never needs to touch runChatLoop's internals at all.
+  function accumulatingRawReply(getReply) {
+    const usageAccum = { inputTokens: 0, outputTokens: 0 };
+    const wrapped = async (msgs) => {
+      const reply = await getReply(msgs);
+      if (reply.usage) { usageAccum.inputTokens += reply.usage.inputTokens || 0; usageAccum.outputTokens += reply.usage.outputTokens || 0; }
+      return reply;
+    };
+    return { getRawReply: wrapped, usageAccum };
+  }
+
+  async function recordUsage(assistant, req, usageAccum) {
+    try {
+      await getAssistantUsageStore().recordTurn({ at: new Date().toISOString(), userId: req.session.userId, provider: assistant.provider, model: assistant.model, ...usageAccum });
+    } catch { /* usage tracking must never break the actual chat response */ }
+  }
 
   router.get('/api/assistant/status', asyncHandler(async (_req, res) => {
     res.json({ enabled: (await resolveAssistant()).enabled });
@@ -637,11 +660,13 @@ export function assistantRoutes({ resolveAssistant, buildSnapshot, getServerStor
     const prepared = await prepareChat(req, res);
     if (!prepared) return;
     const { assistant, disabledSet, system, tools, bounded, trimmed } = prepared;
+    const { getRawReply, usageAccum } = accumulatingRawReply((msgs) => assistant.chat({ messages: msgs, system, tools }));
     const result = await runChatLoop(bounded, system, {
-      assistant, getRawReply: (msgs) => assistant.chat({ messages: msgs, system, tools }), trimmed,
+      assistant, getRawReply, trimmed,
       disabledSet, getServerStore, clientFactory, getPendingActionTickets, req,
       fetchRemoteImages, getUpdatesStore, getBackupStore, getConfidenceCache, getAlertStore,
     });
+    await recordUsage(assistant, req, usageAccum);
     res.json(result);
   }));
 
@@ -656,12 +681,14 @@ export function assistantRoutes({ resolveAssistant, buildSnapshot, getServerStor
       const { assistant, disabledSet, system, tools, bounded, trimmed } = prepared;
       res.writeHead(200, { 'Content-Type': 'text/event-stream', 'Cache-Control': 'no-cache', Connection: 'keep-alive' });
       const writeSSE = (type, payload) => res.write(`data: ${JSON.stringify({ type, ...payload })}\n\n`);
+      const { getRawReply, usageAccum } = accumulatingRawReply((msgs) => streamRoundToClient(res, writeSSE, assistant, msgs, system, tools));
       const result = await runChatLoop(bounded, system, {
-        assistant, getRawReply: (msgs) => streamRoundToClient(res, writeSSE, assistant, msgs, system, tools), trimmed,
+        assistant, getRawReply, trimmed,
         onRoundResolved: () => writeSSE('round_continue', {}),
         disabledSet, getServerStore, clientFactory, getPendingActionTickets, req,
         fetchRemoteImages, getUpdatesStore, getBackupStore, getConfidenceCache, getAlertStore,
       });
+      await recordUsage(assistant, req, usageAccum);
       writeSSE('done', result);
       res.end();
     } catch (err) {

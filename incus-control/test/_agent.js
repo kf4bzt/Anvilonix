@@ -19,13 +19,14 @@ export async function makeApp({ users = [], clientFactory = () => ({}), cephClie
   const alertDataPath = join(dir, 'alerts.json');
   const updatesDataPath = join(dir, 'updates.json');
   const assistantConfigDataPath = join(dir, 'assistant-config.json');
+  const assistantUsageDataPath = join(dir, 'assistant-usage.json');
   const cfg = defaultConfig();
   cfg.sessionSecret = 'test-secret';
   await saveConfig(configPath, cfg);
   const store = createUserStore(usersPath);
   await store.add({ username: 'admin', passwordHash: await hashPassword('pw'), role: 'admin' });
   for (const u of users) await store.add({ username: u.username, passwordHash: await hashPassword('pw'), role: u.role });
-  return { app: createApp({ configPath, usersPath, serversPath, templatesPath, operationalDataPath, backupDataPath, clientFactory, cephClientFactory, fetchRemoteImages, discoverFingerprint, openBackupStream, backupSecret, makeUploader, alertDataPath, updatesDataPath, postWebhook, postDigestWebhook, assistantConfigDataPath, resolveAssistant, buildSnapshot, synthesizeSpeech, fetchLatestIncusVersion }), configPath, serversPath, operationalDataPath, dir };
+  return { app: createApp({ configPath, usersPath, serversPath, templatesPath, operationalDataPath, backupDataPath, clientFactory, cephClientFactory, fetchRemoteImages, discoverFingerprint, openBackupStream, backupSecret, makeUploader, alertDataPath, updatesDataPath, postWebhook, postDigestWebhook, assistantConfigDataPath, assistantUsageDataPath, resolveAssistant, buildSnapshot, synthesizeSpeech, fetchLatestIncusVersion }), configPath, serversPath, operationalDataPath, dir };
 }
 
 export async function loggedInAgent(app, password = 'pw', username = 'admin') {

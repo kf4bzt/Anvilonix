@@ -72,7 +72,8 @@ export async function send({ apiKey, baseUrl, model, system, messages, tools, fe
   if (!res.ok) return throwOnError(res);
   const json = await res.json();
   const message = (json.choices && json.choices[0] && json.choices[0].message) || {};
-  return fromOpenAIMessage(message);
+  const parsed = fromOpenAIMessage(message);
+  return json.usage ? { ...parsed, usage: { inputTokens: json.usage.prompt_tokens || 0, outputTokens: json.usage.completion_tokens || 0 } } : parsed;
 }
 
 // Same request as send(), plus stream:true. Terminates with a literal "data: [DONE]"
@@ -88,7 +89,7 @@ export async function* stream({ apiKey, baseUrl, model, system, messages, tools,
   const url = `${baseUrl || 'https://api.openai.com/v1'}/chat/completions`;
   const headers = { 'content-type': 'application/json' };
   if (apiKey) headers.Authorization = `Bearer ${apiKey}`;
-  const body = { model, max_tokens: 1024, messages: toOpenAIMessages(system, messages), stream: true };
+  const body = { model, max_tokens: 1024, messages: toOpenAIMessages(system, messages), stream: true, stream_options: { include_usage: true } };
   if (tools && tools.length) body.tools = toOpenAITools(tools);
   const res = await fetchFn(url, { method: 'POST', headers, body: JSON.stringify(body) });
   if (!res.ok) return throwOnError(res);
@@ -97,6 +98,10 @@ export async function* stream({ apiKey, baseUrl, model, system, messages, tools,
     if (data === '[DONE]') break;
     let json;
     try { json = JSON.parse(data); } catch { continue; }
+    // The stream_options.include_usage final chunk carries usage but an empty choices array —
+    // checked independently of the delta branch below, not as an else, since a provider could
+    // in principle send both in the same frame.
+    if (json.usage) yield { type: 'usage', inputTokens: json.usage.prompt_tokens || 0, outputTokens: json.usage.completion_tokens || 0 };
     const delta = json.choices && json.choices[0] && json.choices[0].delta;
     if (!delta) continue;
     if (delta.content) yield { type: 'text_delta', text: delta.content };

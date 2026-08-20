@@ -17,6 +17,16 @@ test('send posts to the Gemini generateContent API with the key as a query param
   assert.equal(body.tools, undefined);
 });
 
+test('send() attaches usage when the response carries usageMetadata, omits it entirely when absent', async () => {
+  const withUsage = async () => ({ ok: true, json: async () => ({ candidates: [{ content: { parts: [{ text: 'ok' }] } }], usageMetadata: { promptTokenCount: 60, candidatesTokenCount: 15 } }) });
+  const result = await send({ apiKey: 'k', model: 'm', system: 's', messages: [textMessage('user', 't')], fetchFn: withUsage });
+  assert.deepEqual(result.usage, { inputTokens: 60, outputTokens: 15 });
+
+  const withoutUsage = async () => ({ ok: true, json: async () => ({ candidates: [{ content: { parts: [{ text: 'ok' }] } }] }) });
+  const result2 = await send({ apiKey: 'k', model: 'm', system: 's', messages: [textMessage('user', 't')], fetchFn: withoutUsage });
+  assert.equal('usage' in result2, false);
+});
+
 test('a multi-turn messages array maps assistant -> model role, preserving order', async () => {
   const calls = [];
   const fetchFn = async (url, opts) => { calls.push(opts); return { ok: true, json: async () => ({ candidates: [{ content: { parts: [{ text: 'ok' }] } }] }) }; };
@@ -135,4 +145,18 @@ test('stream() yields text_delta before tool_use when a frame mixes both parts',
   assert.deepEqual(events[0], { type: 'text_delta', text: 'Checking now.' });
   assert.equal(events[1].type, 'tool_use');
   assert.equal(events[1].name, 'list_networks');
+});
+
+test('stream() yields a usage event when a frame carries usageMetadata', async () => {
+  const sse = [
+    'data: {"candidates":[{"content":{"parts":[{"text":"Hi"}]}}]}\n\n',
+    'data: {"candidates":[{"content":{"parts":[]}}],"usageMetadata":{"promptTokenCount":60,"candidatesTokenCount":15}}\n\n',
+  ];
+  const fetchFn = async () => ({ ok: true, body: streamOf(sse) });
+  const events = [];
+  for await (const e of stream({ apiKey: 'k', model: 'm', system: 's', messages: [textMessage('user', 'hi')], fetchFn })) events.push(e);
+  assert.deepEqual(events, [
+    { type: 'text_delta', text: 'Hi' },
+    { type: 'usage', inputTokens: 60, outputTokens: 15 },
+  ]);
 });

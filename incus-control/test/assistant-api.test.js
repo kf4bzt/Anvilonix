@@ -1823,3 +1823,44 @@ test('POST /api/assistant/speak propagates a synthesis failure as the error it t
   const res = await agent.post('/api/assistant/speak').send({ text: 'hello' });
   assert.equal(res.status, 502);
 });
+
+test('a plain-JSON chat turn records provider usage into the usage store', async () => {
+  const { createAssistantUsageStore } = await import('../lib/assistantUsageStore.js');
+  const resolveAssistant = async () => ({
+    enabled: true, provider: 'anthropic', model: 'claude-x',
+    chat: async () => ({ ...textReply('ok'), usage: { inputTokens: 42, outputTokens: 7 } }),
+  });
+  const buildSnapshot = async () => 'snapshot text';
+  const { app, dir } = await makeApp({ resolveAssistant, buildSnapshot });
+  const agent = await loggedInAgent(app);
+  const res = await agent.post('/api/assistant/chat').send({ messages: [{ role: 'user', content: 'hi' }] });
+  assert.equal(res.status, 200);
+  const usageStore = createAssistantUsageStore(join(dir, 'assistant-usage.json'));
+  const snap = await usageStore.snapshot();
+  assert.deepEqual(snap.totals, { inputTokens: 42, outputTokens: 7, turns: 1 });
+  assert.deepEqual(snap.byProvider.anthropic, { inputTokens: 42, outputTokens: 7, turns: 1 });
+});
+
+// The key regression check for the "accumulate as a side effect of getRawReply, never
+// touch runChatLoop's internals" design: a write-tool proposal is one of runChatLoop's
+// ~10 early-return paths, distinct from its normal final return — usage recorded on the
+// round that produced the proposal must still land in the store.
+test('a chat turn that ends in a write-tool proposal (an early-return path inside runChatLoop) still records usage', async () => {
+  const { createAssistantUsageStore } = await import('../lib/assistantUsageStore.js');
+  const resolveAssistant = async () => ({
+    enabled: true, provider: 'openai', model: 'gpt-x',
+    chat: async () => ({ ...toolReply("I can create that.", "create_network", { server: 'tardis-lab', spec: { type: 'bridge', name: 'br-jarvis', description: '', values: {} } }), usage: { inputTokens: 100, outputTokens: 20 } }),
+  });
+  const buildSnapshot = async () => 'snapshot text';
+  const clientFactory = async () => ({ createNetwork: async () => ({}) });
+  const { app, dir } = await makeApp({ resolveAssistant, buildSnapshot, clientFactory });
+  const agent = await loggedInAgent(app);
+  await agent.post('/api/servers').send({ name: 'tardis-lab', apiUrl: 'https://x:8443', fingerprint: 'aa' });
+  const res = await agent.post('/api/assistant/chat').send({ messages: [{ role: 'user', content: 'create a bridge network called br-jarvis' }] });
+  assert.equal(res.status, 200);
+  assert.ok(res.body.pendingAction);
+  const usageStore = createAssistantUsageStore(join(dir, 'assistant-usage.json'));
+  const snap = await usageStore.snapshot();
+  assert.deepEqual(snap.totals, { inputTokens: 100, outputTokens: 20, turns: 1 });
+  assert.deepEqual(snap.byProvider.openai, { inputTokens: 100, outputTokens: 20, turns: 1 });
+});

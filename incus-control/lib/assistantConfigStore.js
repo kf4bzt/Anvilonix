@@ -1,7 +1,7 @@
 import { mkdir, readFile, writeFile, rename } from 'node:fs/promises';
 import { dirname } from 'node:path';
 
-const EMPTY = { schemaVersion: 1, provider: '', credentialEnc: null, baseUrl: '', model: '', disabledActions: [] };
+const EMPTY = { schemaVersion: 1, provider: '', credentialEnc: null, baseUrl: '', model: '', disabledActions: [], pricePerMillionInputTokens: null, pricePerMillionOutputTokens: null };
 
 export function createAssistantConfigStore(path) {
   let queue = Promise.resolve();

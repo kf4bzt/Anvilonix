@@ -1,5 +1,6 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
+import { join } from 'node:path';
 import { makeApp, loggedInAgent } from './_agent.js';
 
 // Splits a raw SSE response body into its parsed data: payloads, in order.
@@ -16,6 +17,7 @@ async function* genOf(events) {
 
 function textDelta(text) { return { type: 'text_delta', text }; }
 function toolUse(name, input) { return { type: 'tool_use', id: 'toolu_test', name, input }; }
+function usageEvent(inputTokens, outputTokens) { return { type: 'usage', inputTokens, outputTokens }; }
 
 test('POST /api/assistant/chat/stream streams a plain reply token-by-token, then a matching done event', async () => {
   const resolveAssistant = async () => ({
@@ -124,4 +126,24 @@ test('POST /api/assistant/chat/stream returns 400 when messages is missing, same
   const agent = await loggedInAgent(app);
   const res = await agent.post('/api/assistant/chat/stream').send({});
   assert.equal(res.status, 400);
+});
+
+test('a streamed usage event is captured and recorded into the usage store, without ever being forwarded as a token', async () => {
+  const { createAssistantUsageStore } = await import('../lib/assistantUsageStore.js');
+  const resolveAssistant = async () => ({
+    enabled: true, provider: 'gemini', model: 'gemini-x',
+    chatStream: () => genOf([textDelta('tardis-lab has 3 instances.'), usageEvent(60, 15)]),
+  });
+  const buildSnapshot = async () => 'snapshot text';
+  const { app, dir } = await makeApp({ resolveAssistant, buildSnapshot });
+  const agent = await loggedInAgent(app);
+  const res = await agent.post('/api/assistant/chat/stream').send({ messages: [{ role: 'user', content: 'how many instances?' }] });
+  const events = parseSSE(res.text);
+  assert.equal(events.some((e) => e.type === 'usage'), false); // never forwarded to the client as its own frame
+  const tokenText = events.filter((e) => e.type === 'token').map((e) => e.text).join('');
+  assert.equal(tokenText, 'tardis-lab has 3 instances.');
+  const usageStore = createAssistantUsageStore(join(dir, 'assistant-usage.json'));
+  const snap = await usageStore.snapshot();
+  assert.deepEqual(snap.totals, { inputTokens: 60, outputTokens: 15, turns: 1 });
+  assert.deepEqual(snap.byProvider.gemini, { inputTokens: 60, outputTokens: 15, turns: 1 });
 });

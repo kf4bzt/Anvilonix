@@ -56,6 +56,15 @@ test('an explicit model overrides the per-provider default', async () => {
   } finally { globalThis.fetch = originalFetch; }
 });
 
+test('the returned assistant object exposes provider and the resolved model (default or override), for usage attribution', () => {
+  assert.deepEqual(
+    { provider: createAssistant({ provider: 'anthropic', apiKey: 'k' }).provider, model: createAssistant({ provider: 'anthropic', apiKey: 'k' }).model },
+    { provider: 'anthropic', model: 'claude-haiku-4-5-20251001' },
+  );
+  const withOverride = createAssistant({ provider: 'anthropic', apiKey: 'k', model: 'custom-model' });
+  assert.equal(withOverride.model, 'custom-model');
+});
+
 test('chat dispatches to the anthropic provider module with the caller-supplied system prompt and full canonical messages array, returning the canonical reply', async () => {
   const calls = [];
   const originalFetch = globalThis.fetch;
@@ -83,6 +92,16 @@ test('chat passes tools through to the provider module when supplied', async () 
     await assistant.chat({ messages: [textMessage('user', 'x')], system: 's', tools });
     const body = JSON.parse(calls[0].body);
     assert.deepEqual(body.tools, [{ name: 'list_instances', description: 'List instances.', input_schema: tools[0].parameters }]);
+  } finally { globalThis.fetch = originalFetch; }
+});
+
+test('chat passes a provider-returned usage field through unchanged', async () => {
+  const originalFetch = globalThis.fetch;
+  globalThis.fetch = async () => ({ ok: true, json: async () => ({ content: [{ type: 'text', text: 'ok' }], usage: { input_tokens: 10, output_tokens: 4 } }) });
+  try {
+    const assistant = createAssistant({ provider: 'anthropic', apiKey: 'k' });
+    const result = await assistant.chat({ messages: [textMessage('user', 'x')], system: 's' });
+    assert.deepEqual(result.usage, { inputTokens: 10, outputTokens: 4 });
   } finally { globalThis.fetch = originalFetch; }
 });
 

@@ -17,6 +17,16 @@ test('send posts to the OpenAI chat/completions API, prepending the system messa
   assert.equal(body.tools, undefined);
 });
 
+test('send() attaches usage when the response carries a usage field, omits it entirely when absent', async () => {
+  const withUsage = async () => ({ ok: true, json: async () => ({ choices: [{ message: { content: 'ok' } }], usage: { prompt_tokens: 30, completion_tokens: 12 } }) });
+  const result = await send({ apiKey: 'k', model: 'm', system: 's', messages: [textMessage('user', 't')], fetchFn: withUsage });
+  assert.deepEqual(result.usage, { inputTokens: 30, outputTokens: 12 });
+
+  const withoutUsage = async () => ({ ok: true, json: async () => ({ choices: [{ message: { content: 'ok' } }] }) });
+  const result2 = await send({ apiKey: 'k', model: 'm', system: 's', messages: [textMessage('user', 't')], fetchFn: withoutUsage });
+  assert.equal('usage' in result2, false);
+});
+
 test('a multi-turn messages array is appended after the system message, in order, flattened to plain-string content', async () => {
   const calls = [];
   const fetchFn = async (url, opts) => { calls.push(opts); return { ok: true, json: async () => ({ choices: [{ message: { content: 'ok' } }] }) }; };
@@ -99,6 +109,22 @@ test('stream() requests stream:true and yields each delta.content chunk as a tex
   for await (const e of stream({ apiKey: 'sk-test', model: 'm', system: 's', messages: [textMessage('user', 'hi')], fetchFn })) events.push(e);
   assert.deepEqual(events, [{ type: 'text_delta', text: 'Hello' }, { type: 'text_delta', text: ' world' }]);
   assert.equal(JSON.parse(calls[0].opts.body).stream, true);
+  assert.equal(JSON.parse(calls[0].opts.body).stream_options.include_usage, true);
+});
+
+test('stream() yields a usage event from the final stream_options.include_usage chunk (empty choices, usage present)', async () => {
+  const sse = [
+    'data: {"choices":[{"delta":{"content":"Hi"}}]}\n\n',
+    'data: {"choices":[],"usage":{"prompt_tokens":50,"completion_tokens":3}}\n\n',
+    'data: [DONE]\n\n',
+  ];
+  const fetchFn = async () => ({ ok: true, body: streamOf(sse) });
+  const events = [];
+  for await (const e of stream({ apiKey: 'k', model: 'm', system: 's', messages: [textMessage('user', 'hi')], fetchFn })) events.push(e);
+  assert.deepEqual(events, [
+    { type: 'text_delta', text: 'Hi' },
+    { type: 'usage', inputTokens: 50, outputTokens: 3 },
+  ]);
 });
 
 test('stream() also serves Ollama (custom baseUrl, no Authorization header) the same as send()', async () => {

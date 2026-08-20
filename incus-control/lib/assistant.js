@@ -53,6 +53,7 @@ function requiredCredentialPresent(provider, apiKey, baseUrl) {
 
 export function createAssistant({ provider, apiKey, baseUrl, model } = {}) {
   const enabled = requiredCredentialPresent(provider, apiKey, baseUrl);
+  const resolvedModelName = model || DEFAULT_MODELS[provider];
 
   function dispatch({ system, messages, tools, resolvedModel }) {
     if (provider === 'anthropic') return sendAnthropic({ apiKey, baseUrl, model: resolvedModel, system, messages, tools });
@@ -98,5 +99,5 @@ export function createAssistant({ provider, apiKey, baseUrl, model } = {}) {
     return dispatchStream({ system, messages, tools, resolvedModel });
   }
 
-  return { enabled, explainText, chat, chatStream };
+  return { enabled, provider, model: resolvedModelName, explainText, chat, chatStream };
 }

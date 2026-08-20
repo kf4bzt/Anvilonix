@@ -3552,6 +3552,8 @@ async function renderJarvisTab() {
         <label id="jarvis-key-row" class="${needsKey ? '' : 'hidden'}">API key<input id="jarvis-apikey" type="password" placeholder="${cfg?.hasCredential ? '(unchanged — leave blank to keep)' : ''}" autocomplete="off" /></label>
         <label id="jarvis-baseurl-row" class="${needsBaseUrl ? '' : 'hidden'}">Base URL (optional)<input id="jarvis-baseurl" type="text" value="${escapeHtml(cfg?.baseUrl || '')}" placeholder="${jarvisBaseUrlPlaceholder(cfg?.provider)}" /><small class="muted">For "openai", point this at any OpenAI-compatible endpoint (e.g. a free-tier host like Groq — include the full path, such as https://api.groq.com/openai/v1) with that service's own API key above. Leave blank for the real OpenAI API.</small></label>
         <label>Model override (optional)<input id="jarvis-model" type="text" value="${escapeHtml(cfg?.model || '')}" placeholder="provider default" /></label>
+        <label>$ per 1M input tokens (optional)<input id="jarvis-price-input" type="number" min="0" step="0.01" value="${cfg?.pricePerMillionInputTokens ?? ''}" placeholder="e.g. 3.00" /></label>
+        <label>$ per 1M output tokens (optional)<input id="jarvis-price-output" type="number" min="0" step="0.01" value="${cfg?.pricePerMillionOutputTokens ?? ''}" placeholder="e.g. 15.00" /></label>
         <div class="jarvis-actions">
           <button class="primary" type="submit">Save</button>
           <button class="ghost" type="button" id="jarvis-test">Test connection</button>
@@ -3572,6 +3574,15 @@ async function renderJarvisTab() {
         <p id="jarvis-policy-result" class="muted"></p>
       </form>
     </article>
+    <article class="center-card center-wide">
+      <p class="eyebrow">Jarvis AI</p>
+      <h3>Usage</h3>
+      <div id="jarvis-usage-body"><p class="muted">Loading…</p></div>
+      <div class="jarvis-actions">
+        <button class="ghost" type="button" id="jarvis-usage-reset">Reset usage</button>
+      </div>
+      <p id="jarvis-usage-result" class="muted"></p>
+    </article>
   </div>`;
   const providerSel = $('#jarvis-provider');
   providerSel.addEventListener('change', () => {
@@ -3582,7 +3593,13 @@ async function renderJarvisTab() {
   });
   $('#jarvis-config-form').addEventListener('submit', async (e) => {
     e.preventDefault();
-    const body = { provider: providerSel.value, baseUrl: $('#jarvis-baseurl').value.trim(), model: $('#jarvis-model').value.trim() };
+    const inPrice = $('#jarvis-price-input').value.trim();
+    const outPrice = $('#jarvis-price-output').value.trim();
+    const body = {
+      provider: providerSel.value, baseUrl: $('#jarvis-baseurl').value.trim(), model: $('#jarvis-model').value.trim(),
+      pricePerMillionInputTokens: inPrice === '' ? null : Number(inPrice),
+      pricePerMillionOutputTokens: outPrice === '' ? null : Number(outPrice),
+    };
     const key = $('#jarvis-apikey').value;
     if (key) body.apiKey = key;
     try { await api('PUT', '/api/assistant/config', body); $('#jarvis-result').textContent = 'Saved.'; await renderJarvisTab(); }
@@ -3611,6 +3628,29 @@ async function renderJarvisTab() {
     try { await api('DELETE', '/api/assistant/config'); await renderJarvisTab(); }
     catch (err) { $('#jarvis-result').textContent = `Clear failed: ${err.message}`; }
   });
+  $('#jarvis-usage-reset').addEventListener('click', async () => {
+    if (!(await confirmDialog('Reset all recorded Jarvis token usage?'))) return;
+    try { await api('POST', '/api/assistant/usage/reset'); $('#jarvis-usage-result').textContent = 'Reset.'; await loadJarvisUsage(); }
+    catch (err) { $('#jarvis-usage-result').textContent = `Reset failed: ${err.message}`; }
+  });
+  await loadJarvisUsage();
+}
+
+async function loadJarvisUsage() {
+  const body = $('#jarvis-usage-body');
+  if (!body) return;
+  let usage;
+  try { usage = await api('GET', '/api/assistant/usage'); }
+  catch (e) { body.innerHTML = `<p class="muted">Unable to load usage: ${escapeHtml(e.message)}</p>`; return; }
+  const fmtCost = (c) => (c == null ? '—' : `$${c.toFixed(2)}`);
+  const providerRows = Object.entries(usage.byProvider)
+    .map(([p, t]) => `<div><span>${escapeHtml(p)}</span><strong>${t.inputTokens.toLocaleString()} in / ${t.outputTokens.toLocaleString()} out · ${t.turns} turn${t.turns === 1 ? '' : 's'} · ${fmtCost(t.estimatedCostUsd)}</strong></div>`)
+    .join('');
+  body.innerHTML = `<div class="fleet-metrics">
+    <div><span>Total</span><strong>${usage.totals.inputTokens.toLocaleString()} in / ${usage.totals.outputTokens.toLocaleString()} out · ${usage.totals.turns} turn${usage.totals.turns === 1 ? '' : 's'}</strong></div>
+    <div><span>Estimated cost</span><strong>${usage.totals.estimatedCostUsd == null ? 'Set pricing above to estimate cost' : fmtCost(usage.totals.estimatedCostUsd)}</strong></div>
+    ${providerRows}
+  </div>`;
 }
 async function refreshOperationsCenter() {
   try { await dashboardPoller.poke({ force: true }); await renderOperationsCenter(); }

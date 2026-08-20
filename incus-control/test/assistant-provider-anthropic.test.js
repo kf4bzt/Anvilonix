@@ -22,6 +22,16 @@ test('send posts to the Anthropic Messages API and returns a canonical text-only
   assert.equal(body.tools, undefined);
 });
 
+test('send() attaches usage when the response carries a usage field, omits it entirely when absent', async () => {
+  const withUsage = async () => ({ ok: true, json: async () => ({ content: [{ type: 'text', text: 'ok' }], usage: { input_tokens: 42, output_tokens: 7 } }) });
+  const result = await send({ apiKey: 'k', model: 'm', system: 's', messages: [textMessage('user', 't')], fetchFn: withUsage });
+  assert.deepEqual(result.usage, { inputTokens: 42, outputTokens: 7 });
+
+  const withoutUsage = async () => ({ ok: true, json: async () => ({ content: [{ type: 'text', text: 'ok' }] }) });
+  const result2 = await send({ apiKey: 'k', model: 'm', system: 's', messages: [textMessage('user', 't')], fetchFn: withoutUsage });
+  assert.equal('usage' in result2, false);
+});
+
 test('a multi-turn messages array is translated to Anthropic\'s content-block shape unchanged (it is what the canonical shape was modeled on)', async () => {
   const calls = [];
   const fetchFn = async (url, opts) => { calls.push(opts); return { ok: true, json: async () => ({ content: [{ type: 'text', text: 'ok' }] }) }; };
@@ -134,5 +144,21 @@ test('stream() yields text_delta and tool_use events in the order they arrive, w
   assert.deepEqual(events, [
     { type: 'text_delta', text: 'Checking now.' },
     { type: 'tool_use', id: 'toolu_2', name: 'list_networks', input: { server: 's' } },
+  ]);
+});
+
+test('stream() yields a usage event combining message_start\'s input_tokens with message_delta\'s output_tokens', async () => {
+  const sse = [
+    'event: message_start\ndata: {"type":"message_start","message":{"usage":{"input_tokens":100}}}\n\n',
+    'event: content_block_delta\ndata: {"type":"content_block_delta","index":0,"delta":{"type":"text_delta","text":"Hi"}}\n\n',
+    'event: message_delta\ndata: {"type":"message_delta","usage":{"output_tokens":5}}\n\n',
+    'event: message_stop\ndata: {"type":"message_stop"}\n\n',
+  ];
+  const fetchFn = async () => ({ ok: true, body: streamOf(sse) });
+  const events = [];
+  for await (const e of stream({ apiKey: 'k', model: 'm', system: 's', messages: [textMessage('user', 'hi')], fetchFn })) events.push(e);
+  assert.deepEqual(events, [
+    { type: 'text_delta', text: 'Hi' },
+    { type: 'usage', inputTokens: 100, outputTokens: 5 },
   ]);
 });

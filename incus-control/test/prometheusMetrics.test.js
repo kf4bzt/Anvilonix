@@ -141,6 +141,20 @@ test('formatPrometheusMetrics drops a cached confidence entry for a server that 
   assert.equal(text.includes('incus_control_confidence_score{'), false);
 });
 
+test('formatPrometheusMetrics emits an input/output token gauge pair per provider from jarvisUsageByProvider', () => {
+  const jarvisUsageByProvider = { anthropic: { inputTokens: 1000, outputTokens: 200, turns: 5 }, openai: { inputTokens: 50, outputTokens: 10, turns: 1 } };
+  const text = formatPrometheusMetrics({ jarvisUsageByProvider });
+  assert.match(text, /^incus_control_jarvis_tokens_total\{provider="anthropic",direction="input"\} 1000$/m);
+  assert.match(text, /^incus_control_jarvis_tokens_total\{provider="anthropic",direction="output"\} 200$/m);
+  assert.match(text, /^incus_control_jarvis_tokens_total\{provider="openai",direction="input"\} 50$/m);
+  assert.match(text, /^incus_control_jarvis_tokens_total\{provider="openai",direction="output"\} 10$/m);
+});
+
+test('formatPrometheusMetrics emits no jarvis token lines when no usage has been recorded', () => {
+  const text = formatPrometheusMetrics({});
+  assert.equal(text.includes('incus_control_jarvis_tokens_total{'), false);
+});
+
 test('formatPrometheusMetrics output includes HELP/TYPE lines and ends with a trailing blank line', () => {
   const text = formatPrometheusMetrics({});
   assert.match(text, /# HELP incus_control_up/);

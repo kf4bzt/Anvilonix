@@ -4,6 +4,7 @@ import express from 'express';
 import request from 'supertest';
 import { assistantConfigRoutes } from '../routes/assistantConfig.js';
 import { createAssistantConfigStore } from '../lib/assistantConfigStore.js';
+import { createAssistantUsageStore } from '../lib/assistantUsageStore.js';
 import { mkdtemp } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
@@ -25,11 +26,12 @@ import { join } from 'node:path';
 async function harness({ backupSecret = 'test-secret', createAssistantFn, role = 'admin' } = {}) {
   const dir = await mkdtemp(join(tmpdir(), 'icp-assistant-cfg-api-'));
   const store = createAssistantConfigStore(join(dir, 'assistant-config.json'));
+  const usageStore = createAssistantUsageStore(join(dir, 'assistant-usage.json'));
   const app = express();
   app.use(express.json());
   app.use((req, _res, next) => { req.session = { username: 'tester', role }; next(); });
-  app.use(assistantConfigRoutes({ getAssistantConfigStore: () => store, getBackupSecret: () => backupSecret, ...(createAssistantFn ? { createAssistantFn } : {}) }));
-  return { app, store };
+  app.use(assistantConfigRoutes({ getAssistantConfigStore: () => store, getBackupSecret: () => backupSecret, getAssistantUsageStore: () => usageStore, ...(createAssistantFn ? { createAssistantFn } : {}) }));
+  return { app, store, usageStore };
 }
 
 test('non-admin is forbidden', async () => {
@@ -42,7 +44,7 @@ test('GET reflects an unconfigured store', async () => {
   const { app } = await harness();
   const res = await request(app).get('/api/assistant/config');
   assert.equal(res.status, 200);
-  assert.deepEqual(res.body, { provider: '', baseUrl: '', model: '', hasCredential: false, disabledActions: [] });
+  assert.deepEqual(res.body, { provider: '', baseUrl: '', model: '', hasCredential: false, disabledActions: [], pricePerMillionInputTokens: null, pricePerMillionOutputTokens: null });
 });
 
 test('PUT rejects an invalid provider', async () => {
@@ -103,7 +105,7 @@ test('DELETE clears the stored config', async () => {
   const del = await request(app).delete('/api/assistant/config');
   assert.equal(del.status, 200);
   const get = await request(app).get('/api/assistant/config');
-  assert.deepEqual(get.body, { provider: '', baseUrl: '', model: '', hasCredential: false, disabledActions: [] });
+  assert.deepEqual(get.body, { provider: '', baseUrl: '', model: '', hasCredential: false, disabledActions: [], pricePerMillionInputTokens: null, pricePerMillionOutputTokens: null });
 });
 
 test('POST test-connection succeeds with a submitted apiKey via the injected fake', async () => {
@@ -179,4 +181,67 @@ test('PUT policy stores and dedupes disabledActions, without touching provider f
   assert.equal(get.body.provider, 'anthropic');
   assert.equal(get.body.model, 'claude-x');
   assert.deepEqual(get.body.disabledActions.sort(), ['create_network', 'delete_instance']);
+});
+
+test('PUT sets token pricing, round-tripped through GET, without disturbing other fields', async () => {
+  const { app } = await harness();
+  await request(app).put('/api/assistant/config').send({ provider: 'anthropic', apiKey: 'sk-x' });
+  const res = await request(app).put('/api/assistant/config').send({ provider: 'anthropic', pricePerMillionInputTokens: 3, pricePerMillionOutputTokens: 15 });
+  assert.equal(res.status, 200);
+  assert.equal(res.body.pricePerMillionInputTokens, 3);
+  assert.equal(res.body.pricePerMillionOutputTokens, 15);
+  const get = await request(app).get('/api/assistant/config');
+  assert.equal(get.body.pricePerMillionInputTokens, 3);
+  assert.equal(get.body.pricePerMillionOutputTokens, 15);
+  assert.equal(get.body.hasCredential, true); // untouched by the pricing-only PUT
+});
+
+test('PUT rejects a negative or non-numeric price', async () => {
+  const { app } = await harness();
+  const neg = await request(app).put('/api/assistant/config').send({ provider: '', pricePerMillionInputTokens: -1 });
+  assert.equal(neg.status, 400);
+  const nan = await request(app).put('/api/assistant/config').send({ provider: '', pricePerMillionOutputTokens: 'abc' });
+  assert.equal(nan.status, 400);
+});
+
+test('PUT can clear a previously set price back to null', async () => {
+  const { app } = await harness();
+  await request(app).put('/api/assistant/config').send({ provider: '', pricePerMillionInputTokens: 3 });
+  const res = await request(app).put('/api/assistant/config').send({ provider: '', pricePerMillionInputTokens: null });
+  assert.equal(res.status, 200);
+  assert.equal(res.body.pricePerMillionInputTokens, null);
+});
+
+test('GET /api/assistant/usage reflects an empty store with no cost estimate when pricing is unset', async () => {
+  const { app } = await harness();
+  const res = await request(app).get('/api/assistant/usage');
+  assert.equal(res.status, 200);
+  assert.deepEqual(res.body.totals, { inputTokens: 0, outputTokens: 0, turns: 0, estimatedCostUsd: null });
+  assert.deepEqual(res.body.byProvider, {});
+  assert.deepEqual(res.body.history, []);
+});
+
+test('GET /api/assistant/usage computes an estimated cost once pricing is configured', async () => {
+  const { app, usageStore } = await harness();
+  await request(app).put('/api/assistant/config').send({ provider: '', pricePerMillionInputTokens: 3, pricePerMillionOutputTokens: 15 });
+  await usageStore.recordTurn({ at: 't1', userId: 'u1', provider: 'anthropic', model: 'claude', inputTokens: 1_000_000, outputTokens: 1_000_000 });
+  const res = await request(app).get('/api/assistant/usage');
+  assert.equal(res.status, 200);
+  assert.equal(res.body.totals.estimatedCostUsd, 18); // 1M * $3/1M + 1M * $15/1M
+  assert.equal(res.body.byProvider.anthropic.estimatedCostUsd, 18);
+});
+
+test('POST /api/assistant/usage/reset zeroes the usage store', async () => {
+  const { app, usageStore } = await harness();
+  await usageStore.recordTurn({ at: 't1', userId: 'u1', provider: 'anthropic', model: 'claude', inputTokens: 10, outputTokens: 5 });
+  const res = await request(app).post('/api/assistant/usage/reset');
+  assert.equal(res.status, 200);
+  const get = await request(app).get('/api/assistant/usage');
+  assert.deepEqual(get.body.totals, { inputTokens: 0, outputTokens: 0, turns: 0, estimatedCostUsd: null });
+});
+
+test('usage endpoints are admin-only', async () => {
+  const { app } = await harness({ role: 'operator' });
+  assert.equal((await request(app).get('/api/assistant/usage')).status, 403);
+  assert.equal((await request(app).post('/api/assistant/usage/reset')).status, 403);
 });

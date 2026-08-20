@@ -50,7 +50,8 @@ export async function send({ apiKey, baseUrl, model, system, messages, tools, fe
   });
   if (!res.ok) return throwOnError(res);
   const json = await res.json();
-  return { role: 'assistant', content: fromAnthropicContent(json.content) };
+  const base = { role: 'assistant', content: fromAnthropicContent(json.content) };
+  return json.usage ? { ...base, usage: { inputTokens: json.usage.input_tokens || 0, outputTokens: json.usage.output_tokens || 0 } } : base;
 }
 
 // Same request as send(), plus stream:true. Anthropic's streaming wire format uses
@@ -76,10 +77,13 @@ export async function* stream({ apiKey, baseUrl, model, system, messages, tools,
   });
   if (!res.ok) return throwOnError(res);
   let pending = null; // { id, name, jsonStr } for the tool_use block currently being accumulated
+  let inputTokens = 0;
   for await (const data of parseSSELines(res.body)) {
     let json;
     try { json = JSON.parse(data); } catch { continue; }
-    if (json.type === 'content_block_start' && json.content_block && json.content_block.type === 'tool_use') {
+    if (json.type === 'message_start' && json.message && json.message.usage) {
+      inputTokens = json.message.usage.input_tokens || 0;
+    } else if (json.type === 'content_block_start' && json.content_block && json.content_block.type === 'tool_use') {
       pending = { id: json.content_block.id, name: json.content_block.name, jsonStr: '' };
     } else if (json.type === 'content_block_delta' && json.delta) {
       if (json.delta.type === 'text_delta' && json.delta.text) yield { type: 'text_delta', text: json.delta.text };
@@ -89,6 +93,8 @@ export async function* stream({ apiKey, baseUrl, model, system, messages, tools,
       try { input = pending.jsonStr ? JSON.parse(pending.jsonStr) : {}; } catch { input = {}; }
       yield { type: 'tool_use', id: pending.id, name: pending.name, input };
       pending = null;
+    } else if (json.type === 'message_delta' && json.usage) {
+      yield { type: 'usage', inputTokens, outputTokens: json.usage.output_tokens || 0 };
     }
   }
 }

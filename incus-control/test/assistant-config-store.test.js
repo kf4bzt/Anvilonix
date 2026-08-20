@@ -13,7 +13,7 @@ async function freshStore() {
 test('getConfig returns the empty shape when no file exists yet', async () => {
   const store = await freshStore();
   const cfg = await store.getConfig();
-  assert.deepEqual(cfg, { schemaVersion: 1, provider: '', credentialEnc: null, baseUrl: '', model: '', disabledActions: [] });
+  assert.deepEqual(cfg, { schemaVersion: 1, provider: '', credentialEnc: null, baseUrl: '', model: '', disabledActions: [], pricePerMillionInputTokens: null, pricePerMillionOutputTokens: null });
 });
 
 test('setConfig merges given keys and persists them', async () => {
@@ -37,8 +37,8 @@ test('clearConfig resets to the empty shape', async () => {
   const store = await freshStore();
   await store.setConfig({ provider: 'ollama', baseUrl: 'http://ollama.local:11434' });
   const cleared = await store.clearConfig();
-  assert.deepEqual(cleared, { schemaVersion: 1, provider: '', credentialEnc: null, baseUrl: '', model: '', disabledActions: [] });
-  assert.deepEqual(await store.getConfig(), { schemaVersion: 1, provider: '', credentialEnc: null, baseUrl: '', model: '', disabledActions: [] });
+  assert.deepEqual(cleared, { schemaVersion: 1, provider: '', credentialEnc: null, baseUrl: '', model: '', disabledActions: [], pricePerMillionInputTokens: null, pricePerMillionOutputTokens: null });
+  assert.deepEqual(await store.getConfig(), { schemaVersion: 1, provider: '', credentialEnc: null, baseUrl: '', model: '', disabledActions: [], pricePerMillionInputTokens: null, pricePerMillionOutputTokens: null });
 });
 
 test('setConfig can set disabledActions independently and getConfig backfills it for legacy files', async () => {
@@ -47,4 +47,14 @@ test('setConfig can set disabledActions independently and getConfig backfills it
   assert.deepEqual(updated.disabledActions, ['delete_instance']);
   const reread = await store.getConfig();
   assert.deepEqual(reread.disabledActions, ['delete_instance']);
+});
+
+test('setConfig can set token pricing independently, and getConfig backfills it as null for legacy files', async () => {
+  const store = await freshStore();
+  const updated = await store.setConfig({ pricePerMillionInputTokens: 3, pricePerMillionOutputTokens: 15 });
+  assert.equal(updated.pricePerMillionInputTokens, 3);
+  assert.equal(updated.pricePerMillionOutputTokens, 15);
+  const reread = await store.getConfig();
+  assert.equal(reread.pricePerMillionInputTokens, 3);
+  assert.equal(reread.pricePerMillionOutputTokens, 15);
 });

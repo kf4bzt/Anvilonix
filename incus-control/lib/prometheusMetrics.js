@@ -21,6 +21,10 @@ const HELP = {
   // accompanying timestamp gauge to detect a stale or entirely absent score.
   confidenceScore: '# HELP incus_control_confidence_score Last computed infrastructure confidence score (0-100) for this server. Absent until the app has evaluated it at least once since startup.\n# TYPE incus_control_confidence_score gauge',
   confidenceLastEvaluatedTimestamp: '# HELP incus_control_confidence_last_evaluated_timestamp_seconds Unix timestamp the confidence score above was last computed.\n# TYPE incus_control_confidence_last_evaluated_timestamp_seconds gauge',
+  // gauge, not counter: same reasoning as backupRunsRecorded above — this reflects the
+  // usage store's currently-retained cumulative totals (reset via the admin "Reset usage"
+  // action), not a true monotonic-since-process-start counter.
+  jarvisTokens: '# HELP incus_control_jarvis_tokens_total Jarvis token usage by provider and direction (retained cumulative total; resettable by an admin, not a lifetime counter).\n# TYPE incus_control_jarvis_tokens_total gauge',
 };
 
 function escapeLabelValue(v) {
@@ -32,7 +36,7 @@ function unixSeconds(iso) {
   return Number.isFinite(ms) ? Math.round(ms / 1000) : null;
 }
 
-export function formatPrometheusMetrics({ servers = [], activeAlerts = [], backupRuns = [], confidenceByServerId = {}, buildInfo = {} } = {}) {
+export function formatPrometheusMetrics({ servers = [], activeAlerts = [], backupRuns = [], confidenceByServerId = {}, buildInfo = {}, jarvisUsageByProvider = {} } = {}) {
   const { version = 'unknown', nodeVersion = 'unknown' } = buildInfo;
   const unreachableServerIds = new Set(activeAlerts.filter((a) => a.rule === 'server-unreachable').map((a) => a.serverId));
   const severities = ['critical', 'warning'];
@@ -110,6 +114,12 @@ export function formatPrometheusMetrics({ servers = [], activeAlerts = [], backu
       .map(([serverId, c]) => ({ serverId, ts: unixSeconds(c.evaluatedAt) }))
       .filter(({ ts }) => ts != null)
       .map(({ serverId, ts }) => `incus_control_confidence_last_evaluated_timestamp_seconds{server="${escapeLabelValue(serverNameById.get(serverId))}",server_id="${escapeLabelValue(serverId)}"} ${ts}`),
+    '',
+    HELP.jarvisTokens,
+    ...Object.entries(jarvisUsageByProvider).flatMap(([provider, t]) => [
+      `incus_control_jarvis_tokens_total{provider="${escapeLabelValue(provider)}",direction="input"} ${t.inputTokens}`,
+      `incus_control_jarvis_tokens_total{provider="${escapeLabelValue(provider)}",direction="output"} ${t.outputTokens}`,
+    ]),
     '',
   ];
   return lines.join('\n');

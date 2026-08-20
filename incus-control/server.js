@@ -59,6 +59,7 @@ import { assistantRoutes } from './routes/assistant.js';
 import { createAssistant } from './lib/assistant.js';
 import { buildSnapshot as buildFleetSnapshot } from './lib/assistantSnapshot.js';
 import { createAssistantConfigStore } from './lib/assistantConfigStore.js';
+import { createAssistantUsageStore } from './lib/assistantUsageStore.js';
 import { assistantConfigRoutes } from './routes/assistantConfig.js';
 import { synthesizeSpeech as realSynthesizeSpeech } from './lib/piperTts.js';
 import { isAuditable, classifyAudit, auditActor, buildAuditEntry } from './lib/auditLog.js';
@@ -69,7 +70,7 @@ import { dashboardSnapshotRoutes } from './routes/dashboardSnapshot.js';
 const __dirname = dirname(fileURLToPath(import.meta.url));
 const appVersion = JSON.parse(readFileSync(join(__dirname, 'package.json'), 'utf8')).version;
 
-export function createApp({ configPath, usersPath, serversPath, templatesPath, recoveryMetadataPath, operationalDataPath, backupDataPath, alertDataPath, updatesDataPath, backupSecret = process.env.BACKUP_SECRET || '', clientFactory, cephClientFactory, fetchRemoteImages, discoverFingerprint, openBackupStream, makeUploader = realMakeUploader, postWebhook = realPostWebhook, postDigestWebhook = realPostDigestWebhook, fetchLatestIncusVersion = realFetchLatestIncusVersion, assistantConfigDataPath, resolveAssistant, buildSnapshot, synthesizeSpeech = realSynthesizeSpeech } = {}) {
+export function createApp({ configPath, usersPath, serversPath, templatesPath, recoveryMetadataPath, operationalDataPath, backupDataPath, alertDataPath, updatesDataPath, backupSecret = process.env.BACKUP_SECRET || '', clientFactory, cephClientFactory, fetchRemoteImages, discoverFingerprint, openBackupStream, makeUploader = realMakeUploader, postWebhook = realPostWebhook, postDigestWebhook = realPostDigestWebhook, fetchLatestIncusVersion = realFetchLatestIncusVersion, assistantConfigDataPath, assistantUsageDataPath, resolveAssistant, buildSnapshot, synthesizeSpeech = realSynthesizeSpeech } = {}) {
   const app = express();
   app.locals.configPath = configPath;
   app.use(express.json());
@@ -123,6 +124,8 @@ export function createApp({ configPath, usersPath, serversPath, templatesPath, r
   const confidenceCache = createConfidenceCache();
 
   const assistantConfigStore = createAssistantConfigStore(assistantConfigDataPath || join(__dirname, 'data', 'assistant-config.json'));
+  const assistantUsageStore = createAssistantUsageStore(assistantUsageDataPath || join(__dirname, 'data', 'assistant-usage.json'));
+  app.locals.assistantUsageStore = assistantUsageStore;
   const doResolveAssistant = resolveAssistant || (async () => {
     const cfg = await assistantConfigStore.getConfig();
     const apiKey = cfg.credentialEnc ? decryptSecret(cfg.credentialEnc, backupSecret) : undefined;
@@ -240,9 +243,9 @@ export function createApp({ configPath, usersPath, serversPath, templatesPath, r
   // never triggers a live call to any registered Incus server.
   app.get('/metrics', async (_req, res) => {
     try {
-      const [servers, { active }, backupRuns] = await Promise.all([serverStore.list(), alertStore.getEvaluatorInputs(), backupStore.listRuns({ limit: 500 })]);
+      const [servers, { active }, backupRuns, usageSnapshot] = await Promise.all([serverStore.list(), alertStore.getEvaluatorInputs(), backupStore.listRuns({ limit: 500 }), assistantUsageStore.snapshot()]);
       res.set('Content-Type', 'text/plain; version=0.0.4; charset=utf-8');
-      res.send(formatPrometheusMetrics({ servers, activeAlerts: Object.values(active || {}), backupRuns, confidenceByServerId: confidenceCache.all(), buildInfo: { version: appVersion, nodeVersion: process.version } }));
+      res.send(formatPrometheusMetrics({ servers, activeAlerts: Object.values(active || {}), backupRuns, confidenceByServerId: confidenceCache.all(), buildInfo: { version: appVersion, nodeVersion: process.version }, jarvisUsageByProvider: usageSnapshot.byProvider }));
     } catch (err) { res.status(500).send(`# error gathering metrics: ${err.message}\n`); }
   });
 
@@ -314,8 +317,8 @@ export function createApp({ configPath, usersPath, serversPath, templatesPath, r
   app.use(overviewRoutes({ getServerStore, clientFactory: resolvedClientFactory, getUpdatesStore: () => updatesStore, getConfidenceCache: () => confidenceCache, getAlertStore: () => alertStore }));
   app.use(clusterRoutes({ getServerStore, clientFactory: resolvedClientFactory, discoverFingerprint: resolvedDiscoverFingerprint, getUpdatesStore: () => updatesStore }));
   app.use(operationsRoutes({ getOperationalStore: () => operationalStore }));
-  app.use(assistantRoutes({ resolveAssistant: doResolveAssistant, buildSnapshot: doBuildSnapshot, getServerStore, clientFactory: resolvedClientFactory, getPendingActionTickets: () => pendingActionTickets, synthesizeSpeech, fetchRemoteImages: resolvedFetchRemoteImages, getUpdatesStore: () => updatesStore, getBackupStore: () => backupStore, getAssistantConfigStore: () => assistantConfigStore, getConfidenceCache: () => confidenceCache, getAlertStore: () => alertStore }));
-  app.use(assistantConfigRoutes({ getAssistantConfigStore: () => assistantConfigStore, getBackupSecret: () => backupSecret }));
+  app.use(assistantRoutes({ resolveAssistant: doResolveAssistant, buildSnapshot: doBuildSnapshot, getServerStore, clientFactory: resolvedClientFactory, getPendingActionTickets: () => pendingActionTickets, synthesizeSpeech, fetchRemoteImages: resolvedFetchRemoteImages, getUpdatesStore: () => updatesStore, getBackupStore: () => backupStore, getAssistantConfigStore: () => assistantConfigStore, getConfidenceCache: () => confidenceCache, getAlertStore: () => alertStore, getAssistantUsageStore: () => assistantUsageStore }));
+  app.use(assistantConfigRoutes({ getAssistantConfigStore: () => assistantConfigStore, getBackupSecret: () => backupSecret, getAssistantUsageStore: () => assistantUsageStore }));
 
   // Force browsers to revalidate the SPA shell/assets so a new deploy is never served stale
   // (ETag/Last-Modified still yield cheap 304s when unchanged).

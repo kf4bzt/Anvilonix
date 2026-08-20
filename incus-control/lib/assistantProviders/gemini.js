@@ -61,7 +61,8 @@ export async function send({ apiKey, baseUrl, model, system, messages, tools, fe
   if (!res.ok) return throwOnError(res);
   const json = await res.json();
   const parts = json.candidates && json.candidates[0] && json.candidates[0].content && json.candidates[0].content.parts;
-  return { role: 'assistant', content: fromGeminiParts(parts) };
+  const result = { role: 'assistant', content: fromGeminiParts(parts) };
+  return json.usageMetadata ? { ...result, usage: { inputTokens: json.usageMetadata.promptTokenCount || 0, outputTokens: json.usageMetadata.candidatesTokenCount || 0 } } : result;
 }
 
 // Gemini's streaming endpoint is a distinct method name (streamGenerateContent, not
@@ -92,5 +93,6 @@ export async function* stream({ apiKey, baseUrl, model, system, messages, tools,
       if (part.text) yield { type: 'text_delta', text: part.text };
       else if (part.functionCall) yield { type: 'tool_use', id: randomUUID(), name: part.functionCall.name, input: part.functionCall.args || {} };
     }
+    if (json.usageMetadata) yield { type: 'usage', inputTokens: json.usageMetadata.promptTokenCount || 0, outputTokens: json.usageMetadata.candidatesTokenCount || 0 };
   }
 }
