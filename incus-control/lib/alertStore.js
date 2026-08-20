@@ -7,9 +7,15 @@ const HISTORY_CAP = 500;
 export function createAlertStore(path) {
   let queue = Promise.resolve();
 
+  function withDefaults(data) {
+    data.config ||= { rules: { ...DEFAULT_RULES }, webhook: null };
+    data.config.digest ||= { enabled: false, intervalHours: 24 };
+    data.digestState ||= { lastRunAt: null, lastOk: null, lastError: null };
+    return data;
+  }
   async function read() {
-    try { return JSON.parse(await readFile(path, 'utf8')); }
-    catch (err) { if (err.code === 'ENOENT') return { schemaVersion: 1, config: { rules: { ...DEFAULT_RULES }, webhook: null }, active: {}, history: [], evaluatorState: { seenRunning: [], lastRunCursor: null } }; throw err; }
+    try { return withDefaults(JSON.parse(await readFile(path, 'utf8'))); }
+    catch (err) { if (err.code === 'ENOENT') return withDefaults({ schemaVersion: 1, config: { rules: { ...DEFAULT_RULES }, webhook: null }, active: {}, history: [], evaluatorState: { seenRunning: [], lastRunCursor: null } }); throw err; }
   }
   async function write(data) {
     await mkdir(dirname(path), { recursive: true });
@@ -30,7 +36,15 @@ export function createAlertStore(path) {
         data.config ||= { rules: { ...DEFAULT_RULES }, webhook: null };
         if (patch.rules) data.config.rules = { ...data.config.rules, ...patch.rules };
         if (patch.webhook !== undefined) data.config.webhook = patch.webhook;
+        if (patch.digest) data.config.digest = { ...data.config.digest, ...patch.digest };
         return data.config;
+      });
+    },
+    async getDigestState() { const d = await read(); return d.digestState; },
+    async recordDigestRun({ at, ok, error = null }) {
+      return mutate((data) => {
+        data.digestState = { lastRunAt: at, lastOk: ok, lastError: ok ? null : error };
+        return data.digestState;
       });
     },
     async getEvaluatorInputs() { const d = await read(); return { config: d.config, active: d.active || {}, evaluatorState: d.evaluatorState || { seenRunning: [], lastRunCursor: null } }; },

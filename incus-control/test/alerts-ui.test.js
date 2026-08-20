@@ -20,3 +20,12 @@ test('admin alert config UI (rules + webhook + test) exists', () => {
   assert.match(js, /\/api\/alert-config\/test/);
   assert.match(js, /\/ack`/);
 });
+
+test('fleet digest UI (enable, interval, send now, status readout) exists', () => {
+  assert.match(html, /id="ac-digest-enabled"/);
+  assert.match(html, /id="ac-digest-interval"/);
+  assert.match(html, /id="ac-digest-send-now"/);
+  assert.match(html, /id="ac-digest-status"/);
+  assert.match(js, /function sendDigestNow/);
+  assert.match(js, /\/api\/alert-config\/digest\/send-now/);
+});

@@ -37,3 +37,32 @@ test('ack moves an active alert to resolved history', async () => {
   assert.equal(snap.active.length, 0);
   assert.equal(snap.history[0].state, 'resolved');
 });
+
+test('defaults include a disabled digest config and an empty digest state', async () => {
+  const s = await tmp();
+  const cfg = await s.getConfig();
+  assert.deepEqual(cfg.digest, { enabled: false, intervalHours: 24 });
+  assert.deepEqual(await s.getDigestState(), { lastRunAt: null, lastOk: null, lastError: null });
+});
+
+test('updateConfig merges a digest patch without disturbing rules/webhook', async () => {
+  const s = await tmp();
+  await s.updateConfig({ webhook: { url: 'https://x', flavor: 'generic' } });
+  const up = await s.updateConfig({ digest: { enabled: true, intervalHours: 6 } });
+  assert.deepEqual(up.digest, { enabled: true, intervalHours: 6 });
+  assert.equal(up.webhook.url, 'https://x'); // untouched by the digest patch
+});
+
+test('recordDigestRun persists a successful run', async () => {
+  const s = await tmp();
+  await s.recordDigestRun({ at: '2026-08-19T00:00:00Z', ok: true });
+  assert.deepEqual(await s.getDigestState(), { lastRunAt: '2026-08-19T00:00:00Z', lastOk: true, lastError: null });
+});
+
+test('recordDigestRun persists a failed run with its error, and a later run overwrites it', async () => {
+  const s = await tmp();
+  await s.recordDigestRun({ at: '2026-08-19T00:00:00Z', ok: false, error: 'webhook responded 500' });
+  assert.deepEqual(await s.getDigestState(), { lastRunAt: '2026-08-19T00:00:00Z', lastOk: false, lastError: 'webhook responded 500' });
+  await s.recordDigestRun({ at: '2026-08-19T01:00:00Z', ok: true });
+  assert.deepEqual(await s.getDigestState(), { lastRunAt: '2026-08-19T01:00:00Z', lastOk: true, lastError: null });
+});

@@ -807,6 +807,14 @@
       <label>Auth header <input id="ac-webhook-authheader" placeholder="Authorization" /></label>
       <label>Auth token <input id="ac-webhook-token" type="password" autocomplete="off" placeholder="(unchanged)" /></label>
     </div>
+    <h3>Fleet digest</h3>
+    <p class="muted">A periodic summary of fleet-wide alerts, confidence, and updates, sent to the same webhook above.</p>
+    <div class="snap-row">
+      <label><input type="checkbox" id="ac-digest-enabled" /> Enable fleet digest</label>
+      <label>Every <input id="ac-digest-interval" type="number" min="1" value="24" style="width:4rem" /> hours</label>
+      <button type="button" id="ac-digest-send-now" class="ghost">Send now</button>
+      <span id="ac-digest-status" class="muted"></span>
+    </div>
     <div class="snap-row"><button type="button" id="ac-save">Save</button><button type="button" id="ac-test" class="ghost">Send test</button><span id="ac-status" class="muted"></span></div>
   </dialog>
 

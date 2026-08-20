@@ -39,3 +39,40 @@ test('setting a webhook secret without BACKUP_SECRET is 501', async () => {
   const res = await admin.put('/api/alert-config').send({ webhook: { url: 'http://x', flavor: 'generic', secret: { token: 'T' } } });
   assert.equal(res.status, 501);
 });
+
+test('digest config round-trips through GET/PUT /api/alert-config alongside rules/webhook, defaulted when unset', async () => {
+  const { app: a } = await app();
+  const admin = await loggedInAgent(a);
+  const before = await admin.get('/api/alert-config');
+  assert.deepEqual(before.body.config.digest, { enabled: false, intervalHours: 24 });
+  assert.deepEqual(before.body.digestState, { lastRunAt: null, lastOk: null, lastError: null });
+  const put = await admin.put('/api/alert-config').send({ digest: { enabled: true, intervalHours: 6 } });
+  assert.equal(put.status, 200);
+  const after = await admin.get('/api/alert-config');
+  assert.deepEqual(after.body.config.digest, { enabled: true, intervalHours: 6 });
+});
+
+test('send-now posts a digest via the injected poster and updates digestState; is admin-only', async () => {
+  const posts = [];
+  const { app: a } = await makeApp({ postDigestWebhook: async (w, digest) => { posts.push({ w, digest }); } });
+  const admin = await loggedInAgent(a);
+  await admin.put('/api/alert-config').send({ webhook: { url: 'http://x', flavor: 'generic' } });
+  const res = await admin.post('/api/alert-config/digest/send-now');
+  assert.equal(res.status, 200);
+  assert.equal(posts.length, 1);
+  assert.equal(res.body.digestState.lastOk, true);
+  assert.notEqual(res.body.digestState.lastRunAt, null);
+
+  const { app: b } = await makeApp({ users: [{ username: 'view', role: 'viewer' }] });
+  const view = await loggedInAgent(b, 'pw', 'view');
+  assert.equal((await view.post('/api/alert-config/digest/send-now')).status, 403);
+});
+
+test('send-now returns an error and does not update digestState when no webhook is configured', async () => {
+  const { app: a } = await app();
+  const admin = await loggedInAgent(a);
+  const res = await admin.post('/api/alert-config/digest/send-now');
+  assert.equal(res.status, 400);
+  const cfg = await admin.get('/api/alert-config');
+  assert.equal(cfg.body.digestState.lastRunAt, null);
+});

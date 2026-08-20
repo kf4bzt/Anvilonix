@@ -3,7 +3,7 @@ import { asyncHandler } from '../lib/asyncHandler.js';
 import { requireRole } from '../auth/auth.js';
 import { encryptSecret, decryptSecret } from '../lib/secretBox.js';
 
-export function alertRoutes({ getAlertStore, getBackupSecret, postWebhook }) {
+export function alertRoutes({ getAlertStore, getBackupSecret, postWebhook, getDigestScheduler }) {
   const router = Router();
   const admin = requireRole('admin');
   const operator = requireRole('operator');
@@ -20,7 +20,8 @@ export function alertRoutes({ getAlertStore, getBackupSecret, postWebhook }) {
   router.get('/api/alert-config', admin, asyncHandler(async (_req, res) => {
     const cfg = await getAlertStore().getConfig();
     const webhook = cfg.webhook ? { url: cfg.webhook.url, flavor: cfg.webhook.flavor, authHeader: cfg.webhook.authHeader || '' } : null;
-    res.json({ config: { rules: cfg.rules, webhook }, webhookConfigured: !!cfg.webhook });
+    const digestState = await getAlertStore().getDigestState();
+    res.json({ config: { rules: cfg.rules, webhook, digest: cfg.digest }, webhookConfigured: !!cfg.webhook, digestState });
   }));
 
   router.put('/api/alert-config', admin, asyncHandler(async (req, res) => {
@@ -39,6 +40,10 @@ export function alertRoutes({ getAlertStore, getBackupSecret, postWebhook }) {
         patch.webhook = webhook;
       }
     }
+    if (req.body && req.body.digest !== undefined) {
+      const d = req.body.digest || {};
+      patch.digest = { enabled: !!d.enabled, intervalHours: Number(d.intervalHours) > 0 ? Number(d.intervalHours) : 24 };
+    }
     await getAlertStore().updateConfig(patch);
     res.json({ ok: true });
   }));
@@ -49,6 +54,12 @@ export function alertRoutes({ getAlertStore, getBackupSecret, postWebhook }) {
     const authValue = cfg.webhook.secretEnc && getBackupSecret() ? decryptSecret(cfg.webhook.secretEnc, getBackupSecret()).token : undefined;
     await postWebhook({ url: cfg.webhook.url, flavor: cfg.webhook.flavor, authHeader: cfg.webhook.authHeader, authValue }, { severity: 'info', title: 'Test alert', message: 'This is a test from Anvilonix.', serverId: '', state: 'firing' });
     res.json({ ok: true });
+  }));
+
+  router.post('/api/alert-config/digest/send-now', admin, asyncHandler(async (_req, res) => {
+    try { await getDigestScheduler().sendNow(); }
+    catch (e) { return res.status(e.statusCode || 500).json({ error: e.message }); }
+    res.json({ ok: true, digestState: await getAlertStore().getDigestState() });
   }));
 
   return router;

@@ -9,8 +9,19 @@ export function formatWebhook(flavor, event) {
   return { event: event.state === 'resolved' ? 'resolved' : 'firing', severity: event.severity, title: event.title, message: event.message, serverId: event.serverId, ts: new Date().toISOString() };
 }
 
-export function postWebhook({ url, flavor, authHeader, authValue }, event) {
-  const body = JSON.stringify(formatWebhook(flavor, event));
+export function formatDigestWebhook(flavor, digest) {
+  const alertsLine = digest.alerts.total
+    ? `${digest.alerts.total} active${digest.alerts.critical ? ` (${digest.alerts.critical} critical)` : ''}`
+    : 'none active';
+  const confidenceLine = digest.confidence ? `${digest.confidence.score}% (${digest.confidence.label})` : 'unavailable';
+  const updatesLine = digest.outdatedServers ? `${digest.outdatedServers} server${digest.outdatedServers === 1 ? '' : 's'} outdated` : 'all up to date';
+  const line = `Fleet health digest — ${digest.servers} servers, ${digest.instances} instances (${digest.running} running)\nAlerts: ${alertsLine}\nConfidence: ${confidenceLine}\nUpdates: ${updatesLine}`;
+  if (flavor === 'slack') return { text: line };
+  if (flavor === 'discord') return { content: line };
+  return { event: 'digest', generatedAt: digest.generatedAt, servers: digest.servers, instances: digest.instances, running: digest.running, alerts: digest.alerts, confidence: digest.confidence, outdatedServers: digest.outdatedServers };
+}
+
+function sendJson(url, authHeader, authValue, body) {
   const u = new URL(url);
   const lib = u.protocol === 'http:' ? http : https;
   return new Promise((resolve, reject) => {
@@ -25,4 +36,12 @@ export function postWebhook({ url, flavor, authHeader, authValue }, event) {
     req.setTimeout(8000, () => req.destroy(new Error('webhook timed out')));
     req.write(body); req.end();
   });
+}
+
+export function postWebhook({ url, flavor, authHeader, authValue }, event) {
+  return sendJson(url, authHeader, authValue, JSON.stringify(formatWebhook(flavor, event)));
+}
+
+export function postDigestWebhook({ url, flavor, authHeader, authValue }, digest) {
+  return sendJson(url, authHeader, authValue, JSON.stringify(formatDigestWebhook(flavor, digest)));
 }

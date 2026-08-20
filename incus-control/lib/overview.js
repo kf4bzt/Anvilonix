@@ -1,6 +1,6 @@
 import { normalizeHostResources, normalizePool } from './health.js';
 import { projectInstance } from './instanceView.js';
-import { calculateInfrastructureConfidence, calculateWorkloadConfidence, detectPlacementSkew } from './confidenceEngine.js';
+import { calculateInfrastructureConfidence, calculateWorkloadConfidence, detectPlacementSkew, labelFor } from './confidenceEngine.js';
 import { normalizeMember, sumMemberStorage } from './clusterView.js';
 import { mapLimit } from './mapLimit.js';
 
@@ -128,4 +128,43 @@ export async function summarizeServer(client, serverName, guestUpdatesByInstance
     confidence: { score: infrastructure.score, label: infrastructure.label },
     cluster,
   };
+}
+
+// Fleet-wide totals reduce shared by the Fleet Overview route and the digest scheduler —
+// both need the identical aggregation over the same per-server summaries, so this is the one
+// place it's computed rather than duplicated.
+export function buildFleetTotals(summaries, { updatesSnap, alertsActive }) {
+  const totals = summaries.reduce((acc, s) => {
+    if (s.reachable) {
+      acc.instances += s.instances.total;
+      acc.running += s.instances.running;
+      if (s.cluster?.enabled) acc.clusters += 1;
+      const fc = s.fleetCapacity || {};
+      acc.cpuThreads += fc.cpuThreads || 0;
+      acc.memoryUsed += fc.memoryUsed || 0;
+      acc.memoryTotal += fc.memoryTotal || 0;
+      acc.storageUsed += fc.storageUsed || 0;
+      acc.storageTotal += fc.storageTotal || 0;
+      const daemon = updatesSnap.daemon[s.id];
+      if (daemon?.outdated || daemon?.mismatched) acc.outdatedServers += 1;
+      if (typeof s.confidence?.score === 'number') {
+        acc._confidenceSum += s.confidence.score;
+        acc._confidenceCount += 1;
+      }
+    }
+    return acc;
+  }, {
+    servers: summaries.length, instances: 0, running: 0, clusters: 0, cpuThreads: 0, memoryUsed: 0, memoryTotal: 0, storageUsed: 0, storageTotal: 0,
+    outdatedServers: 0, _confidenceSum: 0, _confidenceCount: 0,
+  });
+  const confidenceScore = totals._confidenceCount ? Math.round(totals._confidenceSum / totals._confidenceCount) : null;
+  totals.confidence = confidenceScore === null ? null : { score: confidenceScore, label: labelFor(confidenceScore) };
+  delete totals._confidenceSum;
+  delete totals._confidenceCount;
+  totals.alerts = {
+    total: alertsActive.length,
+    critical: alertsActive.filter((a) => a.severity === 'critical').length,
+    warning: alertsActive.filter((a) => a.severity === 'warning').length,
+  };
+  return totals;
 }

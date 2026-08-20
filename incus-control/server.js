@@ -45,7 +45,8 @@ import { alertRoutes } from './routes/alerts.js';
 import { createAlertStore } from './lib/alertStore.js';
 import { createAlertEvaluator } from './lib/alertEvaluator.js';
 import { gatherSignals } from './lib/alertSignals.js';
-import { postWebhook as realPostWebhook } from './lib/alertWebhook.js';
+import { postWebhook as realPostWebhook, postDigestWebhook as realPostDigestWebhook } from './lib/alertWebhook.js';
+import { createDigestScheduler } from './lib/digestScheduler.js';
 import { formatPrometheusMetrics } from './lib/prometheusMetrics.js';
 import { createConfidenceCache } from './lib/confidenceCache.js';
 import { updateRoutes } from './routes/updates.js';
@@ -68,7 +69,7 @@ import { dashboardSnapshotRoutes } from './routes/dashboardSnapshot.js';
 const __dirname = dirname(fileURLToPath(import.meta.url));
 const appVersion = JSON.parse(readFileSync(join(__dirname, 'package.json'), 'utf8')).version;
 
-export function createApp({ configPath, usersPath, serversPath, templatesPath, recoveryMetadataPath, operationalDataPath, backupDataPath, alertDataPath, updatesDataPath, backupSecret = process.env.BACKUP_SECRET || '', clientFactory, cephClientFactory, fetchRemoteImages, discoverFingerprint, openBackupStream, makeUploader = realMakeUploader, postWebhook = realPostWebhook, fetchLatestIncusVersion = realFetchLatestIncusVersion, assistantConfigDataPath, resolveAssistant, buildSnapshot, synthesizeSpeech = realSynthesizeSpeech } = {}) {
+export function createApp({ configPath, usersPath, serversPath, templatesPath, recoveryMetadataPath, operationalDataPath, backupDataPath, alertDataPath, updatesDataPath, backupSecret = process.env.BACKUP_SECRET || '', clientFactory, cephClientFactory, fetchRemoteImages, discoverFingerprint, openBackupStream, makeUploader = realMakeUploader, postWebhook = realPostWebhook, postDigestWebhook = realPostDigestWebhook, fetchLatestIncusVersion = realFetchLatestIncusVersion, assistantConfigDataPath, resolveAssistant, buildSnapshot, synthesizeSpeech = realSynthesizeSpeech } = {}) {
   const app = express();
   app.locals.configPath = configPath;
   app.use(express.json());
@@ -181,6 +182,14 @@ export function createApp({ configPath, usersPath, serversPath, templatesPath, r
 
   const updatesStore = createUpdatesStore(updatesDataPath || join(__dirname, 'data', 'updates.json'));
   app.locals.updatesStore = updatesStore;
+  const digestPost = (webhook, digest) => {
+    const authValue = webhook.secretEnc && backupSecret ? decryptSecret(webhook.secretEnc, backupSecret).token : undefined;
+    return postDigestWebhook({ url: webhook.url, flavor: webhook.flavor, authHeader: webhook.authHeader, authValue }, digest);
+  };
+  const digestScheduler = createDigestScheduler({
+    getServerStore, clientFactory: resolvedClientFactory, getUpdatesStore: () => updatesStore, getAlertStore: () => alertStore, post: digestPost,
+  });
+  app.locals.digestScheduler = digestScheduler;
   const dashboardSnapshotCache = createDashboardSnapshotCache({
     generate: async (serverId) => {
       const server = await serverStore.get(serverId);
@@ -294,7 +303,7 @@ export function createApp({ configPath, usersPath, serversPath, templatesPath, r
   app.use(snapshotRoutes({ getServerStore, getRecoveryMetadataStore: () => recoveryMetadataStore, clientFactory: resolvedClientFactory, invalidateDashboard }));
   app.use(backupRoutes({ getServerStore, clientFactory: resolvedClientFactory, openBackupStream: resolvedOpenBackupStream, getBackupStore: () => backupStore }));
   app.use(backupTargetRoutes({ getBackupStore: () => backupStore, getBackupSecret: () => backupSecret, makeUploader }));
-  app.use(alertRoutes({ getAlertStore: () => alertStore, getBackupSecret: () => backupSecret, postWebhook }));
+  app.use(alertRoutes({ getAlertStore: () => alertStore, getBackupSecret: () => backupSecret, postWebhook, getDigestScheduler: () => digestScheduler }));
   app.use(updateRoutes({ getUpdatesStore: () => updatesStore, getUpdateScanner: () => updateScanner }));
   app.use(healthRoutes({ getServerStore, clientFactory: resolvedClientFactory }));
   app.use(cephRoutes({ getServerStore, cephClientFactory: resolvedCephClientFactory }));
@@ -353,4 +362,5 @@ if (import.meta.url === `file://${process.argv[1]}`) {
   app.locals.backupScheduler.start();
   app.locals.alertEvaluator.start();
   app.locals.updateScanner.start();
+  app.locals.digestScheduler.start();
 }

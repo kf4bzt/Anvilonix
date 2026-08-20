@@ -436,7 +436,7 @@ async function ackAlert(key) {
 async function openAlertConfig() {
   $('#alert-config-dialog').showModal();
   try {
-    const { config } = await api('GET', '/api/alert-config');
+    const { config, digestState } = await api('GET', '/api/alert-config');
     const r = config.rules || {};
     $('#ac-rule-unreachable').checked = r.serverUnreachable?.enabled !== false;
     $('#ac-rule-storage').checked = r.storagePressure?.enabled !== false;
@@ -453,7 +453,19 @@ async function openAlertConfig() {
     $('#ac-webhook-url').value = config.webhook?.url || '';
     if (config.webhook?.flavor) $('#ac-webhook-flavor').value = config.webhook.flavor;
     $('#ac-webhook-authheader').value = config.webhook?.authHeader || '';
+    $('#ac-digest-enabled').checked = !!config.digest?.enabled;
+    $('#ac-digest-interval').value = config.digest?.intervalHours ?? 24;
+    renderDigestStatus(digestState);
   } catch (e) { toast(e.message, 'error'); }
+}
+
+function renderDigestStatus(digestState) {
+  const el = $('#ac-digest-status');
+  if (!el) return;
+  if (!digestState?.lastRunAt) { el.textContent = 'Never sent'; return; }
+  el.textContent = digestState.lastOk
+    ? `Last sent ${relativeRecoveryTime(digestState.lastRunAt)}`
+    : `Last attempt failed (${relativeRecoveryTime(digestState.lastRunAt)}): ${digestState.lastError || 'unknown error'}`;
 }
 
 async function saveAlertConfig() {
@@ -470,13 +482,19 @@ async function saveAlertConfig() {
   const url = $('#ac-webhook-url').value.trim();
   const webhook = url ? { url, flavor: $('#ac-webhook-flavor').value, authHeader: $('#ac-webhook-authheader').value.trim() } : null;
   if (webhook && $('#ac-webhook-token').value) webhook.secret = { token: $('#ac-webhook-token').value };
-  try { await api('PUT', '/api/alert-config', { rules, webhook }); toast('Alert config saved', 'success'); $('#ac-webhook-token').value = ''; }
+  const digest = { enabled: $('#ac-digest-enabled').checked, intervalHours: Number($('#ac-digest-interval').value) || 24 };
+  try { await api('PUT', '/api/alert-config', { rules, webhook, digest }); toast('Alert config saved', 'success'); $('#ac-webhook-token').value = ''; }
   catch (e) { toast(e.message, 'error'); }
 }
 
 async function testAlertWebhook() {
   try { await api('POST', '/api/alert-config/test'); toast('Test sent', 'success'); }
   catch (e) { toast(`Test failed: ${e.message}`, 'error'); }
+}
+
+async function sendDigestNow() {
+  try { const { digestState } = await api('POST', '/api/alert-config/digest/send-now'); toast('Digest sent', 'success'); renderDigestStatus(digestState); }
+  catch (e) { toast(`Digest failed: ${e.message}`, 'error'); }
 }
 
 function renderConfidence() {
@@ -5037,6 +5055,7 @@ $('#alerts-config-open')?.addEventListener('click', openAlertConfig);
 $('#ac-close')?.addEventListener('click', () => $('#alert-config-dialog').close());
 $('#ac-save')?.addEventListener('click', saveAlertConfig);
 $('#ac-test')?.addEventListener('click', testAlertWebhook);
+$('#ac-digest-send-now')?.addEventListener('click', sendDigestNow);
 $('#ports-close').addEventListener('click', () => $('#ports-dialog').close());
 $('#ports-add').addEventListener('submit', addPort);
 renderEvents();
