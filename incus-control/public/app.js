@@ -3957,8 +3957,11 @@ async function loadGitopsCenter() {
   $('#center-actions').innerHTML = `<div class="center-grid">${manualHtml || '<div class="center-empty center-wide">No items need manual attention.</div>'}</div>`;
 }
 
+// image uses the bare alias for a cloud-init-capable variant (no "images:" CLI-remote prefix —
+// that shorthand isn't valid once the source server is pinned explicitly, and the plain
+// (non-"/cloud") variant of most linuxcontainers.org images doesn't ship cloud-init at all).
 const GITOPS_FILE_TEMPLATES = {
-  instance: 'type: container\nimage: images:debian/12\ncpu: "2"\nmemory: "1GiB"\n',
+  instance: 'type: container\nimage: debian/12/cloud\ncpu: "2"\nmemory: "1GiB"\n',
   profile: 'description: \ncpu: "2"\nmemory: "1GiB"\n',
 };
 let gitopsFileState = null; // { kind, name, isNew }
