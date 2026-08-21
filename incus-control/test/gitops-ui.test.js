@@ -66,3 +66,13 @@ test('the GitOps file editor\'s "Available resources" panel is wired: markup, fe
   const editEnd = js.indexOf('\nasync function saveGitopsFile');
   assert.match(js.slice(editStart, editEnd), /loadGitopsResourcePanel\(\)/);
 });
+
+test('clicking an available resource name inserts it into the YAML textarea at the cursor', async () => {
+  const js = await readFile(new URL('../public/app.js', import.meta.url), 'utf8');
+  assert.match(js, /function insertAtCursor\(textarea, text\)/);
+  const panelStart = js.indexOf('async function loadGitopsResourcePanel');
+  const panelEnd = js.indexOf('\nfunction newGitopsFile');
+  const panelFn = js.slice(panelStart, panelEnd > panelStart ? panelEnd : undefined);
+  assert.match(panelFn, /data-gitops-insert="\$\{escapeHtml\(i\.name\)\}"/);
+  assert.match(panelFn, /insertAtCursor\(\$\('#gitops-ed-yaml'\), b\.dataset\.gitopsInsert\)/);
+});

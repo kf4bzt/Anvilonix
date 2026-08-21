@@ -3969,16 +3969,28 @@ let gitopsFileState = null; // { kind, name, isNew }
 // GitOps YAML can see real profile/network/storage-pool names to reference without leaving the
 // dialog. Fetched fresh each time the dialog opens, same no-caching convention every other
 // consumer of this endpoint (openResources, reloadResources, loadResourceCenter) already uses.
+// Inserts text at the textarea's current cursor position (replacing any active selection),
+// then restores focus with the cursor placed right after the inserted text.
+function insertAtCursor(textarea, text) {
+  const start = textarea.selectionStart ?? textarea.value.length;
+  const end = textarea.selectionEnd ?? textarea.value.length;
+  textarea.value = textarea.value.slice(0, start) + text + textarea.value.slice(end);
+  const pos = start + text.length;
+  textarea.focus();
+  textarea.setSelectionRange(pos, pos);
+}
 async function loadGitopsResourcePanel() {
   if (!currentServer) { $('#gitops-ed-resources').innerHTML = '<p class="muted">Select a server to see its available resources.</p>'; return; }
   const resources = await api('GET', `/api/servers/${currentServer}/resources`).catch(() => null);
   if (!resources) { $('#gitops-ed-resources').innerHTML = '<p class="muted">Unable to load available resources.</p>'; return; }
-  const rows = (items, extraCol) => items.map((i) => `<tr><td><code>${escapeHtml(i.name)}</code></td>${extraCol ? extraCol(i) : ''}</tr>`).join('') || '<tr><td class="center-empty">None</td></tr>';
+  const rows = (items, extraCol) => items.map((i) => `<tr><td><button type="button" class="ghost compact" data-gitops-insert="${escapeHtml(i.name)}"><code>${escapeHtml(i.name)}</code></button></td>${extraCol ? extraCol(i) : ''}</tr>`).join('') || '<tr><td class="center-empty">None</td></tr>';
   $('#gitops-ed-resources').innerHTML = `
+    <p class="muted">Click a name to insert it into the YAML at your cursor.</p>
     <div class="center-table-wrap"><strong>Profiles</strong><table><tbody>${rows(resources.profiles || [])}</tbody></table></div>
     <div class="center-table-wrap"><strong>Networks</strong><table><tbody>${rows(resources.networks || [], (n) => `<td>${attachableNets([n]).length ? '' : '<span class="muted">not attachable as a NIC device</span>'}</td>`)}</tbody></table></div>
     <div class="center-table-wrap"><strong>Storage pools</strong><table><tbody>${rows(resources.pools || [])}</tbody></table></div>
   `;
+  $('#gitops-ed-resources').querySelectorAll('[data-gitops-insert]').forEach((b) => b.addEventListener('click', () => insertAtCursor($('#gitops-ed-yaml'), b.dataset.gitopsInsert)));
 }
 function newGitopsFile(kind) {
   gitopsFileState = { kind, name: null, isNew: true };
