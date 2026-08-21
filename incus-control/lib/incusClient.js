@@ -3,9 +3,13 @@
 export function createIncusClient({ request }) {
   const operationWaitDeadlines = { headerTimeoutMs: null, totalTimeoutMs: null };
   const execWaitDeadlines = { headerTimeoutMs: 35_000, totalTimeoutMs: 40_000 };
+  // Incus can block well past the generic default before even accepting the request
+  // (e.g. starting an image pull/unpack synchronously), so slow-to-start operations
+  // need their own generous header deadline for the initial POST.
+  const createDeadlines = { headerTimeoutMs: 60_000, totalTimeoutMs: 65_000 };
 
-  async function call(method, path, body) {
-    const { statusCode, json } = await request({ method, path, body });
+  async function call(method, path, body, deadlines) {
+    const { statusCode, json } = await request({ method, path, body, ...deadlines });
     if (json.type === 'error') {
       const e = new Error(json.error || `incus error ${statusCode}`);
       e.statusCode = json.error_code || statusCode || 500;
@@ -51,7 +55,7 @@ export function createIncusClient({ request }) {
     getInstance: (name) => call('GET', `/1.0/instances/${enc(name)}`),
     instanceAction: (name, action, opts = {}) =>
       call('PUT', `/1.0/instances/${enc(name)}/state`, { action, timeout: opts.timeout ?? 30, force: opts.force ?? false }),
-    createInstance: (spec, target) => call('POST', target ? `/1.0/instances?target=${enc(target)}` : '/1.0/instances', spec),
+    createInstance: (spec, target) => call('POST', target ? `/1.0/instances?target=${enc(target)}` : '/1.0/instances', spec, createDeadlines),
     deleteInstance: (name) => call('DELETE', `/1.0/instances/${enc(name)}`),
     listSnapshots: (name) => call('GET', `/1.0/instances/${enc(name)}/snapshots?recursion=1`),
     createSnapshot: (name, snap, stateful = false) => call('POST', `/1.0/instances/${enc(name)}/snapshots`, { name: snap, stateful }),
