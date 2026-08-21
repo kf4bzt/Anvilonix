@@ -74,6 +74,11 @@ export const TOOL_DEFS = [
             memory: { type: 'string', description: 'A size like "512MiB" or "2GiB".' },
             target: { type: 'string', description: 'Exact cluster member name to place the instance on.' },
             ...CLOUD_INIT_PROPS,
+            devices: {
+              type: 'array',
+              description: 'Each entry: {name, type: "nic"|"disk"|"gpu"|"proxy", values: {<type-specific fields>}}. Create-time only — there is no way to update an instance\'s devices after creation via this tool.',
+              items: { type: 'object', properties: { name: { type: 'string' }, type: { type: 'string', enum: DEVICE_TYPES }, values: { type: 'object' } } },
+            },
           },
           required: ['name', 'type'],
         },

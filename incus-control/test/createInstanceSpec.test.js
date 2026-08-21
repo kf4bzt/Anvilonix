@@ -34,3 +34,29 @@ test('buildCreateSpec omits a cloud-init key entirely when not provided, rather 
   assert.equal('cloud-init.vendor-data' in spec.config, false);
   assert.equal('cloud-init.network-config' in spec.config, false);
 });
+
+test('buildCreateSpec builds devices from a generic devices array via buildDevices()', () => {
+  const spec = buildCreateSpec({ name: 'web-1', image: 'debian/12', devices: [{ name: 'eth0', type: 'nic', values: { network: 'br0' } }] });
+  assert.deepEqual(spec.devices, { eth0: { type: 'nic', network: 'br0' } });
+});
+
+test('buildCreateSpec: the hardcoded root disk wins over a devices entry also named "root"', () => {
+  const spec = buildCreateSpec({
+    name: 'web-1', image: 'debian/12', disk: '20', pool: 'fast',
+    devices: [{ name: 'root', type: 'disk', values: { pool: 'slow', path: '/should-not-win' } }],
+  });
+  assert.deepEqual(spec.devices.root, { type: 'disk', pool: 'fast', path: '/', size: '20' });
+});
+
+test('buildCreateSpec: a caller-supplied "config" device on a VM is preserved, not overwritten by the auto agent disk', () => {
+  const spec = buildCreateSpec({
+    name: 'vm-1', image: 'debian/12', type: 'virtual-machine',
+    devices: [{ name: 'config', type: 'disk', values: { source: 'custom:config' } }],
+  });
+  assert.deepEqual(spec.devices.config, { type: 'disk', source: 'custom:config' });
+});
+
+test('buildCreateSpec: devices absent alongside ports still produces proxy devices unaffected', () => {
+  const spec = buildCreateSpec({ name: 'web-1', image: 'debian/12', ports: [{ host: '80', container: '80', protocol: 'tcp' }] });
+  assert.ok(Object.keys(spec.devices).length > 0);
+});

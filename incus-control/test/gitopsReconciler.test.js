@@ -69,6 +69,32 @@ test('a declared instance whose cpu/memory differs from live produces an update_
   assert.equal(drift.length, 1);
   assert.equal(drift[0].kind, 'update_instance_config');
   assert.equal(drift[0].intent.cpu, '4');
+  assert.deepEqual(drift[0].diff, [{ field: 'cpu', oldValue: '2', newValue: '4' }]);
+  assert.match(drift[0].description, /\(cpu\)/);
+});
+
+test('a declared instance with multiple changed fields produces a diff entry per changed field, excluding unchanged ones', async () => {
+  const repo = await repoWith({ 'servers/tardis-lab/instances/web.yaml': 'name: web\ntype: container\nimage: ubuntu/24.04\ncpu: "4"\nmemory: "2GiB"\ncloudInitUserData: "#cloud-config\\npackages: [htop]"\n' });
+  const gitopsStore = await newStore();
+  await gitopsStore.setConfig('s1', { url: 'https://example.com/repo.git', enabled: true });
+  const clientFactory = async () => ({ listInstances: async () => [{ name: 'web', config: { 'limits.cpu': '2', 'limits.memory': '2GiB' } }], listProfiles: async () => [] });
+  const reconciler = createGitopsReconciler({ getServerStore: () => serverStoreOf([server]), clientFactory, gitopsStore, getBackupSecret: () => 'sek', fetchRepoFn: fakeFetchRepoFn(repo) });
+  await reconciler.tick();
+  const drift = await gitopsStore.listDrift();
+  assert.equal(drift.length, 1);
+  const fields = drift[0].diff.map((d) => d.field).sort();
+  assert.deepEqual(fields, ['cloudInitUserData', 'cpu']);
+  assert.equal(drift[0].diff.some((d) => d.field === 'memory'), false);
+});
+
+test('a declared instance whose curated fields exactly match live produces no drift and no diff', async () => {
+  const repo = await repoWith({ 'servers/tardis-lab/instances/web.yaml': 'name: web\ntype: container\nimage: ubuntu/24.04\ncpu: "2"\n' });
+  const gitopsStore = await newStore();
+  await gitopsStore.setConfig('s1', { url: 'https://example.com/repo.git', enabled: true });
+  const clientFactory = async () => ({ listInstances: async () => [{ name: 'web', config: { 'limits.cpu': '2' } }], listProfiles: async () => [] });
+  const reconciler = createGitopsReconciler({ getServerStore: () => serverStoreOf([server]), clientFactory, gitopsStore, getBackupSecret: () => 'sek', fetchRepoFn: fakeFetchRepoFn(repo) });
+  await reconciler.tick();
+  assert.deepEqual(await gitopsStore.listDrift(), []);
 });
 
 test('a managed instance whose file was removed from the repo produces a delete_instance drift item', async () => {

@@ -4,6 +4,7 @@
 // through the exact same validated path — Jarvis cannot propose a shape
 // the normal UI wouldn't also accept.
 import { proxyDevicesFromPorts } from './ports.js';
+import { buildDevices } from './profileForm.js';
 
 export function buildCreateSpec(body) {
   const isOci = body.protocol === 'oci';
@@ -35,6 +36,10 @@ export function buildCreateSpec(body) {
   if (body.cloudInitNetworkConfig) config['cloud-init.network-config'] = String(body.cloudInitNetworkConfig);
   if (Object.keys(config).length) spec.config = config;
   const devices = {};
+  // Generic devices (GitOps/Jarvis create_instance's `devices:` array) apply first, so the
+  // UI-form-specific root-disk/VM-agent-disk logic below still wins on a key collision —
+  // same last-write-wins precedence already used between those two blocks.
+  if (Array.isArray(body.devices) && body.devices.length) Object.assign(devices, buildDevices(body.devices));
   if (body.disk) devices.root = { type: 'disk', pool: body.pool || 'default', path: '/', size: String(body.disk) };
   Object.assign(devices, proxyDevicesFromPorts(body.ports));
   // VMs require the agent config drive or they refuse to start ("requires an

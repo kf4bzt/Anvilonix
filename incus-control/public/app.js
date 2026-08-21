@@ -3931,7 +3931,14 @@ async function loadGitopsCenter() {
     const actions = d.status === 'not-actionable'
       ? '<span class="muted">No automated action</span>'
       : (canOperate ? `<button class="ghost compact" data-gitops-approve="${d.id}" type="button">Approve</button><button class="ghost compact" data-gitops-reject="${d.id}" type="button">Reject</button>` : '');
-    return `<tr><td>${escapeHtml(serverName)}</td><td>${escapeHtml(d.kind)}</td><td>${escapeHtml(d.resourceName || '')}</td><td>${escapeHtml(d.description || '')}</td><td>${actions}</td></tr>`;
+    // Captured once, at detection time, in the same reconciler tick that already had live
+    // config in hand — same staleness tradeoff the description text next to it already has,
+    // and self-corrects within one poll cycle. Approval always re-fetches live state fresh
+    // regardless of what this preview showed (see executeApprovedAction.js).
+    const diffHtml = Array.isArray(d.diff) && d.diff.length
+      ? `<details><summary>Show changes (${d.diff.length})</summary><table><thead><tr><th>Field</th><th>Current</th><th>Declared</th></tr></thead><tbody>${d.diff.map((f) => `<tr><td>${escapeHtml(f.field)}</td><td><code>${escapeHtml(f.oldValue || '(empty)')}</code></td><td><code>${escapeHtml(f.newValue || '(empty)')}</code></td></tr>`).join('')}</tbody></table></details>`
+      : '';
+    return `<tr><td>${escapeHtml(serverName)}</td><td>${escapeHtml(d.kind)}</td><td>${escapeHtml(d.resourceName || '')}</td><td>${escapeHtml(d.description || '')}${diffHtml}</td><td>${actions}</td></tr>`;
   };
   $('#center-resources').innerHTML = `<div class="center-table-wrap"><table><thead><tr><th>Server</th><th>Kind</th><th>Resource</th><th>Description</th><th></th></tr></thead><tbody>${drift.map(rowHtml).join('') || '<tr><td colspan="5" class="center-empty">No drift detected.</td></tr>'}</tbody></table></div>`;
   $('#center-resources').querySelectorAll('[data-gitops-approve]').forEach((b) => b.addEventListener('click', async () => {
@@ -3960,11 +3967,13 @@ async function loadGitopsCenter() {
 // image uses the bare alias for a cloud-init-capable variant (no "images:" CLI-remote prefix —
 // that shorthand isn't valid once the source server is pinned explicitly, and the plain
 // (non-"/cloud") variant of most linuxcontainers.org images doesn't ship cloud-init at all).
+// The devices example on both templates is commented out — uncomment and fill in real
+// network/pool names (see "Available resources" below) only if this instance/profile should
+// actually attach a NIC and/or a disk; left as-is, it's just documentation and won't create
+// anything. An instance's devices are create-time only, same as its cloud-init — there's no way
+// to add/change them after the fact through GitOps.
 const GITOPS_FILE_TEMPLATES = {
-  instance: 'type: container\nimage: debian/12/cloud\ncpu: "2"\nmemory: "1GiB"\n',
-  // The devices example is commented out — uncomment and fill in real network/pool names
-  // (see "Available resources" below) only if this profile should actually attach a NIC
-  // and/or a disk; left as-is, it's just documentation and won't create anything.
+  instance: 'type: container\nimage: debian/12/cloud\ncpu: "2"\nmemory: "1GiB"\n# devices:\n#   - name: eth0\n#     type: nic\n#     values:\n#       network: br0\n#   - name: data\n#     type: disk\n#     values:\n#       pool: default\n#       path: /data\n',
   profile: 'description: \ncpu: "2"\nmemory: "1GiB"\n# devices:\n#   - name: eth0\n#     type: nic\n#     values:\n#       network: br0\n#   - name: root\n#     type: disk\n#     values:\n#       pool: default\n#       path: /\n',
 };
 let gitopsFileState = null; // { kind, name, isNew }

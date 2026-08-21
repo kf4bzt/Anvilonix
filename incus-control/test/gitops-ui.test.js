@@ -76,3 +76,25 @@ test('clicking an available resource name inserts it into the YAML textarea at t
   assert.match(panelFn, /data-gitops-insert="\$\{escapeHtml\(i\.name\)\}"/);
   assert.match(panelFn, /insertAtCursor\(\$\('#gitops-ed-yaml'\), b\.dataset\.gitopsInsert\)/);
 });
+
+test('drift rows render an expandable diff preview when a drift item carries d.diff', async () => {
+  const js = await readFile(new URL('../public/app.js', import.meta.url), 'utf8');
+  const start = js.indexOf('const rowHtml = (d) =>');
+  const end = js.indexOf('\n  $(\'#center-resources\').innerHTML');
+  const rowHtmlFn = js.slice(start, end > start ? end : undefined);
+  assert.match(rowHtmlFn, /Array\.isArray\(d\.diff\) && d\.diff\.length/);
+  assert.match(rowHtmlFn, /<details><summary>Show changes/);
+  assert.match(rowHtmlFn, /f\.oldValue/);
+  assert.match(rowHtmlFn, /f\.newValue/);
+});
+
+test('both the instance and profile templates include a commented-out devices example', async () => {
+  const js = await readFile(new URL('../public/app.js', import.meta.url), 'utf8');
+  const start = js.indexOf('const GITOPS_FILE_TEMPLATES');
+  const end = js.indexOf('\n};', start);
+  const templates = js.slice(start, end);
+  const instanceLine = templates.match(/instance: '([^']*)'/)[1];
+  const profileLine = templates.match(/profile: '([^']*)'/)[1];
+  assert.match(instanceLine, /# devices:/);
+  assert.match(profileLine, /# devices:/);
+});

@@ -63,6 +63,13 @@ test('create_instance requires server and spec; spec requires name and type with
   assert.deepEqual(spec.properties.type.enum, ['container', 'virtual-machine']);
 });
 
+test('create_instance\'s devices property matches create_profile\'s shape', () => {
+  const instanceDevices = TOOL_DEFS_BY_NAME.get('create_instance').parameters.properties.spec.properties.devices;
+  const profileDevices = TOOL_DEFS_BY_NAME.get('create_profile').parameters.properties.spec.properties.devices;
+  assert.equal(instanceDevices.type, 'array');
+  assert.deepEqual(instanceDevices.items, profileDevices.items);
+});
+
 test('set_instance_profiles requires a non-empty profiles array', () => {
   const def = TOOL_DEFS_BY_NAME.get('set_instance_profiles');
   assert.deepEqual(def.parameters.required, ['server', 'instance', 'profiles']);

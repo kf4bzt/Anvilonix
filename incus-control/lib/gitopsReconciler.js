@@ -35,12 +35,25 @@ function intentFromInstanceSpec(spec) {
     cloudInitUserData: spec.cloudInitUserData || '', cloudInitVendorData: spec.cloudInitVendorData || '', cloudInitNetworkConfig: spec.cloudInitNetworkConfig || '',
   });
 }
-function curatedInstanceFieldsDiffer(intent, liveConfig = {}) {
-  return (intent.cpu || '') !== (liveConfig['limits.cpu'] || '')
-    || (intent.memory || '') !== (liveConfig['limits.memory'] || '')
-    || (intent.cloudInitUserData || '') !== (liveConfig['cloud-init.user-data'] || '')
-    || (intent.cloudInitVendorData || '') !== (liveConfig['cloud-init.vendor-data'] || '')
-    || (intent.cloudInitNetworkConfig || '') !== (liveConfig['cloud-init.network-config'] || '');
+// Curated field name -> raw Incus config key, the same five pairs
+// curatedInstanceFieldsDiffer used to check inline as a single boolean. Returning the per-field
+// old/new values (not just whether anything changed) lets the drift item carry a real diff for
+// the GitOps Center to show before an admin approves it.
+const CURATED_FIELD_MAP = [
+  ['cpu', 'limits.cpu'],
+  ['memory', 'limits.memory'],
+  ['cloudInitUserData', 'cloud-init.user-data'],
+  ['cloudInitVendorData', 'cloud-init.vendor-data'],
+  ['cloudInitNetworkConfig', 'cloud-init.network-config'],
+];
+function diffCuratedInstanceFields(intent, liveConfig = {}) {
+  const diff = [];
+  for (const [field, key] of CURATED_FIELD_MAP) {
+    const oldValue = liveConfig[key] || '';
+    const newValue = intent[field] || '';
+    if (oldValue !== newValue) diff.push({ field, oldValue, newValue });
+  }
+  return diff;
 }
 
 export function createGitopsReconciler({ getServerStore, clientFactory, gitopsStore, getBackupSecret, fetchRepoFn = realFetchRepo, clock = () => Date.now(), intervalMs = DEFAULT_CHECK_INTERVAL_MS }) {
@@ -87,12 +100,13 @@ export function createGitopsReconciler({ getServerStore, clientFactory, gitopsSt
           continue;
         }
         const intent = intentFromInstanceSpec(spec);
-        if (curatedInstanceFieldsDiffer(intent, live.config)) {
+        const diff = diffCuratedInstanceFields(intent, live.config);
+        if (diff.length) {
           items.push({
             kind: 'update_instance_config', resourceName: spec.name, instance: spec.name,
-            description: `Update "${spec.name}" on ${server.name} to match its declared GitOps spec (cpu/memory/cloud-init)`,
+            description: `Update "${spec.name}" on ${server.name} to match its declared GitOps spec (${diff.map((d) => d.field).join(', ')})`,
             rollback: `To undo: re-apply "${spec.name}"'s previous cpu/memory/cloud-init settings directly, or revert the repo file and let the next sync reconcile it back.`,
-            intent, via: 'gitops',
+            intent, diff, via: 'gitops',
           });
         }
       }

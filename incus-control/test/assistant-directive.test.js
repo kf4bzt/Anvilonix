@@ -65,6 +65,21 @@ test('a create_instance spec with a non-string cpu or memory field is invalid', 
   assert.equal(validateToolCall('create_instance', { server: 'tardis-lab', spec: { name: 'myapp', type: 'container', image: 'i', memory: 512 } }), null);
 });
 
+test('a create_instance call with a valid devices array passes it through unchanged', () => {
+  const devices = [{ name: 'eth0', type: 'nic', values: { network: 'br0' } }];
+  const args = { server: 'tardis-lab', spec: { name: 'myapp', type: 'container', image: 'i', devices } };
+  assert.deepEqual(validateToolCall('create_instance', args), { tool: 'create_instance', server: 'tardis-lab', spec: { name: 'myapp', type: 'container', image: 'i', devices } });
+});
+
+test('a create_instance spec with a non-array devices field is invalid', () => {
+  assert.equal(validateToolCall('create_instance', { server: 'tardis-lab', spec: { name: 'myapp', type: 'container', image: 'i', devices: 'nic' } }), null);
+});
+
+test('a create_instance call omitting devices produces a spec with no devices key at all (unlike create_profile\'s [] default)', () => {
+  const result = validateToolCall('create_instance', { server: 'tardis-lab', spec: { name: 'myapp', type: 'container', image: 'i' } });
+  assert.equal('devices' in result.spec, false);
+});
+
 test('a valid create_snapshot write call with an explicit name is validated', () => {
   const args = { server: 'tardis-lab', instance: 'myapp', spec: { name: 'before-upgrade' } };
   assert.deepEqual(validateToolCall('create_snapshot', args), { tool: 'create_snapshot', server: 'tardis-lab', instance: 'myapp', spec: { name: 'before-upgrade' } });

@@ -47,6 +47,12 @@ test('instanceSpecFromYaml returns null for an invalid document (e.g. missing im
   assert.equal(instanceSpecFromYaml({ name: 'web', type: 'container' }, 'tardis-lab'), null);
 });
 
+test('instanceSpecFromYaml round-trips a devices: array intact', () => {
+  const devices = [{ name: 'eth0', type: 'nic', values: { network: 'br0' } }];
+  const spec = instanceSpecFromYaml({ name: 'web', type: 'container', image: 'ubuntu/24.04', devices }, 'tardis-lab');
+  assert.deepEqual(spec.devices, devices);
+});
+
 test('profileSpecFromYaml returns the validated spec, defaulted the same way validateToolCall already does', () => {
   const spec = profileSpecFromYaml({ name: 'gpu-profile', cpu: '4' }, 'tardis-lab');
   assert.deepEqual(spec, {
