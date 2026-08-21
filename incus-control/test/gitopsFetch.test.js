@@ -173,6 +173,14 @@ test('commitAndPushFile surfaces a rejected (non-fast-forward) push as a disting
   );
 });
 
+test('commitAndPushFile surfaces a missing/insufficient credential push failure as a distinguishable, actionable error', async () => {
+  const { fn } = fakeGit({ onPush: () => { const e = new Error('git exited 128'); e.stderr = "fatal: could not read Username for 'http://example.com': No such device or address\n"; throw e; } });
+  await assert.rejects(
+    () => commitAndPushFile({ url: 'https://example.com/repo.git', branch: 'main', relPath: 'instances/web.yaml', content: 'name: web\n', message: 'm', execFileFn: fn }),
+    (e) => e.code === 'push-auth-failed' && e.expose === true && /access token with write permission/.test(e.message),
+  );
+});
+
 test('commitAndPushFile cleans up its temp dir on both success and failure', async () => {
   const okFn = fakeGit().fn;
   let capturedDir;

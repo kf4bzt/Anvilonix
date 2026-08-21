@@ -129,6 +129,14 @@ export async function commitAndPushFile({
         e.expose = true;
         throw e;
       }
+      // A repo that's readable without a token (fine for the reconciler's read-only clone)
+      // still requires one to push — surface that plainly instead of a bare git auth error.
+      if (/could not read username|could not read password|authentication failed|403|401/i.test(text)) {
+        const e = new Error('push was rejected — this repo requires an access token with write permission; add one in the GitOps repo config', { cause: err });
+        e.code = 'push-auth-failed';
+        e.expose = true;
+        throw e;
+      }
       const e = new Error('failed to push GitOps file', { cause: err });
       e.expose = true;
       throw e;

@@ -263,6 +263,14 @@ test('PUT file surfaces a push-rejected error as 409', async () => {
   assert.equal(res.status, 409);
 });
 
+test('PUT file surfaces a push-auth-failed error as 401', async () => {
+  const commitAndPushFileFn = async () => { const e = new Error('needs a token'); e.code = 'push-auth-failed'; throw e; };
+  const { app, gitopsStore } = await harness({ commitAndPushFileFn });
+  await gitopsStore.setConfig('s1', { url: 'https://example.com/repo.git' });
+  const res = await request(app).put('/api/gitops/config/s1/file').send({ kind: 'instance', name: 'web', content: validInstanceYaml });
+  assert.equal(res.status, 401);
+});
+
 test('PUT file with a configured token but no BACKUP_SECRET is 501, without touching git', async () => {
   const { encryptSecret } = await import('../lib/secretBox.js');
   let called = false;

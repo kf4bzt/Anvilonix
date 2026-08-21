@@ -141,6 +141,7 @@ export function gitopsRoutes({
       });
     } catch (err) {
       if (err.code === 'push-rejected') return res.status(409).json({ error: err.message });
+      if (err.code === 'push-auth-failed') return res.status(401).json({ error: err.message });
       throw err;
     }
     res.json({ ok: true, path: relPath });
