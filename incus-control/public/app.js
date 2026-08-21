@@ -3965,6 +3965,21 @@ const GITOPS_FILE_TEMPLATES = {
   profile: 'description: \ncpu: "2"\nmemory: "1GiB"\n',
 };
 let gitopsFileState = null; // { kind, name, isNew }
+// Read-only reference list of what already exists on the target server, so an admin authoring
+// GitOps YAML can see real profile/network/storage-pool names to reference without leaving the
+// dialog. Fetched fresh each time the dialog opens, same no-caching convention every other
+// consumer of this endpoint (openResources, reloadResources, loadResourceCenter) already uses.
+async function loadGitopsResourcePanel() {
+  if (!currentServer) { $('#gitops-ed-resources').innerHTML = '<p class="muted">Select a server to see its available resources.</p>'; return; }
+  const resources = await api('GET', `/api/servers/${currentServer}/resources`).catch(() => null);
+  if (!resources) { $('#gitops-ed-resources').innerHTML = '<p class="muted">Unable to load available resources.</p>'; return; }
+  const rows = (items, extraCol) => items.map((i) => `<tr><td><code>${escapeHtml(i.name)}</code></td>${extraCol ? extraCol(i) : ''}</tr>`).join('') || '<tr><td class="center-empty">None</td></tr>';
+  $('#gitops-ed-resources').innerHTML = `
+    <div class="center-table-wrap"><strong>Profiles</strong><table><tbody>${rows(resources.profiles || [])}</tbody></table></div>
+    <div class="center-table-wrap"><strong>Networks</strong><table><tbody>${rows(resources.networks || [], (n) => `<td>${attachableNets([n]).length ? '' : '<span class="muted">not attachable as a NIC device</span>'}</td>`)}</tbody></table></div>
+    <div class="center-table-wrap"><strong>Storage pools</strong><table><tbody>${rows(resources.pools || [])}</tbody></table></div>
+  `;
+}
 function newGitopsFile(kind) {
   gitopsFileState = { kind, name: null, isNew: true };
   $('#gitops-ed-title').textContent = `New ${kind} file`;
@@ -3973,6 +3988,7 @@ function newGitopsFile(kind) {
   $('#gitops-ed-yaml').value = GITOPS_FILE_TEMPLATES[kind];
   $('#gitops-ed-error').textContent = '';
   $('#gitops-file-editor-dialog').showModal();
+  loadGitopsResourcePanel();
 }
 async function editGitopsFile(kind, name) {
   gitopsFileState = { kind, name, isNew: false };
@@ -3982,6 +3998,7 @@ async function editGitopsFile(kind, name) {
   $('#gitops-ed-yaml').value = '';
   $('#gitops-ed-error').textContent = '';
   $('#gitops-file-editor-dialog').showModal();
+  loadGitopsResourcePanel();
   try {
     const { content } = await api('GET', `/api/gitops/config/${currentServer}/file?kind=${kind}&name=${encodeURIComponent(name)}`);
     $('#gitops-ed-yaml').value = content;

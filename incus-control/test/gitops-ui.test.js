@@ -45,3 +45,24 @@ test('the GitOps file editor dialog is wired: markup, functions, and its API end
   assert.match(js, /api\('PUT', `\/api\/gitops\/config\/\$\{currentServer\}\/file`/);
   assert.match(js, /gitops-ed-save'\)\?\.addEventListener\('click', saveGitopsFile\)/);
 });
+
+test('the GitOps file editor\'s "Available resources" panel is wired: markup, fetch, and both open paths', async () => {
+  const html = await readFile(new URL('../public/index.html', import.meta.url), 'utf8');
+  const js = await readFile(new URL('../public/app.js', import.meta.url), 'utf8');
+  assert.match(html, /id="gitops-ed-resources-wrap"/);
+  assert.match(html, /id="gitops-ed-resources"/);
+  assert.match(js, /async function loadGitopsResourcePanel\(/);
+
+  const panelStart = js.indexOf('async function loadGitopsResourcePanel');
+  const panelEnd = js.indexOf('\nfunction newGitopsFile');
+  const panelFn = js.slice(panelStart, panelEnd > panelStart ? panelEnd : undefined);
+  assert.match(panelFn, /\/api\/servers\/\$\{currentServer\}\/resources/);
+
+  const newStart = js.indexOf('function newGitopsFile');
+  const newEnd = js.indexOf('\nasync function editGitopsFile');
+  assert.match(js.slice(newStart, newEnd), /loadGitopsResourcePanel\(\)/);
+
+  const editStart = js.indexOf('async function editGitopsFile');
+  const editEnd = js.indexOf('\nasync function saveGitopsFile');
+  assert.match(js.slice(editStart, editEnd), /loadGitopsResourcePanel\(\)/);
+});

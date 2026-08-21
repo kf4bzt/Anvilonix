@@ -650,6 +650,10 @@
     <div class="images-head"><h2 id="gitops-ed-title">New instance file</h2><span class="spacer"></span></div>
     <label>Name<input id="gitops-ed-name" type="text" placeholder="e.g. web-01" autocomplete="off" /></label>
     <textarea id="gitops-ed-yaml" class="reditor-json" spellcheck="false"></textarea>
+    <details id="gitops-ed-resources-wrap">
+      <summary>Available resources on this server</summary>
+      <div id="gitops-ed-resources"></div>
+    </details>
     <p id="gitops-ed-error" class="error"></p>
     <menu>
       <button type="button" id="gitops-ed-cancel">Cancel</button>
