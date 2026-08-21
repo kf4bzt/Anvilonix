@@ -3972,9 +3972,14 @@ async function loadGitopsCenter() {
 // actually attach a NIC and/or a disk; left as-is, it's just documentation and won't create
 // anything. An instance's devices are create-time only, same as its cloud-init — there's no way
 // to add/change them after the fact through GitOps.
+// The nic example uses nictype/parent (for an unmanaged bridge, e.g. a plain host bridge like
+// br0) rather than a bare `network:` field, because `network:` only works for an Incus-MANAGED
+// network — pointing it at an unmanaged bridge fails at create time with "Network not found"
+// (confirmed against a real cluster). The "Available resources" panel below labels each network
+// with whichever form actually applies to it.
 const GITOPS_FILE_TEMPLATES = {
-  instance: 'type: container\nimage: debian/12/cloud\ncpu: "2"\nmemory: "1GiB"\n# devices:\n#   - name: eth0\n#     type: nic\n#     values:\n#       network: br0\n#   - name: data\n#     type: disk\n#     values:\n#       pool: default\n#       path: /data\n',
-  profile: 'description: \ncpu: "2"\nmemory: "1GiB"\n# devices:\n#   - name: eth0\n#     type: nic\n#     values:\n#       network: br0\n#   - name: root\n#     type: disk\n#     values:\n#       pool: default\n#       path: /\n',
+  instance: 'type: container\nimage: debian/12/cloud\ncpu: "2"\nmemory: "1GiB"\n# devices:\n#   - name: eth0\n#     type: nic\n#     values:\n#       nictype: bridged\n#       parent: br0\n#   - name: data\n#     type: disk\n#     values:\n#       pool: default\n#       path: /data\n',
+  profile: 'description: \ncpu: "2"\nmemory: "1GiB"\n# devices:\n#   - name: eth0\n#     type: nic\n#     values:\n#       nictype: bridged\n#       parent: br0\n#   - name: root\n#     type: disk\n#     values:\n#       pool: default\n#       path: /\n',
 };
 let gitopsFileState = null; // { kind, name, isNew }
 // Read-only reference list of what already exists on the target server, so an admin authoring
@@ -3996,10 +4001,19 @@ async function loadGitopsResourcePanel() {
   const resources = await api('GET', `/api/servers/${currentServer}/resources`).catch(() => null);
   if (!resources) { $('#gitops-ed-resources').innerHTML = '<p class="muted">Unable to load available resources.</p>'; return; }
   const rows = (items, extraCol) => items.map((i) => `<tr><td><button type="button" class="ghost compact" data-gitops-insert="${escapeHtml(i.name)}"><code>${escapeHtml(i.name)}</code></button></td>${extraCol ? extraCol(i) : ''}</tr>`).join('') || '<tr><td class="center-empty">None</td></tr>';
+  // Mirrors lib/nic.js's nicDeviceFor() exactly: a managed network goes in a nic device's
+  // `network:` field; an unmanaged (bridge-type) network needs `nictype: bridged` + `parent:`
+  // instead — pointing `network:` at an unmanaged bridge fails at create time with "Network not
+  // found" (confirmed against a real cluster). Physical/loopback interfaces are neither.
+  const nicFieldHintFor = (n) => {
+    if (n.managed) return '<span class="muted">use in a nic device\'s <code>network:</code> field</span>';
+    if (n.type === 'bridge') return '<span class="muted">unmanaged bridge — use <code>nictype: bridged</code> + <code>parent:</code></span>';
+    return '<span class="muted">not attachable as a NIC device</span>';
+  };
   $('#gitops-ed-resources').innerHTML = `
     <p class="muted">Click a name to insert it into the YAML at your cursor.</p>
     <div class="center-table-wrap"><strong>Profiles</strong><table><tbody>${rows(resources.profiles || [])}</tbody></table></div>
-    <div class="center-table-wrap"><strong>Networks</strong><table><tbody>${rows(resources.networks || [], (n) => `<td>${attachableNets([n]).length ? '' : '<span class="muted">not attachable as a NIC device</span>'}</td>`)}</tbody></table></div>
+    <div class="center-table-wrap"><strong>Networks</strong><table><tbody>${rows(resources.networks || [], (n) => `<td>${nicFieldHintFor(n)}</td>`)}</tbody></table></div>
     <div class="center-table-wrap"><strong>Storage pools</strong><table><tbody>${rows(resources.pools || [])}</tbody></table></div>
   `;
   $('#gitops-ed-resources').querySelectorAll('[data-gitops-insert]').forEach((b) => b.addEventListener('click', () => insertAtCursor($('#gitops-ed-yaml'), b.dataset.gitopsInsert)));

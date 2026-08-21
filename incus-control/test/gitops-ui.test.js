@@ -88,7 +88,7 @@ test('drift rows render an expandable diff preview when a drift item carries d.d
   assert.match(rowHtmlFn, /f\.newValue/);
 });
 
-test('both the instance and profile templates include a commented-out devices example', async () => {
+test('both the instance and profile templates include a commented-out devices example using nictype/parent, not network:, for the nic case', async () => {
   const js = await readFile(new URL('../public/app.js', import.meta.url), 'utf8');
   const start = js.indexOf('const GITOPS_FILE_TEMPLATES');
   const end = js.indexOf('\n};', start);
@@ -97,4 +97,17 @@ test('both the instance and profile templates include a commented-out devices ex
   const profileLine = templates.match(/profile: '([^']*)'/)[1];
   assert.match(instanceLine, /# devices:/);
   assert.match(profileLine, /# devices:/);
+  assert.match(instanceLine, /nictype: bridged/);
+  assert.match(profileLine, /nictype: bridged/);
+});
+
+test('the resources panel labels each network with the correct nic device field (network: for managed, nictype/parent for an unmanaged bridge)', async () => {
+  const js = await readFile(new URL('../public/app.js', import.meta.url), 'utf8');
+  const panelStart = js.indexOf('async function loadGitopsResourcePanel');
+  const panelEnd = js.indexOf('\nfunction newGitopsFile');
+  const panelFn = js.slice(panelStart, panelEnd > panelStart ? panelEnd : undefined);
+  assert.match(panelFn, /const nicFieldHintFor = \(n\) =>/);
+  assert.match(panelFn, /n\.managed/);
+  assert.match(panelFn, /n\.type === 'bridge'/);
+  assert.match(panelFn, /nicFieldHintFor\(n\)/);
 });
