@@ -3962,7 +3962,10 @@ async function loadGitopsCenter() {
 // (non-"/cloud") variant of most linuxcontainers.org images doesn't ship cloud-init at all).
 const GITOPS_FILE_TEMPLATES = {
   instance: 'type: container\nimage: debian/12/cloud\ncpu: "2"\nmemory: "1GiB"\n',
-  profile: 'description: \ncpu: "2"\nmemory: "1GiB"\n',
+  // The devices example is commented out — uncomment and fill in real network/pool names
+  // (see "Available resources" below) only if this profile should actually attach a NIC
+  // and/or a disk; left as-is, it's just documentation and won't create anything.
+  profile: 'description: \ncpu: "2"\nmemory: "1GiB"\n# devices:\n#   - name: eth0\n#     type: nic\n#     values:\n#       network: br0\n#   - name: root\n#     type: disk\n#     values:\n#       pool: default\n#       path: /\n',
 };
 let gitopsFileState = null; // { kind, name, isNew }
 // Read-only reference list of what already exists on the target server, so an admin authoring
