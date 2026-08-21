@@ -17,13 +17,12 @@ import { assembleStoragePools } from '../lib/assembleStoragePools.js';
 import { evaluateServerConfidence } from '../lib/overview.js';
 import { normalizeBackup } from '../lib/backup.js';
 import { snapshotName } from '../lib/snapshotName.js';
-import { deleteInstanceWithStop } from '../lib/deleteInstance.js';
 import { validateNetworkForm } from '../lib/networkForm.js';
-import { createNetworkWithRollback } from '../lib/createNetworkAction.js';
 import { validatePoolForm } from '../lib/storagePoolForm.js';
-import { createStoragePoolWithRollback } from '../lib/createStoragePoolAction.js';
-import { validateProfile, buildDevices } from '../lib/profileForm.js';
+import { validateProfile } from '../lib/profileForm.js';
 import { validateConfigEdit, mergeConfig, changedKeys, restartRequired, CURATED_KEYS, CLOUD_INIT_KEYS, PROTECTED_PREFIXES } from '../lib/instanceConfig.js';
+import { executeApprovedAction } from '../lib/executeApprovedAction.js';
+import { describeCreateAction, describeCreateProfileAction, rollbackForCreateInstance, rollbackForCreateProfile } from '../lib/actionDescriptions.js';
 import { requireRole } from '../auth/auth.js';
 
 const MAX_TEXT_LENGTH = 12000;
@@ -154,14 +153,6 @@ async function executeReadTool(directive, { getServerStore, clientFactory, fetch
   }
 }
 
-function describeCreateAction(spec, serverName, target) {
-  const kind = spec.type === 'virtual-machine' ? 'virtual machine' : 'container';
-  const image = spec.image || spec.imageFingerprint;
-  const profilesNote = spec.profiles && spec.profiles.length ? ` with profile(s) ${spec.profiles.join(', ')}` : '';
-  const targetNote = target ? ` (member ${target})` : '';
-  return `Create ${kind} "${spec.name}" on ${serverName}${targetNote} using ${image}${profilesNote}`;
-}
-
 function describeSnapshotAction(instanceName, snapName, serverName) {
   return `Create snapshot "${snapName}" of ${instanceName} on ${serverName}`;
 }
@@ -210,18 +201,11 @@ function describeCreateStoragePoolAction(driver, name, serverName) {
   return `Create ${driver} storage pool "${name}" on ${serverName}`;
 }
 
-function describeCreateProfileAction(name, serverName) {
-  return `Create profile "${name}" on ${serverName}`;
-}
-
 // Rollback guidance shown alongside a pending action's description, before a human
 // approves it — how to undo this specific action if it turns out to be wrong. Kept
 // deliberately honest: several Incus operations (delete, restore) are NOT reversible
 // through the app, and the text says so rather than implying a safety net that
 // doesn't exist.
-function rollbackForCreateInstance(name, serverName) {
-  return `To undo: delete instance "${name}" on ${serverName}.`;
-}
 function rollbackForCreateSnapshot(instanceName, snapName, serverName) {
   return `To undo: delete snapshot "${snapName}" of ${instanceName} on ${serverName} — the instance itself is untouched by this action.`;
 }
@@ -256,10 +240,6 @@ function rollbackForCreateNetwork(name, serverName) {
 function rollbackForCreateStoragePool(name, serverName) {
   return `To undo: delete storage pool "${name}" on ${serverName} (only possible while nothing is using it yet).`;
 }
-function rollbackForCreateProfile(name, serverName) {
-  return `To undo: delete profile "${name}" on ${serverName} (only possible while no instance uses it yet).`;
-}
-
 // Auto-detects clustering and resolves a real perMember array from the
 // cluster's actual member list, so Jarvis never has to know or guess member
 // names. Any failure (server genuinely isn't clustered, or the client fake
@@ -732,67 +712,8 @@ export function assistantRoutes({ resolveAssistant, buildSnapshot, getServerStor
     const server = await getServerStore().get(data.serverId);
     if (!server) return res.status(404).json({ error: 'unknown server' });
     const client = await clientFactory(server);
-    if (data.kind === 'create_snapshot') {
-      await client.createSnapshot(data.instance, data.snapshotName, false);
-      return res.status(201).json({ ok: true, name: data.snapshotName, instance: data.instance });
-    }
-    if (data.kind === 'delete_snapshot') {
-      await client.deleteSnapshot(data.instance, data.snapshot);
-      return res.status(200).json({ ok: true, name: data.snapshot, instance: data.instance });
-    }
-    if (data.kind === 'restore_snapshot') {
-      await client.restoreSnapshot(data.instance, data.snapshot);
-      return res.status(200).json({ ok: true, name: data.snapshot, instance: data.instance });
-    }
-    if (data.kind === 'start_instance' || data.kind === 'stop_instance' || data.kind === 'restart_instance') {
-      const action = data.kind.replace('_instance', '');
-      await client.instanceAction(data.instance, action);
-      return res.status(200).json({ ok: true, name: data.instance, instance: data.instance });
-    }
-    if (data.kind === 'delete_instance') {
-      await deleteInstanceWithStop(client, data.instance);
-      return res.status(200).json({ ok: true, name: data.instance });
-    }
-    if (data.kind === 'set_instance_profiles') {
-      await client.patchInstance(data.instance, { profiles: data.profiles });
-      return res.status(200).json({ ok: true, name: data.instance });
-    }
-    if (data.kind === 'update_instance_config') {
-      // Re-fetch rather than trust anything cached on the ticket beyond the resolved intent —
-      // the ticket can sit for a few minutes, and architecture/devices/profiles must reflect
-      // the instance's actual current state, same as the direct Config dialog's own route.
-      const inst = await client.getInstance(data.instance);
-      const current = inst.config || {};
-      const nextConfig = mergeConfig(current, data.intent);
-      await client.putInstance(data.instance, {
-        architecture: inst.architecture,
-        config: nextConfig,
-        devices: inst.devices,
-        ephemeral: inst.ephemeral,
-        profiles: inst.profiles,
-        description: 'description' in data.intent ? data.intent.description : inst.description,
-      });
-      return res.status(200).json({ ok: true, name: data.instance });
-    }
-    if (data.kind === 'create_network') {
-      await createNetworkWithRollback(client, data.spec.type, data.spec.name, { description: data.spec.description, ...data.spec.values }, data.perMember || []);
-      return res.status(201).json({ ok: true, name: data.spec.name });
-    }
-    if (data.kind === 'create_storage_pool') {
-      await createStoragePoolWithRollback(client, data.spec.driver, data.spec.name, { description: data.spec.description, ...data.spec.values }, data.perMember || []);
-      return res.status(201).json({ ok: true, name: data.spec.name });
-    }
-    if (data.kind === 'create_profile') {
-      const intent = validateConfigEdit({
-        description: data.spec.description, cpu: data.spec.cpu, memory: data.spec.memory,
-        cloudInitUserData: data.spec.cloudInitUserData, cloudInitVendorData: data.spec.cloudInitVendorData, cloudInitNetworkConfig: data.spec.cloudInitNetworkConfig,
-        config: data.spec.config,
-      });
-      await client.createProfile({ name: data.spec.name, description: intent.description ?? data.spec.description ?? '', config: mergeConfig({}, intent), devices: buildDevices(data.spec.devices) });
-      return res.status(201).json({ ok: true, name: data.spec.name });
-    }
-    await client.createInstance(data.spec, data.target);
-    res.status(201).json({ ok: true, name: data.spec.name });
+    const result = await executeApprovedAction(data, client);
+    res.status(result.status).json(result.body);
   }));
 
   router.post('/api/assistant/actions/:id/reject', asyncHandler(async (req, res) => {

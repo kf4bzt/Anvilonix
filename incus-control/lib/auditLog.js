@@ -40,10 +40,12 @@ const RULES = [
   { re: /^\/api\/assistant\/actions\/([^/]+)\/approve$/, type: 'assistant', action: () => 'jarvis.action.unresolved', resource: (x) => x[1] },
 ];
 
-// Maps a resolved pending-action ticket (see lib/wsTickets.js) to an audit entry.
-// Mirrors the per-kind branches in the /api/assistant/actions/:id/approve handler
-// so an action approved via Jarvis is attributed to what it actually did, not a
-// generic "create" label.
+// Maps a resolved pending-action ticket (see lib/wsTickets.js) or an approved GitOps drift
+// item to an audit entry. Mirrors the per-kind branches lib/executeApprovedAction.js handles
+// so an approved action is attributed to what it actually did, not a generic "create" label.
+// `actionGitOps` is only set on the kinds GitOps v1 can ever produce (create_instance,
+// create_profile, update_instance_config, delete_instance) — any other kind always uses the
+// Jarvis label regardless of `data.via`, since GitOps never issues those kinds.
 const JARVIS_KIND_MAP = {
   create_snapshot: { type: 'snapshot', action: 'snapshot.create.viaJarvis', resource: (d) => d.instance },
   delete_snapshot: { type: 'snapshot', action: 'snapshot.delete.viaJarvis', resource: (d) => d.instance },
@@ -51,18 +53,19 @@ const JARVIS_KIND_MAP = {
   start_instance: { type: 'instance', action: 'instance.action.viaJarvis', resource: (d) => d.instance },
   stop_instance: { type: 'instance', action: 'instance.action.viaJarvis', resource: (d) => d.instance },
   restart_instance: { type: 'instance', action: 'instance.action.viaJarvis', resource: (d) => d.instance },
-  delete_instance: { type: 'instance', action: 'instance.delete.viaJarvis', resource: (d) => d.instance },
+  delete_instance: { type: 'instance', action: 'instance.delete.viaJarvis', actionGitOps: 'instance.delete.viaGitOps', resource: (d) => d.instance },
   set_instance_profiles: { type: 'instance', action: 'instance.profiles.viaJarvis', resource: (d) => d.instance },
-  update_instance_config: { type: 'instance', action: 'instance.config.viaJarvis', resource: (d) => d.instance },
+  update_instance_config: { type: 'instance', action: 'instance.config.viaJarvis', actionGitOps: 'instance.config.viaGitOps', resource: (d) => d.instance },
   create_network: { type: 'resource', action: 'resource.networks.create.viaJarvis', resource: (d) => d.spec.name },
   create_storage_pool: { type: 'resource', action: 'resource.storage-pools.create.viaJarvis', resource: (d) => d.spec.name },
-  create_profile: { type: 'resource', action: 'resource.profiles.create.viaJarvis', resource: (d) => d.spec.name },
-  create_instance: { type: 'instance', action: 'instance.create.viaJarvis', resource: (d) => d.spec.name },
+  create_profile: { type: 'resource', action: 'resource.profiles.create.viaJarvis', actionGitOps: 'resource.profiles.create.viaGitOps', resource: (d) => d.spec.name },
+  create_instance: { type: 'instance', action: 'instance.create.viaJarvis', actionGitOps: 'instance.create.viaGitOps', resource: (d) => d.spec.name },
 };
 
 export function classifyJarvisAction(data) {
   const entry = JARVIS_KIND_MAP[data.kind] || JARVIS_KIND_MAP.create_instance;
-  return { type: entry.type, action: entry.action, resource: entry.resource(data), serverId: data.serverId };
+  const action = data.via === 'gitops' && entry.actionGitOps ? entry.actionGitOps : entry.action;
+  return { type: entry.type, action, resource: entry.resource(data), serverId: data.serverId };
 }
 
 export function classifyAudit(method, path) {

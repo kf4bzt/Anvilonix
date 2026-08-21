@@ -1,0 +1,23 @@
+import test from 'node:test';
+import assert from 'node:assert/strict';
+import { readFile } from 'node:fs/promises';
+
+test('the GitOps Center is wired: nav button, centerMeta, dispatch, and no-server-required gate', async () => {
+  const html = await readFile(new URL('../public/index.html', import.meta.url), 'utf8');
+  const js = await readFile(new URL('../public/app.js', import.meta.url), 'utf8');
+  assert.match(html, /id="nav-gitops"/);
+  assert.match(js, /gitops:\s*\{\s*title:/); // centerMeta entry
+  assert.match(js, /nav-gitops'\)\.addEventListener\('click', \(\) => openCenter\('gitops'\)\)/);
+  assert.match(js, /kind !== 'audit' && kind !== 'updates' && kind !== 'gitops' && !currentServer/); // doesn't require a selected server
+  assert.match(js, /else if \(kind === 'gitops'\) await loadGitopsCenter\(\);/);
+  assert.match(js, /async function loadGitopsCenter\(/);
+});
+
+test('the GitOps Center config form and drift list hit the expected API endpoints', async () => {
+  const js = await readFile(new URL('../public/app.js', import.meta.url), 'utf8');
+  assert.match(js, /\/api\/gitops\/drift/);
+  assert.match(js, /\/api\/gitops\/config\/\$\{currentServer\}/);
+  assert.match(js, /\/api\/gitops\/config\/\$\{currentServer\}\/sync-now/);
+  assert.match(js, /\/api\/gitops\/drift\/\$\{b\.dataset\.gitopsApprove\}\/approve/);
+  assert.match(js, /\/api\/gitops\/drift\/\$\{b\.dataset\.gitopsReject\}\/reject/);
+});

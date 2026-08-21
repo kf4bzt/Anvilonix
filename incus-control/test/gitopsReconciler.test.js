@@ -1,0 +1,212 @@
+import test from 'node:test';
+import assert from 'node:assert/strict';
+import { mkdtemp, mkdir, writeFile } from 'node:fs/promises';
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
+import { createGitopsStore } from '../lib/gitopsStore.js';
+import { createGitopsReconciler } from '../lib/gitopsReconciler.js';
+
+async function repoWith(files) {
+  const dir = await mkdtemp(join(tmpdir(), 'gitops-repo-'));
+  for (const [relPath, content] of Object.entries(files)) {
+    const full = join(dir, relPath);
+    await mkdir(join(full, '..'), { recursive: true });
+    await writeFile(full, content, 'utf8');
+  }
+  return dir;
+}
+
+function fakeFetchRepoFn(dir) {
+  return async () => ({ dir, cleanup: async () => {} });
+}
+
+async function newStore() {
+  const dir = await mkdtemp(join(tmpdir(), 'gitops-reconciler-store-'));
+  return createGitopsStore(join(dir, 'gitops.json'));
+}
+
+const server = { id: 's1', name: 'tardis-lab' };
+function serverStoreOf(servers) {
+  return { list: async () => servers, get: async (id) => servers.find((s) => s.id === id) || null };
+}
+
+test('a declared instance missing live produces a create_instance drift item', async () => {
+  const repo = await repoWith({ 'servers/tardis-lab/instances/web.yaml': 'name: web\ntype: container\nimage: ubuntu/24.04\n' });
+  const gitopsStore = await newStore();
+  await gitopsStore.setConfig('s1', { url: 'https://example.com/repo.git', enabled: true });
+  const clientFactory = async () => ({ listInstances: async () => [], listProfiles: async () => [] });
+  const reconciler = createGitopsReconciler({
+    getServerStore: () => serverStoreOf([server]), clientFactory, gitopsStore,
+    getBackupSecret: () => 'sek', fetchRepoFn: fakeFetchRepoFn(repo),
+  });
+  await reconciler.tick();
+  const drift = await gitopsStore.listDrift();
+  assert.equal(drift.length, 1);
+  assert.equal(drift[0].kind, 'create_instance');
+  assert.equal(drift[0].resourceName, 'web');
+  assert.equal(drift[0].via, 'gitops');
+  assert.equal(drift[0].spec.name, 'web');
+});
+
+test('a declared instance already live and matching produces no drift', async () => {
+  const repo = await repoWith({ 'servers/tardis-lab/instances/web.yaml': 'name: web\ntype: container\nimage: ubuntu/24.04\n' });
+  const gitopsStore = await newStore();
+  await gitopsStore.setConfig('s1', { url: 'https://example.com/repo.git', enabled: true });
+  const clientFactory = async () => ({ listInstances: async () => [{ name: 'web', config: {} }], listProfiles: async () => [] });
+  const reconciler = createGitopsReconciler({ getServerStore: () => serverStoreOf([server]), clientFactory, gitopsStore, getBackupSecret: () => 'sek', fetchRepoFn: fakeFetchRepoFn(repo) });
+  await reconciler.tick();
+  assert.deepEqual(await gitopsStore.listDrift(), []);
+});
+
+test('a declared instance whose cpu/memory differs from live produces an update_instance_config drift item', async () => {
+  const repo = await repoWith({ 'servers/tardis-lab/instances/web.yaml': 'name: web\ntype: container\nimage: ubuntu/24.04\ncpu: "4"\n' });
+  const gitopsStore = await newStore();
+  await gitopsStore.setConfig('s1', { url: 'https://example.com/repo.git', enabled: true });
+  const clientFactory = async () => ({ listInstances: async () => [{ name: 'web', config: { 'limits.cpu': '2' } }], listProfiles: async () => [] });
+  const reconciler = createGitopsReconciler({ getServerStore: () => serverStoreOf([server]), clientFactory, gitopsStore, getBackupSecret: () => 'sek', fetchRepoFn: fakeFetchRepoFn(repo) });
+  await reconciler.tick();
+  const drift = await gitopsStore.listDrift();
+  assert.equal(drift.length, 1);
+  assert.equal(drift[0].kind, 'update_instance_config');
+  assert.equal(drift[0].intent.cpu, '4');
+});
+
+test('a managed instance whose file was removed from the repo produces a delete_instance drift item', async () => {
+  const repo = await repoWith({}); // no instances declared at all
+  const gitopsStore = await newStore();
+  await gitopsStore.setConfig('s1', { url: 'https://example.com/repo.git', enabled: true });
+  await gitopsStore.markManaged('s1', 'instances', 'web');
+  const clientFactory = async () => ({ listInstances: async () => [{ name: 'web', config: {} }], listProfiles: async () => [] });
+  const reconciler = createGitopsReconciler({ getServerStore: () => serverStoreOf([server]), clientFactory, gitopsStore, getBackupSecret: () => 'sek', fetchRepoFn: fakeFetchRepoFn(repo) });
+  await reconciler.tick();
+  const drift = await gitopsStore.listDrift();
+  assert.equal(drift.length, 1);
+  assert.equal(drift[0].kind, 'delete_instance');
+  assert.equal(drift[0].resourceName, 'web');
+});
+
+test('an unmanaged live instance with no declared file is NEVER proposed for deletion', async () => {
+  const repo = await repoWith({}); // no instances declared
+  const gitopsStore = await newStore();
+  await gitopsStore.setConfig('s1', { url: 'https://example.com/repo.git', enabled: true });
+  // 'web' exists live but was never created via GitOps (never marked managed)
+  const clientFactory = async () => ({ listInstances: async () => [{ name: 'web', config: {} }], listProfiles: async () => [] });
+  const reconciler = createGitopsReconciler({ getServerStore: () => serverStoreOf([server]), clientFactory, gitopsStore, getBackupSecret: () => 'sek', fetchRepoFn: fakeFetchRepoFn(repo) });
+  await reconciler.tick();
+  assert.deepEqual(await gitopsStore.listDrift(), []);
+});
+
+test('a declared profile missing live produces a create_profile drift item', async () => {
+  const repo = await repoWith({ 'servers/tardis-lab/profiles/gpu.yaml': 'name: gpu-profile\ncpu: "4"\n' });
+  const gitopsStore = await newStore();
+  await gitopsStore.setConfig('s1', { url: 'https://example.com/repo.git', enabled: true });
+  const clientFactory = async () => ({ listInstances: async () => [], listProfiles: async () => [] });
+  const reconciler = createGitopsReconciler({ getServerStore: () => serverStoreOf([server]), clientFactory, gitopsStore, getBackupSecret: () => 'sek', fetchRepoFn: fakeFetchRepoFn(repo) });
+  await reconciler.tick();
+  const drift = await gitopsStore.listDrift();
+  assert.equal(drift.length, 1);
+  assert.equal(drift[0].kind, 'create_profile');
+  assert.equal(drift[0].resourceName, 'gpu-profile');
+});
+
+test('a declared profile that already exists live is surfaced as not-actionable profile_changed, never proposed', async () => {
+  const repo = await repoWith({ 'servers/tardis-lab/profiles/gpu.yaml': 'name: gpu-profile\n' });
+  const gitopsStore = await newStore();
+  await gitopsStore.setConfig('s1', { url: 'https://example.com/repo.git', enabled: true });
+  const clientFactory = async () => ({ listInstances: async () => [], listProfiles: async () => [{ name: 'gpu-profile' }] });
+  const reconciler = createGitopsReconciler({ getServerStore: () => serverStoreOf([server]), clientFactory, gitopsStore, getBackupSecret: () => 'sek', fetchRepoFn: fakeFetchRepoFn(repo) });
+  await reconciler.tick();
+  const drift = await gitopsStore.listDrift();
+  assert.equal(drift.length, 1);
+  assert.equal(drift[0].kind, 'profile_changed');
+  assert.equal(drift[0].status, 'not-actionable');
+});
+
+test('malformed YAML produces a not-actionable parse_error item and does not block other files', async () => {
+  const repo = await repoWith({
+    'servers/tardis-lab/instances/bad.yaml': 'name: web\n  bad: [unterminated\n',
+    'servers/tardis-lab/instances/good.yaml': 'name: db\ntype: container\nimage: ubuntu/24.04\n',
+  });
+  const gitopsStore = await newStore();
+  await gitopsStore.setConfig('s1', { url: 'https://example.com/repo.git', enabled: true });
+  const clientFactory = async () => ({ listInstances: async () => [], listProfiles: async () => [] });
+  const reconciler = createGitopsReconciler({ getServerStore: () => serverStoreOf([server]), clientFactory, gitopsStore, getBackupSecret: () => 'sek', fetchRepoFn: fakeFetchRepoFn(repo) });
+  await reconciler.tick();
+  const drift = await gitopsStore.listDrift();
+  assert.equal(drift.length, 2);
+  assert.ok(drift.some((d) => d.kind === 'parse_error' && d.status === 'not-actionable'));
+  assert.ok(drift.some((d) => d.kind === 'create_instance' && d.resourceName === 'db'));
+});
+
+test('an instance spec that fails validation (e.g. missing image) is not-actionable, not silently skipped', async () => {
+  const repo = await repoWith({ 'servers/tardis-lab/instances/web.yaml': 'name: web\ntype: container\n' });
+  const gitopsStore = await newStore();
+  await gitopsStore.setConfig('s1', { url: 'https://example.com/repo.git', enabled: true });
+  const clientFactory = async () => ({ listInstances: async () => [], listProfiles: async () => [] });
+  const reconciler = createGitopsReconciler({ getServerStore: () => serverStoreOf([server]), clientFactory, gitopsStore, getBackupSecret: () => 'sek', fetchRepoFn: fakeFetchRepoFn(repo) });
+  await reconciler.tick();
+  const drift = await gitopsStore.listDrift();
+  assert.equal(drift.length, 1);
+  assert.equal(drift[0].kind, 'validation_error');
+  assert.equal(drift[0].status, 'not-actionable');
+});
+
+test('a repo fetch failure records a failed run and produces no drift, without throwing out of tick()', async () => {
+  const gitopsStore = await newStore();
+  await gitopsStore.setConfig('s1', { url: 'https://example.com/repo.git', enabled: true });
+  const fetchRepoFn = async () => { throw new Error('clone failed: repository not found'); };
+  const clientFactory = async () => ({ listInstances: async () => [], listProfiles: async () => [] });
+  const reconciler = createGitopsReconciler({ getServerStore: () => serverStoreOf([server]), clientFactory, gitopsStore, getBackupSecret: () => 'sek', fetchRepoFn });
+  await assert.doesNotReject(() => reconciler.tick());
+  assert.deepEqual(await gitopsStore.listDrift(), []);
+  const cfg = await gitopsStore.getConfig('s1');
+  assert.equal(cfg.lastOk, false);
+  assert.match(cfg.lastError, /clone failed/);
+});
+
+test('tick() skips a disabled config entirely', async () => {
+  const repo = await repoWith({ 'servers/tardis-lab/instances/web.yaml': 'name: web\ntype: container\nimage: ubuntu/24.04\n' });
+  const gitopsStore = await newStore();
+  await gitopsStore.setConfig('s1', { url: 'https://example.com/repo.git', enabled: false });
+  const clientFactory = async () => ({ listInstances: async () => [], listProfiles: async () => [] });
+  const reconciler = createGitopsReconciler({ getServerStore: () => serverStoreOf([server]), clientFactory, gitopsStore, getBackupSecret: () => 'sek', fetchRepoFn: fakeFetchRepoFn(repo) });
+  await reconciler.tick();
+  assert.deepEqual(await gitopsStore.listDrift(), []);
+  assert.equal((await gitopsStore.getConfig('s1')).lastRunAt, null);
+});
+
+test('tick() does not re-sync a server before its intervalMinutes has elapsed, but does once elapsed', async () => {
+  const repo = await repoWith({ 'servers/tardis-lab/instances/web.yaml': 'name: web\ntype: container\nimage: ubuntu/24.04\n' });
+  const gitopsStore = await newStore();
+  await gitopsStore.setConfig('s1', { url: 'https://example.com/repo.git', enabled: true, intervalMinutes: 10 });
+  let calls = 0;
+  const clientFactory = async () => { calls += 1; return { listInstances: async () => [], listProfiles: async () => [] }; };
+  let now = Date.parse('2026-08-20T00:00:00Z');
+  const reconciler = createGitopsReconciler({ getServerStore: () => serverStoreOf([server]), clientFactory, gitopsStore, getBackupSecret: () => 'sek', fetchRepoFn: fakeFetchRepoFn(repo), clock: () => now });
+  await reconciler.tick();
+  assert.equal(calls, 1);
+  now = Date.parse('2026-08-20T00:05:00Z'); // only 5 min later
+  await reconciler.tick();
+  assert.equal(calls, 1); // not due yet
+  now = Date.parse('2026-08-20T00:11:00Z'); // 11 min later
+  await reconciler.tick();
+  assert.equal(calls, 2);
+});
+
+test('syncNow bypasses the due-check and returns the fresh drift list', async () => {
+  const repo = await repoWith({ 'servers/tardis-lab/instances/web.yaml': 'name: web\ntype: container\nimage: ubuntu/24.04\n' });
+  const gitopsStore = await newStore();
+  await gitopsStore.setConfig('s1', { url: 'https://example.com/repo.git', enabled: true });
+  const clientFactory = async () => ({ listInstances: async () => [], listProfiles: async () => [] });
+  const reconciler = createGitopsReconciler({ getServerStore: () => serverStoreOf([server]), clientFactory, gitopsStore, getBackupSecret: () => 'sek', fetchRepoFn: fakeFetchRepoFn(repo) });
+  const drift = await reconciler.syncNow('s1');
+  assert.equal(drift.length, 1);
+  assert.equal(drift[0].kind, 'create_instance');
+});
+
+test('syncNow throws an exposed 400 when GitOps is not configured/enabled for the server', async () => {
+  const gitopsStore = await newStore();
+  const clientFactory = async () => ({ listInstances: async () => [], listProfiles: async () => [] });
+  const reconciler = createGitopsReconciler({ getServerStore: () => serverStoreOf([server]), clientFactory, gitopsStore, getBackupSecret: () => 'sek', fetchRepoFn: async () => ({ dir: '/tmp', cleanup: async () => {} }) });
+  await assert.rejects(() => reconciler.syncNow('s1'), (e) => e.statusCode === 400 && e.expose === true);
+});

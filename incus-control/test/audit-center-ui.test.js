@@ -9,6 +9,6 @@ test('admin Audit center is wired and admin-gated', async () => {
   assert.match(js, /function loadAuditCenter\(/);
   assert.match(js, /nav-audit'\)\.addEventListener\('click', \(\) => openCenter\('audit'\)\)/);
   assert.match(js, /audit:\s*\{\s*title:/);              // centerMeta entry
-  assert.match(js, /kind !== 'audit' && kind !== 'updates' && !currentServer/); // global-center guard bypass
+  assert.match(js, /kind !== 'audit' && kind !== 'updates' && kind !== 'gitops' && !currentServer/); // global-center guard bypass
   assert.match(js, /\/api\/operations\/audit\?/);         // fetch with filters
 });

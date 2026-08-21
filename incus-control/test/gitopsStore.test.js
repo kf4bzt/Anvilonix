@@ -1,0 +1,127 @@
+import test from 'node:test';
+import assert from 'node:assert/strict';
+import { mkdtemp } from 'node:fs/promises';
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
+import { createGitopsStore } from '../lib/gitopsStore.js';
+
+async function store() {
+  const dir = await mkdtemp(join(tmpdir(), 'gitops-store-'));
+  return createGitopsStore(join(dir, 'gitops.json'));
+}
+
+test('getConfig returns null for an unconfigured server', async () => {
+  const s = await store();
+  assert.equal(await s.getConfig('s1'), null);
+});
+
+test('setConfig creates a config with defaults for omitted fields, strips tokenEnc, reports tokenConfigured', async () => {
+  const s = await store();
+  const cfg = await s.setConfig('s1', { url: 'https://example.com/repo.git', enabled: true, tokenEnc: { v: 1, iv: 'a', tag: 'b', ct: 'c' } });
+  assert.equal(cfg.url, 'https://example.com/repo.git');
+  assert.equal(cfg.enabled, true);
+  assert.equal(cfg.branch, 'main'); // default
+  assert.equal('tokenEnc' in cfg, false);
+  assert.equal(cfg.tokenConfigured, true);
+});
+
+test('setConfig merges a patch onto an existing config, preserving untouched fields', async () => {
+  const s = await store();
+  await s.setConfig('s1', { url: 'https://example.com/repo.git', branch: 'main', enabled: true });
+  const updated = await s.setConfig('s1', { enabled: false });
+  assert.equal(updated.url, 'https://example.com/repo.git'); // preserved
+  assert.equal(updated.enabled, false);
+});
+
+test('getConfigRaw includes tokenEnc for internal decrypt-and-use; getConfig never does', async () => {
+  const s = await store();
+  await s.setConfig('s1', { url: 'https://example.com/repo.git', tokenEnc: { v: 1, iv: 'a', tag: 'b', ct: 'c' } });
+  const raw = await s.getConfigRaw('s1');
+  assert.deepEqual(raw.tokenEnc, { v: 1, iv: 'a', tag: 'b', ct: 'c' });
+  const safe = await s.getConfig('s1');
+  assert.equal('tokenEnc' in safe, false);
+});
+
+test('listConfigsRaw returns every server\'s config, including tokenEnc', async () => {
+  const s = await store();
+  await s.setConfig('s1', { url: 'https://a' });
+  await s.setConfig('s2', { url: 'https://b' });
+  const all = await s.listConfigsRaw();
+  assert.equal(all.length, 2);
+});
+
+test('recordRun updates lastRunAt/lastOk/lastError on an existing config, no-ops for an unconfigured server', async () => {
+  const s = await store();
+  await s.setConfig('s1', { url: 'https://a' });
+  const updated = await s.recordRun('s1', { at: '2026-08-20T00:00:00Z', ok: false, error: 'clone failed' });
+  assert.equal(updated.lastRunAt, '2026-08-20T00:00:00Z');
+  assert.equal(updated.lastOk, false);
+  assert.equal(updated.lastError, 'clone failed');
+  const noop = await s.recordRun('unknown-server', { at: 'x', ok: true });
+  assert.equal(noop, null);
+});
+
+test('recordDrift replaces a server\'s prior drift set, assigns generated ids, defaults status to pending', async () => {
+  const s = await store();
+  await s.recordDrift('s1', [{ kind: 'create_instance', resourceName: 'web', description: 'Create instance "web"' }]);
+  const first = await s.listDrift();
+  assert.equal(first.length, 1);
+  assert.equal(first[0].status, 'pending');
+  assert.equal(typeof first[0].id, 'string');
+
+  await s.recordDrift('s1', [{ kind: 'create_profile', resourceName: 'gpu', description: 'Create profile "gpu"' }]);
+  const second = await s.listDrift();
+  assert.equal(second.length, 1); // previous item replaced, not appended
+  assert.equal(second[0].kind, 'create_profile');
+});
+
+test('recordDrift for one server never disturbs another server\'s drift items', async () => {
+  const s = await store();
+  await s.recordDrift('s1', [{ kind: 'create_instance', resourceName: 'web' }]);
+  await s.recordDrift('s2', [{ kind: 'create_instance', resourceName: 'db' }]);
+  await s.recordDrift('s1', []); // s1 fully resolved
+  const all = await s.listDrift();
+  assert.equal(all.length, 1);
+  assert.equal(all[0].serverId, 's2');
+});
+
+test('consumeDrift removes and returns the item exactly once', async () => {
+  const s = await store();
+  await s.recordDrift('s1', [{ kind: 'create_instance', resourceName: 'web' }]);
+  const [item] = await s.listDrift();
+  const consumed = await s.consumeDrift(item.id);
+  assert.deepEqual(consumed, item);
+  assert.equal(await s.consumeDrift(item.id), null); // already consumed
+  assert.deepEqual(await s.listDrift(), []);
+});
+
+test('getDrift reads without consuming', async () => {
+  const s = await store();
+  await s.recordDrift('s1', [{ kind: 'create_instance', resourceName: 'web' }]);
+  const [item] = await s.listDrift();
+  assert.deepEqual(await s.getDrift(item.id), item);
+  assert.equal((await s.listDrift()).length, 1); // still there
+});
+
+test('getManaged returns an empty bucket for a server with nothing marked', async () => {
+  const s = await store();
+  assert.deepEqual(await s.getManaged('s1'), { instances: [], profiles: [] });
+});
+
+test('markManaged adds a resource name, is idempotent, and keeps servers/types separate', async () => {
+  const s = await store();
+  await s.markManaged('s1', 'instances', 'web');
+  await s.markManaged('s1', 'instances', 'web'); // duplicate, no-op
+  await s.markManaged('s1', 'profiles', 'gpu');
+  await s.markManaged('s2', 'instances', 'db');
+  assert.deepEqual(await s.getManaged('s1'), { instances: ['web'], profiles: ['gpu'] });
+  assert.deepEqual(await s.getManaged('s2'), { instances: ['db'], profiles: [] });
+});
+
+test('unmarkManaged removes a resource name without disturbing others', async () => {
+  const s = await store();
+  await s.markManaged('s1', 'instances', 'web');
+  await s.markManaged('s1', 'instances', 'db');
+  await s.unmarkManaged('s1', 'instances', 'web');
+  assert.deepEqual(await s.getManaged('s1'), { instances: ['db'], profiles: [] });
+});

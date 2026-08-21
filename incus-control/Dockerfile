@@ -9,7 +9,11 @@ RUN npm ci --omit=dev
 # own venv so it doesn't interfere with the base image's system Python. One
 # voice model (en_GB-alan-medium) is downloaded at build time so the running
 # container needs no runtime network access to synthesize speech.
-RUN apt-get update && apt-get install -y --no-install-recommends python3 python3-venv \
+#
+# git: shelled out to by lib/gitopsFetch.js to clone a GitOps source repo per
+# reconcile tick — real git rather than a pure-JS reimplementation, for
+# correct auth/protocol handling.
+RUN apt-get update && apt-get install -y --no-install-recommends python3 python3-venv git \
     && rm -rf /var/lib/apt/lists/* \
     && python3 -m venv /opt/piper-venv \
     && /opt/piper-venv/bin/pip install --no-cache-dir piper-tts \

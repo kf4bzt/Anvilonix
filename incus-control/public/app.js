@@ -3097,6 +3097,7 @@ const centerMeta = {
   operations: { title: 'Operations Center', eyebrow: 'Operational workspace', description: 'Review meaningful activity, prioritized recommendations, and the next best actions.' },
   audit: { title: 'Audit Center', eyebrow: 'Administration workspace', description: 'Review recorded events across the environment — who did what, and the outcome.' },
   updates: { title: 'Updates Center', eyebrow: 'Fleet workspace', description: 'Track Incus daemon versions and cluster-member consistency across every server.' },
+  gitops: { title: 'GitOps Center', eyebrow: 'Declarative workspace', description: 'Declare instances and profiles in a git repo, and review drift before it\'s applied.' },
 };
 function escapeHtml(value) { return String(value ?? '').replace(/[&<>"']/g, (c) => ({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c])); }
 function setActiveNav(id) {
@@ -3448,7 +3449,7 @@ async function selectFleetServer(id) {
 }
 
 async function openCenter(kind) {
-  if (kind !== 'audit' && kind !== 'updates' && !currentServer) { alertDialog('Select a server first.'); return; }
+  if (kind !== 'audit' && kind !== 'updates' && kind !== 'gitops' && !currentServer) { alertDialog('Select a server first.'); return; }
   activeCenter = kind;
   const meta = centerMeta[kind];
   const main = document.querySelector('.workspace main');
@@ -3474,6 +3475,7 @@ async function openCenter(kind) {
     else if (kind === 'health') await loadHealthCenter();
     else if (kind === 'audit') await loadAuditCenter();
     else if (kind === 'updates') await loadUpdatesCenter();
+    else if (kind === 'gitops') await loadGitopsCenter();
     else await loadResourceCenter(kind);
   } catch (e) {
     ['center-overview','center-health','center-resources','center-jarvis'].forEach((id) => $('#'+id).innerHTML = `<div class="center-empty">Unable to load this workspace: ${escapeHtml(e.message)}</div>`);
@@ -3849,6 +3851,83 @@ async function loadUpdatesCenter() {
   }));
 }
 
+async function loadGitopsCenter() {
+  const role = document.body.dataset.role;
+  const isAdmin = role === 'admin';
+  const canOperate = ['operator', 'admin'].includes(role);
+  let driftData;
+  try { driftData = await api('GET', '/api/gitops/drift'); }
+  catch (e) {
+    $('#center-overview').innerHTML = `<div class="center-empty">Unable to load GitOps drift: ${escapeHtml(e.message)}</div>`;
+    $('#center-resources').innerHTML = '<div class="center-empty">Unable to load GitOps drift.</div>';
+    return;
+  }
+  const drift = driftData.drift || [];
+  const actionable = drift.filter((d) => d.status !== 'not-actionable');
+  const informational = drift.filter((d) => d.status === 'not-actionable');
+  $('#center-health-label').textContent = actionable.length ? 'Attention' : 'In sync';
+  $('#center-health-score').textContent = actionable.length ? `${actionable.length} proposed` : 'No drift';
+  $('#center-recommendation-title').textContent = actionable.length ? 'Review proposed changes' : 'Everything matches its declared state';
+  $('#center-recommendation-text').textContent = informational.length ? `${informational.length} item(s) need manual attention (no automated path yet).` : 'No manual follow-up needed.';
+
+  let configSection = '<p class="muted">Select a server to configure its GitOps repo.</p>';
+  if (currentServer && isAdmin) {
+    let cfg = null;
+    try { cfg = (await api('GET', `/api/gitops/config/${currentServer}`)).config; } catch (_e) { cfg = null; }
+    configSection = `<form id="gitops-config-form" class="jarvis-form">
+      <label>Repo URL<input id="gitops-url" type="text" value="${escapeHtml(cfg?.url || '')}" placeholder="https://example.com/org/repo.git" /></label>
+      <label>Branch<input id="gitops-branch" type="text" value="${escapeHtml(cfg?.branch || 'main')}" /></label>
+      <label>Path (optional)<input id="gitops-path" type="text" value="${escapeHtml(cfg?.path || '')}" placeholder="servers/${escapeHtml((servers.find((s) => s.id === currentServer) || {}).name || '')}" /></label>
+      <label>Access token (optional)<input id="gitops-token" type="password" placeholder="${cfg?.tokenConfigured ? '(unchanged — leave blank to keep)' : ''}" autocomplete="off" /></label>
+      <label>Sync every <input id="gitops-interval" type="number" min="1" value="${cfg?.intervalMinutes ?? 10}" style="width:5rem" /> minutes</label>
+      <label><input type="checkbox" id="gitops-enabled" ${cfg?.enabled ? 'checked' : ''} /> Enabled</label>
+      <div class="jarvis-actions">
+        <button class="primary" type="submit">Save</button>
+        ${canOperate ? '<button class="ghost" type="button" id="gitops-sync-now">Sync now</button>' : ''}
+      </div>
+      <p id="gitops-config-result" class="muted"></p>
+    </form>`;
+  }
+  $('#center-overview').innerHTML = `<div class="center-grid">${centerMetric('Proposed changes', String(actionable.length), 'Awaiting approval')}${centerMetric('Needs manual attention', String(informational.length), 'No automated path yet')}</div><h3>Repo configuration</h3>${configSection}`;
+
+  $('#gitops-config-form')?.addEventListener('submit', async (e) => {
+    e.preventDefault();
+    const body = {
+      url: $('#gitops-url').value.trim(), branch: $('#gitops-branch').value.trim(), path: $('#gitops-path').value.trim(),
+      enabled: $('#gitops-enabled').checked, intervalMinutes: Number($('#gitops-interval').value) || 10,
+    };
+    const token = $('#gitops-token').value;
+    if (token) body.token = token;
+    try { await api('PUT', `/api/gitops/config/${currentServer}`, body); $('#gitops-config-result').textContent = 'Saved.'; await loadGitopsCenter(); }
+    catch (err) { $('#gitops-config-result').textContent = `Save failed: ${err.message}`; }
+  });
+  $('#gitops-sync-now')?.addEventListener('click', async () => {
+    const btn = $('#gitops-sync-now'); btn.disabled = true;
+    try { await api('POST', `/api/gitops/config/${currentServer}/sync-now`); toast('GitOps sync complete.', 'success'); await loadGitopsCenter(); }
+    catch (err) { toast(`Sync failed: ${err.message}`, 'error'); }
+    finally { const stillThere = $('#gitops-sync-now'); if (stillThere) stillThere.disabled = false; }
+  });
+
+  const rowHtml = (d) => {
+    const serverName = (servers.find((s) => s.id === d.serverId) || {}).name || d.serverId;
+    const actions = d.status === 'not-actionable'
+      ? '<span class="muted">No automated action</span>'
+      : (canOperate ? `<button class="ghost compact" data-gitops-approve="${d.id}" type="button">Approve</button><button class="ghost compact" data-gitops-reject="${d.id}" type="button">Reject</button>` : '');
+    return `<tr><td>${escapeHtml(serverName)}</td><td>${escapeHtml(d.kind)}</td><td>${escapeHtml(d.resourceName || '')}</td><td>${escapeHtml(d.description || '')}</td><td>${actions}</td></tr>`;
+  };
+  $('#center-resources').innerHTML = `<div class="center-table-wrap"><table><thead><tr><th>Server</th><th>Kind</th><th>Resource</th><th>Description</th><th></th></tr></thead><tbody>${drift.map(rowHtml).join('') || '<tr><td colspan="5" class="center-empty">No drift detected.</td></tr>'}</tbody></table></div>`;
+  $('#center-resources').querySelectorAll('[data-gitops-approve]').forEach((b) => b.addEventListener('click', async () => {
+    b.disabled = true;
+    try { await api('POST', `/api/gitops/drift/${b.dataset.gitopsApprove}/approve`); toast('Approved and applied.', 'success'); await loadGitopsCenter(); }
+    catch (err) { toast(`Approve failed: ${err.message}`, 'error'); b.disabled = false; }
+  }));
+  $('#center-resources').querySelectorAll('[data-gitops-reject]').forEach((b) => b.addEventListener('click', async () => {
+    b.disabled = true;
+    try { await api('POST', `/api/gitops/drift/${b.dataset.gitopsReject}/reject`); toast('Rejected.', 'success'); await loadGitopsCenter(); }
+    catch (err) { toast(`Reject failed: ${err.message}`, 'error'); b.disabled = false; }
+  }));
+}
+
 function formatUpdateRowForExplain(type, row) {
   if (type === 'daemon') return `Server: ${row.name}\nCurrent Incus version: ${row.version || 'unknown'}\nLatest known release: ${row.latest}\nOutdated: ${row.outdated ? 'yes' : 'no'}\nVersion mismatch across cluster members: ${row.mismatched ? 'yes' : 'no'}`;
   if (type === 'image') return `Server: ${row.name}\nInstance: ${row.instanceName}\nCurrent image build (serial): ${row.currentSerial ?? 'unknown'}\nAvailable image build (serial): ${row.latestSerial ?? 'unknown'}`;
@@ -4136,6 +4215,7 @@ $('#nav-workloads').addEventListener('click', () => {
 $('#nav-networks').addEventListener('click', () => openCenter('networks'));
 $('#nav-audit').addEventListener('click', () => openCenter('audit'));
 $('#nav-updates').addEventListener('click', () => openCenter('updates'));
+$('#nav-gitops').addEventListener('click', () => openCenter('gitops'));
 $('#nav-storage').addEventListener('click', () => openCenter('storage'));
 $('#nav-profiles').addEventListener('click', () => openCenter('profiles'));
 $('#nav-operations')?.addEventListener('click', () => openCenter('operations'));

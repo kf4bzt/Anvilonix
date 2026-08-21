@@ -39,6 +39,9 @@ import { createBackupScheduler } from './lib/backupScheduler.js';
 import { buildBackupSpec, backupName, normalizeBackup } from './lib/backup.js';
 import { toPrune } from './lib/backupRetention.js';
 import { backupTargetRoutes } from './routes/backupTargets.js';
+import { gitopsRoutes } from './routes/gitops.js';
+import { createGitopsStore } from './lib/gitopsStore.js';
+import { createGitopsReconciler } from './lib/gitopsReconciler.js';
 import { makeUploader as realMakeUploader, remoteKey, remoteDir } from './lib/backupTargets/index.js';
 import { decryptSecret } from './lib/secretBox.js';
 import { alertRoutes } from './routes/alerts.js';
@@ -70,7 +73,7 @@ import { dashboardSnapshotRoutes } from './routes/dashboardSnapshot.js';
 const __dirname = dirname(fileURLToPath(import.meta.url));
 const appVersion = JSON.parse(readFileSync(join(__dirname, 'package.json'), 'utf8')).version;
 
-export function createApp({ configPath, usersPath, serversPath, templatesPath, recoveryMetadataPath, operationalDataPath, backupDataPath, alertDataPath, updatesDataPath, backupSecret = process.env.BACKUP_SECRET || '', clientFactory, cephClientFactory, fetchRemoteImages, discoverFingerprint, openBackupStream, makeUploader = realMakeUploader, postWebhook = realPostWebhook, postDigestWebhook = realPostDigestWebhook, fetchLatestIncusVersion = realFetchLatestIncusVersion, assistantConfigDataPath, assistantUsageDataPath, resolveAssistant, buildSnapshot, synthesizeSpeech = realSynthesizeSpeech } = {}) {
+export function createApp({ configPath, usersPath, serversPath, templatesPath, recoveryMetadataPath, operationalDataPath, backupDataPath, alertDataPath, updatesDataPath, backupSecret = process.env.BACKUP_SECRET || '', clientFactory, cephClientFactory, fetchRemoteImages, discoverFingerprint, openBackupStream, makeUploader = realMakeUploader, postWebhook = realPostWebhook, postDigestWebhook = realPostDigestWebhook, fetchLatestIncusVersion = realFetchLatestIncusVersion, assistantConfigDataPath, assistantUsageDataPath, gitopsDataPath, resolveAssistant, buildSnapshot, synthesizeSpeech = realSynthesizeSpeech } = {}) {
   const app = express();
   app.locals.configPath = configPath;
   app.use(express.json());
@@ -119,6 +122,13 @@ export function createApp({ configPath, usersPath, serversPath, templatesPath, r
 
   const backupStore = createBackupStore(backupDataPath || join(__dirname, 'data', 'backups.json'));
   app.locals.backupStore = backupStore;
+
+  const gitopsStore = createGitopsStore(gitopsDataPath || join(__dirname, 'data', 'gitops.json'));
+  app.locals.gitopsStore = gitopsStore;
+  const gitopsReconciler = createGitopsReconciler({
+    getServerStore, clientFactory: resolvedClientFactory, gitopsStore, getBackupSecret: () => backupSecret,
+  });
+  app.locals.gitopsReconciler = gitopsReconciler;
 
   // In-memory only (see lib/confidenceCache.js) — never persisted, reset on restart.
   const confidenceCache = createConfidenceCache();
@@ -306,6 +316,7 @@ export function createApp({ configPath, usersPath, serversPath, templatesPath, r
   app.use(snapshotRoutes({ getServerStore, getRecoveryMetadataStore: () => recoveryMetadataStore, clientFactory: resolvedClientFactory, invalidateDashboard }));
   app.use(backupRoutes({ getServerStore, clientFactory: resolvedClientFactory, openBackupStream: resolvedOpenBackupStream, getBackupStore: () => backupStore }));
   app.use(backupTargetRoutes({ getBackupStore: () => backupStore, getBackupSecret: () => backupSecret, makeUploader }));
+  app.use(gitopsRoutes({ getServerStore, clientFactory: resolvedClientFactory, getGitopsStore: () => gitopsStore, getGitopsReconciler: () => gitopsReconciler, getBackupSecret: () => backupSecret }));
   app.use(alertRoutes({ getAlertStore: () => alertStore, getBackupSecret: () => backupSecret, postWebhook, getDigestScheduler: () => digestScheduler }));
   app.use(updateRoutes({ getUpdatesStore: () => updatesStore, getUpdateScanner: () => updateScanner }));
   app.use(healthRoutes({ getServerStore, clientFactory: resolvedClientFactory }));
@@ -366,4 +377,5 @@ if (import.meta.url === `file://${process.argv[1]}`) {
   app.locals.alertEvaluator.start();
   app.locals.updateScanner.start();
   app.locals.digestScheduler.start();
+  app.locals.gitopsReconciler.start();
 }
