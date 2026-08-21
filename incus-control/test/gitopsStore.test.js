@@ -3,7 +3,7 @@ import assert from 'node:assert/strict';
 import { mkdtemp } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
-import { createGitopsStore } from '../lib/gitopsStore.js';
+import { createGitopsStore, basePathFor } from '../lib/gitopsStore.js';
 
 async function store() {
   const dir = await mkdtemp(join(tmpdir(), 'gitops-store-'));
@@ -124,4 +124,13 @@ test('unmarkManaged removes a resource name without disturbing others', async ()
   await s.markManaged('s1', 'instances', 'db');
   await s.unmarkManaged('s1', 'instances', 'web');
   assert.deepEqual(await s.getManaged('s1'), { instances: ['db'], profiles: [] });
+});
+
+test('basePathFor defaults to servers/<server-name> when config.path is unset', () => {
+  assert.equal(basePathFor({ path: '' }, { name: 'Incus Cluster' }), 'servers/Incus Cluster');
+  assert.equal(basePathFor(null, { name: 'Incus Cluster' }), 'servers/Incus Cluster');
+});
+
+test('basePathFor honors an explicit config.path override', () => {
+  assert.equal(basePathFor({ path: 'custom/dir' }, { name: 'Incus Cluster' }), 'custom/dir');
 });

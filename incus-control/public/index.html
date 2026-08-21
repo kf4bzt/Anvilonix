@@ -646,6 +646,17 @@
     </menu>
   </dialog>
 
+  <dialog id="gitops-file-editor-dialog">
+    <div class="images-head"><h2 id="gitops-ed-title">New instance file</h2><span class="spacer"></span></div>
+    <label>Name<input id="gitops-ed-name" type="text" placeholder="e.g. web-01" autocomplete="off" /></label>
+    <textarea id="gitops-ed-yaml" class="reditor-json" spellcheck="false"></textarea>
+    <p id="gitops-ed-error" class="error"></p>
+    <menu>
+      <button type="button" id="gitops-ed-cancel">Cancel</button>
+      <button type="button" id="gitops-ed-save">Save &amp; Push</button>
+    </menu>
+  </dialog>
+
   <dialog id="pool-editor-dialog">
     <div class="images-head"><h2 id="pool-ed-title">New storage pool</h2><span class="spacer"></span></div>
     <div class="snap-row">

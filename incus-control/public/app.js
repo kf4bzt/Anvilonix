@@ -3871,6 +3871,7 @@ async function loadGitopsCenter() {
   $('#center-recommendation-text').textContent = informational.length ? `${informational.length} item(s) need manual attention (no automated path yet).` : 'No manual follow-up needed.';
 
   let configSection = '<p class="muted">Select a server to configure its GitOps repo.</p>';
+  let filesSection = '';
   if (currentServer && isAdmin) {
     let cfg = null;
     try { cfg = (await api('GET', `/api/gitops/config/${currentServer}`)).config; } catch (_e) { cfg = null; }
@@ -3887,8 +3888,19 @@ async function loadGitopsCenter() {
       </div>
       <p id="gitops-config-result" class="muted"></p>
     </form>`;
+    if (cfg?.url) {
+      let files = [];
+      try { files = (await api('GET', `/api/gitops/config/${currentServer}/files`)).files || []; } catch (_e) { files = []; }
+      const fileRows = files.map((f) => `<tr><td>${escapeHtml(f.kind)}</td><td>${escapeHtml(f.name)}</td><td>${escapeHtml(f.path)}</td><td><button class="ghost compact" type="button" data-gitops-edit-file="${escapeHtml(f.kind)}::${escapeHtml(f.name)}">Edit</button></td></tr>`).join('');
+      filesSection = `<h3>Declared files</h3>
+        <div class="jarvis-actions">
+          <button class="ghost compact" type="button" id="gitops-new-instance">New instance file</button>
+          <button class="ghost compact" type="button" id="gitops-new-profile">New profile file</button>
+        </div>
+        <div class="center-table-wrap"><table><thead><tr><th>Kind</th><th>Name</th><th>Path</th><th></th></tr></thead><tbody>${fileRows || '<tr><td colspan="4" class="center-empty">Nothing declared yet.</td></tr>'}</tbody></table></div>`;
+    }
   }
-  $('#center-overview').innerHTML = `<div class="center-grid">${centerMetric('Proposed changes', String(actionable.length), 'Awaiting approval')}${centerMetric('Needs manual attention', String(informational.length), 'No automated path yet')}</div><h3>Repo configuration</h3>${configSection}`;
+  $('#center-overview').innerHTML = `<div class="center-grid">${centerMetric('Proposed changes', String(actionable.length), 'Awaiting approval')}${centerMetric('Needs manual attention', String(informational.length), 'No automated path yet')}</div><h3>Repo configuration</h3>${configSection}${filesSection}`;
 
   $('#gitops-config-form')?.addEventListener('submit', async (e) => {
     e.preventDefault();
@@ -3907,6 +3919,12 @@ async function loadGitopsCenter() {
     catch (err) { toast(`Sync failed: ${err.message}`, 'error'); }
     finally { const stillThere = $('#gitops-sync-now'); if (stillThere) stillThere.disabled = false; }
   });
+  $('#gitops-new-instance')?.addEventListener('click', () => newGitopsFile('instance'));
+  $('#gitops-new-profile')?.addEventListener('click', () => newGitopsFile('profile'));
+  $('#center-overview').querySelectorAll('[data-gitops-edit-file]').forEach((b) => b.addEventListener('click', () => {
+    const [kind, name] = b.dataset.gitopsEditFile.split('::');
+    editGitopsFile(kind, name);
+  }));
 
   const rowHtml = (d) => {
     const serverName = (servers.find((s) => s.id === d.serverId) || {}).name || d.serverId;
@@ -3937,6 +3955,54 @@ async function loadGitopsCenter() {
     return `<article class="center-card"><strong>${escapeHtml(d.resourceName || d.kind)}</strong><p>${escapeHtml(serverName)} — ${escapeHtml(d.description || d.kind)}</p></article>`;
   }).join('');
   $('#center-actions').innerHTML = `<div class="center-grid">${manualHtml || '<div class="center-empty center-wide">No items need manual attention.</div>'}</div>`;
+}
+
+const GITOPS_FILE_TEMPLATES = {
+  instance: 'type: container\nimage: images:debian/12\ncpu: "2"\nmemory: "1GiB"\n',
+  profile: 'description: \ncpu: "2"\nmemory: "1GiB"\n',
+};
+let gitopsFileState = null; // { kind, name, isNew }
+function newGitopsFile(kind) {
+  gitopsFileState = { kind, name: null, isNew: true };
+  $('#gitops-ed-title').textContent = `New ${kind} file`;
+  $('#gitops-ed-name').value = '';
+  $('#gitops-ed-name').disabled = false;
+  $('#gitops-ed-yaml').value = GITOPS_FILE_TEMPLATES[kind];
+  $('#gitops-ed-error').textContent = '';
+  $('#gitops-file-editor-dialog').showModal();
+}
+async function editGitopsFile(kind, name) {
+  gitopsFileState = { kind, name, isNew: false };
+  $('#gitops-ed-title').textContent = `Edit ${kind} file`;
+  $('#gitops-ed-name').value = name;
+  $('#gitops-ed-name').disabled = true; // renaming a declared file isn't supported through this dialog
+  $('#gitops-ed-yaml').value = '';
+  $('#gitops-ed-error').textContent = '';
+  $('#gitops-file-editor-dialog').showModal();
+  try {
+    const { content } = await api('GET', `/api/gitops/config/${currentServer}/file?kind=${kind}&name=${encodeURIComponent(name)}`);
+    $('#gitops-ed-yaml').value = content;
+  } catch (e) { $('#gitops-ed-error').textContent = e.message; }
+}
+async function saveGitopsFile() {
+  const { kind } = gitopsFileState;
+  const name = $('#gitops-ed-name').value.trim();
+  if (!name) { $('#gitops-ed-error').textContent = 'A name is required.'; return; }
+  let content = $('#gitops-ed-yaml').value;
+  // The YAML's own top-level "name:" field must match — inject it if the user hasn't set one,
+  // so a brand-new file started from the template doesn't need it typed twice.
+  if (!/^name:\s*\S/m.test(content)) content = `name: ${name}\n${content}`;
+  const saveBtn = $('#gitops-ed-save'); saveBtn.disabled = true;
+  try {
+    await api('PUT', `/api/gitops/config/${currentServer}/file`, { kind, name, content });
+    $('#gitops-file-editor-dialog').close();
+    toast('Pushed — click "Sync now" to see it as proposed drift.', 'success');
+    await loadGitopsCenter();
+  } catch (e) {
+    $('#gitops-ed-error').textContent = e.message;
+  } finally {
+    saveBtn.disabled = false;
+  }
 }
 
 function formatUpdateRowForExplain(type, row) {
@@ -4666,6 +4732,8 @@ $('#rtab-profiles').addEventListener('click', () => { rtab = 'profiles'; setRtab
 $('#resources-new').addEventListener('click', newResource);
 $('#reditor-cancel').addEventListener('click', () => $('#resource-editor-dialog').close());
 $('#reditor-save').addEventListener('click', saveResource);
+$('#gitops-ed-cancel')?.addEventListener('click', () => $('#gitops-file-editor-dialog').close());
+$('#gitops-ed-save')?.addEventListener('click', saveGitopsFile);
 $('#pool-ed-driver')?.addEventListener('change', renderPoolFields);
 $('#pool-ed-cancel')?.addEventListener('click', () => $('#pool-editor-dialog').close());
 $('#pool-ed-save')?.addEventListener('click', savePool);

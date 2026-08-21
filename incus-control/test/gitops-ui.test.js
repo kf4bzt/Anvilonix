@@ -30,3 +30,18 @@ test('the GitOps Center config form and drift list hit the expected API endpoint
   assert.match(js, /\/api\/gitops\/drift\/\$\{b\.dataset\.gitopsApprove\}\/approve/);
   assert.match(js, /\/api\/gitops\/drift\/\$\{b\.dataset\.gitopsReject\}\/reject/);
 });
+
+test('the GitOps file editor dialog is wired: markup, functions, and its API endpoints', async () => {
+  const html = await readFile(new URL('../public/index.html', import.meta.url), 'utf8');
+  const js = await readFile(new URL('../public/app.js', import.meta.url), 'utf8');
+  assert.match(html, /id="gitops-file-editor-dialog"/);
+  assert.match(html, /id="gitops-ed-name"/);
+  assert.match(html, /id="gitops-ed-yaml"/);
+  assert.match(js, /function newGitopsFile\(/);
+  assert.match(js, /async function editGitopsFile\(/);
+  assert.match(js, /async function saveGitopsFile\(/);
+  assert.match(js, /\/api\/gitops\/config\/\$\{currentServer\}\/files/);
+  assert.match(js, /\/api\/gitops\/config\/\$\{currentServer\}\/file\?kind=\$\{kind\}&name=/);
+  assert.match(js, /api\('PUT', `\/api\/gitops\/config\/\$\{currentServer\}\/file`/);
+  assert.match(js, /gitops-ed-save'\)\?\.addEventListener\('click', saveGitopsFile\)/);
+});

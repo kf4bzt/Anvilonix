@@ -1,16 +1,18 @@
-// Fetches a GitOps source repo via the system `git` binary (see Dockerfile), following the
-// same node:child_process shape lib/piperTts.js already established: a scratch temp dir per
-// call, execFile (never a shell string — no interpolation risk), a bounded timeout, and an
-// unconditional cleanup in `finally`. A caller-supplied token is folded into the clone URL
-// (never passed as a bare CLI arg) so it never appears in `ps`/process-list output.
+// Fetches (and, for the file editor, writes back to) a GitOps source repo via the system `git`
+// binary (see Dockerfile), following the same node:child_process shape lib/piperTts.js already
+// established: a scratch temp dir per call, execFile (never a shell string — no interpolation
+// risk), a bounded timeout, and an unconditional cleanup in `finally`. A caller-supplied token is
+// folded into the clone URL (never passed as a bare CLI arg) so it never appears in `ps`/
+// process-list output.
 import { execFile } from 'node:child_process';
 import { promisify } from 'node:util';
-import { mkdtemp, rm } from 'node:fs/promises';
+import { mkdtemp, rm, readFile, writeFile, mkdir } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
-import { join } from 'node:path';
+import { join, dirname, resolve, sep, normalize } from 'node:path';
 
 const realExecFileAsync = promisify(execFile);
 const CLONE_TIMEOUT_MS = 30000;
+const GIT_TIMEOUT_MS = 30000;
 
 // Folds an access token into an https:// URL as `https://x-access-token:<token>@host/...` —
 // the conventional form GitHub/GitLab/etc. accept for token-based HTTPS auth. Left unchanged
@@ -28,7 +30,7 @@ function withTokenAuth(url, token) {
   }
 }
 
-export async function fetchRepo({ url, branch, token, execFileFn = realExecFileAsync }) {
+async function cloneRepo(url, branch, token, execFileFn) {
   if (!url) { const e = new Error('repo url is required'); e.expose = true; throw e; }
   const dir = await mkdtemp(join(tmpdir(), 'gitops-'));
   const authedUrl = withTokenAuth(url, token);
@@ -37,11 +39,102 @@ export async function fetchRepo({ url, branch, token, execFileFn = realExecFileA
     if (branch) args.push('--branch', branch);
     args.push(authedUrl, dir);
     await execFileFn('git', args, { timeout: CLONE_TIMEOUT_MS });
-    return { dir, cleanup: () => rm(dir, { recursive: true, force: true }).catch(() => {}) };
+    return dir;
   } catch (err) {
     await rm(dir, { recursive: true, force: true }).catch(() => {});
     const e = new Error('failed to fetch GitOps repo', { cause: err });
     e.expose = true;
     throw e;
+  }
+}
+
+// Structural check, independent of any real directory, so a bad path is rejected before this
+// module ever clones anything (no wasted network call, and no repo state to leak into an error).
+function assertSafeRelPath(relPath) {
+  if (!relPath || typeof relPath !== 'string') { const e = new Error('a file path is required'); e.expose = true; throw e; }
+  const normalized = normalize(relPath);
+  if (normalized === '.' || normalized === '..' || normalized.startsWith('..' + sep) || normalized.startsWith(sep)) {
+    const e = new Error('invalid file path'); e.expose = true; throw e;
+  }
+}
+
+// Defense in depth: re-resolves relPath against the real cloned dir and throws if it would
+// still escape it — holds even if a future caller skips the pre-clone structural check above.
+function resolveInsideRepo(dir, relPath) {
+  const resolved = resolve(dir, relPath);
+  if (resolved !== dir && !resolved.startsWith(dir + sep)) {
+    const e = new Error('invalid file path'); e.expose = true; throw e;
+  }
+  return resolved;
+}
+
+export async function fetchRepo({ url, branch, token, execFileFn = realExecFileAsync }) {
+  const dir = await cloneRepo(url, branch, token, execFileFn);
+  return { dir, cleanup: () => rm(dir, { recursive: true, force: true }).catch(() => {}) };
+}
+
+// Reads one file out of the repo for the "edit existing" flow. A file that doesn't exist yet
+// is a normal case (start the editor from a template), not an error — returns null for it.
+export async function fetchFile({ url, branch, token, relPath, execFileFn = realExecFileAsync }) {
+  assertSafeRelPath(relPath);
+  const dir = await cloneRepo(url, branch, token, execFileFn);
+  try {
+    const full = resolveInsideRepo(dir, relPath);
+    try {
+      return await readFile(full, 'utf8');
+    } catch (err) {
+      if (err.code === 'ENOENT') return null;
+      throw err;
+    }
+  } finally {
+    await rm(dir, { recursive: true, force: true }).catch(() => {});
+  }
+}
+
+// Clones, writes relPath, commits, and pushes to branch — the write path behind the in-app
+// GitOps file editor. Author identity is passed via `-c` (never global git config or shell
+// interpolation) so this works against a repo/host with no configured git identity.
+export async function commitAndPushFile({
+  url, branch, token, relPath, content, message,
+  authorName = 'incus-control', authorEmail = 'incus-control@localhost',
+  execFileFn = realExecFileAsync,
+}) {
+  assertSafeRelPath(relPath);
+  const dir = await cloneRepo(url, branch, token, execFileFn);
+  try {
+    const full = resolveInsideRepo(dir, relPath);
+    await mkdir(dirname(full), { recursive: true });
+    await writeFile(full, content, 'utf8');
+    await execFileFn('git', ['add', relPath], { cwd: dir, timeout: GIT_TIMEOUT_MS });
+    try {
+      await execFileFn('git', [
+        '-c', `user.name=${authorName}`,
+        '-c', `user.email=${authorEmail}`,
+        'commit', '-m', message,
+      ], { cwd: dir, timeout: GIT_TIMEOUT_MS });
+    } catch (err) {
+      const text = `${err.stdout || ''}${err.stderr || ''}${err.message || ''}`;
+      if (/nothing to commit/i.test(text)) return { pushed: false };
+      const e = new Error('failed to commit GitOps file', { cause: err });
+      e.expose = true;
+      throw e;
+    }
+    try {
+      await execFileFn('git', ['push', 'origin', `HEAD:${branch}`], { cwd: dir, timeout: GIT_TIMEOUT_MS });
+    } catch (err) {
+      const text = `${err.stdout || ''}${err.stderr || ''}${err.message || ''}`;
+      if (/\[rejected\]|non-fast-forward|fetch first/i.test(text)) {
+        const e = new Error('the repo has changed since this file was fetched — reload and try again', { cause: err });
+        e.code = 'push-rejected';
+        e.expose = true;
+        throw e;
+      }
+      const e = new Error('failed to push GitOps file', { cause: err });
+      e.expose = true;
+      throw e;
+    }
+    return { pushed: true };
+  } finally {
+    await rm(dir, { recursive: true, force: true }).catch(() => {});
   }
 }

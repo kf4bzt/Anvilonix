@@ -6,19 +6,42 @@
 // logic. A repo file's top-level YAML fields ARE the tool call's `spec` fields directly (the
 // server name is supplied by the reconciler from the folder it read the file out of, not
 // repeated inside every file).
-import { readFile } from 'node:fs/promises';
+import { readFile, readdir } from 'node:fs/promises';
+import { join } from 'node:path';
 import { load as loadYaml } from 'js-yaml';
 import { validateToolCall } from './assistantDirective.js';
 
-export async function loadYamlFile(path) {
+// Parses raw YAML text into the {ok, doc}/{ok, error} contract used throughout GitOps — split
+// out from loadYamlFile so the file editor's PUT route can validate a request body (no file on
+// disk yet) through this exact same parser, not a re-implementation of it.
+export function parseYamlDoc(text) {
   try {
-    const text = await readFile(path, 'utf8');
     const doc = loadYaml(text);
     if (doc === undefined || doc === null) return { ok: false, error: 'empty YAML document' };
     if (typeof doc !== 'object' || Array.isArray(doc)) return { ok: false, error: 'YAML document must be a mapping' };
     return { ok: true, doc };
   } catch (err) {
     return { ok: false, error: `YAML parse error: ${err.message}` };
+  }
+}
+
+export async function loadYamlFile(path) {
+  try {
+    return parseYamlDoc(await readFile(path, 'utf8'));
+  } catch (err) {
+    return { ok: false, error: `YAML parse error: ${err.message}` };
+  }
+}
+
+// Lists .yaml/.yml files directly inside dir — shared by the reconciler's declared-file walk
+// and the file editor's "existing files" listing endpoint. A missing directory (nothing
+// declared yet in this repo) is a normal empty result, not an error.
+export async function listYamlFiles(dir) {
+  try {
+    const entries = await readdir(dir, { withFileTypes: true });
+    return entries.filter((e) => e.isFile() && /\.ya?ml$/i.test(e.name)).map((e) => join(dir, e.name));
+  } catch {
+    return [];
   }
 }
 

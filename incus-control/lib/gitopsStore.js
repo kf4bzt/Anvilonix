@@ -13,6 +13,13 @@ import { mkdir, readFile, writeFile, rename } from 'node:fs/promises';
 import { dirname } from 'node:path';
 import { randomUUID } from 'node:crypto';
 
+// A server's declared-files directory within its repo: the admin-set override if present,
+// otherwise `servers/<server-name>`. Shared by the reconciler's walk and the file editor's
+// routes so both ever compute the identical path from the identical inputs.
+export function basePathFor(config, server) {
+  return (config && config.path) || `servers/${server.name}`;
+}
+
 export function createGitopsStore(path) {
   let queue = Promise.resolve();
 

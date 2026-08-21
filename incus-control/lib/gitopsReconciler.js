@@ -4,10 +4,10 @@
 // codebase uses (lib/updateScanner.js, lib/digestScheduler.js) — checked on a short fixed
 // cadence, each server's own `intervalMinutes` decides whether it's actually due this tick,
 // same "due-check" idiom lib/digestScheduler.js already established.
-import { readdir } from 'node:fs/promises';
 import { join } from 'node:path';
 import { fetchRepo as realFetchRepo } from './gitopsFetch.js';
-import { loadYamlFile, instanceSpecFromYaml, profileSpecFromYaml } from './gitopsSpecs.js';
+import { loadYamlFile, listYamlFiles, instanceSpecFromYaml, profileSpecFromYaml } from './gitopsSpecs.js';
+import { basePathFor } from './gitopsStore.js';
 import { buildCreateSpec } from './createInstanceSpec.js';
 import { validateConfigEdit } from './instanceConfig.js';
 import { describeCreateAction, describeCreateProfileAction, rollbackForCreateInstance, rollbackForCreateProfile } from './actionDescriptions.js';
@@ -15,15 +15,6 @@ import { decryptSecret } from './secretBox.js';
 
 const DEFAULT_CHECK_INTERVAL_MS = 5 * 60 * 1000;
 const DEFAULT_INTERVAL_MINUTES = 10;
-
-async function listYamlFiles(dir) {
-  try {
-    const entries = await readdir(dir, { withFileTypes: true });
-    return entries.filter((e) => e.isFile() && /\.ya?ml$/i.test(e.name)).map((e) => join(dir, e.name));
-  } catch {
-    return []; // directory doesn't exist in this repo — nothing declared, not an error
-  }
-}
 
 async function resolveTargetForCreate(client, target) {
   if (!target) return { ok: true, target: undefined };
@@ -68,7 +59,7 @@ export function createGitopsReconciler({ getServerStore, clientFactory, gitopsSt
     }
     try {
       const client = await clientFactory(server);
-      const basePath = config.path || `servers/${server.name}`;
+      const basePath = basePathFor(config, server);
       const [liveInstances, liveProfiles, managed] = await Promise.all([
         client.listInstances().catch(() => []),
         client.listProfiles().catch(() => []),

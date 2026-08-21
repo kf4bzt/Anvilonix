@@ -11,7 +11,10 @@ import { join } from 'node:path';
 // Standalone harness (no server.js wiring needed yet) — mirrors
 // test/assistant-config-api.test.js's session-role middleware style: a plain synchronous
 // middleware sets req.session = { username: 'tester', role } directly on each request.
-async function harness({ backupSecret = 'test-secret', role = 'admin', servers = [{ id: 's1', name: 'tardis-lab' }], clientFactory, reconciler } = {}) {
+async function harness({
+  backupSecret = 'test-secret', role = 'admin', servers = [{ id: 's1', name: 'tardis-lab' }],
+  clientFactory, reconciler, fetchFileFn, commitAndPushFileFn, fetchRepoFn,
+} = {}) {
   const dir = await mkdtemp(join(tmpdir(), 'gitops-api-'));
   const gitopsStore = createGitopsStore(join(dir, 'gitops.json'));
   const getServerStore = () => ({
@@ -27,6 +30,9 @@ async function harness({ backupSecret = 'test-secret', role = 'admin', servers =
     getServerStore, clientFactory: fakeClientFactory,
     getGitopsStore: () => gitopsStore, getGitopsReconciler: () => fakeReconciler,
     getBackupSecret: () => backupSecret,
+    ...(fetchFileFn ? { fetchFileFn } : {}),
+    ...(commitAndPushFileFn ? { commitAndPushFileFn } : {}),
+    ...(fetchRepoFn ? { fetchRepoFn } : {}),
   }));
   return { app, gitopsStore };
 }
@@ -165,4 +171,137 @@ test('reject consumes the item without executing anything; 404 if already resolv
 
   const { app: viewerApp } = await harness({ role: 'viewer' });
   assert.equal((await request(viewerApp).post('/api/gitops/drift/anything/reject')).status, 403);
+});
+
+const validInstanceYaml = 'name: web\ntype: container\nimage: ubuntu/24.04\n';
+
+test('GET file is admin-gated, validates kind/name, and requires GitOps to be configured', async () => {
+  const { app, gitopsStore } = await harness();
+  assert.equal((await request(app).get('/api/gitops/config/s1/file?kind=instance&name=web')).status, 400); // not configured yet
+  await gitopsStore.setConfig('s1', { url: 'https://example.com/repo.git' });
+  assert.equal((await request(app).get('/api/gitops/config/s1/file?kind=bogus&name=web')).status, 400);
+  assert.equal((await request(app).get('/api/gitops/config/s1/file?kind=instance&name=..%2Fevil')).status, 400);
+
+  const { app: viewerApp } = await harness({ role: 'viewer' });
+  assert.equal((await request(viewerApp).get('/api/gitops/config/s1/file?kind=instance&name=web')).status, 403);
+});
+
+test('GET file returns exists:false and empty content for a name with no file yet', async () => {
+  const fetchFileFn = async () => null;
+  const { app, gitopsStore } = await harness({ fetchFileFn });
+  await gitopsStore.setConfig('s1', { url: 'https://example.com/repo.git' });
+  const res = await request(app).get('/api/gitops/config/s1/file?kind=instance&name=web');
+  assert.equal(res.status, 200);
+  assert.deepEqual(res.body, { path: 'servers/tardis-lab/instances/web.yaml', content: '', exists: false });
+});
+
+test('GET file returns the real content and honors a config.path override', async () => {
+  let capturedArgs;
+  const fetchFileFn = async (args) => { capturedArgs = args; return 'name: web\n'; };
+  const { app, gitopsStore } = await harness({ fetchFileFn });
+  await gitopsStore.setConfig('s1', { url: 'https://example.com/repo.git', path: 'custom/dir' });
+  const res = await request(app).get('/api/gitops/config/s1/file?kind=instance&name=web');
+  assert.equal(res.status, 200);
+  assert.deepEqual(res.body, { path: 'custom/dir/instances/web.yaml', content: 'name: web\n', exists: true });
+  assert.equal(capturedArgs.relPath, 'custom/dir/instances/web.yaml');
+  assert.equal(capturedArgs.url, 'https://example.com/repo.git');
+});
+
+test('PUT file is admin-gated and validates kind/name/content before ever touching git', async () => {
+  let called = false;
+  const commitAndPushFileFn = async () => { called = true; };
+  const { app, gitopsStore } = await harness({ commitAndPushFileFn });
+  await gitopsStore.setConfig('s1', { url: 'https://example.com/repo.git' });
+  assert.equal((await request(app).put('/api/gitops/config/s1/file').send({ kind: 'bogus', name: 'web', content: validInstanceYaml })).status, 400);
+  assert.equal((await request(app).put('/api/gitops/config/s1/file').send({ kind: 'instance', name: '../evil', content: validInstanceYaml })).status, 400);
+  assert.equal((await request(app).put('/api/gitops/config/s1/file').send({ kind: 'instance', name: 'web', content: '' })).status, 400);
+  assert.equal(called, false);
+
+  const { app: viewerApp } = await harness({ role: 'viewer' });
+  assert.equal((await request(viewerApp).put('/api/gitops/config/s1/file').send({ kind: 'instance', name: 'web', content: validInstanceYaml })).status, 403);
+});
+
+test('PUT file rejects malformed YAML, a spec that fails validation, and a name/content mismatch — before touching git', async () => {
+  let called = false;
+  const commitAndPushFileFn = async () => { called = true; };
+  const { app, gitopsStore } = await harness({ commitAndPushFileFn });
+  await gitopsStore.setConfig('s1', { url: 'https://example.com/repo.git' });
+
+  const badYaml = await request(app).put('/api/gitops/config/s1/file').send({ kind: 'instance', name: 'web', content: 'name: web\n  bad: [unterminated\n' });
+  assert.equal(badYaml.status, 400);
+
+  const missingImage = await request(app).put('/api/gitops/config/s1/file').send({ kind: 'instance', name: 'web', content: 'name: web\ntype: container\n' });
+  assert.equal(missingImage.status, 400);
+
+  const mismatch = await request(app).put('/api/gitops/config/s1/file').send({ kind: 'instance', name: 'web', content: 'name: other\ntype: container\nimage: ubuntu/24.04\n' });
+  assert.equal(mismatch.status, 400);
+  assert.match(mismatch.body.error, /must match/);
+
+  assert.equal(called, false);
+});
+
+test('PUT file validates, then pushes via commitAndPushFile with the resolved path and an attributed commit message', async () => {
+  let captured;
+  const commitAndPushFileFn = async (args) => { captured = args; };
+  const { app, gitopsStore } = await harness({ commitAndPushFileFn });
+  await gitopsStore.setConfig('s1', { url: 'https://example.com/repo.git', branch: 'dev' });
+  const res = await request(app).put('/api/gitops/config/s1/file').send({ kind: 'instance', name: 'web', content: validInstanceYaml });
+  assert.equal(res.status, 200);
+  assert.deepEqual(res.body, { ok: true, path: 'servers/tardis-lab/instances/web.yaml' });
+  assert.equal(captured.url, 'https://example.com/repo.git');
+  assert.equal(captured.branch, 'dev');
+  assert.equal(captured.relPath, 'servers/tardis-lab/instances/web.yaml');
+  assert.equal(captured.content, validInstanceYaml);
+  assert.match(captured.message, /web.*tardis-lab.*tester/);
+});
+
+test('PUT file surfaces a push-rejected error as 409', async () => {
+  const commitAndPushFileFn = async () => { const e = new Error('reload and try again'); e.code = 'push-rejected'; throw e; };
+  const { app, gitopsStore } = await harness({ commitAndPushFileFn });
+  await gitopsStore.setConfig('s1', { url: 'https://example.com/repo.git' });
+  const res = await request(app).put('/api/gitops/config/s1/file').send({ kind: 'instance', name: 'web', content: validInstanceYaml });
+  assert.equal(res.status, 409);
+});
+
+test('PUT file with a configured token but no BACKUP_SECRET is 501, without touching git', async () => {
+  const { encryptSecret } = await import('../lib/secretBox.js');
+  let called = false;
+  const commitAndPushFileFn = async () => { called = true; };
+  const { app, gitopsStore } = await harness({ commitAndPushFileFn, backupSecret: 'test-secret' });
+  await gitopsStore.setConfig('s1', { url: 'https://example.com/repo.git', tokenEnc: encryptSecret({ token: 'sk-x' }, 'test-secret') });
+  // Re-wrap the same store under a harness with no BACKUP_SECRET configured.
+  const { gitopsRoutes } = await import('../routes/gitops.js');
+  const express = (await import('express')).default;
+  const request2 = (await import('supertest')).default;
+  const app2 = express();
+  app2.use(express.json());
+  app2.use((req, _res, next) => { req.session = { userId: 'u1', username: 'tester', role: 'admin' }; next(); });
+  app2.use(gitopsRoutes({
+    getServerStore: () => ({ get: async (id) => (id === 's1' ? { id: 's1', name: 'tardis-lab' } : null) }),
+    clientFactory: async () => ({}), getGitopsStore: () => gitopsStore, getGitopsReconciler: () => ({}),
+    getBackupSecret: () => '', commitAndPushFileFn,
+  }));
+  const res = await request2(app2).put('/api/gitops/config/s1/file').send({ kind: 'instance', name: 'web', content: validInstanceYaml });
+  assert.equal(res.status, 501);
+  assert.equal(called, false);
+});
+
+test('GET files lists declared instances/profiles by parsing their name: field, honoring config.path', async () => {
+  const { mkdtemp: mkdtempFs, writeFile, mkdir } = await import('node:fs/promises');
+  const { tmpdir: osTmpdir } = await import('node:os');
+  const dir = await mkdtempFs(join(osTmpdir(), 'gitops-files-'));
+  await mkdir(join(dir, 'servers/tardis-lab/instances'), { recursive: true });
+  await mkdir(join(dir, 'servers/tardis-lab/profiles'), { recursive: true });
+  await writeFile(join(dir, 'servers/tardis-lab/instances/web.yaml'), 'name: web\ntype: container\nimage: ubuntu/24.04\n', 'utf8');
+  await writeFile(join(dir, 'servers/tardis-lab/instances/broken.yaml'), 'not: [valid\n', 'utf8');
+  await writeFile(join(dir, 'servers/tardis-lab/profiles/gpu.yaml'), 'name: gpu\n', 'utf8');
+  const fetchRepoFn = async () => ({ dir, cleanup: async () => {} });
+  const { app, gitopsStore } = await harness({ fetchRepoFn });
+  await gitopsStore.setConfig('s1', { url: 'https://example.com/repo.git' });
+  const res = await request(app).get('/api/gitops/config/s1/files');
+  assert.equal(res.status, 200);
+  assert.deepEqual(res.body.files.sort((a, b) => a.name.localeCompare(b.name)), [
+    { kind: 'profile', name: 'gpu', path: 'servers/tardis-lab/profiles/gpu.yaml' },
+    { kind: 'instance', name: 'web', path: 'servers/tardis-lab/instances/web.yaml' },
+  ].sort((a, b) => a.name.localeCompare(b.name)));
 });

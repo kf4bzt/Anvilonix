@@ -1,7 +1,23 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { stat } from 'node:fs/promises';
-import { fetchRepo } from '../lib/gitopsFetch.js';
+import { fetchRepo, fetchFile, commitAndPushFile } from '../lib/gitopsFetch.js';
+
+// A fake execFileFn that simulates a real working tree well enough for fetchFile/
+// commitAndPushFile to exercise their real fs calls (write/read/mkdir) against a real temp
+// dir, while only stubbing out the actual `git` binary invocations.
+function fakeGit({ onCommit, onPush } = {}) {
+  const calls = [];
+  return {
+    calls,
+    fn: async (cmd, args, opts) => {
+      calls.push({ cmd, args, opts });
+      if (args.includes('commit') && onCommit) return onCommit();
+      if (args[0] === 'push' && onPush) return onPush();
+      return { stdout: '', stderr: '' };
+    },
+  };
+}
 
 test('fetchRepo shells out to git clone --depth 1 with the branch and a fresh temp dir', async () => {
   let capturedArgs = null;
@@ -69,4 +85,104 @@ test('cleanup() removes the temp directory', async () => {
   assert.ok((await stat(dir)).isDirectory());
   await cleanup();
   await assert.rejects(() => stat(dir), /ENOENT/);
+});
+
+test('fetchFile returns null for a file that does not exist in the cloned repo, and cleans up', async () => {
+  let capturedDir;
+  const execFileFn = async (cmd, args) => { capturedDir = args[args.length - 1]; return {}; };
+  const content = await fetchFile({ url: 'https://example.com/repo.git', relPath: 'instances/missing.yaml', execFileFn });
+  assert.equal(content, null);
+  await assert.rejects(() => stat(capturedDir), /ENOENT/);
+});
+
+test('fetchFile returns the file content when it exists', async () => {
+  const { writeFile, mkdir } = await import('node:fs/promises');
+  const { join } = await import('node:path');
+  const execFileFn = async (cmd, args) => {
+    const dir = args[args.length - 1];
+    await mkdir(join(dir, 'instances'), { recursive: true });
+    await writeFile(join(dir, 'instances', 'web.yaml'), 'name: web\n', 'utf8');
+    return {};
+  };
+  const content = await fetchFile({ url: 'https://example.com/repo.git', relPath: 'instances/web.yaml', execFileFn });
+  assert.equal(content, 'name: web\n');
+});
+
+test('fetchFile rejects a path that would escape the cloned repo, without ever calling git', async () => {
+  let called = false;
+  const execFileFn = async () => { called = true; return {}; };
+  await assert.rejects(
+    () => fetchFile({ url: 'https://example.com/repo.git', relPath: '../../etc/passwd', execFileFn }),
+    (e) => e.expose === true,
+  );
+  assert.equal(called, false);
+});
+
+test('commitAndPushFile writes the file, then adds/commits (with -c author config)/pushes HEAD:<branch>', async () => {
+  const { fn, calls } = fakeGit();
+  const result = await commitAndPushFile({
+    url: 'https://example.com/repo.git', branch: 'main', relPath: 'instances/web.yaml',
+    content: 'name: web\n', message: 'gitops: update instance "web"', execFileFn: fn,
+  });
+  assert.deepEqual(result, { pushed: true });
+  const [clone, add, commit, push] = calls;
+  assert.deepEqual(clone.args.slice(0, 3), ['clone', '--depth', '1']);
+  assert.deepEqual(add.args, ['add', 'instances/web.yaml']);
+  assert.equal(add.opts.cwd, clone.args[clone.args.length - 1]);
+  assert.equal(commit.args[0], '-c');
+  assert.match(commit.args[1], /^user\.name=/);
+  assert.equal(commit.args[2], '-c');
+  assert.match(commit.args[3], /^user\.email=/);
+  assert.deepEqual(commit.args.slice(4), ['commit', '-m', 'gitops: update instance "web"']);
+  assert.deepEqual(push.args, ['push', 'origin', 'HEAD:main']);
+});
+
+test('commitAndPushFile folds the token into the clone URL only, never into push args', async () => {
+  const { fn, calls } = fakeGit();
+  await commitAndPushFile({
+    url: 'https://example.com/repo.git', branch: 'main', token: 'sk-secret', relPath: 'instances/web.yaml',
+    content: 'name: web\n', message: 'msg', execFileFn: fn,
+  });
+  const clone = calls[0];
+  assert.match(clone.args.find((a) => a.includes('example.com')), /x-access-token:sk-secret@/);
+  const push = calls[calls.length - 1];
+  assert.equal(push.args.some((a) => a.includes('sk-secret')), false);
+});
+
+test('commitAndPushFile rejects a path that would escape the cloned repo, without ever calling git', async () => {
+  const { fn, calls } = fakeGit();
+  await assert.rejects(
+    () => commitAndPushFile({ url: 'https://example.com/repo.git', branch: 'main', relPath: '../evil.yaml', content: 'x', message: 'm', execFileFn: fn }),
+    (e) => e.expose === true,
+  );
+  assert.equal(calls.length, 0);
+});
+
+test('commitAndPushFile treats "nothing to commit" as a successful no-op and never pushes', async () => {
+  const { fn, calls } = fakeGit({ onCommit: () => { const e = new Error('git exited 1'); e.stdout = 'nothing to commit, working tree clean\n'; throw e; } });
+  const result = await commitAndPushFile({ url: 'https://example.com/repo.git', branch: 'main', relPath: 'instances/web.yaml', content: 'name: web\n', message: 'm', execFileFn: fn });
+  assert.deepEqual(result, { pushed: false });
+  assert.equal(calls.some((c) => c.args[0] === 'push'), false);
+});
+
+test('commitAndPushFile surfaces a rejected (non-fast-forward) push as a distinguishable, exposed error', async () => {
+  const { fn } = fakeGit({ onPush: () => { const e = new Error('git exited 1'); e.stderr = '! [rejected] main -> main (fetch first)\n'; throw e; } });
+  await assert.rejects(
+    () => commitAndPushFile({ url: 'https://example.com/repo.git', branch: 'main', relPath: 'instances/web.yaml', content: 'name: web\n', message: 'm', execFileFn: fn }),
+    (e) => e.code === 'push-rejected' && e.expose === true,
+  );
+});
+
+test('commitAndPushFile cleans up its temp dir on both success and failure', async () => {
+  const okFn = fakeGit().fn;
+  let capturedDir;
+  const okExec = async (cmd, args, opts) => { if (args[0] === 'clone') capturedDir = args[args.length - 1]; return okFn(cmd, args, opts); };
+  await commitAndPushFile({ url: 'https://example.com/repo.git', branch: 'main', relPath: 'instances/web.yaml', content: 'name: web\n', message: 'm', execFileFn: okExec });
+  await assert.rejects(() => stat(capturedDir), /ENOENT/);
+
+  const { fn: failFn } = fakeGit({ onPush: () => { throw new Error('network error'); } });
+  let failDir;
+  const failExec = async (cmd, args, opts) => { if (args[0] === 'clone') failDir = args[args.length - 1]; return failFn(cmd, args, opts); };
+  await assert.rejects(() => commitAndPushFile({ url: 'https://example.com/repo.git', branch: 'main', relPath: 'instances/web.yaml', content: 'name: web\n', message: 'm', execFileFn: failExec }));
+  await assert.rejects(() => stat(failDir), /ENOENT/);
 });
