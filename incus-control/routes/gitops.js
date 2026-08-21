@@ -50,9 +50,12 @@ export function gitopsRoutes({ getServerStore, clientFactory, getGitopsStore, ge
     const server = await getServerStore().get(item.serverId);
     if (!server) return res.status(404).json({ error: 'unknown server' });
     const client = await clientFactory(server);
-    await getGitopsStore().consumeDrift(req.params.id);
     req.jarvisAudit = classifyJarvisAction(item);
     const result = await executeApprovedAction(item, client);
+    // Only consume the drift item once execution has actually succeeded — executeApprovedAction
+    // throws on any Incus-side failure, so a thrown error skips past this line and the item
+    // stays pending, available to retry, instead of being silently and permanently lost.
+    await getGitopsStore().consumeDrift(req.params.id);
     if (item.kind === 'create_instance') await getGitopsStore().markManaged(item.serverId, 'instances', item.spec.name);
     if (item.kind === 'create_profile') await getGitopsStore().markManaged(item.serverId, 'profiles', item.spec.name);
     if (item.kind === 'delete_instance') await getGitopsStore().unmarkManaged(item.serverId, 'instances', item.instance);

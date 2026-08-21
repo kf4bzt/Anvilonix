@@ -132,6 +132,19 @@ test('approve returns 404 for an unknown/already-resolved drift id; 400 for a no
   assert.equal(res.status, 400);
 });
 
+test('approve leaves the drift item pending (not consumed) when execution throws, so it can be retried', async () => {
+  const clientFactory = async () => ({ createInstance: async () => { throw Object.assign(new Error('upstream Incus request timed out before response headers'), { statusCode: 502, expose: true }); } });
+  const { app, gitopsStore } = await harness({ clientFactory });
+  await gitopsStore.recordDrift('s1', [{ kind: 'create_instance', resourceName: 'web', spec: { name: 'web', type: 'container' }, description: 'Create container "web"' }]);
+  const [item] = await gitopsStore.listDrift();
+  const res = await request(app).post(`/api/gitops/drift/${item.id}/approve`);
+  assert.equal(res.status, 502);
+  const remaining = await gitopsStore.listDrift();
+  assert.equal(remaining.length, 1);
+  assert.equal(remaining[0].id, item.id);
+  assert.deepEqual(await gitopsStore.getManaged('s1'), { instances: [], profiles: [] });
+});
+
 test('approve is operator-gated', async () => {
   const { app, gitopsStore } = await harness({ role: 'viewer' });
   await gitopsStore.recordDrift('s1', [{ kind: 'create_instance', resourceName: 'web', spec: { name: 'web' } }]);
