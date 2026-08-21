@@ -13,6 +13,15 @@ test('the GitOps Center is wired: nav button, centerMeta, dispatch, and no-serve
   assert.match(js, /async function loadGitopsCenter\(/);
 });
 
+test('the GitOps Center populates the Health and Actions tabs (not left on the initial "Loading workspace…" placeholder)', async () => {
+  const js = await readFile(new URL('../public/app.js', import.meta.url), 'utf8');
+  const start = js.indexOf('async function loadGitopsCenter');
+  const end = js.indexOf('\nfunction formatUpdateRowForExplain');
+  const fn = js.slice(start, end > start ? end : undefined);
+  assert.match(fn, /\$\('#center-health'\)\.innerHTML = /);
+  assert.match(fn, /\$\('#center-actions'\)\.innerHTML = /);
+});
+
 test('the GitOps Center config form and drift list hit the expected API endpoints', async () => {
   const js = await readFile(new URL('../public/app.js', import.meta.url), 'utf8');
   assert.match(js, /\/api\/gitops\/drift/);

@@ -3926,6 +3926,17 @@ async function loadGitopsCenter() {
     try { await api('POST', `/api/gitops/drift/${b.dataset.gitopsReject}/reject`); toast('Rejected.', 'success'); await loadGitopsCenter(); }
     catch (err) { toast(`Reject failed: ${err.message}`, 'error'); b.disabled = false; }
   }));
+
+  const kindCounts = {};
+  for (const d of drift) kindCounts[d.kind] = (kindCounts[d.kind] || 0) + 1;
+  const kindLabels = { create_instance: 'Create instance', create_profile: 'Create profile', update_instance_config: 'Update instance config', delete_instance: 'Delete instance' };
+  $('#center-health').innerHTML = `<div class="center-grid">${Object.entries(kindCounts).map(([kind, count]) => centerMetric(kindLabels[kind] || kind, String(count), 'Detected on last sync')).join('') || '<div class="center-empty center-wide">No drift detected — nothing to break down.</div>'}</div>`;
+
+  const manualHtml = informational.map((d) => {
+    const serverName = (servers.find((s) => s.id === d.serverId) || {}).name || d.serverId;
+    return `<article class="center-card"><strong>${escapeHtml(d.resourceName || d.kind)}</strong><p>${escapeHtml(serverName)} — ${escapeHtml(d.description || d.kind)}</p></article>`;
+  }).join('');
+  $('#center-actions').innerHTML = `<div class="center-grid">${manualHtml || '<div class="center-empty center-wide">No items need manual attention.</div>'}</div>`;
 }
 
 function formatUpdateRowForExplain(type, row) {
