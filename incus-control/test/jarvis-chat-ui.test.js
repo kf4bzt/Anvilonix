@@ -150,7 +150,6 @@ function makeSendJarvisMessage() {
     let jarvisMessages = [];
     let renderCount = 0;
     function renderJarvisMessages() { renderCount += 1; }
-    function speakJarvisReply() {}
     ${readSseSrc}
     ${sendSrc}
     return { sendJarvisMessage, getMessages: () => jarvisMessages, getRenderCount: () => renderCount };

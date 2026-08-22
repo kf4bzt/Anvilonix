@@ -64,7 +64,6 @@ import { buildSnapshot as buildFleetSnapshot } from './lib/assistantSnapshot.js'
 import { createAssistantConfigStore } from './lib/assistantConfigStore.js';
 import { createAssistantUsageStore } from './lib/assistantUsageStore.js';
 import { assistantConfigRoutes } from './routes/assistantConfig.js';
-import { synthesizeSpeech as realSynthesizeSpeech } from './lib/kokoroTts.js';
 import { isAuditable, classifyAudit, auditActor, buildAuditEntry } from './lib/auditLog.js';
 import { buildDashboardSnapshot } from './lib/dashboardSnapshot.js';
 import { createDashboardSnapshotCache } from './lib/dashboardSnapshotCache.js';
@@ -73,7 +72,7 @@ import { dashboardSnapshotRoutes } from './routes/dashboardSnapshot.js';
 const __dirname = dirname(fileURLToPath(import.meta.url));
 const appVersion = JSON.parse(readFileSync(join(__dirname, 'package.json'), 'utf8')).version;
 
-export function createApp({ configPath, usersPath, serversPath, templatesPath, recoveryMetadataPath, operationalDataPath, backupDataPath, alertDataPath, updatesDataPath, backupSecret = process.env.BACKUP_SECRET || '', clientFactory, cephClientFactory, fetchRemoteImages, discoverFingerprint, openBackupStream, makeUploader = realMakeUploader, postWebhook = realPostWebhook, postDigestWebhook = realPostDigestWebhook, fetchLatestIncusVersion = realFetchLatestIncusVersion, assistantConfigDataPath, assistantUsageDataPath, gitopsDataPath, resolveAssistant, buildSnapshot, synthesizeSpeech = realSynthesizeSpeech } = {}) {
+export function createApp({ configPath, usersPath, serversPath, templatesPath, recoveryMetadataPath, operationalDataPath, backupDataPath, alertDataPath, updatesDataPath, backupSecret = process.env.BACKUP_SECRET || '', clientFactory, cephClientFactory, fetchRemoteImages, discoverFingerprint, openBackupStream, makeUploader = realMakeUploader, postWebhook = realPostWebhook, postDigestWebhook = realPostDigestWebhook, fetchLatestIncusVersion = realFetchLatestIncusVersion, assistantConfigDataPath, assistantUsageDataPath, gitopsDataPath, resolveAssistant, buildSnapshot } = {}) {
   const app = express();
   app.locals.configPath = configPath;
   app.use(express.json());
@@ -328,7 +327,7 @@ export function createApp({ configPath, usersPath, serversPath, templatesPath, r
   app.use(overviewRoutes({ getServerStore, clientFactory: resolvedClientFactory, getUpdatesStore: () => updatesStore, getConfidenceCache: () => confidenceCache, getAlertStore: () => alertStore }));
   app.use(clusterRoutes({ getServerStore, clientFactory: resolvedClientFactory, discoverFingerprint: resolvedDiscoverFingerprint, getUpdatesStore: () => updatesStore }));
   app.use(operationsRoutes({ getOperationalStore: () => operationalStore }));
-  app.use(assistantRoutes({ resolveAssistant: doResolveAssistant, buildSnapshot: doBuildSnapshot, getServerStore, clientFactory: resolvedClientFactory, getPendingActionTickets: () => pendingActionTickets, synthesizeSpeech, fetchRemoteImages: resolvedFetchRemoteImages, getUpdatesStore: () => updatesStore, getBackupStore: () => backupStore, getAssistantConfigStore: () => assistantConfigStore, getConfidenceCache: () => confidenceCache, getAlertStore: () => alertStore, getAssistantUsageStore: () => assistantUsageStore }));
+  app.use(assistantRoutes({ resolveAssistant: doResolveAssistant, buildSnapshot: doBuildSnapshot, getServerStore, clientFactory: resolvedClientFactory, getPendingActionTickets: () => pendingActionTickets, fetchRemoteImages: resolvedFetchRemoteImages, getUpdatesStore: () => updatesStore, getBackupStore: () => backupStore, getAssistantConfigStore: () => assistantConfigStore, getConfidenceCache: () => confidenceCache, getAlertStore: () => alertStore, getAssistantUsageStore: () => assistantUsageStore }));
   app.use(assistantConfigRoutes({ getAssistantConfigStore: () => assistantConfigStore, getBackupSecret: () => backupSecret, getAssistantUsageStore: () => assistantUsageStore }));
 
   // Force browsers to revalidate the SPA shell/assets so a new deploy is never served stale

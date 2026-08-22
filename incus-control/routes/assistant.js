@@ -557,7 +557,7 @@ async function streamRoundToClient(res, writeSSE, assistant, messages, system, t
   };
 }
 
-export function assistantRoutes({ resolveAssistant, buildSnapshot, getServerStore, clientFactory, getPendingActionTickets, synthesizeSpeech, fetchRemoteImages, getUpdatesStore, getBackupStore, getAssistantConfigStore, getConfidenceCache, getAlertStore, getAssistantUsageStore }) {
+export function assistantRoutes({ resolveAssistant, buildSnapshot, getServerStore, clientFactory, getPendingActionTickets, fetchRemoteImages, getUpdatesStore, getBackupStore, getAssistantConfigStore, getConfidenceCache, getAlertStore, getAssistantUsageStore }) {
   const router = Router();
 
   // Accumulates as a side effect of getRawReply, which every runChatLoop return path
@@ -680,17 +680,6 @@ export function assistantRoutes({ resolveAssistant, buildSnapshot, getServerStor
       }
     }
   });
-
-  router.post('/api/assistant/speak', asyncHandler(async (req, res) => {
-    // No explicit length cap here beyond type/emptiness — relies on express.json()'s
-    // default 100KB body limit to bound how much text a single synthesis call can see;
-    // SYNTHESIS_TIMEOUT_MS in lib/kokoroTts.js separately bounds how long synthesis runs.
-    const { text } = req.body || {};
-    if (!text || typeof text !== 'string') return res.status(400).json({ error: 'text is required' });
-    const audio = await synthesizeSpeech(text);
-    res.setHeader('Content-Type', 'audio/wav');
-    res.send(audio);
-  }));
 
   router.post('/api/assistant/actions/:id/approve', requireRole('operator'), asyncHandler(async (req, res) => {
     // Check ownership before consuming — a non-owner's failed attempt must never

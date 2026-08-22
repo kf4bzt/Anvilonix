@@ -78,12 +78,6 @@ spec:
               name: incus-control-backup
               key: backupSecret
               optional: true
-        # Jarvis server-side voice (Kokoro-82M, via kokoro-onnx) is CPU-bound ONNX inference — under the
-        # old 500m cpu limit it was cgroup-throttled ~67% of the time (measured:
-        # 21s to synthesize one short sentence). Capping onnxruntime's own thread
-        # count keeps it from over-subscribing whatever cpu limit is set below.
-        - name: OMP_NUM_THREADS
-          value: "2"
         volumeMounts:
         - name: data
           mountPath: /app/data
@@ -95,14 +89,11 @@ spec:
           readOnly: true
         resources:
           requests:
-            memory: "256Mi"
+            memory: "128Mi"
             cpu: "100m"
           limits:
-            # 512Mi OOM-killed mid-synthesis with the fp32 Kokoro model loaded
-            # (~310MB weights alone, before onnxruntime/Node overhead) — 1Gi
-            # gives headroom even with the smaller int8 model now in use.
-            memory: "1Gi"
-            cpu: "3000m"
+            memory: "512Mi"
+            cpu: "500m"
         livenessProbe:
           httpGet: { path: /healthz, port: 8080 }
           initialDelaySeconds: 20

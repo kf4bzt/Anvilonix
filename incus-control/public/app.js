@@ -254,9 +254,6 @@ async function showApp(me) {
   await loadRecommendationStates();
   try { ({ enabled: assistantEnabled } = await api('GET', '/api/assistant/status')); } catch { assistantEnabled = false; }
   $('#jarvis-launcher').classList.toggle('hidden', !assistantEnabled);
-  $('#jarvis-mic')?.classList.toggle('hidden', !assistantEnabled || !jarvisRecognition);
-  $('#jarvis-voice-toggle')?.classList.toggle('hidden', !assistantEnabled);
-  $('#jarvis-voice-select')?.classList.toggle('hidden', !assistantEnabled);
   $('#nav-jarvis')?.classList.toggle('hidden', !assistantEnabled);
   $('#c-suggest')?.classList.toggle('hidden', !assistantEnabled);
   startAlertPolling();
@@ -4845,14 +4842,6 @@ function restoreJarvisPanel() {
   $('#jarvis-launcher')?.classList.toggle('hidden', !assistantEnabled);
 }
 
-const jarvisSpeechRecognitionCtor = window.SpeechRecognition || window.webkitSpeechRecognition || null;
-const jarvisRecognition = jarvisSpeechRecognitionCtor ? new jarvisSpeechRecognitionCtor() : null;
-if (jarvisRecognition) {
-  jarvisRecognition.continuous = false;
-  jarvisRecognition.interimResults = false;
-  jarvisRecognition.lang = navigator.language || 'en-US';
-}
-
 // Jarvis conversation history persists across a page reload via localStorage — without
 // this, closing/refreshing the tab silently dropped the whole conversation (including
 // any pendingAction still awaiting Approve/Reject) with no warning. A stale pendingAction
@@ -4905,124 +4894,6 @@ function renderJarvisRetryButton(m) {
 // against the already-escaped string. This never re-opens a path for raw
 // HTML/script content to reach the page — none of HTML-escaping's output
 // entities collide with the markdown syntax characters matched below.
-// Speech-friendly plain text for a reply — NOT HTML, never inserted into the
-// DOM, so this does not go through escapeHtml (no XSS surface here; it's
-// only ever passed to SpeechSynthesisUtterance). Table blocks are skipped
-// with a short spoken note rather than read cell-by-cell, since a flattened
-// pipe-delimited table is unintelligible out loud; the visual table is still
-// fully there for reading.
-function stripMarkdownForSpeech(text) {
-  const lines = String(text ?? '').split('\n');
-  const spoken = [];
-  let i = 0;
-  while (i < lines.length) {
-    if (/^\s*$/.test(lines[i])) { i += 1; continue; }
-    if (/^\s*\|.*\|\s*$/.test(lines[i]) && lines[i + 1] && /^\s*\|[\s:|-]+\|\s*$/.test(lines[i + 1])) {
-      spoken.push('See the table above.');
-      i += 2;
-      while (i < lines.length && /^\s*\|.*\|\s*$/.test(lines[i])) i += 1;
-      continue;
-    }
-    const clean = lines[i]
-      .replace(/^\s*#{1,6}\s+/, '')
-      .replace(/^\s*[-*]\s+/, '')
-      .replace(/\*\*(.+?)\*\*/g, '$1')
-      .replace(/`([^`]+?)`/g, '$1');
-    spoken.push(clean);
-    i += 1;
-  }
-  return spoken.join('. ');
-}
-
-const JARVIS_VOICE_STORAGE_KEY = 'incus-control.jarvis.voiceUri';
-const JARVIS_PREFERRED_VOICE_NAMES = ['daniel', 'uk english male', 'google uk english male', 'george', 'ryan', 'arthur'];
-function pickBestJarvisVoice(voices) {
-  if (!Array.isArray(voices) || voices.length === 0) return null;
-  for (const pref of JARVIS_PREFERRED_VOICE_NAMES) {
-    const match = voices.find((v) => (v.name || '').toLowerCase().includes(pref));
-    if (match) return match;
-  }
-  const gbVoice = voices.find((v) => (v.lang || '').toLowerCase().startsWith('en-gb'));
-  if (gbVoice) return gbVoice;
-  const maleVoice = voices.find((v) => {
-    const n = (v.name || '').toLowerCase();
-    return n.includes('male') && !n.includes('female');
-  });
-  if (maleVoice) return maleVoice;
-  return voices.find((v) => v.default) || voices[0];
-}
-
-let jarvisVoices = [];
-let jarvisSelectedVoiceUri = storageGet(JARVIS_VOICE_STORAGE_KEY) || null;
-function populateJarvisVoiceSelect() {
-  const select = $('#jarvis-voice-select');
-  if (!select) return;
-  jarvisVoices = window.speechSynthesis ? window.speechSynthesis.getVoices() : [];
-  if (jarvisVoices.length === 0) {
-    // No browser voices available yet — either they're still loading (voiceschanged
-    // hasn't fired) or this browser genuinely has none. Only default to the server
-    // voice when there's truly no stored preference to lose; a real stored browser
-    // voiceURI is left alone so it isn't clobbered during the async loading window.
-    if (!jarvisSelectedVoiceUri) jarvisSelectedVoiceUri = '__server__';
-    select.innerHTML = jarvisSelectedVoiceUri === '__server__'
-      ? `<option value="__server__" selected>Server voice (Jarvis)</option><option disabled>Loading voices…</option>`
-      : `<option value="__server__">Server voice (Jarvis)</option><option disabled selected>Loading voices…</option>`;
-    return;
-  }
-  const storedStillValid = jarvisSelectedVoiceUri === '__server__' || (jarvisSelectedVoiceUri && jarvisVoices.some((v) => v.voiceURI === jarvisSelectedVoiceUri));
-  if (!storedStillValid) {
-    const picked = pickBestJarvisVoice(jarvisVoices);
-    jarvisSelectedVoiceUri = picked ? picked.voiceURI : null;
-  }
-  const browserOptions = jarvisVoices.map((v) => `<option value="${escapeHtml(v.voiceURI)}" ${v.voiceURI === jarvisSelectedVoiceUri ? 'selected' : ''}>${escapeHtml(v.name)}</option>`).join('');
-  select.innerHTML = `<option value="__server__" ${jarvisSelectedVoiceUri === '__server__' ? 'selected' : ''}>Server voice (Jarvis)</option>${browserOptions}`;
-}
-if (window.speechSynthesis) {
-  populateJarvisVoiceSelect();
-  window.speechSynthesis.addEventListener('voiceschanged', populateJarvisVoiceSelect);
-} else {
-  populateJarvisVoiceSelect();
-}
-
-let jarvisVoiceOutputEnabled = false;
-let jarvisCurrentAudio = null;
-let jarvisCurrentAudioUrl = null;
-function stopJarvisSpeech() {
-  window.speechSynthesis?.cancel();
-  if (jarvisCurrentAudio) { jarvisCurrentAudio.pause(); jarvisCurrentAudio = null; }
-  if (jarvisCurrentAudioUrl) { URL.revokeObjectURL(jarvisCurrentAudioUrl); jarvisCurrentAudioUrl = null; }
-}
-async function speakJarvisReply(text) {
-  if (!jarvisVoiceOutputEnabled || !text) return;
-  stopJarvisSpeech();
-  const spoken = stripMarkdownForSpeech(text);
-  if (jarvisSelectedVoiceUri === '__server__') {
-    const note = $('#jarvis-voice-note');
-    try {
-      const res = await fetch('/api/assistant/speak', { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ text: spoken }) });
-      if (!res.ok) {
-        let detail = '';
-        try { detail = (await res.json()).error || ''; } catch (_e) { /* body wasn't JSON */ }
-        if (note) note.textContent = `Server voice failed (${res.status})${detail ? `: ${detail}` : ''}`;
-        return;
-      }
-      const blob = await res.blob();
-      jarvisCurrentAudioUrl = URL.createObjectURL(blob);
-      jarvisCurrentAudio = new Audio(jarvisCurrentAudioUrl);
-      jarvisCurrentAudio.addEventListener('ended', () => { if (jarvisCurrentAudioUrl) { URL.revokeObjectURL(jarvisCurrentAudioUrl); jarvisCurrentAudioUrl = null; } });
-      jarvisCurrentAudio.play().catch((err) => { if (note) note.textContent = `Server voice couldn't play: ${err.message}`; });
-    } catch (err) {
-      if (note) note.textContent = `Server voice failed: ${err.message}`;
-    }
-    return;
-  }
-  if (!window.speechSynthesis) return;
-  const utterance = new SpeechSynthesisUtterance(spoken);
-  const voice = jarvisVoices.find((v) => v.voiceURI === jarvisSelectedVoiceUri);
-  if (voice) { utterance.voice = voice; utterance.pitch = 0.85; utterance.rate = 0.95; }
-  window.speechSynthesis.speak(utterance);
-}
-
 function renderJarvisMarkdown(text) {
   const escaped = escapeHtml(text);
   const inline = (s) => s
@@ -5110,48 +4981,6 @@ $('#jarvis-close')?.addEventListener('click', () => {
   if (panel?.classList.contains('embedded')) { showDashboard(); return; }
   panel?.classList.remove('open');
 });
-$('#jarvis-mic')?.addEventListener('click', () => {
-  if (!jarvisRecognition) return;
-  if (jarvisRecognition._jarvisListening) { jarvisRecognition.stop(); return; }
-  stopJarvisSpeech();
-  $('#jarvis-voice-note').textContent = '';
-  try { jarvisRecognition.start(); } catch (_e) { /* already started; ignore */ }
-});
-$('#jarvis-voice-toggle')?.addEventListener('click', () => {
-  jarvisVoiceOutputEnabled = !jarvisVoiceOutputEnabled;
-  const btn = $('#jarvis-voice-toggle');
-  btn?.classList.toggle('active', jarvisVoiceOutputEnabled);
-  if (btn) btn.textContent = jarvisVoiceOutputEnabled ? '🔊' : '🔇';
-  if (!jarvisVoiceOutputEnabled) stopJarvisSpeech();
-});
-$('#jarvis-voice-select')?.addEventListener('change', (e) => {
-  jarvisSelectedVoiceUri = e.target.value;
-  storageSet(JARVIS_VOICE_STORAGE_KEY, jarvisSelectedVoiceUri);
-});
-if (jarvisRecognition) {
-  jarvisRecognition.addEventListener('start', () => {
-    jarvisRecognition._jarvisListening = true;
-    $('#jarvis-mic')?.classList.add('listening');
-  });
-  jarvisRecognition.addEventListener('end', () => {
-    jarvisRecognition._jarvisListening = false;
-    $('#jarvis-mic')?.classList.remove('listening');
-  });
-  jarvisRecognition.addEventListener('result', (e) => {
-    const transcript = e.results[0][0].transcript;
-    const input = $('#jarvis-input');
-    if (!input) return;
-    const existing = input.value.trim();
-    input.value = existing ? `${existing} ${transcript}` : transcript;
-  });
-  jarvisRecognition.addEventListener('error', (e) => {
-    const note = (e.error === 'not-allowed' || e.error === 'permission-denied')
-      ? 'Microphone access was denied — you can still type your question.'
-      : "Didn't catch that — try again or type your question.";
-    const el = $('#jarvis-voice-note');
-    if (el) el.textContent = note;
-  });
-}
 // Reads a fetch Response as Server-Sent Events, yielding each frame's `data:` payload
 // parsed as JSON. Generic SSE plumbing, not tied to Jarvis specifically.
 async function* readSSE(response) {
@@ -5228,7 +5057,6 @@ async function sendJarvisMessage(text, { isRetry = false } = {}) {
         // mismatch between the server's fence-filtering and the fully-parsed reply.
         assistantMsg.content = evt.reply;
         if (evt.pendingAction) assistantMsg.pendingAction = { ...evt.pendingAction, resolved: null };
-        speakJarvisReply(evt.reply);
         if (evt.trimmed) jarvisMessages.unshift({ role: 'system', content: '(earlier messages were trimmed from this conversation to stay within length limits)' });
         renderJarvisMessages();
       } else if (evt.type === 'error') {
