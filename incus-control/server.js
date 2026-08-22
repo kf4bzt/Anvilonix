@@ -64,7 +64,7 @@ import { buildSnapshot as buildFleetSnapshot } from './lib/assistantSnapshot.js'
 import { createAssistantConfigStore } from './lib/assistantConfigStore.js';
 import { createAssistantUsageStore } from './lib/assistantUsageStore.js';
 import { assistantConfigRoutes } from './routes/assistantConfig.js';
-import { synthesizeSpeech as realSynthesizeSpeech } from './lib/piperTts.js';
+import { synthesizeSpeech as realSynthesizeSpeech } from './lib/kokoroTts.js';
 import { isAuditable, classifyAudit, auditActor, buildAuditEntry } from './lib/auditLog.js';
 import { buildDashboardSnapshot } from './lib/dashboardSnapshot.js';
 import { createDashboardSnapshotCache } from './lib/dashboardSnapshotCache.js';

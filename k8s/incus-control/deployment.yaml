@@ -78,7 +78,7 @@ spec:
               name: incus-control-backup
               key: backupSecret
               optional: true
-        # Jarvis server-side voice (Piper) is CPU-bound ONNX inference — under the
+        # Jarvis server-side voice (Kokoro-82M, via kokoro-onnx) is CPU-bound ONNX inference — under the
         # old 500m cpu limit it was cgroup-throttled ~67% of the time (measured:
         # 21s to synthesize one short sentence). Capping onnxruntime's own thread
         # count keeps it from over-subscribing whatever cpu limit is set below.

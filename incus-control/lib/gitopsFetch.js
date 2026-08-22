@@ -1,5 +1,5 @@
 // Fetches (and, for the file editor, writes back to) a GitOps source repo via the system `git`
-// binary (see Dockerfile), following the same node:child_process shape lib/piperTts.js already
+// binary (see Dockerfile), following the same node:child_process shape lib/kokoroTts.js already
 // established: a scratch temp dir per call, execFile (never a shell string — no interpolation
 // risk), a bounded timeout, and an unconditional cleanup in `finally`. A caller-supplied token is
 // folded into the clone URL (never passed as a bare CLI arg) so it never appears in `ps`/

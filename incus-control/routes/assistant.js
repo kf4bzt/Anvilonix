@@ -684,7 +684,7 @@ export function assistantRoutes({ resolveAssistant, buildSnapshot, getServerStor
   router.post('/api/assistant/speak', asyncHandler(async (req, res) => {
     // No explicit length cap here beyond type/emptiness — relies on express.json()'s
     // default 100KB body limit to bound how much text a single synthesis call can see;
-    // SYNTHESIS_TIMEOUT_MS in lib/piperTts.js separately bounds how long synthesis runs.
+    // SYNTHESIS_TIMEOUT_MS in lib/kokoroTts.js separately bounds how long synthesis runs.
     const { text } = req.body || {};
     if (!text || typeof text !== 'string') return res.status(400).json({ error: 'text is required' });
     const audio = await synthesizeSpeech(text);
