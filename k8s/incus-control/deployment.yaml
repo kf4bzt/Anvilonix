@@ -95,10 +95,13 @@ spec:
           readOnly: true
         resources:
           requests:
-            memory: "128Mi"
+            memory: "256Mi"
             cpu: "100m"
           limits:
-            memory: "512Mi"
+            # 512Mi OOM-killed mid-synthesis with the fp32 Kokoro model loaded
+            # (~310MB weights alone, before onnxruntime/Node overhead) — 1Gi
+            # gives headroom even with the smaller int8 model now in use.
+            memory: "1Gi"
             cpu: "3000m"
         livenessProbe:
           httpGet: { path: /healthz, port: 8080 }
