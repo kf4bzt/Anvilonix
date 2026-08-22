@@ -4997,15 +4997,23 @@ async function speakJarvisReply(text) {
   stopJarvisSpeech();
   const spoken = stripMarkdownForSpeech(text);
   if (jarvisSelectedVoiceUri === '__server__') {
+    const note = $('#jarvis-voice-note');
     try {
       const res = await fetch('/api/assistant/speak', { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ text: spoken }) });
-      if (!res.ok) return;
+      if (!res.ok) {
+        let detail = '';
+        try { detail = (await res.json()).error || ''; } catch (_e) { /* body wasn't JSON */ }
+        if (note) note.textContent = `Server voice failed (${res.status})${detail ? `: ${detail}` : ''}`;
+        return;
+      }
       const blob = await res.blob();
       jarvisCurrentAudioUrl = URL.createObjectURL(blob);
       jarvisCurrentAudio = new Audio(jarvisCurrentAudioUrl);
       jarvisCurrentAudio.addEventListener('ended', () => { if (jarvisCurrentAudioUrl) { URL.revokeObjectURL(jarvisCurrentAudioUrl); jarvisCurrentAudioUrl = null; } });
-      jarvisCurrentAudio.play().catch(() => {});
-    } catch (_e) { /* server voice failed silently — same "voice is a supplement" philosophy as a missing browser voice */ }
+      jarvisCurrentAudio.play().catch((err) => { if (note) note.textContent = `Server voice couldn't play: ${err.message}`; });
+    } catch (err) {
+      if (note) note.textContent = `Server voice failed: ${err.message}`;
+    }
     return;
   }
   if (!window.speechSynthesis) return;
