@@ -45,7 +45,12 @@ export async function synthesizeSpeech(text, {
     await execFileFn(pythonPath, ['-c', SYNTH_SCRIPT, modelPath, voicesPath, voice, lang, outputPath, text], { timeout: SYNTHESIS_TIMEOUT_MS });
     return await readFile(outputPath);
   } catch (err) {
-    const e = new Error('speech synthesis failed', { cause: err });
+    // err.stderr is populated by node:child_process on a non-zero exit — surfacing
+    // the tail of it (rather than a bare "speech synthesis failed") is the difference
+    // between a one-line client error and needing cluster log access to diagnose a
+    // Python traceback (e.g. a missing model file or a failed espeak-ng load).
+    const detail = typeof err.stderr === 'string' && err.stderr.trim() ? err.stderr.trim().slice(-1000) : err.message;
+    const e = new Error(`speech synthesis failed: ${detail}`, { cause: err });
     e.statusCode = 502; e.expose = true;
     throw e;
   } finally {
