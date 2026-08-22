@@ -67,6 +67,7 @@ import { assistantConfigRoutes } from './routes/assistantConfig.js';
 import { isAuditable, classifyAudit, auditActor, buildAuditEntry } from './lib/auditLog.js';
 import { buildDashboardSnapshot } from './lib/dashboardSnapshot.js';
 import { createDashboardSnapshotCache } from './lib/dashboardSnapshotCache.js';
+import { summarizeServer } from './lib/overview.js';
 import { dashboardSnapshotRoutes } from './routes/dashboardSnapshot.js';
 
 const __dirname = dirname(fileURLToPath(import.meta.url));
@@ -223,7 +224,25 @@ export function createApp({ configPath, usersPath, serversPath, templatesPath, r
     },
   });
   app.locals.dashboardSnapshotCache = dashboardSnapshotCache;
-  const doBuildSnapshot = buildSnapshot || (() => buildFleetSnapshot({ getServerStore, clientFactory: resolvedClientFactory, getAlertStore: () => alertStore, getUpdatesStore: () => updatesStore }));
+  // Separate from dashboardSnapshotCache above: Jarvis's fleet snapshot needs only the
+  // lightweight summarizeServer() rollup (confidence/instance-count/pool%), not the full
+  // per-instance dashboard payload — same cache/coalescing primitive, its own TTL'd store.
+  const assistantFleetCache = createDashboardSnapshotCache({
+    generate: async (serverId) => {
+      const server = await serverStore.get(serverId);
+      if (!server) {
+        const error = new Error('unknown server');
+        error.statusCode = 404;
+        throw error;
+      }
+      const [client, updates] = await Promise.all([
+        resolvedClientFactory(server),
+        updatesStore.snapshot(),
+      ]);
+      return summarizeServer(client, server.name, (updates.guestUpdates || {})[serverId] || {});
+    },
+  });
+  const doBuildSnapshot = buildSnapshot || (() => buildFleetSnapshot({ getServerStore, getSnapshotCache: () => assistantFleetCache, getAlertStore: () => alertStore }));
   const updateScanner = createUpdateScanner({
     listServers: () => serverStore.list(),
     clientFactory: resolvedClientFactory,
@@ -310,7 +329,7 @@ export function createApp({ configPath, usersPath, serversPath, templatesPath, r
   app.use(userRoutes({ getUserStore }));
   app.use(serverRoutes({ getServerStore }));
   app.use(templateRoutes({ getTemplateStore }));
-  const invalidateDashboard = (serverId) => dashboardSnapshotCache.invalidate(serverId);
+  const invalidateDashboard = (serverId) => { dashboardSnapshotCache.invalidate(serverId); assistantFleetCache.invalidate(serverId); };
   app.use(instanceRoutes({ getServerStore, clientFactory: resolvedClientFactory, getUpdatesStore: () => updatesStore, invalidateDashboard }));
   app.use(snapshotRoutes({ getServerStore, getRecoveryMetadataStore: () => recoveryMetadataStore, clientFactory: resolvedClientFactory, invalidateDashboard }));
   app.use(backupRoutes({ getServerStore, clientFactory: resolvedClientFactory, openBackupStream: resolvedOpenBackupStream, getBackupStore: () => backupStore }));

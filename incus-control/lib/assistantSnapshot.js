@@ -1,18 +1,18 @@
 // Assembles a compact, LLM-ready plain-text summary of current fleet state
-// for the chat assistant's system prompt. Reuses summarizeServer — the same
-// per-server confidence/health computation GET /api/overview already uses —
-// and copies its per-server try/catch isolation exactly (one unreachable
-// server never breaks the rest of the snapshot).
-import { summarizeServer } from './overview.js';
-
-export async function buildSnapshot({ getServerStore, clientFactory, getAlertStore, getUpdatesStore }) {
+// for the chat assistant's system prompt. The per-server summary itself
+// (confidence/health, same computation GET /api/overview uses) comes from
+// snapshotCache rather than a live client call — a chat turn that doesn't
+// touch fleet state doesn't need to re-hit every Incus server on every
+// message, and this reuses the exact cache/coalescing/invalidation the
+// dashboard already relies on (see server.js's assistantFleetCache). Keeps
+// the per-server try/catch isolation the old direct-call version had: one
+// unreachable server never breaks the rest of the snapshot.
+export async function buildSnapshot({ getServerStore, getSnapshotCache, getAlertStore }) {
   const servers = await getServerStore().list();
-  const updatesSnap = await getUpdatesStore().snapshot();
+  const snapshotCache = getSnapshotCache();
   const serverLines = await Promise.all(servers.map(async (s) => {
     try {
-      const client = await clientFactory(s);
-      const guestUpdatesByInstance = (updatesSnap.guestUpdates || {})[s.id] || {};
-      const summary = await summarizeServer(client, s.name, guestUpdatesByInstance);
+      const { value: summary } = await snapshotCache.get(s.id);
       const pool = summary.worstPoolPct == null ? 'n/a' : `${summary.worstPoolPct}%`;
       return `- "${s.name}": reachable, ${summary.instances.running}/${summary.instances.total} instances running, confidence ${summary.confidence.score}% (${summary.confidence.label}), worst storage pool ${pool}`;
     } catch {
