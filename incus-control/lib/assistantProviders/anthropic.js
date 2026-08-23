@@ -74,7 +74,19 @@ export async function send({ apiKey, baseUrl, model, system, systemStatic, messa
   if (!res.ok) return throwOnError(res);
   const json = await res.json();
   const base = { role: 'assistant', content: fromAnthropicContent(json.content) };
-  return json.usage ? { ...base, usage: { inputTokens: json.usage.input_tokens || 0, outputTokens: json.usage.output_tokens || 0 } } : base;
+  return json.usage ? { ...base, usage: toUsage(json.usage) } : base;
+}
+
+// cache_creation_input_tokens/cache_read_input_tokens are only ever present when this
+// call actually used a cache_control breakpoint (see buildAnthropicSystem/toAnthropicTools
+// above) — 0 otherwise, never undefined, so callers can sum them unconditionally.
+function toUsage(usage) {
+  return {
+    inputTokens: usage.input_tokens || 0,
+    outputTokens: usage.output_tokens || 0,
+    cacheWriteTokens: usage.cache_creation_input_tokens || 0,
+    cacheReadTokens: usage.cache_read_input_tokens || 0,
+  };
 }
 
 // Same request as send(), plus stream:true. Anthropic's streaming wire format uses
@@ -100,12 +112,18 @@ export async function* stream({ apiKey, baseUrl, model, system, systemStatic, me
   });
   if (!res.ok) return throwOnError(res);
   let pending = null; // { id, name, jsonStr } for the tool_use block currently being accumulated
+  // Cache token counts (like input_tokens) are only ever reported on message_start's
+  // usage, never on message_delta's — there's nothing incremental to accumulate.
   let inputTokens = 0;
+  let cacheWriteTokens = 0;
+  let cacheReadTokens = 0;
   for await (const data of parseSSELines(res.body)) {
     let json;
     try { json = JSON.parse(data); } catch { continue; }
     if (json.type === 'message_start' && json.message && json.message.usage) {
       inputTokens = json.message.usage.input_tokens || 0;
+      cacheWriteTokens = json.message.usage.cache_creation_input_tokens || 0;
+      cacheReadTokens = json.message.usage.cache_read_input_tokens || 0;
     } else if (json.type === 'content_block_start' && json.content_block && json.content_block.type === 'tool_use') {
       pending = { id: json.content_block.id, name: json.content_block.name, jsonStr: '' };
     } else if (json.type === 'content_block_delta' && json.delta) {
@@ -117,7 +135,7 @@ export async function* stream({ apiKey, baseUrl, model, system, systemStatic, me
       yield { type: 'tool_use', id: pending.id, name: pending.name, input };
       pending = null;
     } else if (json.type === 'message_delta' && json.usage) {
-      yield { type: 'usage', inputTokens, outputTokens: json.usage.output_tokens || 0 };
+      yield { type: 'usage', inputTokens, outputTokens: json.usage.output_tokens || 0, cacheWriteTokens, cacheReadTokens };
     }
   }
 }

@@ -216,7 +216,7 @@ test('GET /api/assistant/usage reflects an empty store with no cost estimate whe
   const { app } = await harness();
   const res = await request(app).get('/api/assistant/usage');
   assert.equal(res.status, 200);
-  assert.deepEqual(res.body.totals, { inputTokens: 0, outputTokens: 0, turns: 0, estimatedCostUsd: null });
+  assert.deepEqual(res.body.totals, { inputTokens: 0, outputTokens: 0, cacheWriteTokens: 0, cacheReadTokens: 0, turns: 0, estimatedCostUsd: null });
   assert.deepEqual(res.body.byProvider, {});
   assert.deepEqual(res.body.history, []);
 });
@@ -231,13 +231,25 @@ test('GET /api/assistant/usage computes an estimated cost once pricing is config
   assert.equal(res.body.byProvider.anthropic.estimatedCostUsd, 18);
 });
 
+// Anthropic's own published cache multipliers relative to the base input price — see
+// routes/assistantConfig.js's costOf() comment for why 1.25x/0.1x specifically.
+test('GET /api/assistant/usage applies Anthropic\'s cache write/read multipliers to the base input price', async () => {
+  const { app, usageStore } = await harness();
+  await request(app).put('/api/assistant/config').send({ provider: '', pricePerMillionInputTokens: 3, pricePerMillionOutputTokens: 15 });
+  await usageStore.recordTurn({ at: 't1', userId: 'u1', provider: 'anthropic', model: 'claude', inputTokens: 0, outputTokens: 0, cacheWriteTokens: 1_000_000, cacheReadTokens: 1_000_000 });
+  const res = await request(app).get('/api/assistant/usage');
+  assert.equal(res.status, 200);
+  assert.equal(res.body.totals.estimatedCostUsd, 3.75 + 0.3); // 1M * $3/1M * 1.25 (write) + 1M * $3/1M * 0.1 (read)
+  assert.equal(res.body.byProvider.anthropic.estimatedCostUsd, 3.75 + 0.3);
+});
+
 test('POST /api/assistant/usage/reset zeroes the usage store', async () => {
   const { app, usageStore } = await harness();
   await usageStore.recordTurn({ at: 't1', userId: 'u1', provider: 'anthropic', model: 'claude', inputTokens: 10, outputTokens: 5 });
   const res = await request(app).post('/api/assistant/usage/reset');
   assert.equal(res.status, 200);
   const get = await request(app).get('/api/assistant/usage');
-  assert.deepEqual(get.body.totals, { inputTokens: 0, outputTokens: 0, turns: 0, estimatedCostUsd: null });
+  assert.deepEqual(get.body.totals, { inputTokens: 0, outputTokens: 0, cacheWriteTokens: 0, cacheReadTokens: 0, turns: 0, estimatedCostUsd: null });
 });
 
 test('usage endpoints are admin-only', async () => {

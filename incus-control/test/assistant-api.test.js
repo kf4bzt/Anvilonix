@@ -1810,8 +1810,8 @@ test('a plain-JSON chat turn records provider usage into the usage store', async
   assert.equal(res.status, 200);
   const usageStore = createAssistantUsageStore(join(dir, 'assistant-usage.json'));
   const snap = await usageStore.snapshot();
-  assert.deepEqual(snap.totals, { inputTokens: 42, outputTokens: 7, turns: 1 });
-  assert.deepEqual(snap.byProvider.anthropic, { inputTokens: 42, outputTokens: 7, turns: 1 });
+  assert.deepEqual(snap.totals, { inputTokens: 42, outputTokens: 7, cacheWriteTokens: 0, cacheReadTokens: 0, turns: 1 });
+  assert.deepEqual(snap.byProvider.anthropic, { inputTokens: 42, outputTokens: 7, cacheWriteTokens: 0, cacheReadTokens: 0, turns: 1 });
 });
 
 // The key regression check for the "accumulate as a side effect of getRawReply, never
@@ -1834,6 +1834,6 @@ test('a chat turn that ends in a write-tool proposal (an early-return path insid
   assert.ok(res.body.pendingAction);
   const usageStore = createAssistantUsageStore(join(dir, 'assistant-usage.json'));
   const snap = await usageStore.snapshot();
-  assert.deepEqual(snap.totals, { inputTokens: 100, outputTokens: 20, turns: 1 });
-  assert.deepEqual(snap.byProvider.openai, { inputTokens: 100, outputTokens: 20, turns: 1 });
+  assert.deepEqual(snap.totals, { inputTokens: 100, outputTokens: 20, cacheWriteTokens: 0, cacheReadTokens: 0, turns: 1 });
+  assert.deepEqual(snap.byProvider.openai, { inputTokens: 100, outputTokens: 20, cacheWriteTokens: 0, cacheReadTokens: 0, turns: 1 });
 });

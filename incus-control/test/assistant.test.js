@@ -101,7 +101,7 @@ test('chat passes a provider-returned usage field through unchanged', async () =
   try {
     const assistant = createAssistant({ provider: 'anthropic', apiKey: 'k' });
     const result = await assistant.chat({ messages: [textMessage('user', 'x')], system: 's' });
-    assert.deepEqual(result.usage, { inputTokens: 10, outputTokens: 4 });
+    assert.deepEqual(result.usage, { inputTokens: 10, outputTokens: 4, cacheWriteTokens: 0, cacheReadTokens: 0 });
   } finally { globalThis.fetch = originalFetch; }
 });
 

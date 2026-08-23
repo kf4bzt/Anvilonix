@@ -3642,8 +3642,14 @@ async function loadJarvisUsage() {
   try { usage = await api('GET', '/api/assistant/usage'); }
   catch (e) { body.innerHTML = `<p class="muted">Unable to load usage: ${escapeHtml(e.message)}</p>`; return; }
   const fmtCost = (c) => (c == null ? '—' : `$${c.toFixed(2)}`);
+  // Cache tokens only ever come from the Anthropic provider (see lib/assistantProviders/
+  // anthropic.js) — every other provider's totals carry 0 for both, so this fragment is
+  // silently omitted for them rather than cluttering the row with "0 cached".
+  const cacheFragment = (t) => (t.cacheWriteTokens || t.cacheReadTokens)
+    ? ` (${t.cacheWriteTokens.toLocaleString()} cache-write, ${t.cacheReadTokens.toLocaleString()} cache-read)`
+    : '';
   const providerRows = Object.entries(usage.byProvider)
-    .map(([p, t]) => `<div><span>${escapeHtml(p)}</span><strong>${t.inputTokens.toLocaleString()} in / ${t.outputTokens.toLocaleString()} out · ${t.turns} turn${t.turns === 1 ? '' : 's'} · ${fmtCost(t.estimatedCostUsd)}</strong></div>`)
+    .map(([p, t]) => `<div><span>${escapeHtml(p)}</span><strong>${t.inputTokens.toLocaleString()} in${cacheFragment(t)} / ${t.outputTokens.toLocaleString()} out · ${t.turns} turn${t.turns === 1 ? '' : 's'} · ${fmtCost(t.estimatedCostUsd)}</strong></div>`)
     .join('');
   body.innerHTML = `<div class="fleet-metrics">
     <div><span>Total</span><strong>${usage.totals.inputTokens.toLocaleString()} in / ${usage.totals.outputTokens.toLocaleString()} out · ${usage.totals.turns} turn${usage.totals.turns === 1 ? '' : 's'}</strong></div>

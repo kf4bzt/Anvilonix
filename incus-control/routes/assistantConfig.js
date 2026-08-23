@@ -51,7 +51,24 @@ export function assistantConfigRoutes({ getAssistantConfigStore, getBackupSecret
     const [snapshot, cfg] = await Promise.all([getAssistantUsageStore().snapshot(), getAssistantConfigStore().getConfig()]);
     const inPrice = cfg.pricePerMillionInputTokens;
     const outPrice = cfg.pricePerMillionOutputTokens;
-    const costOf = (t) => (typeof inPrice === 'number' && typeof outPrice === 'number' ? (t.inputTokens / 1e6) * inPrice + (t.outputTokens / 1e6) * outPrice : null);
+    // Anthropic's published cache-token multipliers, relative to the same base input
+    // price the human already configures — cache tokens are never a separate line item
+    // in this app's pricing UI, just a different rate applied to the base input price.
+    // Cache WRITE costs more than a normal input token (extra compute to snapshot the
+    // prompt into the cache); cache READ costs far less (reused, not reprocessed) — the
+    // 5-minute ephemeral tier this app requests (see anthropic.js's cache_control blocks)
+    // is 1.25x for a write and 0.1x for a read. Only Anthropic ever populates
+    // cacheWriteTokens/cacheReadTokens (other providers' totals carry 0 for both, via
+    // assistantUsageStore's EMPTY_TOTAL defaults), so this multiplier never applies to
+    // tokens from a provider that doesn't actually support this kind of caching.
+    const CACHE_WRITE_MULTIPLIER = 1.25;
+    const CACHE_READ_MULTIPLIER = 0.1;
+    const costOf = (t) => (typeof inPrice === 'number' && typeof outPrice === 'number')
+      ? (t.inputTokens / 1e6) * inPrice
+        + (t.outputTokens / 1e6) * outPrice
+        + ((t.cacheWriteTokens || 0) / 1e6) * inPrice * CACHE_WRITE_MULTIPLIER
+        + ((t.cacheReadTokens || 0) / 1e6) * inPrice * CACHE_READ_MULTIPLIER
+      : null;
     res.json({
       totals: { ...snapshot.totals, estimatedCostUsd: costOf(snapshot.totals) },
       byProvider: Object.fromEntries(Object.entries(snapshot.byProvider).map(([k, t]) => [k, { ...t, estimatedCostUsd: costOf(t) }])),

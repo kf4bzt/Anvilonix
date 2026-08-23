@@ -144,6 +144,6 @@ test('a streamed usage event is captured and recorded into the usage store, with
   assert.equal(tokenText, 'tardis-lab has 3 instances.');
   const usageStore = createAssistantUsageStore(join(dir, 'assistant-usage.json'));
   const snap = await usageStore.snapshot();
-  assert.deepEqual(snap.totals, { inputTokens: 60, outputTokens: 15, turns: 1 });
-  assert.deepEqual(snap.byProvider.gemini, { inputTokens: 60, outputTokens: 15, turns: 1 });
+  assert.deepEqual(snap.totals, { inputTokens: 60, outputTokens: 15, cacheWriteTokens: 0, cacheReadTokens: 0, turns: 1 });
+  assert.deepEqual(snap.byProvider.gemini, { inputTokens: 60, outputTokens: 15, cacheWriteTokens: 0, cacheReadTokens: 0, turns: 1 });
 });

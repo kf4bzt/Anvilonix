@@ -25,11 +25,17 @@ test('send posts to the Anthropic Messages API and returns a canonical text-only
 test('send() attaches usage when the response carries a usage field, omits it entirely when absent', async () => {
   const withUsage = async () => ({ ok: true, json: async () => ({ content: [{ type: 'text', text: 'ok' }], usage: { input_tokens: 42, output_tokens: 7 } }) });
   const result = await send({ apiKey: 'k', model: 'm', system: 's', messages: [textMessage('user', 't')], fetchFn: withUsage });
-  assert.deepEqual(result.usage, { inputTokens: 42, outputTokens: 7 });
+  assert.deepEqual(result.usage, { inputTokens: 42, outputTokens: 7, cacheWriteTokens: 0, cacheReadTokens: 0 });
 
   const withoutUsage = async () => ({ ok: true, json: async () => ({ content: [{ type: 'text', text: 'ok' }] }) });
   const result2 = await send({ apiKey: 'k', model: 'm', system: 's', messages: [textMessage('user', 't')], fetchFn: withoutUsage });
   assert.equal('usage' in result2, false);
+});
+
+test('send() surfaces cache_creation_input_tokens/cache_read_input_tokens as cacheWriteTokens/cacheReadTokens when present', async () => {
+  const fetchFn = async () => ({ ok: true, json: async () => ({ content: [{ type: 'text', text: 'ok' }], usage: { input_tokens: 42, output_tokens: 7, cache_creation_input_tokens: 950, cache_read_input_tokens: 0 } }) });
+  const result = await send({ apiKey: 'k', model: 'm', system: 's', messages: [textMessage('user', 't')], fetchFn });
+  assert.deepEqual(result.usage, { inputTokens: 42, outputTokens: 7, cacheWriteTokens: 950, cacheReadTokens: 0 });
 });
 
 test('a multi-turn messages array is translated to Anthropic\'s content-block shape unchanged (it is what the canonical shape was modeled on)', async () => {
@@ -186,6 +192,17 @@ test('stream() yields a usage event combining message_start\'s input_tokens with
   for await (const e of stream({ apiKey: 'k', model: 'm', system: 's', messages: [textMessage('user', 'hi')], fetchFn })) events.push(e);
   assert.deepEqual(events, [
     { type: 'text_delta', text: 'Hi' },
-    { type: 'usage', inputTokens: 100, outputTokens: 5 },
+    { type: 'usage', inputTokens: 100, outputTokens: 5, cacheWriteTokens: 0, cacheReadTokens: 0 },
   ]);
+});
+
+test('stream() carries message_start\'s cache_creation_input_tokens/cache_read_input_tokens through to the usage event as cacheWriteTokens/cacheReadTokens', async () => {
+  const sse = [
+    'event: message_start\ndata: {"type":"message_start","message":{"usage":{"input_tokens":100,"cache_creation_input_tokens":950,"cache_read_input_tokens":0}}}\n\n',
+    'event: message_delta\ndata: {"type":"message_delta","usage":{"output_tokens":5}}\n\n',
+  ];
+  const fetchFn = async () => ({ ok: true, body: streamOf(sse) });
+  const events = [];
+  for await (const e of stream({ apiKey: 'k', model: 'm', system: 's', messages: [textMessage('user', 'hi')], fetchFn })) events.push(e);
+  assert.deepEqual(events, [{ type: 'usage', inputTokens: 100, outputTokens: 5, cacheWriteTokens: 950, cacheReadTokens: 0 }]);
 });

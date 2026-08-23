@@ -544,7 +544,7 @@ async function streamRoundToClient(res, writeSSE, assistant, messages, system, s
     } else if (ev.type === 'tool_use') {
       toolUse = ev; // never forwarded to the client as a token
     } else if (ev.type === 'usage') {
-      usage = { inputTokens: ev.inputTokens, outputTokens: ev.outputTokens };
+      usage = { inputTokens: ev.inputTokens, outputTokens: ev.outputTokens, cacheWriteTokens: ev.cacheWriteTokens || 0, cacheReadTokens: ev.cacheReadTokens || 0 };
     }
   }
   return {
@@ -564,10 +564,15 @@ export function assistantRoutes({ resolveAssistant, buildSnapshot, getServerStor
   // (including its ~10 write-tool-proposal early returns) already flows through — this
   // way usage tracking never needs to touch runChatLoop's internals at all.
   function accumulatingRawReply(getReply) {
-    const usageAccum = { inputTokens: 0, outputTokens: 0 };
+    const usageAccum = { inputTokens: 0, outputTokens: 0, cacheWriteTokens: 0, cacheReadTokens: 0 };
     const wrapped = async (msgs) => {
       const reply = await getReply(msgs);
-      if (reply.usage) { usageAccum.inputTokens += reply.usage.inputTokens || 0; usageAccum.outputTokens += reply.usage.outputTokens || 0; }
+      if (reply.usage) {
+        usageAccum.inputTokens += reply.usage.inputTokens || 0;
+        usageAccum.outputTokens += reply.usage.outputTokens || 0;
+        usageAccum.cacheWriteTokens += reply.usage.cacheWriteTokens || 0;
+        usageAccum.cacheReadTokens += reply.usage.cacheReadTokens || 0;
+      }
       return reply;
     };
     return { getRawReply: wrapped, usageAccum };
