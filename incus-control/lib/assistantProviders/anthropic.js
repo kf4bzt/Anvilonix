@@ -21,8 +21,31 @@ function toAnthropicMessages(messages) {
   }));
 }
 
+// The tools array is identical across every call for a given policy config (it doesn't
+// depend on conversation content), so marking a cache breakpoint on the last entry lets
+// Anthropic reuse its processing of the whole array — including every earlier round of
+// a read-tool loop within the same turn — instead of reprocessing it from scratch each time.
 function toAnthropicTools(tools) {
-  return (tools || []).map((t) => ({ name: t.name, description: t.description, input_schema: t.parameters }));
+  const converted = (tools || []).map((t) => ({ name: t.name, description: t.description, input_schema: t.parameters }));
+  if (converted.length) converted[converted.length - 1].cache_control = { type: 'ephemeral' };
+  return converted;
+}
+
+// `system` is the full persona+policy+snapshot string every provider adapter receives;
+// `systemStatic`, when given, is the identical-across-calls prefix of it (see
+// routes/assistant.js's prepareChat). Splitting into a cached block (the prefix) plus an
+// uncached block (the ever-changing snapshot suffix) is what makes the cache actually hit
+// on later turns/rounds despite the snapshot itself changing — a single cache_control'd
+// block covering the whole string would practically never hit, since it must match
+// byte-for-byte. Falls back to the plain string (Anthropic's other valid `system` shape)
+// whenever systemStatic is absent or doesn't actually prefix system — e.g. explainText()'s
+// single-shot calls, which have no split and gain nothing from caching anyway.
+function buildAnthropicSystem(system, systemStatic) {
+  if (!systemStatic || !system.startsWith(systemStatic)) return system;
+  const dynamic = system.slice(systemStatic.length);
+  const blocks = [{ type: 'text', text: systemStatic, cache_control: { type: 'ephemeral' } }];
+  if (dynamic) blocks.push({ type: 'text', text: dynamic });
+  return blocks;
 }
 
 function fromAnthropicContent(content) {
@@ -39,9 +62,9 @@ async function throwOnError(res) {
   throw e;
 }
 
-export async function send({ apiKey, baseUrl, model, system, messages, tools, fetchFn = fetch }) {
+export async function send({ apiKey, baseUrl, model, system, systemStatic, messages, tools, fetchFn = fetch }) {
   const url = baseUrl ? `${baseUrl}/v1/messages` : 'https://api.anthropic.com/v1/messages';
-  const body = { model, max_tokens: 1024, system, messages: toAnthropicMessages(messages) };
+  const body = { model, max_tokens: 1024, system: buildAnthropicSystem(system, systemStatic), messages: toAnthropicMessages(messages) };
   if (tools && tools.length) body.tools = toAnthropicTools(tools);
   const res = await fetchFn(url, {
     method: 'POST',
@@ -66,9 +89,9 @@ export async function send({ apiKey, baseUrl, model, system, messages, tools, fe
 // delta.type === 'text_delta'. Yields a discriminated {type:'text_delta', text} |
 // {type:'tool_use', id, name, input} event stream — see lib/assistant.js and
 // routes/assistant.js's streamRoundToClient for how these are consumed.
-export async function* stream({ apiKey, baseUrl, model, system, messages, tools, fetchFn = fetch }) {
+export async function* stream({ apiKey, baseUrl, model, system, systemStatic, messages, tools, fetchFn = fetch }) {
   const url = baseUrl ? `${baseUrl}/v1/messages` : 'https://api.anthropic.com/v1/messages';
-  const body = { model, max_tokens: 1024, system, messages: toAnthropicMessages(messages), stream: true };
+  const body = { model, max_tokens: 1024, system: buildAnthropicSystem(system, systemStatic), messages: toAnthropicMessages(messages), stream: true };
   if (tools && tools.length) body.tools = toAnthropicTools(tools);
   const res = await fetchFn(url, {
     method: 'POST',

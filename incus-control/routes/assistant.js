@@ -533,11 +533,11 @@ async function runChatLoop(initialMessages, system, {
 // channel as prose text deltas the way a fenced block used to be). Returns
 // the same canonical Message shape non-streaming getRawReply calls return,
 // so runChatLoop treats both call sites identically.
-async function streamRoundToClient(res, writeSSE, assistant, messages, system, tools) {
+async function streamRoundToClient(res, writeSSE, assistant, messages, system, systemStatic, tools) {
   let assembledText = '';
   let toolUse = null;
   let usage = null;
-  for await (const ev of assistant.chatStream({ messages, system, tools })) {
+  for await (const ev of assistant.chatStream({ messages, system, systemStatic, tools })) {
     if (ev.type === 'text_delta') {
       assembledText += ev.text;
       writeSSE('token', { text: ev.text });
@@ -621,7 +621,13 @@ export function assistantRoutes({ resolveAssistant, buildSnapshot, getServerStor
     const policyNote = disabledSet.size
       ? ` Administrator policy has DISABLED the following action tools — never emit a write directive for any of these, no matter how clearly the human asks; instead say plainly that it's disabled by policy: ${[...disabledSet].join(', ')}.`
       : '';
-    const system = `${JARVIS_PERSONA}${policyNote}\n\n${snapshot}`;
+    // systemStatic is the identical-across-calls prefix (persona + policy note) — split
+    // out from the ever-changing snapshot suffix so a provider that supports prompt
+    // caching (see lib/assistantProviders/anthropic.js) can cache just that prefix
+    // instead of reprocessing the whole ~5,000-token system+tools block on every
+    // chat turn and every read-tool round-trip within one turn.
+    const systemStatic = `${JARVIS_PERSONA}${policyNote}`;
+    const system = `${systemStatic}\n\n${snapshot}`;
     // Additive 4th layer of the disabled-tools policy gate (on top of, not replacing,
     // the prompt note above, the hard loop gate, and the approval-time recheck below):
     // a disabled write tool is omitted from the tools array sent to the provider
@@ -633,14 +639,14 @@ export function assistantRoutes({ resolveAssistant, buildSnapshot, getServerStor
     // lifetime only (see lib/assistantMessages.js) — nothing downstream of this line
     // ever sees the flat shape again.
     const canonicalMessages = bounded.map((m) => textMessage(m.role, m.content));
-    return { assistant, disabledSet, system, tools, bounded: canonicalMessages, trimmed };
+    return { assistant, disabledSet, system, systemStatic, tools, bounded: canonicalMessages, trimmed };
   }
 
   router.post('/api/assistant/chat', asyncHandler(async (req, res) => {
     const prepared = await prepareChat(req, res);
     if (!prepared) return;
-    const { assistant, disabledSet, system, tools, bounded, trimmed } = prepared;
-    const { getRawReply, usageAccum } = accumulatingRawReply((msgs) => assistant.chat({ messages: msgs, system, tools }));
+    const { assistant, disabledSet, system, systemStatic, tools, bounded, trimmed } = prepared;
+    const { getRawReply, usageAccum } = accumulatingRawReply((msgs) => assistant.chat({ messages: msgs, system, systemStatic, tools }));
     const result = await runChatLoop(bounded, system, {
       assistant, getRawReply, trimmed,
       disabledSet, getServerStore, clientFactory, getPendingActionTickets, req,
@@ -658,10 +664,10 @@ export function assistantRoutes({ resolveAssistant, buildSnapshot, getServerStor
     try {
       const prepared = await prepareChat(req, res);
       if (!prepared) return;
-      const { assistant, disabledSet, system, tools, bounded, trimmed } = prepared;
+      const { assistant, disabledSet, system, systemStatic, tools, bounded, trimmed } = prepared;
       res.writeHead(200, { 'Content-Type': 'text/event-stream', 'Cache-Control': 'no-cache', Connection: 'keep-alive' });
       const writeSSE = (type, payload) => res.write(`data: ${JSON.stringify({ type, ...payload })}\n\n`);
-      const { getRawReply, usageAccum } = accumulatingRawReply((msgs) => streamRoundToClient(res, writeSSE, assistant, msgs, system, tools));
+      const { getRawReply, usageAccum } = accumulatingRawReply((msgs) => streamRoundToClient(res, writeSSE, assistant, msgs, system, systemStatic, tools));
       const result = await runChatLoop(bounded, system, {
         assistant, getRawReply, trimmed,
         onRoundResolved: () => writeSSE('round_continue', {}),

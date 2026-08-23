@@ -91,7 +91,7 @@ test('chat passes tools through to the provider module when supplied', async () 
     const tools = [{ name: 'list_instances', kind: 'read', description: 'List instances.', parameters: { type: 'object', properties: { server: { type: 'string' } }, required: ['server'] } }];
     await assistant.chat({ messages: [textMessage('user', 'x')], system: 's', tools });
     const body = JSON.parse(calls[0].body);
-    assert.deepEqual(body.tools, [{ name: 'list_instances', description: 'List instances.', input_schema: tools[0].parameters }]);
+    assert.deepEqual(body.tools, [{ name: 'list_instances', description: 'List instances.', input_schema: tools[0].parameters, cache_control: { type: 'ephemeral' } }]);
   } finally { globalThis.fetch = originalFetch; }
 });
 

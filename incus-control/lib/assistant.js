@@ -55,8 +55,11 @@ export function createAssistant({ provider, apiKey, baseUrl, model } = {}) {
   const enabled = requiredCredentialPresent(provider, apiKey, baseUrl);
   const resolvedModelName = model || DEFAULT_MODELS[provider];
 
-  function dispatch({ system, messages, tools, resolvedModel }) {
-    if (provider === 'anthropic') return sendAnthropic({ apiKey, baseUrl, model: resolvedModel, system, messages, tools });
+  // systemStatic (the cacheable persona+policy prefix of `system`, see routes/assistant.js's
+  // prepareChat) only means anything to the Anthropic adapter today — every other adapter's
+  // send()/stream() simply ignores the extra field via destructuring and uses `system` whole.
+  function dispatch({ system, systemStatic, messages, tools, resolvedModel }) {
+    if (provider === 'anthropic') return sendAnthropic({ apiKey, baseUrl, model: resolvedModel, system, systemStatic, messages, tools });
     if (provider === 'openai') return sendOpenAI({ apiKey, baseUrl, model: resolvedModel, system, messages, tools });
     if (provider === 'gemini') return sendGemini({ apiKey, baseUrl, model: resolvedModel, system, messages, tools });
     if (provider === 'ollama') return sendOpenAI({ apiKey: '', baseUrl: `${baseUrl}/v1`, model: resolvedModel, system, messages, tools });
@@ -64,8 +67,8 @@ export function createAssistant({ provider, apiKey, baseUrl, model } = {}) {
     throw Object.assign(new Error('no assistant provider configured'), { statusCode: 501, expose: true });
   }
 
-  function dispatchStream({ system, messages, tools, resolvedModel }) {
-    if (provider === 'anthropic') return streamAnthropic({ apiKey, baseUrl, model: resolvedModel, system, messages, tools });
+  function dispatchStream({ system, systemStatic, messages, tools, resolvedModel }) {
+    if (provider === 'anthropic') return streamAnthropic({ apiKey, baseUrl, model: resolvedModel, system, systemStatic, messages, tools });
     if (provider === 'openai') return streamOpenAI({ apiKey, baseUrl, model: resolvedModel, system, messages, tools });
     if (provider === 'gemini') return streamGemini({ apiKey, baseUrl, model: resolvedModel, system, messages, tools });
     if (provider === 'ollama') return streamOpenAI({ apiKey: '', baseUrl: `${baseUrl}/v1`, model: resolvedModel, system, messages, tools });
@@ -87,16 +90,16 @@ export function createAssistant({ provider, apiKey, baseUrl, model } = {}) {
   // `messages` in and the returned Message are both the canonical shape from
   // lib/assistantMessages.js — routes/assistant.js's runChatLoop is the only
   // caller and operates on that shape directly.
-  async function chat({ messages, system, tools }) {
+  async function chat({ messages, system, systemStatic, tools }) {
     const resolvedModel = model || DEFAULT_MODELS[provider];
-    return dispatch({ system, messages, tools, resolvedModel });
+    return dispatch({ system, systemStatic, messages, tools, resolvedModel });
   }
 
   // Yields the discriminated {type:'text_delta'|'tool_use', ...} event shape
   // each provider adapter's stream() produces, not raw text tokens.
-  function chatStream({ messages, system, tools }) {
+  function chatStream({ messages, system, systemStatic, tools }) {
     const resolvedModel = model || DEFAULT_MODELS[provider];
-    return dispatchStream({ system, messages, tools, resolvedModel });
+    return dispatchStream({ system, systemStatic, messages, tools, resolvedModel });
   }
 
   return { enabled, provider, model: resolvedModelName, explainText, chat, chatStream };

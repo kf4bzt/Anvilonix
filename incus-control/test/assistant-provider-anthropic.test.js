@@ -55,13 +55,40 @@ test('a non-OK response throws an exposed error with the HTTP status code', asyn
   );
 });
 
-test('when tools are provided, they are translated to Anthropic\'s {name, description, input_schema} shape', async () => {
+test('when tools are provided, they are translated to Anthropic\'s {name, description, input_schema} shape, with a cache breakpoint on the last one', async () => {
   const calls = [];
   const fetchFn = async (url, opts) => { calls.push(opts); return { ok: true, json: async () => ({ content: [{ type: 'text', text: 'ok' }] }) }; };
   const tools = [{ name: 'list_instances', kind: 'read', description: 'List instances.', parameters: { type: 'object', properties: { server: { type: 'string' } }, required: ['server'] } }];
   await send({ apiKey: 'k', model: 'm', system: 's', messages: [textMessage('user', 'hi')], tools, fetchFn });
   const body = JSON.parse(calls[0].body);
-  assert.deepEqual(body.tools, [{ name: 'list_instances', description: 'List instances.', input_schema: tools[0].parameters }]);
+  assert.deepEqual(body.tools, [{ name: 'list_instances', description: 'List instances.', input_schema: tools[0].parameters, cache_control: { type: 'ephemeral' } }]);
+});
+
+test('when systemStatic is given and actually prefixes system, the system field splits into a cached static block plus an uncached dynamic block', async () => {
+  const calls = [];
+  const fetchFn = async (url, opts) => { calls.push(opts); return { ok: true, json: async () => ({ content: [{ type: 'text', text: 'ok' }] }) }; };
+  await send({ apiKey: 'k', model: 'm', system: 'You are Jarvis.\n\nFleet snapshot: 2 servers.', systemStatic: 'You are Jarvis.', messages: [textMessage('user', 'hi')], fetchFn });
+  const body = JSON.parse(calls[0].body);
+  assert.deepEqual(body.system, [
+    { type: 'text', text: 'You are Jarvis.', cache_control: { type: 'ephemeral' } },
+    { type: 'text', text: '\n\nFleet snapshot: 2 servers.' },
+  ]);
+});
+
+test('when systemStatic is absent, system is sent as the plain string it always was (explainText\'s single-shot calls take this path)', async () => {
+  const calls = [];
+  const fetchFn = async (url, opts) => { calls.push(opts); return { ok: true, json: async () => ({ content: [{ type: 'text', text: 'ok' }] }) }; };
+  await send({ apiKey: 'k', model: 'm', system: 'You explain logs.', messages: [textMessage('user', 'hi')], fetchFn });
+  const body = JSON.parse(calls[0].body);
+  assert.equal(body.system, 'You explain logs.');
+});
+
+test('when systemStatic does not actually prefix system, the split is skipped and system is sent as-is (never silently drops or corrupts content)', async () => {
+  const calls = [];
+  const fetchFn = async (url, opts) => { calls.push(opts); return { ok: true, json: async () => ({ content: [{ type: 'text', text: 'ok' }] }) }; };
+  await send({ apiKey: 'k', model: 'm', system: 'Something else entirely.', systemStatic: 'You are Jarvis.', messages: [textMessage('user', 'hi')], fetchFn });
+  const body = JSON.parse(calls[0].body);
+  assert.equal(body.system, 'Something else entirely.');
 });
 
 test('a response containing a tool_use content block is parsed into a canonical tool_use block', async () => {
