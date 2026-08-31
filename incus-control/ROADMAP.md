@@ -11,6 +11,7 @@
 - Milestone 6 — Approved AI Actions (v0.7): Jarvis proposes typed write directives a human must explicitly approve, with permission checks, audit attribution, rollback guidance, and admin policy controls.
 - Cluster-aware Operations (epic): per-member alerts, placement-skew advisory, Fleet Overview rollup, cluster-aware instance/network/storage-pool placement in both the UI and Jarvis.
 - Monitoring Integrations (epic): unauthenticated Prometheus `/metrics` endpoint — server reachability, active alerts (total and per-server/rule breakdown), backup run outcomes, confidence scores, and build/runtime info.
+- Milestone 7 — GitOps Deployment Workflows (v0.8): declare instances/profiles as YAML in a git repo, a background reconciler diffs declared vs. live state and proposes drift through the existing Milestone 6 approval pipeline, plus an in-app file editor with a live resources reference panel, `devices:` support, and a per-field diff preview on config drift.
 
 # Incus Control Roadmap
 
@@ -117,22 +118,29 @@
 - Per-server alert breakdown by rule — ✅ Delivered (:v116): `incus_control_alerts_active_by_rule`, so Prometheus can alert on which server/rule is firing, not just a global severity total
 - Version/build info gauge — ✅ Delivered (:v117): `incus_control_build_info{version,node_version}`
 
-## Milestone 7 — GitOps Deployment Workflows (v0.8) — 📝 Planned
+## Milestone 7 — GitOps Deployment Workflows (v0.8) — ✅ Delivered
 
-Deliberately narrow for v1: instances and profiles only (no networks/storage
-pools/clustering), and propose-only — GitOps drift becomes another proposer
-into the existing Milestone 6 approval pipeline, not a new execution path.
-Full-resource coverage and an opt-in auto-apply mode are explicitly deferred
-to a follow-up rather than baked into v1's scope.
+Deliberately narrow for v1: instances and profiles only (no declaring networks/storage
+pools/clustering — though an instance or profile can now attach an *existing* one),
+and propose-only — GitOps drift is another proposer into the existing Milestone 6
+approval pipeline, not a new execution path. Full-resource coverage and an opt-in
+auto-apply mode remain deferred to a follow-up.
 
-- Per-server repo source config (URL, branch, path, optional token) in a new GitOps tab, credentials at rest via the same encrypted-secret pattern `BACKUP_SECRET` already uses for remote backup targets
-- Desired-state format: YAML files under `servers/<server-name>/{instances,profiles}/<name>.yaml`, shaped like the existing `create_instance`/`create_profile` directive specs
-- Periodic poll-based reconciler (no inbound webhook), same shape as `updateScanner.js`'s daily cache — fetches the repo, diffs declared spec against live state from the same `listInstances()`/`listProfiles()` calls Jarvis's read tools already use
-- Detected drift (new/changed/removed resource) is issued as a pending-action ticket through the existing Milestone 6 pipeline — inherits operator-only approval, audit attribution, rollback guidance, and admin policy controls for free; nothing applies without a human clicking Approve
-- Drift dashboard: a card listing out-of-sync resources, each expandable to a declared-vs-actual diff, in the same visual language as the Confidence Advisor cards
+- Per-server repo source config (URL, branch, path, optional token) in a new GitOps tab, credentials at rest via the same encrypted-secret pattern `BACKUP_SECRET` already uses for remote backup targets — ✅ Delivered
+- Desired-state format: YAML files under `servers/<server-name>/{instances,profiles}/<name>.yaml`, shaped like the existing `create_instance`/`create_profile` directive specs — ✅ Delivered
+- Periodic poll-based reconciler (no inbound webhook), same shape as `updateScanner.js`'s daily cache — fetches the repo, diffs declared spec against live state from the same `listInstances()`/`listProfiles()` calls Jarvis's read tools already use — ✅ Delivered
+- Detected drift (new/changed/removed resource) is issued as a pending-action ticket through the existing Milestone 6 pipeline — inherits operator-only approval, audit attribution, rollback guidance, and admin policy controls for free; nothing applies without a human clicking Approve — ✅ Delivered
+- In-app GitOps file editor — ✅ Delivered: create or edit a declared instance/profile YAML directly in the GitOps Center and push the commit straight to the connected repo, instead of editing the repo externally. Validates through the exact same directive validator the reconciler itself uses before ever touching git; classifies a push failure into an actionable error (missing write-scope token vs. a genuine non-fast-forward conflict) rather than a bare git error
+- "Available resources" reference panel — ✅ Delivered: the file editor shows the server's real profiles/networks/storage pools while typing, click-to-insert at the cursor, with each network labeled with the exact field it needs (`network:` for a managed network, `nictype: bridged` + `parent:` for an unmanaged bridge) so a YAML author doesn't have to guess
+- Instance-level `devices:` support — ✅ Delivered: an instance YAML can now attach a nic/disk/gpu/proxy device directly (parity with what profile YAML already supported), so a single instance no longer needs a dedicated profile just to attach one network or pool. Create-time only, matching the same scoping already in place for profiles (no drift/update detection for devices changing after creation)
+- Drift diff preview — ✅ Delivered: an `update_instance_config` drift row expands to a Field/Current/Declared table for every changed cpu/memory/cloud-init field, captured at detection time (same staleness tolerance the description text already had) rather than a live re-fetch, so an admin can see exactly what a change will do before approving it
 
 ## Future
 
-- Full-resource GitOps coverage (networks, storage pools, clustering) and an opt-in auto-apply mode, once Milestone 7's narrower scope has shipped and proven out
+- Full-resource GitOps coverage — declaring networks and storage pools *in* the repo (not just attaching existing ones, which instance-level `devices:` now covers), plus an opt-in auto-apply mode for low-risk changes
+- One-click rollback for an approved GitOps change (a git revert of the declaring commit)
+- Stale-drift alerting, reusing the existing fleet health digest webhook
+- Per-server GitOps audit trail view (commit/approver/what-changed), distinct from the general audit log
+- MR/PR-based GitOps review flow as an alternative to direct push, if usage moves from a single admin to a team
 - Plugin/extension model
 - Mobile-focused administration experience
