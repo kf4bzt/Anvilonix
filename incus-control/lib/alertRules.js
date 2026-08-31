@@ -11,6 +11,7 @@ export const DEFAULT_RULES = {
   backupFailed: { enabled: true },
   incusOutdated: { enabled: true },
   incusVersionMismatch: { enabled: true },
+  gitopsStaleDrift: { enabled: true, thresholdHours: 24 },
 };
 
 const mk = (serverId, rule, subject, severity, title, message) => ({
@@ -95,6 +96,31 @@ export function evaluateServer(signals, config, seenRunning) {
   }
 
   return { firing, seenRunning: [...seen] };
+}
+
+// GitOps drift that's sat unapproved past a threshold — a non-Incus-signals input source
+// (gitopsStore's drift records, not a live per-server signals object), so it's a separate pure
+// helper called directly from lib/alertEvaluator.js's tick(), not from evaluateServer() above.
+// Fires/resolves through the same diffAlerts() active-alert lifecycle as every other rule: the
+// item's own (now-preserved, see gitopsStore.recordDrift) `id` is the dedup subject, so an
+// alert doesn't re-fire every tick while a resource remains stuck in the same drift state.
+export function staleDriftAlerts(driftItems, config, nowMs) {
+  const rule = { ...DEFAULT_RULES.gitopsStaleDrift, ...(config && config.rules && config.rules.gitopsStaleDrift) };
+  if (!rule.enabled) return [];
+  const thresholdMs = (Number(rule.thresholdHours) || 24) * 3600000;
+  const out = [];
+  for (const d of driftItems || []) {
+    if (d.status !== 'pending') continue;
+    const ageMs = nowMs - new Date(d.detectedAt).getTime();
+    if (ageMs < thresholdMs) continue;
+    const ageHours = Math.round(ageMs / 3600000);
+    const severity = ageMs >= thresholdMs * 2 ? 'critical' : 'warning';
+    const subject = d.resourceName || d.kind;
+    out.push(mk(d.serverId, 'gitops-stale-drift', d.id, severity,
+      `GitOps drift pending ${ageHours}h: ${subject}`,
+      `"${subject}" on this server has been proposed drift for ${ageHours}h without being approved or rejected.`));
+  }
+  return out;
 }
 
 export function diffAlerts(activeMap, firing, nowIso = new Date().toISOString()) {

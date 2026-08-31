@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { evaluateServer, diffAlerts, DEFAULT_RULES } from '../lib/alertRules.js';
+import { evaluateServer, diffAlerts, staleDriftAlerts, DEFAULT_RULES } from '../lib/alertRules.js';
 
 const cfg = { rules: DEFAULT_RULES };
 
@@ -143,4 +143,47 @@ test('both rules can be disabled via config.rules', () => {
   const config = { rules: { incusOutdated: { enabled: false }, incusVersionMismatch: { enabled: false } } };
   const { firing } = evaluateServer(signals, config, []);
   assert.equal(firing.some((f) => f.rule === 'incus-outdated' || f.rule === 'incus-version-mismatch'), false);
+});
+
+const HOUR = 3600000;
+const stubDrift = (overrides) => ({ id: 'd1', serverId: 's', kind: 'update_instance_config', resourceName: 'web', status: 'pending', detectedAt: new Date(0).toISOString(), ...overrides });
+
+test('staleDriftAlerts fires for a pending item older than the threshold, not for one younger', () => {
+  const now = 25 * HOUR; // detectedAt is epoch 0, so age === now
+  const old = staleDriftAlerts([stubDrift()], cfg, now);
+  assert.equal(old.length, 1);
+  assert.equal(old[0].rule, 'gitops-stale-drift');
+
+  const young = staleDriftAlerts([stubDrift({ detectedAt: new Date(now - HOUR).toISOString() })], cfg, now);
+  assert.equal(young.length, 0);
+});
+
+test('staleDriftAlerts excludes a not-actionable item regardless of age', () => {
+  const out = staleDriftAlerts([stubDrift({ status: 'not-actionable' })], cfg, 100 * HOUR);
+  assert.equal(out.length, 0);
+});
+
+test('staleDriftAlerts is suppressed entirely when the rule is disabled', () => {
+  const config = { rules: { gitopsStaleDrift: { enabled: false } } };
+  const out = staleDriftAlerts([stubDrift()], config, 100 * HOUR);
+  assert.equal(out.length, 0);
+});
+
+test('staleDriftAlerts severity escalates from warning to critical past 2x the threshold', () => {
+  const warn = staleDriftAlerts([stubDrift()], cfg, 25 * HOUR);
+  assert.equal(warn[0].severity, 'warning');
+  const critical = staleDriftAlerts([stubDrift()], cfg, 49 * HOUR);
+  assert.equal(critical[0].severity, 'critical');
+});
+
+test('staleDriftAlerts produces a stable key across two calls with the same drift item, for diffAlerts dedup', () => {
+  const a = staleDriftAlerts([stubDrift()], cfg, 25 * HOUR);
+  const b = staleDriftAlerts([stubDrift()], cfg, 26 * HOUR);
+  assert.equal(a[0].key, b[0].key);
+});
+
+test('staleDriftAlerts honors a configured thresholdHours', () => {
+  const config = { rules: { gitopsStaleDrift: { enabled: true, thresholdHours: 1 } } };
+  const out = staleDriftAlerts([stubDrift({ detectedAt: new Date(0).toISOString() })], config, 2 * HOUR);
+  assert.equal(out.length, 1);
 });

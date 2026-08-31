@@ -1,6 +1,6 @@
-import { evaluateServer, diffAlerts } from './alertRules.js';
+import { evaluateServer, diffAlerts, staleDriftAlerts } from './alertRules.js';
 
-export function createAlertEvaluator({ listServers, gather, alertStore, backupStore, post, clock = () => Date.now(), intervalMs = 60000 }) {
+export function createAlertEvaluator({ listServers, gather, alertStore, backupStore, gitopsStore, post, clock = () => Date.now(), intervalMs = 60000 }) {
   let timer = null;
   let ticking = false;
 
@@ -18,6 +18,17 @@ export function createAlertEvaluator({ listServers, gather, alertStore, backupSt
         seenRunning = r.seenRunning;
         allFiring = allFiring.concat(r.firing);
       }
+      // GitOps drift pending too long — a durable gitopsStore record, not a live per-server
+      // signal, so it's computed separately from evaluateServer() above and just concatenated
+      // in before diffAlerts() runs, so it gets the identical fire-once/auto-resolve/dedup
+      // lifecycle every pressure alert already gets, through the same webhook/history below.
+      const gitopsRule = config.rules && config.rules.gitopsStaleDrift;
+      const gitopsEnabled = !gitopsRule || gitopsRule.enabled !== false;
+      if (gitopsEnabled && gitopsStore) {
+        const drift = await gitopsStore.listDrift();
+        allFiring = allFiring.concat(staleDriftAlerts(drift, config, clock()));
+      }
+
       const { toFire, toResolve, nextActive } = diffAlerts(active, allFiring, nowIso);
 
       // backup-failed: event-based, history only, tracked by cursor

@@ -189,7 +189,7 @@ export function createApp({ configPath, usersPath, serversPath, templatesPath, r
         return await gatherSignals(c, server, daemon);
       } catch { return { serverId: server.id, serverName: server.name, reachable: false }; }
     },
-    alertStore, backupStore, post: alertPost,
+    alertStore, backupStore, gitopsStore, post: alertPost,
   });
   app.locals.alertEvaluator = alertEvaluator;
 

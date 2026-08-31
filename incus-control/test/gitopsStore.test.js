@@ -75,6 +75,30 @@ test('recordDrift replaces a server\'s prior drift set, assigns generated ids, d
   assert.equal(second[0].kind, 'create_profile');
 });
 
+test('recordDrift preserves id/detectedAt for a resource still drifting the same way (same kind+resourceName), even when other fields change', async () => {
+  const s = await store();
+  await s.recordDrift('s1', [{ kind: 'update_instance_config', resourceName: 'web', intent: { cpu: '2' }, diff: [{ field: 'cpu', oldValue: '1', newValue: '2' }] }]);
+  const [first] = await s.listDrift();
+  await new Promise((r) => setTimeout(r, 5));
+  await s.recordDrift('s1', [{ kind: 'update_instance_config', resourceName: 'web', intent: { cpu: '4' }, diff: [{ field: 'cpu', oldValue: '1', newValue: '4' }] }]);
+  const [second] = await s.listDrift();
+  assert.equal(second.id, first.id);
+  assert.equal(second.detectedAt, first.detectedAt);
+  assert.equal(second.intent.cpu, '4'); // payload itself still updates
+});
+
+test('recordDrift drops a resource no longer detected and assigns a fresh id/detectedAt to a genuinely new one, without confusing it for an unrelated existing row', async () => {
+  const s = await store();
+  await s.recordDrift('s1', [{ kind: 'create_instance', resourceName: 'web' }]);
+  const [webItem] = await s.listDrift();
+  await new Promise((r) => setTimeout(r, 5));
+  await s.recordDrift('s1', [{ kind: 'create_instance', resourceName: 'db' }]);
+  const [dbItem] = await s.listDrift();
+  assert.equal(dbItem.resourceName, 'db');
+  assert.notEqual(dbItem.id, webItem.id);
+  assert.notEqual(dbItem.detectedAt, webItem.detectedAt);
+});
+
 test('recordDrift for one server never disturbs another server\'s drift items', async () => {
   const s = await store();
   await s.recordDrift('s1', [{ kind: 'create_instance', resourceName: 'web' }]);

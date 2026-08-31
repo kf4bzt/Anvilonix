@@ -1,7 +1,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { stat } from 'node:fs/promises';
-import { fetchRepo, fetchFile, commitAndPushFile } from '../lib/gitopsFetch.js';
+import { fetchRepo, fetchFile, commitAndPushFile, fetchPreviousFileVersion } from '../lib/gitopsFetch.js';
 
 // A fake execFileFn that simulates a real working tree well enough for fetchFile/
 // commitAndPushFile to exercise their real fs calls (write/read/mkdir) against a real temp
@@ -193,4 +193,77 @@ test('commitAndPushFile cleans up its temp dir on both success and failure', asy
   const failExec = async (cmd, args, opts) => { if (args[0] === 'clone') failDir = args[args.length - 1]; return failFn(cmd, args, opts); };
   await assert.rejects(() => commitAndPushFile({ url: 'https://example.com/repo.git', branch: 'main', relPath: 'instances/web.yaml', content: 'name: web\n', message: 'm', execFileFn: failExec }));
   await assert.rejects(() => stat(failDir), /ENOENT/);
+});
+
+test('fetchPreviousFileVersion does an unshallow fetch, then git log/git show to read the prior version', async () => {
+  const calls = [];
+  const execFileFn = async (cmd, args, opts) => {
+    calls.push({ cmd, args, opts });
+    if (args[0] === 'log') return { stdout: 'sha-new\nsha-old\nsha-oldest\n', stderr: '' };
+    if (args[0] === 'show') return { stdout: 'name: web\ncpu: "1"\n', stderr: '' };
+    return { stdout: '', stderr: '' };
+  };
+  const content = await fetchPreviousFileVersion({ url: 'https://example.com/repo.git', branch: 'main', relPath: 'instances/web.yaml', execFileFn });
+  assert.equal(content, 'name: web\ncpu: "1"\n');
+  const clone = calls.find((c) => c.args[0] === 'clone');
+  const unshallow = calls.find((c) => c.args.includes('--unshallow'));
+  const log = calls.find((c) => c.args[0] === 'log');
+  const show = calls.find((c) => c.args[0] === 'show');
+  assert.ok(clone, 'cloned first');
+  assert.ok(unshallow, 'fetched full history for this call');
+  assert.deepEqual(log.args, ['log', '--format=%H', '--', 'instances/web.yaml']);
+  assert.deepEqual(show.args, ['show', 'sha-old:instances/web.yaml']);
+});
+
+test('fetchPreviousFileVersion throws a distinguishable, exposed error when fewer than 2 commits touch the path, without calling git show', async () => {
+  let showCalled = false;
+  const execFileFn = async (cmd, args) => {
+    if (args[0] === 'log') return { stdout: 'sha-only\n', stderr: '' };
+    if (args[0] === 'show') { showCalled = true; return { stdout: '', stderr: '' }; }
+    return { stdout: '', stderr: '' };
+  };
+  await assert.rejects(
+    () => fetchPreviousFileVersion({ url: 'https://example.com/repo.git', branch: 'main', relPath: 'instances/web.yaml', execFileFn }),
+    (e) => e.code === 'no-previous-version' && e.expose === true,
+  );
+  assert.equal(showCalled, false);
+});
+
+test('fetchPreviousFileVersion rejects a path that would escape the cloned repo, without ever calling git', async () => {
+  let called = false;
+  const execFileFn = async () => { called = true; return { stdout: '', stderr: '' }; };
+  await assert.rejects(
+    () => fetchPreviousFileVersion({ url: 'https://example.com/repo.git', branch: 'main', relPath: '../evil.yaml', execFileFn }),
+    (e) => e.expose === true,
+  );
+  assert.equal(called, false);
+});
+
+test('fetchPreviousFileVersion cleans up its temp dir on both success and failure', async () => {
+  let capturedDir;
+  const okExec = async (cmd, args) => {
+    if (args[0] === 'clone') capturedDir = args[args.length - 1];
+    if (args[0] === 'log') return { stdout: 'sha-new\nsha-old\n', stderr: '' };
+    return { stdout: '', stderr: '' };
+  };
+  await fetchPreviousFileVersion({ url: 'https://example.com/repo.git', branch: 'main', relPath: 'instances/web.yaml', execFileFn: okExec });
+  await assert.rejects(() => stat(capturedDir), /ENOENT/);
+
+  let failDir;
+  const failExec = async (cmd, args) => {
+    if (args[0] === 'clone') failDir = args[args.length - 1];
+    if (args[0] === 'log') return { stdout: 'sha-only\n', stderr: '' };
+    return { stdout: '', stderr: '' };
+  };
+  await assert.rejects(() => fetchPreviousFileVersion({ url: 'https://example.com/repo.git', branch: 'main', relPath: 'instances/web.yaml', execFileFn: failExec }));
+  await assert.rejects(() => stat(failDir), /ENOENT/);
+});
+
+test('fetchFile/fetchRepo/commitAndPushFile never request an unshallow fetch (regression guard on the default-off full mode)', async () => {
+  const calls = [];
+  const execFileFn = async (cmd, args) => { calls.push(args); return { stdout: '', stderr: '' }; };
+  await fetchRepo({ url: 'https://example.com/repo.git', execFileFn }).then((r) => r.cleanup());
+  await fetchFile({ url: 'https://example.com/repo.git', relPath: 'a.yaml', execFileFn });
+  await commitAndPushFile({ url: 'https://example.com/repo.git', branch: 'main', relPath: 'a.yaml', content: 'x', message: 'm', execFileFn });
+  assert.equal(calls.some((args) => args.includes('--unshallow')), false);
 });

@@ -29,7 +29,7 @@ function withTokenAuth(url, token) {
   }
 }
 
-async function cloneRepo(url, branch, token, execFileFn) {
+async function cloneRepo(url, branch, token, execFileFn, { full = false } = {}) {
   if (!url) { const e = new Error('repo url is required'); e.expose = true; throw e; }
   const dir = await mkdtemp(join(tmpdir(), 'gitops-'));
   const authedUrl = withTokenAuth(url, token);
@@ -38,6 +38,9 @@ async function cloneRepo(url, branch, token, execFileFn) {
     if (branch) args.push('--branch', branch);
     args.push(authedUrl, dir);
     await execFileFn('git', args, { timeout: CLONE_TIMEOUT_MS });
+    // Only when the caller genuinely needs history (e.g. reading a file's previous version) —
+    // every other caller stays on the cheap shallow clone above.
+    if (full) await execFileFn('git', ['fetch', '--unshallow'], { cwd: dir, timeout: CLONE_TIMEOUT_MS });
     return dir;
   } catch (err) {
     await rm(dir, { recursive: true, force: true }).catch(() => {});
@@ -85,6 +88,28 @@ export async function fetchFile({ url, branch, token, relPath, execFileFn = real
       if (err.code === 'ENOENT') return null;
       throw err;
     }
+  } finally {
+    await rm(dir, { recursive: true, force: true }).catch(() => {});
+  }
+}
+
+// Reads the version of relPath immediately before its current tip commit — the "previous
+// version" a one-file revert restores. Needs full history (a depth-1 clone has no prior
+// commits to read from at all), so this is the one caller that asks cloneRepo for `full`.
+export async function fetchPreviousFileVersion({ url, branch, token, relPath, execFileFn = realExecFileAsync }) {
+  assertSafeRelPath(relPath);
+  const dir = await cloneRepo(url, branch, token, execFileFn, { full: true });
+  try {
+    const { stdout } = await execFileFn('git', ['log', '--format=%H', '--', relPath], { cwd: dir, timeout: GIT_TIMEOUT_MS });
+    const shas = stdout.trim().split('\n').filter(Boolean);
+    if (shas.length < 2) {
+      const e = new Error('no earlier version of this file exists in git history');
+      e.code = 'no-previous-version';
+      e.expose = true;
+      throw e;
+    }
+    const { stdout: content } = await execFileFn('git', ['show', `${shas[1]}:${relPath}`], { cwd: dir, timeout: GIT_TIMEOUT_MS });
+    return content;
   } finally {
     await rm(dir, { recursive: true, force: true }).catch(() => {});
   }

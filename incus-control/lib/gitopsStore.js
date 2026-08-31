@@ -75,13 +75,20 @@ export function createGitopsStore(path) {
     async recordDrift(serverId, items) {
       return mutate((data) => {
         data.drift ||= {};
-        // Drop this server's previous items, replace with the freshly-computed set — an
-        // item no longer detected this tick (resolved, or its file removed) just doesn't
+        const nowIso = new Date().toISOString();
+        // Preserve id/detectedAt for a resource that's still drifting in the same way (same
+        // kind+resourceName) it was last tick, even if its intent/diff payload changed —
+        // otherwise "how long has this been pending" (stale-drift alerting) is unmeasurable,
+        // since every tick would mint a fresh id/timestamp for an unresolved condition. A
+        // resource no longer detected this tick (resolved, or its file removed) just doesn't
         // reappear, no separate "resolved" bookkeeping needed.
+        const previous = Object.values(data.drift).filter((d) => d.serverId === serverId);
         for (const id of Object.keys(data.drift)) if (data.drift[id].serverId === serverId) delete data.drift[id];
         for (const item of items) {
-          const id = randomUUID();
-          data.drift[id] = { id, serverId, detectedAt: new Date().toISOString(), status: 'pending', ...item };
+          const match = previous.find((p) => p.kind === item.kind && p.resourceName === item.resourceName);
+          const id = match ? match.id : randomUUID();
+          const detectedAt = match ? match.detectedAt : nowIso;
+          data.drift[id] = { id, serverId, detectedAt, status: 'pending', ...item };
         }
         return true;
       });

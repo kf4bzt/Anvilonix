@@ -111,3 +111,17 @@ test('the resources panel labels each network with the correct nic device field 
   assert.match(panelFn, /n\.type === 'bridge'/);
   assert.match(panelFn, /nicFieldHintFor\(n\)/);
 });
+
+test('the declared-files table has a Revert button per row, wired to revertGitopsFile with a confirm dialog first', async () => {
+  const js = await readFile(new URL('../public/app.js', import.meta.url), 'utf8');
+  assert.match(js, /data-gitops-revert-file="\$\{escapeHtml\(f\.kind\)\}::\$\{escapeHtml\(f\.name\)\}"/);
+  assert.match(js, /data-gitops-revert-file\]'\)\.forEach\(\(b\) => b\.addEventListener\('click', \(\) => \{/);
+  assert.match(js, /revertGitopsFile\(kind, name, b\)/);
+  assert.match(js, /\/api\/gitops\/config\/\$\{currentServer\}\/file\/revert/);
+
+  const start = js.indexOf('async function revertGitopsFile');
+  const end = js.indexOf('\nfunction formatUpdateRowForExplain');
+  const fn = js.slice(start, end > start ? end : undefined);
+  assert.match(fn, /await confirmDialog\(/);
+  assert.match(fn, /api\('POST', `\/api\/gitops\/config\/\$\{currentServer\}\/file\/revert`, \{ kind, name \}\)/);
+});

@@ -4,7 +4,7 @@ import { requireRole } from '../auth/auth.js';
 import { encryptSecret, decryptSecret } from '../lib/secretBox.js';
 import { classifyJarvisAction } from '../lib/auditLog.js';
 import { executeApprovedAction } from '../lib/executeApprovedAction.js';
-import { fetchRepo as realFetchRepo, fetchFile as realFetchFile, commitAndPushFile as realCommitAndPushFile } from '../lib/gitopsFetch.js';
+import { fetchRepo as realFetchRepo, fetchFile as realFetchFile, commitAndPushFile as realCommitAndPushFile, fetchPreviousFileVersion as realFetchPreviousFileVersion } from '../lib/gitopsFetch.js';
 import { parseYamlDoc, loadYamlFile, listYamlFiles, instanceSpecFromYaml, profileSpecFromYaml } from '../lib/gitopsSpecs.js';
 import { basePathFor } from '../lib/gitopsStore.js';
 import { join, basename } from 'node:path';
@@ -23,6 +23,7 @@ function relPathFor(config, server, kind, name) {
 export function gitopsRoutes({
   getServerStore, clientFactory, getGitopsStore, getGitopsReconciler, getBackupSecret,
   fetchFileFn = realFetchFile, commitAndPushFileFn = realCommitAndPushFile, fetchRepoFn = realFetchRepo,
+  fetchPreviousFileVersionFn = realFetchPreviousFileVersion,
 }) {
   const router = Router();
   const admin = requireRole('admin');
@@ -138,6 +139,35 @@ export function gitopsRoutes({
       await commitAndPushFileFn({
         url: ctx.config.url, branch: ctx.config.branch || 'main', token: ctx.token, relPath, content,
         message: `gitops: update ${kind} "${name}" for ${server.name} (via incus-control, ${req.session.username})`,
+      });
+    } catch (err) {
+      if (err.code === 'push-rejected') return res.status(409).json({ error: err.message });
+      if (err.code === 'push-auth-failed') return res.status(401).json({ error: err.message });
+      throw err;
+    }
+    res.json({ ok: true, path: relPath });
+  }));
+
+  router.post('/api/gitops/config/:serverId/file/revert', admin, asyncHandler(async (req, res) => {
+    const { kind, name } = req.body || {};
+    if (kind !== 'instance' && kind !== 'profile') return res.status(400).json({ error: 'kind must be "instance" or "profile"' });
+    if (typeof name !== 'string' || !NAME_RE.test(name)) return res.status(400).json({ error: 'invalid name' });
+    const server = await getServerStore().get(req.params.serverId);
+    if (!server) return res.status(404).json({ error: 'unknown server' });
+    const ctx = await resolveRepoContext(req, res);
+    if (!ctx) return;
+    const relPath = relPathFor(ctx.config, ctx.server, kind, name);
+    let previousContent;
+    try {
+      previousContent = await fetchPreviousFileVersionFn({ url: ctx.config.url, branch: ctx.config.branch || 'main', token: ctx.token, relPath });
+    } catch (err) {
+      if (err.code === 'no-previous-version') return res.status(409).json({ error: err.message });
+      throw err;
+    }
+    try {
+      await commitAndPushFileFn({
+        url: ctx.config.url, branch: ctx.config.branch || 'main', token: ctx.token, relPath, content: previousContent,
+        message: `gitops: revert ${kind} "${name}" for ${server.name} to its previous version (via incus-control, ${req.session.username})`,
       });
     } catch (err) {
       if (err.code === 'push-rejected') return res.status(409).json({ error: err.message });
