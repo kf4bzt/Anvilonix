@@ -848,10 +848,37 @@ test('POST /api/assistant/chat treats a directive naming an unknown server as a 
   assert.equal(hasToolResultContaining(secondCallMessages, 'unknown server'), true);
 });
 
-test('POST /api/assistant/chat caps read-tool round-trips at 3 and returns the last visible text with a note', async () => {
+test('POST /api/assistant/chat caps read-tool round-trips at 3, then forces one final tools-disabled round to get a real answer', async () => {
   let calls = 0;
   const resolveAssistant = async () => ({
     enabled: true,
+    chat: async (args) => {
+      calls += 1;
+      // A real provider given no tools can never emit a tool_use — simulate that here so
+      // this test exercises the intended path (forced round actually answers), not the
+      // defensive fallback covered by the next test.
+      if (!args.tools || args.tools.length === 0) return textReply('Final answer using everything gathered so far.');
+      return toolReply('still checking', 'list_instances', { server: 'tardis-lab' });
+    },
+  });
+  const buildSnapshot = async () => 'snapshot';
+  const clientFactory = async () => ({ listInstances: async () => [] });
+  const { app } = await makeApp({ resolveAssistant, buildSnapshot, clientFactory });
+  const agent = await loggedInAgent(app);
+  await agent.post('/api/servers').send({ name: 'tardis-lab', apiUrl: 'https://x:8443', fingerprint: 'aa' });
+  const res = await agent.post('/api/assistant/chat').send({ messages: [{ role: 'user', content: 'q' }] });
+  assert.equal(res.status, 200);
+  assert.equal(calls, 4); // 3 read-tool rounds + 1 forced tools-disabled round
+  assert.equal(res.body.reply, 'Final answer using everything gathered so far.');
+});
+
+test('POST /api/assistant/chat falls back to the canned note if even the forced tools-disabled round produces no usable text', async () => {
+  let calls = 0;
+  const resolveAssistant = async () => ({
+    enabled: true,
+    // Misbehaving mock: keeps calling tools regardless of the tools argument, so the
+    // forced round's own prose ("still checking") must be discarded, not trusted as a
+    // real answer, since it always accompanies a tool_use rather than concluding.
     chat: async () => { calls += 1; return toolReply('still checking', 'list_instances', { server: 'tardis-lab' }); },
   });
   const buildSnapshot = async () => 'snapshot';
@@ -861,7 +888,7 @@ test('POST /api/assistant/chat caps read-tool round-trips at 3 and returns the l
   await agent.post('/api/servers').send({ name: 'tardis-lab', apiUrl: 'https://x:8443', fingerprint: 'aa' });
   const res = await agent.post('/api/assistant/chat').send({ messages: [{ role: 'user', content: 'q' }] });
   assert.equal(res.status, 200);
-  assert.equal(calls, 3);
+  assert.equal(calls, 4);
   assert.match(res.body.reply, /still checking/);
   assert.match(res.body.reply, /stopped checking more details/);
 });
