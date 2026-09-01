@@ -1,6 +1,6 @@
 // Pure helpers for editing an instance's config: curated limits + description + an
 // advanced key/value table. No I/O — consumed by routes/instances.js, unit-tested here.
-import { isValidPoolSize } from './storagePoolForm.js';
+import { isValidPoolSize, parsePoolSizeBytes } from './storagePoolForm.js';
 
 export const CURATED_KEYS = ['limits.cpu', 'limits.memory'];
 export const PROTECTED_PREFIXES = ['volatile.', 'image.'];
@@ -20,9 +20,21 @@ const CLOUD_INIT_FIELD_MAP = {
 const KEY_RE = /^[a-z0-9]([a-z0-9._-]*)$/;
 const MEMORY_RE = /^(\d+|\d+(\.\d+)?(%|[KMGTP]i?B|B))$/;
 const CPU_RE = /^\d+([,-]\d+)*$/;
+// A memory limit below this is never a legitimate container/VM configuration — it exists to
+// catch unit-confusion typos (e.g. "1B" meant as "1GiB") before they reach Incus, which applies
+// the raw value with no sanity check of its own (the mechanism of a real live OOM-kill incident).
+// Comfortably below anything anyone would configure on purpose; no upper bound is added — any
+// fixed ceiling would eventually be wrong for some real host, which is exactly the host-relative
+// check this deliberately leaves out.
+const MIN_MEMORY_BYTES = 16 * 1024 * 1024; // 16 MiB
 
 function isProtected(key) {
   return PROTECTED_PREFIXES.some((p) => key.startsWith(p));
+}
+// A bare CPU count of exactly 0 requests zero cores, never a functioning limit — distinct from
+// a CPU set (dash range or comma list), which is non-empty by construction of its own syntax.
+function isZeroCpuCount(str) {
+  return /^\d+$/.test(str) && Number(str) === 0;
 }
 function fail(message) {
   const e = new Error(message);
@@ -43,14 +55,24 @@ export function validateConfigEdit(body = {}) {
 
   const cpu = body.cpu;
   if (cpu != null && cpu !== '') {
-    if (!CPU_RE.test(String(cpu))) throw fail('CPU limit must be a whole number of cores or an Incus CPU set (e.g. 2, 0-3, or 2,4)');
-    intent.cpu = String(cpu);
+    const cpuStr = String(cpu);
+    if (!CPU_RE.test(cpuStr)) throw fail('CPU limit must be a whole number of cores or an Incus CPU set (e.g. 2, 0-3, or 2,4)');
+    if (isZeroCpuCount(cpuStr)) throw fail('CPU limit must be a whole number of cores or an Incus CPU set (e.g. 2, 0-3, or 2,4)');
+    intent.cpu = cpuStr;
   } else intent.cpu = '';
 
   const memory = body.memory;
   if (memory != null && memory !== '') {
-    if (!MEMORY_RE.test(String(memory))) throw fail('Memory limit must be a byte count or a size like 512MiB, 2GiB, or 50%');
-    intent.memory = String(memory);
+    const memStr = String(memory);
+    if (!MEMORY_RE.test(memStr)) throw fail('Memory limit must be a byte count or a size like 512MiB, 2GiB, or 50%');
+    // A percentage is inherently host-relative and can't be checked against a fixed byte
+    // floor — deliberately bypassed, not merely coincidental (parsePoolSizeBytes has no `%`
+    // case at all, so this check is explicit rather than relying on a null fallthrough).
+    if (!memStr.endsWith('%')) {
+      const bytes = parsePoolSizeBytes(memStr);
+      if (bytes != null && bytes < MIN_MEMORY_BYTES) throw fail('Memory limit is too small — must be at least 16MiB (or a percentage, e.g. 50%)');
+    }
+    intent.memory = memStr;
   } else intent.memory = '';
 
   // Cloud-init values are free-form YAML — not validated against a schema (no YAML parser

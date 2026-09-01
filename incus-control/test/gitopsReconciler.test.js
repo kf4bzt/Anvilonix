@@ -87,6 +87,51 @@ test('a declared instance with multiple changed fields produces a diff entry per
   assert.equal(drift[0].diff.some((d) => d.field === 'memory'), false);
 });
 
+test('a declared instance with an absurd memory value produces a not-actionable validation_error, and does not abort the rest of the sync', async () => {
+  const repo = await repoWith({
+    'servers/tardis-lab/instances/bad-mem.yaml': 'name: bad-mem\ntype: container\nimage: ubuntu/24.04\nmemory: "1B"\n',
+    'servers/tardis-lab/instances/web.yaml': 'name: web\ntype: container\nimage: ubuntu/24.04\ncpu: "4"\n',
+  });
+  const gitopsStore = await newStore();
+  await gitopsStore.setConfig('s1', { url: 'https://example.com/repo.git', enabled: true });
+  const clientFactory = async () => ({
+    listInstances: async () => [{ name: 'bad-mem', config: {} }, { name: 'web', config: { 'limits.cpu': '2' } }],
+    listProfiles: async () => [],
+  });
+  const reconciler = createGitopsReconciler({ getServerStore: () => serverStoreOf([server]), clientFactory, gitopsStore, getBackupSecret: () => 'sek', fetchRepoFn: fakeFetchRepoFn(repo) });
+  await reconciler.tick();
+  const drift = await gitopsStore.listDrift();
+  assert.equal(drift.length, 2);
+  const badItem = drift.find((d) => d.resourceName === 'bad-mem');
+  assert.equal(badItem.kind, 'validation_error');
+  assert.equal(badItem.status, 'not-actionable');
+  assert.match(badItem.description, /too small/);
+  // The second, valid declared instance still got its own correct drift item in the same tick —
+  // proves the bad file didn't abort the whole server's sync (the pre-fix behavior).
+  const goodItem = drift.find((d) => d.resourceName === 'web');
+  assert.equal(goodItem.kind, 'update_instance_config');
+  const cfg = await gitopsStore.getConfig('s1');
+  assert.equal(cfg.lastOk, true); // whole-server run still recorded as a normal success
+});
+
+test('a declared instance with an absurd memory value never reaches pending or gets auto-applied, even with autoApplyInstanceConfig true', async () => {
+  const repo = await repoWith({ 'servers/tardis-lab/instances/bad-mem.yaml': 'name: bad-mem\ntype: container\nimage: ubuntu/24.04\nmemory: "1B"\n' });
+  const gitopsStore = await newStore();
+  await gitopsStore.setConfig('s1', { url: 'https://example.com/repo.git', enabled: true, autoApplyInstanceConfig: true });
+  let putCalled = false;
+  const clientFactory = async () => ({
+    listInstances: async () => [{ name: 'bad-mem', config: {} }], listProfiles: async () => [],
+    putInstance: async () => { putCalled = true; },
+  });
+  const reconciler = createGitopsReconciler({ getServerStore: () => serverStoreOf([server]), clientFactory, gitopsStore, getBackupSecret: () => 'sek', fetchRepoFn: fakeFetchRepoFn(repo) });
+  await reconciler.tick();
+  assert.equal(putCalled, false);
+  const drift = await gitopsStore.listDrift();
+  assert.equal(drift.length, 1);
+  assert.equal(drift[0].kind, 'validation_error');
+  assert.equal(drift[0].status, 'not-actionable');
+});
+
 test('auto-apply fires and consumes an update_instance_config item when autoApplyInstanceConfig is true', async () => {
   const repo = await repoWith({ 'servers/tardis-lab/instances/web.yaml': 'name: web\ntype: container\nimage: ubuntu/24.04\ncpu: "4"\n' });
   const gitopsStore = await newStore();

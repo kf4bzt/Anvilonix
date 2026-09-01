@@ -127,7 +127,18 @@ export function createGitopsReconciler({ getServerStore, clientFactory, gitopsSt
           });
           continue;
         }
-        const intent = intentFromInstanceSpec(spec);
+        // Unlike every sibling spec-validation check in this loop, a bad declared value here
+        // (e.g. an absurd cpu/memory value validateConfigEdit now rejects) must not escape to
+        // the outer try/catch — that would abort this server's ENTIRE sync, not just this one
+        // file, and executeApprovedAction never re-validates data.intent before execution, so
+        // this is the only place a bad value can be caught before reaching Incus.
+        let intent;
+        try {
+          intent = intentFromInstanceSpec(spec);
+        } catch (err) {
+          items.push({ kind: 'validation_error', resourceName: spec.name, description: err.message, status: 'not-actionable' });
+          continue;
+        }
         const diff = diffCuratedInstanceFields(intent, live.config);
         if (diff.length) {
           items.push({

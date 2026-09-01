@@ -48,6 +48,28 @@ test('validateConfigEdit accepts Incus CPU sets and bare-byte memory', () => {
   assert.equal(validateConfigEdit({ memory: '2147483648' }).memory, '2147483648');
 });
 
+test('validateConfigEdit rejects a memory limit below the 16MiB floor, even though it is format-valid', () => {
+  assert.throws(() => validateConfigEdit({ memory: '1B' }), /too small/);
+  assert.throws(() => validateConfigEdit({ memory: '0B' }), /too small/);
+  assert.throws(() => validateConfigEdit({ memory: '0' }), /too small/);
+});
+
+test('validateConfigEdit accepts a memory limit at or just above the 16MiB floor', () => {
+  assert.equal(validateConfigEdit({ memory: '16MiB' }).memory, '16MiB'); // boundary, inclusive
+  assert.equal(validateConfigEdit({ memory: '32MiB' }).memory, '32MiB');
+});
+
+test('validateConfigEdit accepts a memory percentage unchanged, bypassing the floor entirely', () => {
+  assert.equal(validateConfigEdit({ memory: '50%' }).memory, '50%');
+  assert.equal(validateConfigEdit({ memory: '1%' }).memory, '1%'); // absurd-looking, but percentage is host-relative — not this check's job
+});
+
+test('validateConfigEdit rejects a plain CPU count of zero, but not a CPU set containing "0"', () => {
+  assert.throws(() => validateConfigEdit({ cpu: '0' }), /whole number/);
+  assert.equal(validateConfigEdit({ cpu: '0-3' }).cpu, '0-3'); // a set, not a count — non-empty by construction
+  assert.equal(validateConfigEdit({ cpu: '0,2' }).cpu, '0,2');
+});
+
 test('validateConfigEdit accepts cloud-init fields as free-form strings, no YAML schema enforced', () => {
   const i = validateConfigEdit({
     cloudInitUserData: '#cloud-config\npackages:\n  - htop',
