@@ -33,7 +33,7 @@ spec:
           type: RuntimeDefault
       initContainers:
       - name: fix-data-perms
-        image: 192.168.1.156:5000/incus-control:v172
+        image: 192.168.1.156:5000/incus-control:v173
         command: ["chown", "-R", "10001:10001", "/app/data"]
         securityContext:
           runAsUser: 0
@@ -51,7 +51,7 @@ spec:
           mountPath: /app/data
       containers:
       - name: app
-        image: 192.168.1.156:5000/incus-control:v172
+        image: 192.168.1.156:5000/incus-control:v173
         imagePullPolicy: Always
         workingDir: /app
         command: ["node", "server.js"]
