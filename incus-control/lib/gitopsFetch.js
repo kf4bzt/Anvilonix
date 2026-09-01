@@ -170,3 +170,64 @@ export async function commitAndPushFile({
     await rm(dir, { recursive: true, force: true }).catch(() => {});
   }
 }
+
+// Clones, removes relPath, commits, and pushes to branch — the delete half of the in-app
+// GitOps file editor, sibling to commitAndPushFile above. No "nothing to commit" case to
+// handle here (unlike commitAndPushFile) — removing a file that exists always produces a
+// change; a file that's already gone is its own distinct error instead.
+export async function deleteFile({
+  url, branch, token, relPath, message,
+  authorName = 'incus-control', authorEmail = 'incus-control@localhost',
+  execFileFn = realExecFileAsync,
+}) {
+  assertSafeRelPath(relPath);
+  const dir = await cloneRepo(url, branch, token, execFileFn);
+  try {
+    resolveInsideRepo(dir, relPath);
+    try {
+      await execFileFn('git', ['rm', relPath], { cwd: dir, timeout: GIT_TIMEOUT_MS });
+    } catch (err) {
+      const text = `${err.stdout || ''}${err.stderr || ''}${err.message || ''}`;
+      if (/did not match any files|pathspec.*did not match/i.test(text)) {
+        const e = new Error('this file no longer exists in the repo', { cause: err });
+        e.code = 'file-not-found';
+        e.expose = true;
+        throw e;
+      }
+      throw err;
+    }
+    try {
+      await execFileFn('git', [
+        '-c', `user.name=${authorName}`,
+        '-c', `user.email=${authorEmail}`,
+        'commit', '-m', message,
+      ], { cwd: dir, timeout: GIT_TIMEOUT_MS });
+    } catch (err) {
+      const e = new Error('failed to commit GitOps file deletion', { cause: err });
+      e.expose = true;
+      throw e;
+    }
+    try {
+      await execFileFn('git', ['push', 'origin', `HEAD:${branch}`], { cwd: dir, timeout: GIT_TIMEOUT_MS });
+    } catch (err) {
+      const text = `${err.stdout || ''}${err.stderr || ''}${err.message || ''}`;
+      if (/\[rejected\]|non-fast-forward|fetch first/i.test(text)) {
+        const e = new Error('the repo has changed since this file was fetched — reload and try again', { cause: err });
+        e.code = 'push-rejected';
+        e.expose = true;
+        throw e;
+      }
+      if (/could not read username|could not read password|authentication failed|403|401/i.test(text)) {
+        const e = new Error('push was rejected — this repo requires an access token with write permission; add one in the GitOps repo config', { cause: err });
+        e.code = 'push-auth-failed';
+        e.expose = true;
+        throw e;
+      }
+      const e = new Error('failed to push GitOps file deletion', { cause: err });
+      e.expose = true;
+      throw e;
+    }
+  } finally {
+    await rm(dir, { recursive: true, force: true }).catch(() => {});
+  }
+}

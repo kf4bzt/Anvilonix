@@ -1,7 +1,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { stat } from 'node:fs/promises';
-import { fetchRepo, fetchFile, commitAndPushFile, fetchPreviousFileVersion } from '../lib/gitopsFetch.js';
+import { fetchRepo, fetchFile, commitAndPushFile, fetchPreviousFileVersion, deleteFile } from '../lib/gitopsFetch.js';
 
 // A fake execFileFn that simulates a real working tree well enough for fetchFile/
 // commitAndPushFile to exercise their real fs calls (write/read/mkdir) against a real temp
@@ -192,6 +192,72 @@ test('commitAndPushFile cleans up its temp dir on both success and failure', asy
   let failDir;
   const failExec = async (cmd, args, opts) => { if (args[0] === 'clone') failDir = args[args.length - 1]; return failFn(cmd, args, opts); };
   await assert.rejects(() => commitAndPushFile({ url: 'https://example.com/repo.git', branch: 'main', relPath: 'instances/web.yaml', content: 'name: web\n', message: 'm', execFileFn: failExec }));
+  await assert.rejects(() => stat(failDir), /ENOENT/);
+});
+
+test('deleteFile removes the file via git rm, then commits (with -c author config)/pushes HEAD:<branch>', async () => {
+  const { fn, calls } = fakeGit();
+  await deleteFile({
+    url: 'https://example.com/repo.git', branch: 'main', relPath: 'networks/verify-net.yaml',
+    message: 'gitops: delete network "verify-net"', execFileFn: fn,
+  });
+  const [clone, rm, commit, push] = calls;
+  assert.deepEqual(clone.args.slice(0, 3), ['clone', '--depth', '1']);
+  assert.deepEqual(rm.args, ['rm', 'networks/verify-net.yaml']);
+  assert.equal(rm.opts.cwd, clone.args[clone.args.length - 1]);
+  assert.equal(commit.args[0], '-c');
+  assert.match(commit.args[1], /^user\.name=/);
+  assert.deepEqual(commit.args.slice(4), ['commit', '-m', 'gitops: delete network "verify-net"']);
+  assert.deepEqual(push.args, ['push', 'origin', 'HEAD:main']);
+});
+
+test('deleteFile surfaces a nonexistent file as a distinguishable, exposed error, without ever committing', async () => {
+  const execFileFn = async (cmd, args) => {
+    if (args[0] === 'rm') { const e = new Error('git exited 128'); e.stderr = "fatal: pathspec 'networks/gone.yaml' did not match any files\n"; throw e; }
+    return { stdout: '', stderr: '' };
+  };
+  await assert.rejects(
+    () => deleteFile({ url: 'https://example.com/repo.git', branch: 'main', relPath: 'networks/gone.yaml', message: 'm', execFileFn }),
+    (e) => e.code === 'file-not-found' && e.expose === true,
+  );
+});
+
+test('deleteFile rejects a path that would escape the cloned repo, without ever calling git', async () => {
+  const { fn, calls } = fakeGit();
+  await assert.rejects(
+    () => deleteFile({ url: 'https://example.com/repo.git', branch: 'main', relPath: '../evil.yaml', message: 'm', execFileFn: fn }),
+    (e) => e.expose === true,
+  );
+  assert.equal(calls.length, 0);
+});
+
+test('deleteFile surfaces a rejected (non-fast-forward) push as a distinguishable, exposed error', async () => {
+  const { fn } = fakeGit({ onPush: () => { const e = new Error('git exited 1'); e.stderr = '! [rejected] main -> main (fetch first)\n'; throw e; } });
+  await assert.rejects(
+    () => deleteFile({ url: 'https://example.com/repo.git', branch: 'main', relPath: 'networks/verify-net.yaml', message: 'm', execFileFn: fn }),
+    (e) => e.code === 'push-rejected' && e.expose === true,
+  );
+});
+
+test('deleteFile surfaces a missing/insufficient credential push failure as a distinguishable, actionable error', async () => {
+  const { fn } = fakeGit({ onPush: () => { const e = new Error('git exited 128'); e.stderr = "fatal: could not read Username for 'http://example.com': No such device or address\n"; throw e; } });
+  await assert.rejects(
+    () => deleteFile({ url: 'https://example.com/repo.git', branch: 'main', relPath: 'networks/verify-net.yaml', message: 'm', execFileFn: fn }),
+    (e) => e.code === 'push-auth-failed' && e.expose === true && /access token with write permission/.test(e.message),
+  );
+});
+
+test('deleteFile cleans up its temp dir on both success and failure', async () => {
+  const okFn = fakeGit().fn;
+  let capturedDir;
+  const okExec = async (cmd, args, opts) => { if (args[0] === 'clone') capturedDir = args[args.length - 1]; return okFn(cmd, args, opts); };
+  await deleteFile({ url: 'https://example.com/repo.git', branch: 'main', relPath: 'networks/verify-net.yaml', message: 'm', execFileFn: okExec });
+  await assert.rejects(() => stat(capturedDir), /ENOENT/);
+
+  const { fn: failFn } = fakeGit({ onPush: () => { throw new Error('network error'); } });
+  let failDir;
+  const failExec = async (cmd, args, opts) => { if (args[0] === 'clone') failDir = args[args.length - 1]; return failFn(cmd, args, opts); };
+  await assert.rejects(() => deleteFile({ url: 'https://example.com/repo.git', branch: 'main', relPath: 'networks/verify-net.yaml', message: 'm', execFileFn: failExec }));
   await assert.rejects(() => stat(failDir), /ENOENT/);
 });
 

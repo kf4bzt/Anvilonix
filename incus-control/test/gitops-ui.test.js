@@ -132,6 +132,19 @@ test('the declared-files table has a Revert button per row, wired to revertGitop
   assert.match(fn, /api\('POST', `\/api\/gitops\/config\/\$\{currentServer\}\/file\/revert`, \{ kind, name \}\)/);
 });
 
+test('the declared-files table has a Delete button per row, wired to deleteGitopsFile with a confirm dialog first', async () => {
+  const js = await readFile(new URL('../public/app.js', import.meta.url), 'utf8');
+  assert.match(js, /data-gitops-delete-file="\$\{escapeHtml\(f\.kind\)\}::\$\{escapeHtml\(f\.name\)\}"/);
+  assert.match(js, /data-gitops-delete-file\]'\)\.forEach\(\(b\) => b\.addEventListener\('click', \(\) => \{/);
+  assert.match(js, /deleteGitopsFile\(kind, name, b\)/);
+
+  const start = js.indexOf('async function deleteGitopsFile');
+  const end = js.indexOf('\nfunction formatUpdateRowForExplain');
+  const fn = js.slice(start, end > start ? end : undefined);
+  assert.match(fn, /await confirmDialog\(/);
+  assert.match(fn, /api\('DELETE', `\/api\/gitops\/config\/\$\{currentServer\}\/file\?kind=\$\{kind\}&name=\$\{encodeURIComponent\(name\)\}`\)/);
+});
+
 test('the declared-files toolbar has New network/storage-pool file buttons, wired to newGitopsFile with the right kind and template', async () => {
   const js = await readFile(new URL('../public/app.js', import.meta.url), 'utf8');
   assert.match(js, /id="gitops-new-network">New network file/);

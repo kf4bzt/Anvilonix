@@ -3906,7 +3906,7 @@ async function loadGitopsCenter() {
     if (cfg?.url) {
       let files = [];
       try { files = (await api('GET', `/api/gitops/config/${currentServer}/files`)).files || []; } catch (_e) { files = []; }
-      const fileRows = files.map((f) => `<tr><td>${escapeHtml(f.kind)}</td><td>${escapeHtml(f.name)}</td><td>${escapeHtml(f.path)}</td><td><button class="ghost compact" type="button" data-gitops-edit-file="${escapeHtml(f.kind)}::${escapeHtml(f.name)}">Edit</button> <button class="ghost compact" type="button" data-gitops-revert-file="${escapeHtml(f.kind)}::${escapeHtml(f.name)}">Revert</button></td></tr>`).join('');
+      const fileRows = files.map((f) => `<tr><td>${escapeHtml(f.kind)}</td><td>${escapeHtml(f.name)}</td><td>${escapeHtml(f.path)}</td><td><button class="ghost compact" type="button" data-gitops-edit-file="${escapeHtml(f.kind)}::${escapeHtml(f.name)}">Edit</button> <button class="ghost compact" type="button" data-gitops-revert-file="${escapeHtml(f.kind)}::${escapeHtml(f.name)}">Revert</button> <button class="ghost compact" type="button" data-gitops-delete-file="${escapeHtml(f.kind)}::${escapeHtml(f.name)}">Delete</button></td></tr>`).join('');
       filesSection = `<h3>Declared files</h3>
         <div class="jarvis-actions">
           <button class="ghost compact" type="button" id="gitops-new-instance">New instance file</button>
@@ -3948,6 +3948,10 @@ async function loadGitopsCenter() {
   $('#center-overview').querySelectorAll('[data-gitops-revert-file]').forEach((b) => b.addEventListener('click', () => {
     const [kind, name] = b.dataset.gitopsRevertFile.split('::');
     revertGitopsFile(kind, name, b);
+  }));
+  $('#center-overview').querySelectorAll('[data-gitops-delete-file]').forEach((b) => b.addEventListener('click', () => {
+    const [kind, name] = b.dataset.gitopsDeleteFile.split('::');
+    deleteGitopsFile(kind, name, b);
   }));
 
   const rowHtml = (d) => {
@@ -4120,6 +4124,20 @@ async function revertGitopsFile(kind, name, btn) {
     await loadGitopsCenter();
   } catch (e) {
     toast(`Revert failed: ${e.message}`, 'error');
+    btn.disabled = false;
+  }
+}
+
+async function deleteGitopsFile(kind, name, btn) {
+  const serverName = (servers.find((s) => s.id === currentServer) || {}).name || 'the server';
+  if (!(await confirmDialog(`Delete the declared ${kind} file "${name}"? This only removes it from the GitOps repo — it does NOT delete anything from ${serverName} itself. If this resource is still live, the next sync may propose removing it too, depending on its kind.`))) return;
+  btn.disabled = true;
+  try {
+    await api('DELETE', `/api/gitops/config/${currentServer}/file?kind=${kind}&name=${encodeURIComponent(name)}`);
+    toast('Deleted from the repo.', 'success');
+    await loadGitopsCenter();
+  } catch (e) {
+    toast(`Delete failed: ${e.message}`, 'error');
     btn.disabled = false;
   }
 }

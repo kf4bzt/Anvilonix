@@ -13,7 +13,7 @@ import { join } from 'node:path';
 // middleware sets req.session = { username: 'tester', role } directly on each request.
 async function harness({
   backupSecret = 'test-secret', role = 'admin', servers = [{ id: 's1', name: 'tardis-lab' }],
-  clientFactory, reconciler, fetchFileFn, commitAndPushFileFn, fetchRepoFn, fetchPreviousFileVersionFn,
+  clientFactory, reconciler, fetchFileFn, commitAndPushFileFn, fetchRepoFn, fetchPreviousFileVersionFn, deleteFileFn,
 } = {}) {
   const dir = await mkdtemp(join(tmpdir(), 'gitops-api-'));
   const gitopsStore = createGitopsStore(join(dir, 'gitops.json'));
@@ -34,6 +34,7 @@ async function harness({
     ...(commitAndPushFileFn ? { commitAndPushFileFn } : {}),
     ...(fetchRepoFn ? { fetchRepoFn } : {}),
     ...(fetchPreviousFileVersionFn ? { fetchPreviousFileVersionFn } : {}),
+    ...(deleteFileFn ? { deleteFileFn } : {}),
   }));
   return { app, gitopsStore };
 }
@@ -476,6 +477,85 @@ test('POST file/revert with a configured token but no BACKUP_SECRET is 501, with
     getBackupSecret: () => '', fetchPreviousFileVersionFn,
   }));
   const res = await request2(app2).post('/api/gitops/config/s1/file/revert').send({ kind: 'instance', name: 'web' });
+  assert.equal(res.status, 501);
+  assert.equal(called, false);
+});
+
+test('DELETE file is admin-gated and validates kind/name before ever touching git', async () => {
+  let called = false;
+  const deleteFileFn = async () => { called = true; };
+  const { app, gitopsStore } = await harness({ deleteFileFn });
+  await gitopsStore.setConfig('s1', { url: 'https://example.com/repo.git' });
+  assert.equal((await request(app).delete('/api/gitops/config/s1/file?kind=bogus&name=web')).status, 400);
+  assert.equal((await request(app).delete('/api/gitops/config/s1/file?kind=network&name=..%2Fevil')).status, 400);
+  assert.equal(called, false);
+
+  const { app: viewerApp } = await harness({ role: 'viewer' });
+  assert.equal((await request(viewerApp).delete('/api/gitops/config/s1/file?kind=network&name=verify-net')).status, 403);
+});
+
+test('DELETE file calls deleteFileFn with the resolved path and an attributed message, sets req.jarvisAudit', async () => {
+  const gitopsStore = createGitopsStore(join(await mkdtemp(join(tmpdir(), 'gitops-api-')), 'gitops.json'));
+  await gitopsStore.setConfig('s1', { url: 'https://example.com/repo.git' });
+  let captured;
+  let capturedDelete;
+  const app = express();
+  app.use(express.json());
+  app.use((req, _res, next) => { req.session = { userId: 'u1', username: 'tester', role: 'admin' }; next(); });
+  app.use((req, res, next) => {
+    const originalJson = res.json.bind(res);
+    res.json = (body) => { captured = req.jarvisAudit; return originalJson(body); };
+    next();
+  });
+  app.use(gitopsRoutes({
+    getServerStore: () => ({ get: async (id) => (id === 's1' ? { id: 's1', name: 'tardis-lab' } : null) }),
+    clientFactory: async () => ({}), getGitopsStore: () => gitopsStore, getGitopsReconciler: () => ({}),
+    getBackupSecret: () => 'test-secret',
+    deleteFileFn: async (args) => { capturedDelete = args; },
+  }));
+  const res = await request(app).delete('/api/gitops/config/s1/file?kind=network&name=verify-net');
+  assert.equal(res.status, 200);
+  assert.deepEqual(res.body, { ok: true });
+  assert.equal(capturedDelete.relPath, 'servers/tardis-lab/networks/verify-net.yaml');
+  assert.match(capturedDelete.message, /delete.*verify-net.*tardis-lab.*tester/);
+  assert.deepEqual(captured, { type: 'gitops', action: 'gitops.file.delete', resource: 'verify-net', serverId: 's1' });
+});
+
+test('DELETE file surfaces a file-not-found error as 404', async () => {
+  const deleteFileFn = async () => { const e = new Error('this file no longer exists in the repo'); e.code = 'file-not-found'; throw e; };
+  const { app, gitopsStore } = await harness({ deleteFileFn });
+  await gitopsStore.setConfig('s1', { url: 'https://example.com/repo.git' });
+  const res = await request(app).delete('/api/gitops/config/s1/file?kind=network&name=verify-net');
+  assert.equal(res.status, 404);
+});
+
+test('DELETE file surfaces push-rejected/push-auth-failed as 409/401', async () => {
+  const rejectedFn = async () => { const e = new Error('reload and try again'); e.code = 'push-rejected'; throw e; };
+  const { app: app1, gitopsStore: store1 } = await harness({ deleteFileFn: rejectedFn });
+  await store1.setConfig('s1', { url: 'https://example.com/repo.git' });
+  assert.equal((await request(app1).delete('/api/gitops/config/s1/file?kind=network&name=verify-net')).status, 409);
+
+  const authFailedFn = async () => { const e = new Error('needs a token'); e.code = 'push-auth-failed'; throw e; };
+  const { app: app2, gitopsStore: store2 } = await harness({ deleteFileFn: authFailedFn });
+  await store2.setConfig('s1', { url: 'https://example.com/repo.git' });
+  assert.equal((await request(app2).delete('/api/gitops/config/s1/file?kind=network&name=verify-net')).status, 401);
+});
+
+test('DELETE file with a configured token but no BACKUP_SECRET is 501, without touching git', async () => {
+  const { encryptSecret } = await import('../lib/secretBox.js');
+  let called = false;
+  const deleteFileFn = async () => { called = true; };
+  const { gitopsStore } = await harness({ deleteFileFn, backupSecret: 'test-secret' });
+  await gitopsStore.setConfig('s1', { url: 'https://example.com/repo.git', tokenEnc: encryptSecret({ token: 'sk-x' }, 'test-secret') });
+  const app2 = express();
+  app2.use(express.json());
+  app2.use((req, _res, next) => { req.session = { userId: 'u1', username: 'tester', role: 'admin' }; next(); });
+  app2.use(gitopsRoutes({
+    getServerStore: () => ({ get: async (id) => (id === 's1' ? { id: 's1', name: 'tardis-lab' } : null) }),
+    clientFactory: async () => ({}), getGitopsStore: () => gitopsStore, getGitopsReconciler: () => ({}),
+    getBackupSecret: () => '', deleteFileFn,
+  }));
+  const res = await request(app2).delete('/api/gitops/config/s1/file?kind=network&name=verify-net');
   assert.equal(res.status, 501);
   assert.equal(called, false);
 });
