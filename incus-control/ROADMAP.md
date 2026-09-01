@@ -11,7 +11,7 @@
 - Milestone 6 — Approved AI Actions (v0.7): Jarvis proposes typed write directives a human must explicitly approve, with permission checks, audit attribution, rollback guidance, and admin policy controls.
 - Cluster-aware Operations (epic): per-member alerts, placement-skew advisory, Fleet Overview rollup, cluster-aware instance/network/storage-pool placement in both the UI and Jarvis.
 - Monitoring Integrations (epic): unauthenticated Prometheus `/metrics` endpoint — server reachability, active alerts (total and per-server/rule breakdown), backup run outcomes, confidence scores, and build/runtime info.
-- Milestone 7 — GitOps Deployment Workflows (v0.8): declare instances/profiles as YAML in a git repo, a background reconciler diffs declared vs. live state and proposes drift through the existing Milestone 6 approval pipeline, plus an in-app file editor with a live resources reference panel, `devices:` support, a per-field diff preview on config drift, single-file rollback, and stale-drift alerting.
+- Milestone 7 — GitOps Deployment Workflows (v0.8): declare instances/profiles/networks/storage pools as YAML in a git repo, a background reconciler diffs declared vs. live state and proposes drift through the existing Milestone 6 approval pipeline, plus an in-app file editor with a live resources reference panel, `devices:` support, a per-field diff preview on config drift, single-file rollback, stale-drift alerting, and a per-server GitOps audit trail view.
 
 # Incus Control Roadmap
 
@@ -120,11 +120,10 @@
 
 ## Milestone 7 — GitOps Deployment Workflows (v0.8) — ✅ Delivered
 
-Deliberately narrow for v1: instances and profiles only (no declaring networks/storage
-pools/clustering — though an instance or profile can now attach an *existing* one),
-and propose-only — GitOps drift is another proposer into the existing Milestone 6
-approval pipeline, not a new execution path. Full-resource coverage and an opt-in
-auto-apply mode remain deferred to a follow-up.
+Instances, profiles, networks, and storage pools are all declarable, always propose-only —
+GitOps drift is another proposer into the existing Milestone 6 approval pipeline, not a new
+execution path. An opt-in auto-apply mode for low-risk changes remains deferred to a
+follow-up, since it would be the first GitOps action to bypass human approval.
 
 - Per-server repo source config (URL, branch, path, optional token) in a new GitOps tab, credentials at rest via the same encrypted-secret pattern `BACKUP_SECRET` already uses for remote backup targets — ✅ Delivered
 - Desired-state format: YAML files under `servers/<server-name>/{instances,profiles}/<name>.yaml`, shaped like the existing `create_instance`/`create_profile` directive specs — ✅ Delivered
@@ -136,11 +135,12 @@ auto-apply mode remain deferred to a follow-up.
 - Drift diff preview — ✅ Delivered: an `update_instance_config` drift row expands to a Field/Current/Declared table for every changed cpu/memory/cloud-init field, captured at detection time (same staleness tolerance the description text already had) rather than a live re-fetch, so an admin can see exactly what a change will do before approving it
 - Single-file rollback — ✅ Delivered: a "Revert" button on a declared instance/profile YAML restores that ONE file's previous git-committed content via a new commit — never a `git revert`/`reset`/force-push, and never touches unrelated files, even in a manually-made multi-file commit. A file with no prior version returns a clear, distinguishable error instead of doing anything.
 - Stale-drift alerting — ✅ Delivered: reuses the single admin-configured alert webhook already shared by pressure alerts and the fleet digest — a piece of drift sitting unapproved past a configurable threshold (default 24h) fires an ordinary alert through the exact same fire/resolve/dedup lifecycle every pressure alert already gets, and auto-resolves once the drift is approved, rejected, or no longer detected.
+- Full-resource GitOps coverage — ✅ Delivered: networks and storage pools are now declarable *in* the repo (`servers/<server-name>/{networks,storage-pools}/<name>.yaml`), not just attached to an instance as an existing resource. Deliberately create-only, matching the same conservative stance profiles already have — a live network/pool that differs from its declared spec, or one whose file was removed, is only ever flagged as informational drift, never auto-updated or auto-deleted, since per-member update/delete semantics for clustered networks/pools are still unresolved. Auto-apply remains a separate, deliberately-deferred follow-up.
+- Per-server GitOps audit trail view — ✅ Delivered: a "GitOps Audit" tab in the GitOps Center shows exactly what GitOps has done on the selected server — commit-driven drift approvals and in-app file edits/reverts — scoped by server and filtered to GitOps-attributable actions only, distinct from the general Audit Center. Required fixing a real gap: the file editor's edit/revert routes previously produced only a generic, resource-less audit row.
 
 ## Future
 
-- Full-resource GitOps coverage — declaring networks and storage pools *in* the repo (not just attaching existing ones, which instance-level `devices:` now covers), plus an opt-in auto-apply mode for low-risk changes
-- Per-server GitOps audit trail view (commit/approver/what-changed), distinct from the general audit log
+- Opt-in auto-apply mode for low-risk GitOps changes, once a class of change is judged safe enough to skip the human-approval gate
 - MR/PR-based GitOps review flow as an alternative to direct push, if usage moves from a single admin to a team
 - Plugin/extension model
 - Mobile-focused administration experience
