@@ -24,3 +24,19 @@ export function rollbackForCreateInstance(name, serverName) {
 export function rollbackForCreateProfile(name, serverName) {
   return `To undo: delete profile "${name}" on ${serverName} (only possible while no instance uses it yet).`;
 }
+
+export function describeCreateNetworkAction(type, name, serverName) {
+  return `Create ${type} network "${name}" on ${serverName}`;
+}
+
+export function describeCreateStoragePoolAction(driver, name, serverName) {
+  return `Create ${driver} storage pool "${name}" on ${serverName}`;
+}
+
+export function rollbackForCreateNetwork(name, serverName) {
+  return `To undo: delete network "${name}" on ${serverName}.`;
+}
+
+export function rollbackForCreateStoragePool(name, serverName) {
+  return `To undo: delete storage pool "${name}" on ${serverName} (only possible while nothing is using it yet).`;
+}

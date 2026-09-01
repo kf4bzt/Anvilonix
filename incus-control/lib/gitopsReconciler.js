@@ -6,11 +6,14 @@
 // same "due-check" idiom lib/digestScheduler.js already established.
 import { join } from 'node:path';
 import { fetchRepo as realFetchRepo } from './gitopsFetch.js';
-import { loadYamlFile, listYamlFiles, instanceSpecFromYaml, profileSpecFromYaml } from './gitopsSpecs.js';
+import { loadYamlFile, listYamlFiles, instanceSpecFromYaml, profileSpecFromYaml, networkSpecFromYaml, poolSpecFromYaml } from './gitopsSpecs.js';
 import { basePathFor } from './gitopsStore.js';
 import { buildCreateSpec } from './createInstanceSpec.js';
 import { validateConfigEdit } from './instanceConfig.js';
-import { describeCreateAction, describeCreateProfileAction, rollbackForCreateInstance, rollbackForCreateProfile } from './actionDescriptions.js';
+import { describeCreateAction, describeCreateProfileAction, rollbackForCreateInstance, rollbackForCreateProfile, describeCreateNetworkAction, describeCreateStoragePoolAction, rollbackForCreateNetwork, rollbackForCreateStoragePool } from './actionDescriptions.js';
+import { validateNetworkForm } from './networkForm.js';
+import { validatePoolForm } from './storagePoolForm.js';
+import { resolvePerMember } from './clusterMembers.js';
 import { decryptSecret } from './secretBox.js';
 
 const DEFAULT_CHECK_INTERVAL_MS = 5 * 60 * 1000;
@@ -73,9 +76,16 @@ export function createGitopsReconciler({ getServerStore, clientFactory, gitopsSt
     try {
       const client = await clientFactory(server);
       const basePath = basePathFor(config, server);
-      const [liveInstances, liveProfiles, managed] = await Promise.all([
+      const [liveInstances, liveProfiles, liveNetworks, liveStoragePools, managed] = await Promise.all([
         client.listInstances().catch(() => []),
         client.listProfiles().catch(() => []),
+        // Wrapped in Promise.resolve().then(...) rather than called directly: a client fake in
+        // a test (or a stripped-down client shape) may not implement these two methods at all,
+        // which would throw synchronously (calling `undefined()`) before .catch could ever
+        // attach — this defers the call itself into the promise chain so a missing method
+        // degrades to [] exactly like a method that exists but rejects.
+        Promise.resolve().then(() => client.listNetworks()).catch(() => []),
+        Promise.resolve().then(() => client.listStoragePools()).catch(() => []),
         gitopsStore.getManaged(server.id),
       ]);
       const items = [];
@@ -147,6 +157,67 @@ export function createGitopsReconciler({ getServerStore, clientFactory, gitopsSt
       for (const name of managed.profiles) {
         if (!declaredProfileNames.has(name) && liveProfiles.some((p) => p.name === name)) {
           items.push({ kind: 'profile_removed', resourceName: name, description: `Profile "${name}" on ${server.name}'s declared file was removed — no automated delete path exists yet; remove it directly if needed`, status: 'not-actionable' });
+        }
+      }
+
+      // Networks and storage pools follow the same conservative "create-only" stance as
+      // profiles above, not the fuller create+update+delete stance instances get — per-member
+      // update semantics for clustered networks/pools are unresolved and the blast radius of a
+      // wrong automated change is higher than a single instance, so a live resource that
+      // differs from its declared spec is only ever flagged, never auto-corrected or deleted.
+      const declaredNetworkNames = new Set();
+      for (const file of await listYamlFiles(join(fetched.dir, basePath, 'networks'))) {
+        const loaded = await loadYamlFile(file);
+        if (!loaded.ok) { items.push({ kind: 'parse_error', resourceName: file, description: loaded.error, status: 'not-actionable' }); continue; }
+        const spec = networkSpecFromYaml(loaded.doc, server.name);
+        if (!spec) { items.push({ kind: 'validation_error', resourceName: loaded.doc.name || file, description: 'declared network spec failed validation (check required fields: type, name)', status: 'not-actionable' }); continue; }
+        declaredNetworkNames.add(spec.name);
+        const live = liveNetworks.find((n) => n.name === spec.name);
+        if (!live) {
+          const perMember = await resolvePerMember(client, spec.perMember);
+          const v = validateNetworkForm(spec.type, { name: spec.name, ...spec.values }, perMember);
+          if (!v.ok) { items.push({ kind: 'validation_error', resourceName: spec.name, description: v.errors.join('; '), status: 'not-actionable' }); continue; }
+          items.push({
+            kind: 'create_network', resourceName: spec.name,
+            description: describeCreateNetworkAction(spec.type, spec.name, server.name),
+            rollback: rollbackForCreateNetwork(spec.name, server.name),
+            spec, perMember, via: 'gitops',
+          });
+        } else {
+          items.push({ kind: 'network_changed', resourceName: spec.name, description: `Network "${spec.name}" on ${server.name} differs from its declared spec — no automated update path exists yet; edit it directly if needed`, status: 'not-actionable' });
+        }
+      }
+      for (const name of managed.networks) {
+        if (!declaredNetworkNames.has(name) && liveNetworks.some((n) => n.name === name)) {
+          items.push({ kind: 'network_removed', resourceName: name, description: `Network "${name}" on ${server.name}'s declared file was removed — no automated delete path exists yet; remove it directly if needed`, status: 'not-actionable' });
+        }
+      }
+
+      const declaredPoolNames = new Set();
+      for (const file of await listYamlFiles(join(fetched.dir, basePath, 'storage-pools'))) {
+        const loaded = await loadYamlFile(file);
+        if (!loaded.ok) { items.push({ kind: 'parse_error', resourceName: file, description: loaded.error, status: 'not-actionable' }); continue; }
+        const spec = poolSpecFromYaml(loaded.doc, server.name);
+        if (!spec) { items.push({ kind: 'validation_error', resourceName: loaded.doc.name || file, description: 'declared storage pool spec failed validation (check required fields: driver, name)', status: 'not-actionable' }); continue; }
+        declaredPoolNames.add(spec.name);
+        const live = liveStoragePools.find((p) => p.name === spec.name);
+        if (!live) {
+          const perMember = await resolvePerMember(client, spec.perMember);
+          const v = validatePoolForm(spec.driver, { name: spec.name, ...spec.values });
+          if (!v.ok) { items.push({ kind: 'validation_error', resourceName: spec.name, description: v.errors.join('; '), status: 'not-actionable' }); continue; }
+          items.push({
+            kind: 'create_storage_pool', resourceName: spec.name,
+            description: describeCreateStoragePoolAction(spec.driver, spec.name, server.name),
+            rollback: rollbackForCreateStoragePool(spec.name, server.name),
+            spec, perMember, via: 'gitops',
+          });
+        } else {
+          items.push({ kind: 'pool_changed', resourceName: spec.name, description: `Storage pool "${spec.name}" on ${server.name} differs from its declared spec — no automated update path exists yet; edit it directly if needed`, status: 'not-actionable' });
+        }
+      }
+      for (const name of managed.storagePools) {
+        if (!declaredPoolNames.has(name) && liveStoragePools.some((p) => p.name === name)) {
+          items.push({ kind: 'pool_removed', resourceName: name, description: `Storage pool "${name}" on ${server.name}'s declared file was removed — no automated delete path exists yet; remove it directly if needed`, status: 'not-actionable' });
         }
       }
 

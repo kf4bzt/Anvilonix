@@ -125,3 +125,24 @@ test('the declared-files table has a Revert button per row, wired to revertGitop
   assert.match(fn, /await confirmDialog\(/);
   assert.match(fn, /api\('POST', `\/api\/gitops\/config\/\$\{currentServer\}\/file\/revert`, \{ kind, name \}\)/);
 });
+
+test('the GitOps Audit tab is wired: markup, visibility toggle, and loadGitopsAuditTab', async () => {
+  const html = await readFile(new URL('../public/index.html', import.meta.url), 'utf8');
+  const js = await readFile(new URL('../public/app.js', import.meta.url), 'utf8');
+  assert.match(html, /id="tab-gitops-audit"/);
+  assert.match(html, /id="center-gitops-audit"/);
+  assert.match(js, /\$\('#tab-gitops-audit'\)\.classList\.toggle\('hidden', kind !== 'gitops'\)/);
+  assert.match(js, /async function loadGitopsAuditTab\(/);
+  assert.match(js, /await loadGitopsAuditTab\(\);/); // called from loadGitopsCenter so the tab has data ready
+});
+
+test('loadGitopsAuditTab scopes to the current server and filters to GitOps-attributable actions only', async () => {
+  const js = await readFile(new URL('../public/app.js', import.meta.url), 'utf8');
+  const start = js.indexOf('async function loadGitopsAuditTab');
+  const end = js.indexOf('\nasync function', start + 1);
+  const fn = js.slice(start, end > start ? end : undefined);
+  assert.match(fn, /if \(!currentServer\)/);
+  assert.match(fn, /serverId: currentServer/);
+  assert.match(fn, /e\.action\.includes\('\.viaGitOps'\) \|\| e\.action\.startsWith\('gitops\.'\)/);
+  assert.match(fn, /renderAuditRows\(lastGitopsAuditRows\)/);
+});

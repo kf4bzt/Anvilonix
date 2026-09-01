@@ -114,7 +114,7 @@ test('approve executes the drift item via executeApprovedAction, consumes it, an
   assert.equal(res.status, 201);
   assert.equal(createCalls.length, 1);
   assert.deepEqual(await gitopsStore.listDrift(), []); // consumed
-  assert.deepEqual(await gitopsStore.getManaged('s1'), { instances: ['web'], profiles: [] });
+  assert.deepEqual(await gitopsStore.getManaged('s1'), { instances: ['web'], profiles: [], networks: [], storagePools: [] });
 });
 
 test('approve on delete_instance unmarks the resource as managed', async () => {
@@ -125,7 +125,7 @@ test('approve on delete_instance unmarks the resource as managed', async () => {
   const [item] = await gitopsStore.listDrift();
   const res = await request(app).post(`/api/gitops/drift/${item.id}/approve`);
   assert.equal(res.status, 200);
-  assert.deepEqual(await gitopsStore.getManaged('s1'), { instances: [], profiles: [] });
+  assert.deepEqual(await gitopsStore.getManaged('s1'), { instances: [], profiles: [], networks: [], storagePools: [] });
 });
 
 test('approve returns 404 for an unknown/already-resolved drift id; 400 for a not-actionable item', async () => {
@@ -149,7 +149,20 @@ test('approve leaves the drift item pending (not consumed) when execution throws
   const remaining = await gitopsStore.listDrift();
   assert.equal(remaining.length, 1);
   assert.equal(remaining[0].id, item.id);
-  assert.deepEqual(await gitopsStore.getManaged('s1'), { instances: [], profiles: [] });
+  assert.deepEqual(await gitopsStore.getManaged('s1'), { instances: [], profiles: [], networks: [], storagePools: [] });
+});
+
+test('approve on create_network/create_storage_pool marks the resource managed under the right bucket', async () => {
+  const clientFactory = async () => ({ createNetwork: async () => {}, createStoragePool: async () => {} });
+  const { app, gitopsStore } = await harness({ clientFactory });
+  await gitopsStore.recordDrift('s1', [
+    { kind: 'create_network', resourceName: 'lab-bridge', spec: { type: 'bridge', name: 'lab-bridge', values: {} }, perMember: [], description: 'Create bridge network "lab-bridge"' },
+    { kind: 'create_storage_pool', resourceName: 'fast-pool', spec: { driver: 'dir', name: 'fast-pool', values: {} }, perMember: [], description: 'Create dir storage pool "fast-pool"' },
+  ]);
+  const [netItem, poolItem] = await gitopsStore.listDrift();
+  assert.equal((await request(app).post(`/api/gitops/drift/${netItem.id}/approve`)).status, 201);
+  assert.equal((await request(app).post(`/api/gitops/drift/${poolItem.id}/approve`)).status, 201);
+  assert.deepEqual(await gitopsStore.getManaged('s1'), { instances: [], profiles: [], networks: ['lab-bridge'], storagePools: ['fast-pool'] });
 });
 
 test('approve is operator-gated', async () => {
@@ -185,6 +198,20 @@ test('GET file is admin-gated, validates kind/name, and requires GitOps to be co
 
   const { app: viewerApp } = await harness({ role: 'viewer' });
   assert.equal((await request(viewerApp).get('/api/gitops/config/s1/file?kind=instance&name=web')).status, 403);
+});
+
+test('GET file accepts "network" and "storage-pool" kinds, resolved into their own subdirectories', async () => {
+  let capturedArgs;
+  const fetchFileFn = async (args) => { capturedArgs = args; return 'name: lab-bridge\n'; };
+  const { app, gitopsStore } = await harness({ fetchFileFn });
+  await gitopsStore.setConfig('s1', { url: 'https://example.com/repo.git' });
+  const res = await request(app).get('/api/gitops/config/s1/file?kind=network&name=lab-bridge');
+  assert.equal(res.status, 200);
+  assert.equal(capturedArgs.relPath, 'servers/tardis-lab/networks/lab-bridge.yaml');
+
+  const res2 = await request(app).get('/api/gitops/config/s1/file?kind=storage-pool&name=fast-pool');
+  assert.equal(res2.status, 200);
+  assert.equal(capturedArgs.relPath, 'servers/tardis-lab/storage-pools/fast-pool.yaml');
 });
 
 test('GET file returns exists:false and empty content for a name with no file yet', async () => {
@@ -254,6 +281,44 @@ test('PUT file validates, then pushes via commitAndPushFile with the resolved pa
   assert.equal(captured.relPath, 'servers/tardis-lab/instances/web.yaml');
   assert.equal(captured.content, validInstanceYaml);
   assert.match(captured.message, /web.*tardis-lab.*tester/);
+});
+
+test('PUT file accepts a valid "network" and "storage-pool" spec, pushed to their own subdirectories', async () => {
+  let captured;
+  const commitAndPushFileFn = async (args) => { captured = args; };
+  const { app, gitopsStore } = await harness({ commitAndPushFileFn });
+  await gitopsStore.setConfig('s1', { url: 'https://example.com/repo.git' });
+  const netRes = await request(app).put('/api/gitops/config/s1/file').send({ kind: 'network', name: 'lab-bridge', content: 'type: bridge\nname: lab-bridge\n' });
+  assert.equal(netRes.status, 200);
+  assert.equal(captured.relPath, 'servers/tardis-lab/networks/lab-bridge.yaml');
+
+  const poolRes = await request(app).put('/api/gitops/config/s1/file').send({ kind: 'storage-pool', name: 'fast-pool', content: 'driver: dir\nname: fast-pool\n' });
+  assert.equal(poolRes.status, 200);
+  assert.equal(captured.relPath, 'servers/tardis-lab/storage-pools/fast-pool.yaml');
+});
+
+test('PUT file sets req.jarvisAudit with the real resource/serverId, distinguishable from the generic path-based fallback', async () => {
+  const gitopsStore = createGitopsStore(join(await mkdtemp(join(tmpdir(), 'gitops-api-')), 'gitops.json'));
+  await gitopsStore.setConfig('s1', { url: 'https://example.com/repo.git' });
+  let captured;
+  const app = express();
+  app.use(express.json());
+  app.use((req, _res, next) => { req.session = { userId: 'u1', username: 'tester', role: 'admin' }; next(); });
+  // Snapshots req.jarvisAudit at the moment res.json() is called — the route sets it right
+  // before responding, exactly like server.js's real audit middleware reads it on res.finish.
+  app.use((req, res, next) => {
+    const originalJson = res.json.bind(res);
+    res.json = (body) => { captured = req.jarvisAudit; return originalJson(body); };
+    next();
+  });
+  app.use(gitopsRoutes({
+    getServerStore: () => ({ get: async (id) => (id === 's1' ? { id: 's1', name: 'tardis-lab' } : null) }),
+    clientFactory: async () => ({}), getGitopsStore: () => gitopsStore, getGitopsReconciler: () => ({}),
+    getBackupSecret: () => 'test-secret', commitAndPushFileFn: async () => {},
+  }));
+  const res = await request(app).put('/api/gitops/config/s1/file').send({ kind: 'instance', name: 'web', content: validInstanceYaml });
+  assert.equal(res.status, 200);
+  assert.deepEqual(captured, { type: 'gitops', action: 'gitops.file.update', resource: 'web', serverId: 's1' });
 });
 
 test('PUT file surfaces a push-rejected error as 409', async () => {
@@ -342,6 +407,30 @@ test('POST file/revert fetches the previous version then pushes it via commitAnd
   assert.equal(capturedPush.content, 'name: web\ncpu: "1"\n');
   assert.equal(capturedPush.relPath, 'servers/tardis-lab/instances/web.yaml');
   assert.match(capturedPush.message, /revert.*web.*tardis-lab.*tester/);
+});
+
+test('POST file/revert sets req.jarvisAudit with the real resource/serverId, distinguishable from gitops.file.update', async () => {
+  const gitopsStore = createGitopsStore(join(await mkdtemp(join(tmpdir(), 'gitops-api-')), 'gitops.json'));
+  await gitopsStore.setConfig('s1', { url: 'https://example.com/repo.git' });
+  let captured;
+  const app = express();
+  app.use(express.json());
+  app.use((req, _res, next) => { req.session = { userId: 'u1', username: 'tester', role: 'admin' }; next(); });
+  app.use((req, res, next) => {
+    const originalJson = res.json.bind(res);
+    res.json = (body) => { captured = req.jarvisAudit; return originalJson(body); };
+    next();
+  });
+  app.use(gitopsRoutes({
+    getServerStore: () => ({ get: async (id) => (id === 's1' ? { id: 's1', name: 'tardis-lab' } : null) }),
+    clientFactory: async () => ({}), getGitopsStore: () => gitopsStore, getGitopsReconciler: () => ({}),
+    getBackupSecret: () => 'test-secret',
+    fetchPreviousFileVersionFn: async () => 'name: web\n',
+    commitAndPushFileFn: async () => {},
+  }));
+  const res = await request(app).post('/api/gitops/config/s1/file/revert').send({ kind: 'instance', name: 'web' });
+  assert.equal(res.status, 200);
+  assert.deepEqual(captured, { type: 'gitops', action: 'gitops.file.revert', resource: 'web', serverId: 's1' });
 });
 
 test('POST file/revert surfaces a no-previous-version error as 409 without ever calling commitAndPushFile', async () => {

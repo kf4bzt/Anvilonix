@@ -129,7 +129,7 @@ test('getDrift reads without consuming', async () => {
 
 test('getManaged returns an empty bucket for a server with nothing marked', async () => {
   const s = await store();
-  assert.deepEqual(await s.getManaged('s1'), { instances: [], profiles: [] });
+  assert.deepEqual(await s.getManaged('s1'), { instances: [], profiles: [], networks: [], storagePools: [] });
 });
 
 test('markManaged adds a resource name, is idempotent, and keeps servers/types separate', async () => {
@@ -138,8 +138,8 @@ test('markManaged adds a resource name, is idempotent, and keeps servers/types s
   await s.markManaged('s1', 'instances', 'web'); // duplicate, no-op
   await s.markManaged('s1', 'profiles', 'gpu');
   await s.markManaged('s2', 'instances', 'db');
-  assert.deepEqual(await s.getManaged('s1'), { instances: ['web'], profiles: ['gpu'] });
-  assert.deepEqual(await s.getManaged('s2'), { instances: ['db'], profiles: [] });
+  assert.deepEqual(await s.getManaged('s1'), { instances: ['web'], profiles: ['gpu'], networks: [], storagePools: [] });
+  assert.deepEqual(await s.getManaged('s2'), { instances: ['db'], profiles: [], networks: [], storagePools: [] });
 });
 
 test('unmarkManaged removes a resource name without disturbing others', async () => {
@@ -147,7 +147,16 @@ test('unmarkManaged removes a resource name without disturbing others', async ()
   await s.markManaged('s1', 'instances', 'web');
   await s.markManaged('s1', 'instances', 'db');
   await s.unmarkManaged('s1', 'instances', 'web');
-  assert.deepEqual(await s.getManaged('s1'), { instances: ['db'], profiles: [] });
+  assert.deepEqual(await s.getManaged('s1'), { instances: ['db'], profiles: [], networks: [], storagePools: [] });
+});
+
+test('markManaged/unmarkManaged/getManaged round-trip for the networks and storagePools buckets', async () => {
+  const s = await store();
+  await s.markManaged('s1', 'networks', 'lab-bridge');
+  await s.markManaged('s1', 'storagePools', 'fast-pool');
+  assert.deepEqual(await s.getManaged('s1'), { instances: [], profiles: [], networks: ['lab-bridge'], storagePools: ['fast-pool'] });
+  await s.unmarkManaged('s1', 'networks', 'lab-bridge');
+  assert.deepEqual(await s.getManaged('s1'), { instances: [], profiles: [], networks: [], storagePools: ['fast-pool'] });
 });
 
 test('basePathFor defaults to servers/<server-name> when config.path is unset', () => {

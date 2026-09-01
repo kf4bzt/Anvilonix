@@ -73,6 +73,7 @@ let dashboardSnapshotError = null;
 const dashboardState = createDashboardState();
 let imageFreshnessCache = {}; // `${serverId}:${instanceName}` -> {currentSerial, latestSerial, outdated}, populated by loadUpdatesCenter
 let lastAuditRows = []; // most recently fetched audit rows, indexed for the Explain click handler in refreshAudit
+let lastGitopsAuditRows = []; // same idea, scoped to the GitOps Center's per-server audit tab
 let lastDaemonEntries = []; // [serverId, {version, outdated, mismatched}] pairs from the latest loadUpdatesCenter fetch
 let lastImageRows = [];
 let lastGuestUpdateRows = [];
@@ -3461,7 +3462,8 @@ async function openCenter(kind) {
   const navId = kind === 'images' ? 'browse-images' : kind === 'health' ? 'health-btn' : `nav-${kind}`; setActiveNav(navId);
   setCenterTab('overview');
   $('#tab-jarvis').classList.toggle('hidden', kind !== 'operations');
-  ['center-overview','center-health','center-resources','center-activity','center-actions','center-jarvis'].forEach((id) => { $('#'+id).innerHTML = '<div class="center-empty">Loading workspace…</div>'; });
+  $('#tab-gitops-audit').classList.toggle('hidden', kind !== 'gitops');
+  ['center-overview','center-health','center-resources','center-activity','center-actions','center-jarvis','center-gitops-audit'].forEach((id) => { $('#'+id).innerHTML = '<div class="center-empty">Loading workspace…</div>'; });
   $('#center-health-label').textContent = 'Evaluating'; $('#center-health-score').textContent = '—';
   $('#center-recommendation-title').textContent = 'Reviewing this workspace'; $('#center-recommendation-text').textContent = 'Anvilonix is evaluating the available information.';
   $('#center-primary-action').classList.add('hidden');
@@ -3728,11 +3730,20 @@ async function refreshAudit() {
   try { rows = await api('GET', `/api/operations/audit?${qs.toString()}`); }
   catch (e) { $('#audit-rows').innerHTML = `<tr><td colspan="7" class="center-empty">${escapeHtml(e.message)}</td></tr>`; return; }
   lastAuditRows = Array.isArray(rows) ? rows : [];
-  $('#audit-rows').innerHTML = lastAuditRows.map((e, i) => `<tr class="${e.outcome === 'failure' ? 'audit-fail' : ''}"><td>${escapeHtml(new Date(e.timestamp).toLocaleString())}</td><td>${escapeHtml(e.username)}</td><td>${escapeHtml(e.role || '')}</td><td>${escapeHtml(e.action)}</td><td>${escapeHtml(e.resource || '')}</td><td>${escapeHtml(e.outcome)} (${escapeHtml(String(e.status))})</td><td>${e.outcome === 'failure' && assistantEnabled ? `<button class="ghost compact" data-explain-audit="${i}" type="button">Explain</button>` : ''}</td></tr>`).join('') || '<tr><td colspan="7" class="center-empty">No audit events match.</td></tr>';
+  $('#audit-rows').innerHTML = renderAuditRows(lastAuditRows);
   $('#audit-rows').querySelectorAll('[data-explain-audit]').forEach((b) => b.addEventListener('click', () => {
     const entry = lastAuditRows[Number(b.dataset.explainAudit)];
     if (entry) openExplainDialog(formatAuditEntryForExplain(entry), 'audit', entry.action);
   }));
+}
+
+// Shared <tr> template for an audit row — used by both the general Audit Center
+// (refreshAudit) and the GitOps Center's per-server audit tab (loadGitopsAuditTab), so the
+// audit-fail styling and Explain-button wiring only exist in one place. The caller is
+// responsible for indexing its own row array by the same position for the Explain click
+// handler (data-explain-audit="i"), since the two tabs show different row sets.
+function renderAuditRows(rows) {
+  return rows.map((e, i) => `<tr class="${e.outcome === 'failure' ? 'audit-fail' : ''}"><td>${escapeHtml(new Date(e.timestamp).toLocaleString())}</td><td>${escapeHtml(e.username)}</td><td>${escapeHtml(e.role || '')}</td><td>${escapeHtml(e.action)}</td><td>${escapeHtml(e.resource || '')}</td><td>${escapeHtml(e.outcome)} (${escapeHtml(String(e.status))})</td><td>${e.outcome === 'failure' && assistantEnabled ? `<button class="ghost compact" data-explain-audit="${i}" type="button">Explain</button>` : ''}</td></tr>`).join('') || '<tr><td colspan="7" class="center-empty">No audit events match.</td></tr>';
 }
 
 function formatAuditEntryForExplain(e) {
@@ -3961,7 +3972,7 @@ async function loadGitopsCenter() {
 
   const kindCounts = {};
   for (const d of drift) kindCounts[d.kind] = (kindCounts[d.kind] || 0) + 1;
-  const kindLabels = { create_instance: 'Create instance', create_profile: 'Create profile', update_instance_config: 'Update instance config', delete_instance: 'Delete instance' };
+  const kindLabels = { create_instance: 'Create instance', create_profile: 'Create profile', update_instance_config: 'Update instance config', delete_instance: 'Delete instance', create_network: 'Create network', create_storage_pool: 'Create storage pool' };
   $('#center-health').innerHTML = `<div class="center-grid">${Object.entries(kindCounts).map(([kind, count]) => centerMetric(kindLabels[kind] || kind, String(count), 'Detected on last sync')).join('') || '<div class="center-empty center-wide">No drift detected — nothing to break down.</div>'}</div>`;
 
   const manualHtml = informational.map((d) => {
@@ -3969,6 +3980,26 @@ async function loadGitopsCenter() {
     return `<article class="center-card"><strong>${escapeHtml(d.resourceName || d.kind)}</strong><p>${escapeHtml(serverName)} — ${escapeHtml(d.description || d.kind)}</p></article>`;
   }).join('');
   $('#center-actions').innerHTML = `<div class="center-grid">${manualHtml || '<div class="center-empty center-wide">No items need manual attention.</div>'}</div>`;
+
+  await loadGitopsAuditTab();
+}
+
+// Scoped to whichever server is currently selected — shows only the GitOps-attributable
+// audit rows for that server (a drift approval's .viaGitOps action, or a file editor
+// edit/revert's gitops.* action), distinct from the general Audit Center's everything-view.
+async function loadGitopsAuditTab() {
+  if (!currentServer) { $('#center-gitops-audit').innerHTML = '<div class="center-empty">Select a server to see its GitOps audit trail.</div>'; return; }
+  let rows;
+  try { rows = await api('GET', `/api/operations/audit?${new URLSearchParams({ limit: '200', serverId: currentServer })}`); }
+  catch (e) { $('#center-gitops-audit').innerHTML = `<div class="center-empty">${escapeHtml(e.message)}</div>`; return; }
+  lastGitopsAuditRows = (Array.isArray(rows) ? rows : []).filter((e) => e.action && (e.action.includes('.viaGitOps') || e.action.startsWith('gitops.')));
+  $('#center-gitops-audit').innerHTML = lastGitopsAuditRows.length
+    ? `<div class="center-table-wrap"><table><thead><tr><th>Time</th><th>User</th><th>Role</th><th>Action</th><th>Resource</th><th>Result</th><th></th></tr></thead><tbody id="gitops-audit-rows">${renderAuditRows(lastGitopsAuditRows)}</tbody></table></div>`
+    : '<div class="center-empty">No GitOps activity recorded yet for this server.</div>';
+  $('#gitops-audit-rows')?.querySelectorAll('[data-explain-audit]').forEach((b) => b.addEventListener('click', () => {
+    const entry = lastGitopsAuditRows[Number(b.dataset.explainAudit)];
+    if (entry) openExplainDialog(formatAuditEntryForExplain(entry), 'audit', entry.action);
+  }));
 }
 
 // image uses the bare alias for a cloud-init-capable variant (no "images:" CLI-remote prefix —

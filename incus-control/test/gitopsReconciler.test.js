@@ -148,6 +148,167 @@ test('a declared profile that already exists live is surfaced as not-actionable 
   assert.equal(drift[0].status, 'not-actionable');
 });
 
+test('a declared network missing live produces a create_network drift item', async () => {
+  const repo = await repoWith({ 'servers/tardis-lab/networks/lab-bridge.yaml': 'type: bridge\nname: lab-bridge\n' });
+  const gitopsStore = await newStore();
+  await gitopsStore.setConfig('s1', { url: 'https://example.com/repo.git', enabled: true });
+  const clientFactory = async () => ({ listInstances: async () => [], listProfiles: async () => [], listNetworks: async () => [], listStoragePools: async () => [] });
+  const reconciler = createGitopsReconciler({ getServerStore: () => serverStoreOf([server]), clientFactory, gitopsStore, getBackupSecret: () => 'sek', fetchRepoFn: fakeFetchRepoFn(repo) });
+  await reconciler.tick();
+  const drift = await gitopsStore.listDrift();
+  assert.equal(drift.length, 1);
+  assert.equal(drift[0].kind, 'create_network');
+  assert.equal(drift[0].resourceName, 'lab-bridge');
+  assert.equal(drift[0].via, 'gitops');
+  assert.deepEqual(drift[0].perMember, []);
+});
+
+test('a declared network that already exists live is surfaced as not-actionable network_changed, never proposed', async () => {
+  const repo = await repoWith({ 'servers/tardis-lab/networks/lab-bridge.yaml': 'type: bridge\nname: lab-bridge\n' });
+  const gitopsStore = await newStore();
+  await gitopsStore.setConfig('s1', { url: 'https://example.com/repo.git', enabled: true });
+  const clientFactory = async () => ({ listInstances: async () => [], listProfiles: async () => [], listNetworks: async () => [{ name: 'lab-bridge' }], listStoragePools: async () => [] });
+  const reconciler = createGitopsReconciler({ getServerStore: () => serverStoreOf([server]), clientFactory, gitopsStore, getBackupSecret: () => 'sek', fetchRepoFn: fakeFetchRepoFn(repo) });
+  await reconciler.tick();
+  const drift = await gitopsStore.listDrift();
+  assert.equal(drift.length, 1);
+  assert.equal(drift[0].kind, 'network_changed');
+  assert.equal(drift[0].status, 'not-actionable');
+});
+
+test('a managed network whose file was removed from the repo produces a not-actionable network_removed item, never auto-deleted', async () => {
+  const repo = await repoWith({}); // no networks declared at all
+  const gitopsStore = await newStore();
+  await gitopsStore.setConfig('s1', { url: 'https://example.com/repo.git', enabled: true });
+  await gitopsStore.markManaged('s1', 'networks', 'lab-bridge');
+  const clientFactory = async () => ({ listInstances: async () => [], listProfiles: async () => [], listNetworks: async () => [{ name: 'lab-bridge' }], listStoragePools: async () => [] });
+  const reconciler = createGitopsReconciler({ getServerStore: () => serverStoreOf([server]), clientFactory, gitopsStore, getBackupSecret: () => 'sek', fetchRepoFn: fakeFetchRepoFn(repo) });
+  await reconciler.tick();
+  const drift = await gitopsStore.listDrift();
+  assert.equal(drift.length, 1);
+  assert.equal(drift[0].kind, 'network_removed');
+  assert.equal(drift[0].status, 'not-actionable');
+});
+
+test('an unmanaged live network with no declared file is NEVER proposed for anything', async () => {
+  const repo = await repoWith({});
+  const gitopsStore = await newStore();
+  await gitopsStore.setConfig('s1', { url: 'https://example.com/repo.git', enabled: true });
+  const clientFactory = async () => ({ listInstances: async () => [], listProfiles: async () => [], listNetworks: async () => [{ name: 'lab-bridge' }], listStoragePools: async () => [] });
+  const reconciler = createGitopsReconciler({ getServerStore: () => serverStoreOf([server]), clientFactory, gitopsStore, getBackupSecret: () => 'sek', fetchRepoFn: fakeFetchRepoFn(repo) });
+  await reconciler.tick();
+  assert.deepEqual(await gitopsStore.listDrift(), []);
+});
+
+test('a network spec that fails form validation is not-actionable, not silently skipped', async () => {
+  // ovn requires an uplink "network" value — omitting it fails validateNetworkForm.
+  const repo = await repoWith({ 'servers/tardis-lab/networks/bad.yaml': 'type: ovn\nname: lab-bridge\n' });
+  const gitopsStore = await newStore();
+  await gitopsStore.setConfig('s1', { url: 'https://example.com/repo.git', enabled: true });
+  const clientFactory = async () => ({ listInstances: async () => [], listProfiles: async () => [], listNetworks: async () => [], listStoragePools: async () => [] });
+  const reconciler = createGitopsReconciler({ getServerStore: () => serverStoreOf([server]), clientFactory, gitopsStore, getBackupSecret: () => 'sek', fetchRepoFn: fakeFetchRepoFn(repo) });
+  await reconciler.tick();
+  const drift = await gitopsStore.listDrift();
+  assert.equal(drift.length, 1);
+  assert.equal(drift[0].kind, 'validation_error');
+  assert.equal(drift[0].status, 'not-actionable');
+});
+
+test('a clustered server resolves perMember via listClusterMembers() for a declared network', async () => {
+  const repo = await repoWith({ 'servers/tardis-lab/networks/lab-bridge.yaml': 'type: macvlan\nname: lab-bridge\nperMember:\n  node1:\n    parent: eth0\n  node2:\n    parent: eth1\n' });
+  const gitopsStore = await newStore();
+  await gitopsStore.setConfig('s1', { url: 'https://example.com/repo.git', enabled: true });
+  const clientFactory = async () => ({
+    listInstances: async () => [], listProfiles: async () => [], listNetworks: async () => [], listStoragePools: async () => [],
+    getCluster: async () => ({ enabled: true }), listClusterMembers: async () => [{ server_name: 'node1' }, { server_name: 'node2' }],
+  });
+  const reconciler = createGitopsReconciler({ getServerStore: () => serverStoreOf([server]), clientFactory, gitopsStore, getBackupSecret: () => 'sek', fetchRepoFn: fakeFetchRepoFn(repo) });
+  await reconciler.tick();
+  const drift = await gitopsStore.listDrift();
+  assert.equal(drift.length, 1);
+  assert.equal(drift[0].kind, 'create_network');
+  assert.deepEqual(drift[0].perMember, [{ target: 'node1', values: { parent: 'eth0' } }, { target: 'node2', values: { parent: 'eth1' } }]);
+});
+
+test('a non-clustered server (getCluster throws) resolves perMember to [] for a declared network', async () => {
+  const repo = await repoWith({ 'servers/tardis-lab/networks/lab-bridge.yaml': 'type: bridge\nname: lab-bridge\n' });
+  const gitopsStore = await newStore();
+  await gitopsStore.setConfig('s1', { url: 'https://example.com/repo.git', enabled: true });
+  const clientFactory = async () => ({
+    listInstances: async () => [], listProfiles: async () => [], listNetworks: async () => [], listStoragePools: async () => [],
+    getCluster: async () => { throw new Error('not clustered'); },
+  });
+  const reconciler = createGitopsReconciler({ getServerStore: () => serverStoreOf([server]), clientFactory, gitopsStore, getBackupSecret: () => 'sek', fetchRepoFn: fakeFetchRepoFn(repo) });
+  await reconciler.tick();
+  const drift = await gitopsStore.listDrift();
+  assert.equal(drift.length, 1);
+  assert.deepEqual(drift[0].perMember, []);
+});
+
+test('a declared storage pool missing live produces a create_storage_pool drift item', async () => {
+  const repo = await repoWith({ 'servers/tardis-lab/storage-pools/fast-pool.yaml': 'driver: dir\nname: fast-pool\n' });
+  const gitopsStore = await newStore();
+  await gitopsStore.setConfig('s1', { url: 'https://example.com/repo.git', enabled: true });
+  const clientFactory = async () => ({ listInstances: async () => [], listProfiles: async () => [], listNetworks: async () => [], listStoragePools: async () => [] });
+  const reconciler = createGitopsReconciler({ getServerStore: () => serverStoreOf([server]), clientFactory, gitopsStore, getBackupSecret: () => 'sek', fetchRepoFn: fakeFetchRepoFn(repo) });
+  await reconciler.tick();
+  const drift = await gitopsStore.listDrift();
+  assert.equal(drift.length, 1);
+  assert.equal(drift[0].kind, 'create_storage_pool');
+  assert.equal(drift[0].resourceName, 'fast-pool');
+  assert.equal(drift[0].via, 'gitops');
+});
+
+test('a declared storage pool that already exists live is surfaced as not-actionable pool_changed, never proposed', async () => {
+  const repo = await repoWith({ 'servers/tardis-lab/storage-pools/fast-pool.yaml': 'driver: dir\nname: fast-pool\n' });
+  const gitopsStore = await newStore();
+  await gitopsStore.setConfig('s1', { url: 'https://example.com/repo.git', enabled: true });
+  const clientFactory = async () => ({ listInstances: async () => [], listProfiles: async () => [], listNetworks: async () => [], listStoragePools: async () => [{ name: 'fast-pool' }] });
+  const reconciler = createGitopsReconciler({ getServerStore: () => serverStoreOf([server]), clientFactory, gitopsStore, getBackupSecret: () => 'sek', fetchRepoFn: fakeFetchRepoFn(repo) });
+  await reconciler.tick();
+  const drift = await gitopsStore.listDrift();
+  assert.equal(drift.length, 1);
+  assert.equal(drift[0].kind, 'pool_changed');
+  assert.equal(drift[0].status, 'not-actionable');
+});
+
+test('a managed storage pool whose file was removed from the repo produces a not-actionable pool_removed item, never auto-deleted', async () => {
+  const repo = await repoWith({});
+  const gitopsStore = await newStore();
+  await gitopsStore.setConfig('s1', { url: 'https://example.com/repo.git', enabled: true });
+  await gitopsStore.markManaged('s1', 'storagePools', 'fast-pool');
+  const clientFactory = async () => ({ listInstances: async () => [], listProfiles: async () => [], listNetworks: async () => [], listStoragePools: async () => [{ name: 'fast-pool' }] });
+  const reconciler = createGitopsReconciler({ getServerStore: () => serverStoreOf([server]), clientFactory, gitopsStore, getBackupSecret: () => 'sek', fetchRepoFn: fakeFetchRepoFn(repo) });
+  await reconciler.tick();
+  const drift = await gitopsStore.listDrift();
+  assert.equal(drift.length, 1);
+  assert.equal(drift[0].kind, 'pool_removed');
+  assert.equal(drift[0].status, 'not-actionable');
+});
+
+test('an unmanaged live storage pool with no declared file is NEVER proposed for anything', async () => {
+  const repo = await repoWith({});
+  const gitopsStore = await newStore();
+  await gitopsStore.setConfig('s1', { url: 'https://example.com/repo.git', enabled: true });
+  const clientFactory = async () => ({ listInstances: async () => [], listProfiles: async () => [], listNetworks: async () => [], listStoragePools: async () => [{ name: 'fast-pool' }] });
+  const reconciler = createGitopsReconciler({ getServerStore: () => serverStoreOf([server]), clientFactory, gitopsStore, getBackupSecret: () => 'sek', fetchRepoFn: fakeFetchRepoFn(repo) });
+  await reconciler.tick();
+  assert.deepEqual(await gitopsStore.listDrift(), []);
+});
+
+test('a storage pool spec that fails form validation is not-actionable, not silently skipped', async () => {
+  const repo = await repoWith({ 'servers/tardis-lab/storage-pools/bad.yaml': 'driver: zfs\nname: fast-pool\nvalues:\n  size: "not-a-size"\n' });
+  const gitopsStore = await newStore();
+  await gitopsStore.setConfig('s1', { url: 'https://example.com/repo.git', enabled: true });
+  const clientFactory = async () => ({ listInstances: async () => [], listProfiles: async () => [], listNetworks: async () => [], listStoragePools: async () => [] });
+  const reconciler = createGitopsReconciler({ getServerStore: () => serverStoreOf([server]), clientFactory, gitopsStore, getBackupSecret: () => 'sek', fetchRepoFn: fakeFetchRepoFn(repo) });
+  await reconciler.tick();
+  const drift = await gitopsStore.listDrift();
+  assert.equal(drift.length, 1);
+  assert.equal(drift[0].kind, 'validation_error');
+  assert.equal(drift[0].status, 'not-actionable');
+});
+
 test('malformed YAML produces a not-actionable parse_error item and does not block other files', async () => {
   const repo = await repoWith({
     'servers/tardis-lab/instances/bad.yaml': 'name: web\n  bad: [unterminated\n',

@@ -54,3 +54,18 @@ export function profileSpecFromYaml(doc, serverName) {
   const directive = validateToolCall('create_profile', { server: serverName, spec: doc });
   return directive ? directive.spec : null;
 }
+
+// Networks/pools mirror the same thin-wrapper pattern, but this only validates the declared
+// YAML's SHAPE (type/driver, name, description, values, and the raw declared perMember map).
+// It does NOT resolve perMember into real cluster targets — that needs a live client call
+// (see lib/clusterMembers.js's resolvePerMember), so it can only happen in the reconciler's
+// syncServer(), never in this pure, I/O-free file.
+export function networkSpecFromYaml(doc, serverName) {
+  const directive = validateToolCall('create_network', { server: serverName, spec: doc });
+  return directive ? directive.spec : null;
+}
+
+export function poolSpecFromYaml(doc, serverName) {
+  const directive = validateToolCall('create_storage_pool', { server: serverName, spec: doc });
+  return directive ? directive.spec : null;
+}

@@ -119,7 +119,7 @@ export function createGitopsStore(path) {
     async markManaged(serverId, type, name) {
       return mutate((data) => {
         data.managed ||= {};
-        data.managed[serverId] ||= { instances: [], profiles: [] };
+        data.managed[serverId] ||= { instances: [], profiles: [], networks: [], storagePools: [] };
         const bucket = data.managed[serverId][type] || (data.managed[serverId][type] = []);
         if (!bucket.includes(name)) bucket.push(name);
         return true;
@@ -134,7 +134,7 @@ export function createGitopsStore(path) {
     },
     async getManaged(serverId) {
       const d = await read();
-      return d.managed?.[serverId] || { instances: [], profiles: [] };
+      return d.managed?.[serverId] || { instances: [], profiles: [], networks: [], storagePools: [] };
     },
     async flush() { return queue; },
   };

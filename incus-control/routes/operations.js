@@ -15,7 +15,7 @@ export function operationsRoutes({ getOperationalStore }) {
     res.json(entry);
   }));
   router.get('/api/operations/audit', requireRole('admin'), asyncHandler(async (req, res) => {
-    res.json(await getOperationalStore().listAudit({ limit: req.query.limit, type: req.query.type, username: req.query.username, outcome: req.query.outcome }));
+    res.json(await getOperationalStore().listAudit({ limit: req.query.limit, type: req.query.type, username: req.query.username, outcome: req.query.outcome, serverId: req.query.serverId }));
   }));
   return router;
 }

@@ -90,11 +90,18 @@ test('classifyJarvisAction maps each pending-action ticket kind to its real audi
   );
 });
 
-test('classifyJarvisAction attributes .viaGitOps for the four kinds GitOps can produce, when data.via is "gitops"', () => {
+test('classifyJarvisAction attributes .viaGitOps for the six kinds GitOps can produce, when data.via is "gitops"', () => {
   assert.equal(classifyJarvisAction({ kind: 'create_instance', spec: { name: 'web2' }, serverId: 's1', via: 'gitops' }).action, 'instance.create.viaGitOps');
   assert.equal(classifyJarvisAction({ kind: 'create_profile', spec: { name: 'prof0' }, serverId: 's1', via: 'gitops' }).action, 'resource.profiles.create.viaGitOps');
   assert.equal(classifyJarvisAction({ kind: 'update_instance_config', instance: 'web', serverId: 's1', via: 'gitops' }).action, 'instance.config.viaGitOps');
   assert.equal(classifyJarvisAction({ kind: 'delete_instance', instance: 'web', serverId: 's1', via: 'gitops' }).action, 'instance.delete.viaGitOps');
+  assert.equal(classifyJarvisAction({ kind: 'create_network', spec: { name: 'net0' }, serverId: 's1', via: 'gitops' }).action, 'resource.networks.create.viaGitOps');
+  assert.equal(classifyJarvisAction({ kind: 'create_storage_pool', spec: { name: 'pool0' }, serverId: 's1', via: 'gitops' }).action, 'resource.storage-pools.create.viaGitOps');
+});
+
+test('classifyJarvisAction still returns the Jarvis label for create_network/create_storage_pool when via is absent', () => {
+  assert.equal(classifyJarvisAction({ kind: 'create_network', spec: { name: 'net0' }, serverId: 's1' }).action, 'resource.networks.create.viaJarvis');
+  assert.equal(classifyJarvisAction({ kind: 'create_storage_pool', spec: { name: 'pool0' }, serverId: 's1' }).action, 'resource.storage-pools.create.viaJarvis');
 });
 
 test('classifyJarvisAction ignores via:"gitops" for a kind GitOps never produces, staying on the Jarvis label', () => {

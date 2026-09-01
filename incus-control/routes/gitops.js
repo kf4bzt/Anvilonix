@@ -5,7 +5,7 @@ import { encryptSecret, decryptSecret } from '../lib/secretBox.js';
 import { classifyJarvisAction } from '../lib/auditLog.js';
 import { executeApprovedAction } from '../lib/executeApprovedAction.js';
 import { fetchRepo as realFetchRepo, fetchFile as realFetchFile, commitAndPushFile as realCommitAndPushFile, fetchPreviousFileVersion as realFetchPreviousFileVersion } from '../lib/gitopsFetch.js';
-import { parseYamlDoc, loadYamlFile, listYamlFiles, instanceSpecFromYaml, profileSpecFromYaml } from '../lib/gitopsSpecs.js';
+import { parseYamlDoc, loadYamlFile, listYamlFiles, instanceSpecFromYaml, profileSpecFromYaml, networkSpecFromYaml, poolSpecFromYaml } from '../lib/gitopsSpecs.js';
 import { basePathFor } from '../lib/gitopsStore.js';
 import { join, basename } from 'node:path';
 
@@ -14,10 +14,12 @@ import { join, basename } from 'node:path';
 // isNonEmptyString check, which was never meant to gate a filesystem path.
 const NAME_RE = /^[A-Za-z0-9][A-Za-z0-9._-]{0,62}$/;
 
+const KIND_SUBDIRS = { instance: 'instances', profile: 'profiles', network: 'networks', 'storage-pool': 'storage-pools' };
+const VALID_KINDS = new Set(Object.keys(KIND_SUBDIRS));
+
 function relPathFor(config, server, kind, name) {
   const basePath = basePathFor(config, server);
-  const sub = kind === 'instance' ? 'instances' : 'profiles';
-  return `${basePath}/${sub}/${name}.yaml`;
+  return `${basePath}/${KIND_SUBDIRS[kind]}/${name}.yaml`;
 }
 
 export function gitopsRoutes({
@@ -89,6 +91,8 @@ export function gitopsRoutes({
     if (item.kind === 'create_instance') await getGitopsStore().markManaged(item.serverId, 'instances', item.spec.name);
     if (item.kind === 'create_profile') await getGitopsStore().markManaged(item.serverId, 'profiles', item.spec.name);
     if (item.kind === 'delete_instance') await getGitopsStore().unmarkManaged(item.serverId, 'instances', item.instance);
+    if (item.kind === 'create_network') await getGitopsStore().markManaged(item.serverId, 'networks', item.spec.name);
+    if (item.kind === 'create_storage_pool') await getGitopsStore().markManaged(item.serverId, 'storagePools', item.spec.name);
     res.status(result.status).json(result.body);
   }));
 
@@ -106,7 +110,7 @@ export function gitopsRoutes({
 
   router.get('/api/gitops/config/:serverId/file', admin, asyncHandler(async (req, res) => {
     const { kind, name } = req.query;
-    if (kind !== 'instance' && kind !== 'profile') return res.status(400).json({ error: 'kind must be "instance" or "profile"' });
+    if (!VALID_KINDS.has(kind)) return res.status(400).json({ error: 'kind must be "instance", "profile", "network", or "storage-pool"' });
     if (typeof name !== 'string' || !NAME_RE.test(name)) return res.status(400).json({ error: 'invalid name' });
     const ctx = await resolveRepoContext(req, res);
     if (!ctx) return;
@@ -117,7 +121,7 @@ export function gitopsRoutes({
 
   router.put('/api/gitops/config/:serverId/file', admin, asyncHandler(async (req, res) => {
     const { kind, name, content } = req.body || {};
-    if (kind !== 'instance' && kind !== 'profile') return res.status(400).json({ error: 'kind must be "instance" or "profile"' });
+    if (!VALID_KINDS.has(kind)) return res.status(400).json({ error: 'kind must be "instance", "profile", "network", or "storage-pool"' });
     if (typeof name !== 'string' || !NAME_RE.test(name)) return res.status(400).json({ error: 'invalid name' });
     if (typeof content !== 'string' || !content.trim()) return res.status(400).json({ error: 'content is required' });
 
@@ -128,7 +132,8 @@ export function gitopsRoutes({
     // this route accepts is guaranteed to be one the reconciler will accept too.
     const parsed = parseYamlDoc(content);
     if (!parsed.ok) return res.status(400).json({ error: parsed.error });
-    const spec = kind === 'instance' ? instanceSpecFromYaml(parsed.doc, server.name) : profileSpecFromYaml(parsed.doc, server.name);
+    const specFromYaml = { instance: instanceSpecFromYaml, profile: profileSpecFromYaml, network: networkSpecFromYaml, 'storage-pool': poolSpecFromYaml }[kind];
+    const spec = specFromYaml(parsed.doc, server.name);
     if (!spec) return res.status(400).json({ error: `declared ${kind} spec failed validation` });
     if (spec.name !== name) return res.status(400).json({ error: `the YAML's "name" field ("${spec.name}") must match the file being saved ("${name}")` });
 
@@ -145,12 +150,13 @@ export function gitopsRoutes({
       if (err.code === 'push-auth-failed') return res.status(401).json({ error: err.message });
       throw err;
     }
+    req.jarvisAudit = { type: 'gitops', action: 'gitops.file.update', resource: name, serverId: req.params.serverId };
     res.json({ ok: true, path: relPath });
   }));
 
   router.post('/api/gitops/config/:serverId/file/revert', admin, asyncHandler(async (req, res) => {
     const { kind, name } = req.body || {};
-    if (kind !== 'instance' && kind !== 'profile') return res.status(400).json({ error: 'kind must be "instance" or "profile"' });
+    if (!VALID_KINDS.has(kind)) return res.status(400).json({ error: 'kind must be "instance", "profile", "network", or "storage-pool"' });
     if (typeof name !== 'string' || !NAME_RE.test(name)) return res.status(400).json({ error: 'invalid name' });
     const server = await getServerStore().get(req.params.serverId);
     if (!server) return res.status(404).json({ error: 'unknown server' });
@@ -174,6 +180,7 @@ export function gitopsRoutes({
       if (err.code === 'push-auth-failed') return res.status(401).json({ error: err.message });
       throw err;
     }
+    req.jarvisAudit = { type: 'gitops', action: 'gitops.file.revert', resource: name, serverId: req.params.serverId };
     res.json({ ok: true, path: relPath });
   }));
 
@@ -184,8 +191,8 @@ export function gitopsRoutes({
     const fetched = await fetchRepoFn({ url: ctx.config.url, branch: ctx.config.branch || 'main', token: ctx.token });
     try {
       const files = [];
-      for (const kind of ['instance', 'profile']) {
-        const sub = kind === 'instance' ? 'instances' : 'profiles';
+      for (const kind of Object.keys(KIND_SUBDIRS)) {
+        const sub = KIND_SUBDIRS[kind];
         for (const filePath of await listYamlFiles(join(fetched.dir, basePath, sub))) {
           const loaded = await loadYamlFile(filePath);
           // A file that fails to parse is just omitted from the picker, not an error — the

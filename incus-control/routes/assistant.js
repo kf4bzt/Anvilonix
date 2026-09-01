@@ -22,7 +22,8 @@ import { validatePoolForm } from '../lib/storagePoolForm.js';
 import { validateProfile } from '../lib/profileForm.js';
 import { validateConfigEdit, mergeConfig, changedKeys, restartRequired, CURATED_KEYS, CLOUD_INIT_KEYS, PROTECTED_PREFIXES } from '../lib/instanceConfig.js';
 import { executeApprovedAction } from '../lib/executeApprovedAction.js';
-import { describeCreateAction, describeCreateProfileAction, rollbackForCreateInstance, rollbackForCreateProfile } from '../lib/actionDescriptions.js';
+import { describeCreateAction, describeCreateProfileAction, rollbackForCreateInstance, rollbackForCreateProfile, describeCreateNetworkAction, describeCreateStoragePoolAction, rollbackForCreateNetwork, rollbackForCreateStoragePool } from '../lib/actionDescriptions.js';
+import { resolvePerMember } from '../lib/clusterMembers.js';
 import { requireRole } from '../auth/auth.js';
 
 const MAX_TEXT_LENGTH = 12000;
@@ -193,14 +194,6 @@ function describeUpdateConfigAction(instanceName, spec, serverName, willRestart)
   return `Update "${instanceName}" on ${serverName}: set ${parts.join(', ')}${restartNote}${cloudInitNote}`;
 }
 
-function describeCreateNetworkAction(type, name, serverName) {
-  return `Create ${type} network "${name}" on ${serverName}`;
-}
-
-function describeCreateStoragePoolAction(driver, name, serverName) {
-  return `Create ${driver} storage pool "${name}" on ${serverName}`;
-}
-
 // Rollback guidance shown alongside a pending action's description, before a human
 // approves it — how to undo this specific action if it turns out to be wrong. Kept
 // deliberately honest: several Incus operations (delete, restore) are NOT reversible
@@ -234,31 +227,6 @@ function rollbackForUpdateConfig(instanceName, previousCpu, previousMemory, serv
   const memoryText = previousMemory ? `memory limit ${previousMemory}` : 'no memory limit';
   return `To undo: set "${instanceName}" on ${serverName} back to ${cpuText} and ${memoryText}.`;
 }
-function rollbackForCreateNetwork(name, serverName) {
-  return `To undo: delete network "${name}" on ${serverName}.`;
-}
-function rollbackForCreateStoragePool(name, serverName) {
-  return `To undo: delete storage pool "${name}" on ${serverName} (only possible while nothing is using it yet).`;
-}
-// Auto-detects clustering and resolves a real perMember array from the
-// cluster's actual member list, so Jarvis never has to know or guess member
-// names. Any failure (server genuinely isn't clustered, or the client fake
-// used in a test doesn't implement getCluster/listClusterMembers at all)
-// degrades to perMember: [] — the existing single-server path, a safe
-// fallback since a truly-clustered target will then just surface Incus's
-// own real "not pending on any node" error at approval time.
-async function resolvePerMember(client, directiveSpecPerMember) {
-  try {
-    const cluster = await client.getCluster();
-    if (!cluster || !cluster.enabled) return [];
-    const raw = await client.listClusterMembers();
-    const memberNames = (Array.isArray(raw) ? raw : []).map((m) => m.server_name || m.name);
-    return memberNames.map((name) => ({ target: name, values: (directiveSpecPerMember && directiveSpecPerMember[name]) || {} }));
-  } catch {
-    return [];
-  }
-}
-
 // Validates a create_instance directive's optional target member against the cluster's
 // real member list, rather than trusting whatever name Jarvis chose — same "never invent
 // a placeholder" principle already enforced for create_network/create_storage_pool's

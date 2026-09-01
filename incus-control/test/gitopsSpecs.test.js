@@ -3,7 +3,7 @@ import assert from 'node:assert/strict';
 import { mkdtemp, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
-import { loadYamlFile, parseYamlDoc, listYamlFiles, instanceSpecFromYaml, profileSpecFromYaml } from '../lib/gitopsSpecs.js';
+import { loadYamlFile, parseYamlDoc, listYamlFiles, instanceSpecFromYaml, profileSpecFromYaml, networkSpecFromYaml, poolSpecFromYaml } from '../lib/gitopsSpecs.js';
 
 async function tmpFile(name, content) {
   const dir = await mkdtemp(join(tmpdir(), 'gitops-specs-'));
@@ -89,4 +89,22 @@ test('listYamlFiles lists only .yaml/.yml files directly inside a directory', as
 
 test('listYamlFiles returns an empty list (not an error) for a directory that does not exist', async () => {
   assert.deepEqual(await listYamlFiles('/nonexistent/gitops-specs-dir'), []);
+});
+
+test('networkSpecFromYaml returns the validated spec for a valid document', () => {
+  const spec = networkSpecFromYaml({ type: 'bridge', name: 'lab-bridge' }, 'tardis-lab');
+  assert.deepEqual(spec, { type: 'bridge', name: 'lab-bridge', description: '', values: {}, perMember: {} });
+});
+
+test('networkSpecFromYaml returns null for an invalid document (e.g. missing type)', () => {
+  assert.equal(networkSpecFromYaml({ name: 'lab-bridge' }, 'tardis-lab'), null);
+});
+
+test('poolSpecFromYaml returns the validated spec for a valid document', () => {
+  const spec = poolSpecFromYaml({ driver: 'dir', name: 'fast-pool' }, 'tardis-lab');
+  assert.deepEqual(spec, { driver: 'dir', name: 'fast-pool', description: '', values: {}, perMember: {} });
+});
+
+test('poolSpecFromYaml returns null for an invalid document (e.g. missing driver)', () => {
+  assert.equal(poolSpecFromYaml({ name: 'fast-pool' }, 'tardis-lab'), null);
 });
