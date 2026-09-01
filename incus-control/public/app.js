@@ -3910,6 +3910,8 @@ async function loadGitopsCenter() {
         <div class="jarvis-actions">
           <button class="ghost compact" type="button" id="gitops-new-instance">New instance file</button>
           <button class="ghost compact" type="button" id="gitops-new-profile">New profile file</button>
+          <button class="ghost compact" type="button" id="gitops-new-network">New network file</button>
+          <button class="ghost compact" type="button" id="gitops-new-storage-pool">New storage pool file</button>
         </div>
         <div class="center-table-wrap"><table><thead><tr><th>Kind</th><th>Name</th><th>Path</th><th></th></tr></thead><tbody>${fileRows || '<tr><td colspan="4" class="center-empty">Nothing declared yet.</td></tr>'}</tbody></table></div>`;
     }
@@ -3935,6 +3937,8 @@ async function loadGitopsCenter() {
   });
   $('#gitops-new-instance')?.addEventListener('click', () => newGitopsFile('instance'));
   $('#gitops-new-profile')?.addEventListener('click', () => newGitopsFile('profile'));
+  $('#gitops-new-network')?.addEventListener('click', () => newGitopsFile('network'));
+  $('#gitops-new-storage-pool')?.addEventListener('click', () => newGitopsFile('storage-pool'));
   $('#center-overview').querySelectorAll('[data-gitops-edit-file]').forEach((b) => b.addEventListener('click', () => {
     const [kind, name] = b.dataset.gitopsEditFile.split('::');
     editGitopsFile(kind, name);
@@ -4018,6 +4022,10 @@ async function loadGitopsAuditTab() {
 const GITOPS_FILE_TEMPLATES = {
   instance: 'type: container\nimage: debian/12/cloud\ncpu: "2"\nmemory: "1GiB"\n# devices:\n#   - name: eth0\n#     type: nic\n#     values:\n#       nictype: bridged\n#       parent: br0\n#   - name: data\n#     type: disk\n#     values:\n#       pool: default\n#       path: /data\n',
   profile: 'description: \ncpu: "2"\nmemory: "1GiB"\n# devices:\n#   - name: eth0\n#     type: nic\n#     values:\n#       nictype: bridged\n#       parent: br0\n#   - name: root\n#     type: disk\n#     values:\n#       pool: default\n#       path: /\n',
+  // Networks/pools are create-only in GitOps (see routes/gitops.js) — an already-existing
+  // resource with this name just gets flagged as informational drift, never auto-corrected.
+  network: 'type: bridge\ndescription: \nvalues:\n  ipv4.address: auto\n  ipv4.nat: "true"\n# perMember:\n#   node1:\n#     parent: eth0\n',
+  'storage-pool': 'driver: dir\ndescription: \nvalues: {}\n# perMember:\n#   node1:\n#     source: /mnt/data\n',
 };
 let gitopsFileState = null; // { kind, name, isNew }
 // Read-only reference list of what already exists on the target server, so an admin authoring

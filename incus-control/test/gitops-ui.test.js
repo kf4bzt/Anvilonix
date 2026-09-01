@@ -126,6 +126,16 @@ test('the declared-files table has a Revert button per row, wired to revertGitop
   assert.match(fn, /api\('POST', `\/api\/gitops\/config\/\$\{currentServer\}\/file\/revert`, \{ kind, name \}\)/);
 });
 
+test('the declared-files toolbar has New network/storage-pool file buttons, wired to newGitopsFile with the right kind and template', async () => {
+  const js = await readFile(new URL('../public/app.js', import.meta.url), 'utf8');
+  assert.match(js, /id="gitops-new-network">New network file/);
+  assert.match(js, /id="gitops-new-storage-pool">New storage pool file/);
+  assert.match(js, /gitops-new-network'\)\?\.addEventListener\('click', \(\) => newGitopsFile\('network'\)\)/);
+  assert.match(js, /gitops-new-storage-pool'\)\?\.addEventListener\('click', \(\) => newGitopsFile\('storage-pool'\)\)/);
+  assert.match(js, /network: 'type: bridge/);
+  assert.match(js, /'storage-pool': 'driver: dir/);
+});
+
 test('the GitOps Audit tab is wired: markup, visibility toggle, and loadGitopsAuditTab', async () => {
   const html = await readFile(new URL('../public/index.html', import.meta.url), 'utf8');
   const js = await readFile(new URL('../public/app.js', import.meta.url), 'utf8');
