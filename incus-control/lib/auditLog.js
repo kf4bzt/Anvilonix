@@ -56,7 +56,7 @@ const JARVIS_KIND_MAP = {
   restart_instance: { type: 'instance', action: 'instance.action.viaJarvis', resource: (d) => d.instance },
   delete_instance: { type: 'instance', action: 'instance.delete.viaJarvis', actionGitOps: 'instance.delete.viaGitOps', resource: (d) => d.instance },
   set_instance_profiles: { type: 'instance', action: 'instance.profiles.viaJarvis', resource: (d) => d.instance },
-  update_instance_config: { type: 'instance', action: 'instance.config.viaJarvis', actionGitOps: 'instance.config.viaGitOps', resource: (d) => d.instance },
+  update_instance_config: { type: 'instance', action: 'instance.config.viaJarvis', actionGitOps: 'instance.config.viaGitOps', actionAutoGitOps: 'instance.config.autoGitOps', resource: (d) => d.instance },
   create_network: { type: 'resource', action: 'resource.networks.create.viaJarvis', actionGitOps: 'resource.networks.create.viaGitOps', resource: (d) => d.spec.name },
   create_storage_pool: { type: 'resource', action: 'resource.storage-pools.create.viaJarvis', actionGitOps: 'resource.storage-pools.create.viaGitOps', resource: (d) => d.spec.name },
   create_profile: { type: 'resource', action: 'resource.profiles.create.viaJarvis', actionGitOps: 'resource.profiles.create.viaGitOps', resource: (d) => d.spec.name },
@@ -65,7 +65,14 @@ const JARVIS_KIND_MAP = {
 
 export function classifyJarvisAction(data) {
   const entry = JARVIS_KIND_MAP[data.kind] || JARVIS_KIND_MAP.create_instance;
-  const action = data.via === 'gitops' && entry.actionGitOps ? entry.actionGitOps : entry.action;
+  // `via: 'gitops-auto'` is only ever set by the reconciler's own auto-apply step (never
+  // persisted on a stored drift item) — checked before the plain 'gitops' branch so an
+  // auto-applied change gets its own honest, clearly-non-human action string. Only
+  // update_instance_config has an `actionAutoGitOps` entry today; any other kind falls through
+  // to its Jarvis/GitOps label regardless of `via`, since auto-apply can't produce them.
+  const action = data.via === 'gitops-auto' && entry.actionAutoGitOps ? entry.actionAutoGitOps
+    : data.via === 'gitops' && entry.actionGitOps ? entry.actionGitOps
+    : entry.action;
   return { type: entry.type, action, resource: entry.resource(data), serverId: data.serverId };
 }
 

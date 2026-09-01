@@ -104,6 +104,18 @@ test('classifyJarvisAction still returns the Jarvis label for create_network/cre
   assert.equal(classifyJarvisAction({ kind: 'create_storage_pool', spec: { name: 'pool0' }, serverId: 's1' }).action, 'resource.storage-pools.create.viaJarvis');
 });
 
+test('classifyJarvisAction attributes .autoGitOps for update_instance_config when via is "gitops-auto"', () => {
+  assert.equal(classifyJarvisAction({ kind: 'update_instance_config', instance: 'web', serverId: 's1', via: 'gitops-auto' }).action, 'instance.config.autoGitOps');
+});
+
+test('classifyJarvisAction has no actionAutoGitOps entry for any other kind — via:"gitops-auto" cannot leak onto them', () => {
+  assert.equal(classifyJarvisAction({ kind: 'create_instance', spec: { name: 'web2' }, serverId: 's1', via: 'gitops-auto' }).action, 'instance.create.viaJarvis');
+  assert.equal(classifyJarvisAction({ kind: 'delete_instance', instance: 'web', serverId: 's1', via: 'gitops-auto' }).action, 'instance.delete.viaJarvis');
+  assert.equal(classifyJarvisAction({ kind: 'create_profile', spec: { name: 'prof0' }, serverId: 's1', via: 'gitops-auto' }).action, 'resource.profiles.create.viaJarvis');
+  assert.equal(classifyJarvisAction({ kind: 'create_network', spec: { name: 'net0' }, serverId: 's1', via: 'gitops-auto' }).action, 'resource.networks.create.viaJarvis');
+  assert.equal(classifyJarvisAction({ kind: 'create_storage_pool', spec: { name: 'pool0' }, serverId: 's1', via: 'gitops-auto' }).action, 'resource.storage-pools.create.viaJarvis');
+});
+
 test('classifyJarvisAction ignores via:"gitops" for a kind GitOps never produces, staying on the Jarvis label', () => {
   assert.equal(classifyJarvisAction({ kind: 'create_snapshot', instance: 'web', serverId: 's1', via: 'gitops' }).action, 'snapshot.create.viaJarvis');
 });

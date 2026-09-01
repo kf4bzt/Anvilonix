@@ -87,6 +87,95 @@ test('a declared instance with multiple changed fields produces a diff entry per
   assert.equal(drift[0].diff.some((d) => d.field === 'memory'), false);
 });
 
+test('auto-apply fires and consumes an update_instance_config item when autoApplyInstanceConfig is true', async () => {
+  const repo = await repoWith({ 'servers/tardis-lab/instances/web.yaml': 'name: web\ntype: container\nimage: ubuntu/24.04\ncpu: "4"\n' });
+  const gitopsStore = await newStore();
+  await gitopsStore.setConfig('s1', { url: 'https://example.com/repo.git', enabled: true, autoApplyInstanceConfig: true });
+  const putCalls = [];
+  const clientFactory = async () => ({
+    listInstances: async () => [{ name: 'web', config: { 'limits.cpu': '2' } }], listProfiles: async () => [],
+    getInstance: async () => ({ config: { 'limits.cpu': '2' }, architecture: 'x86_64', devices: {}, profiles: [] }),
+    putInstance: async (name, body) => putCalls.push({ name, body }),
+  });
+  const appendAudit = [];
+  const getOperationalStore = () => ({ appendAudit: async (e) => appendAudit.push(e) });
+  const reconciler = createGitopsReconciler({ getServerStore: () => serverStoreOf([server]), clientFactory, gitopsStore, getBackupSecret: () => 'sek', getOperationalStore, fetchRepoFn: fakeFetchRepoFn(repo) });
+  await reconciler.tick();
+  assert.equal(putCalls.length, 1);
+  assert.equal(putCalls[0].name, 'web');
+  assert.deepEqual(await gitopsStore.listDrift(), []); // consumed, not left pending
+  assert.equal(appendAudit.length, 1);
+  assert.equal(appendAudit[0].username, 'gitops-auto-apply');
+  assert.equal(appendAudit[0].action, 'instance.config.autoGitOps');
+  assert.equal(appendAudit[0].outcome, 'success');
+});
+
+test('auto-apply does not fire when autoApplyInstanceConfig is false/absent — item stays pending', async () => {
+  const repo = await repoWith({ 'servers/tardis-lab/instances/web.yaml': 'name: web\ntype: container\nimage: ubuntu/24.04\ncpu: "4"\n' });
+  const gitopsStore = await newStore();
+  await gitopsStore.setConfig('s1', { url: 'https://example.com/repo.git', enabled: true }); // autoApplyInstanceConfig omitted
+  let putCalled = false;
+  const clientFactory = async () => ({
+    listInstances: async () => [{ name: 'web', config: { 'limits.cpu': '2' } }], listProfiles: async () => [],
+    putInstance: async () => { putCalled = true; },
+  });
+  const reconciler = createGitopsReconciler({ getServerStore: () => serverStoreOf([server]), clientFactory, gitopsStore, getBackupSecret: () => 'sek', fetchRepoFn: fakeFetchRepoFn(repo) });
+  await reconciler.tick();
+  assert.equal(putCalled, false);
+  const drift = await gitopsStore.listDrift();
+  assert.equal(drift.length, 1);
+  assert.equal(drift[0].status, 'pending');
+});
+
+test('auto-apply never fires for any kind other than update_instance_config, even with autoApplyInstanceConfig true', async () => {
+  const repo = await repoWith({
+    'servers/tardis-lab/instances/new-web.yaml': 'name: new-web\ntype: container\nimage: ubuntu/24.04\n',
+    'servers/tardis-lab/profiles/gpu.yaml': 'name: gpu-profile\n',
+    'servers/tardis-lab/networks/lab-bridge.yaml': 'type: bridge\nname: lab-bridge\n',
+    'servers/tardis-lab/storage-pools/fast-pool.yaml': 'driver: dir\nname: fast-pool\n',
+  });
+  const gitopsStore = await newStore();
+  await gitopsStore.setConfig('s1', { url: 'https://example.com/repo.git', enabled: true, autoApplyInstanceConfig: true });
+  await gitopsStore.markManaged('s1', 'instances', 'old-web'); // undeclared -> proposes delete_instance too
+  const calls = [];
+  const clientFactory = async () => ({
+    listInstances: async () => [{ name: 'old-web', config: {} }], listProfiles: async () => [], listNetworks: async () => [], listStoragePools: async () => [],
+    createInstance: async (...args) => calls.push(['createInstance', ...args]),
+    createProfile: async (...args) => calls.push(['createProfile', ...args]),
+    createNetwork: async (...args) => calls.push(['createNetwork', ...args]),
+    createStoragePool: async (...args) => calls.push(['createStoragePool', ...args]),
+    deleteInstance: async (...args) => calls.push(['deleteInstance', ...args]),
+    getInstance: async () => ({ status: 'Stopped' }),
+  });
+  const reconciler = createGitopsReconciler({ getServerStore: () => serverStoreOf([server]), clientFactory, gitopsStore, getBackupSecret: () => 'sek', fetchRepoFn: fakeFetchRepoFn(repo) });
+  await reconciler.tick();
+  assert.deepEqual(calls, []); // nothing was auto-executed
+  const drift = await gitopsStore.listDrift();
+  const executable = drift.filter((d) => d.status !== 'not-actionable');
+  assert.deepEqual(executable.map((d) => d.kind).sort(), ['create_instance', 'create_network', 'create_profile', 'create_storage_pool', 'delete_instance']);
+  assert.ok(executable.every((d) => d.status === 'pending')); // none auto-applied — all still await manual approval
+});
+
+test('a failed auto-apply leaves the item pending and does not throw out of syncServer/tick', async () => {
+  const repo = await repoWith({ 'servers/tardis-lab/instances/web.yaml': 'name: web\ntype: container\nimage: ubuntu/24.04\ncpu: "4"\n' });
+  const gitopsStore = await newStore();
+  await gitopsStore.setConfig('s1', { url: 'https://example.com/repo.git', enabled: true, autoApplyInstanceConfig: true });
+  const clientFactory = async () => ({
+    listInstances: async () => [{ name: 'web', config: { 'limits.cpu': '2' } }], listProfiles: async () => [],
+    getInstance: async () => { throw new Error('upstream Incus request timed out'); },
+  });
+  const appendAudit = [];
+  const getOperationalStore = () => ({ appendAudit: async (e) => appendAudit.push(e) });
+  const reconciler = createGitopsReconciler({ getServerStore: () => serverStoreOf([server]), clientFactory, gitopsStore, getBackupSecret: () => 'sek', getOperationalStore, fetchRepoFn: fakeFetchRepoFn(repo) });
+  await assert.doesNotReject(() => reconciler.tick());
+  const drift = await gitopsStore.listDrift();
+  assert.equal(drift.length, 1);
+  assert.equal(drift[0].status, 'pending'); // still there, available for manual approval
+  assert.equal(appendAudit.length, 1);
+  assert.equal(appendAudit[0].outcome, 'failure');
+  assert.equal(appendAudit[0].action, 'instance.config.autoGitOps');
+});
+
 test('a declared instance whose curated fields exactly match live produces no drift and no diff', async () => {
   const repo = await repoWith({ 'servers/tardis-lab/instances/web.yaml': 'name: web\ntype: container\nimage: ubuntu/24.04\ncpu: "2"\n' });
   const gitopsStore = await newStore();

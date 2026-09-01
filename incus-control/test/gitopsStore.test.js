@@ -21,8 +21,19 @@ test('setConfig creates a config with defaults for omitted fields, strips tokenE
   assert.equal(cfg.url, 'https://example.com/repo.git');
   assert.equal(cfg.enabled, true);
   assert.equal(cfg.branch, 'main'); // default
+  assert.equal(cfg.autoApplyInstanceConfig, false); // default — opt-in only
   assert.equal('tokenEnc' in cfg, false);
   assert.equal(cfg.tokenConfigured, true);
+});
+
+test('a config predating autoApplyInstanceConfig reads back falsy, not throwing', async () => {
+  const dir = await mkdtemp(join(tmpdir(), 'gitops-store-'));
+  const path = join(dir, 'gitops.json');
+  await writeFile(path, JSON.stringify({ schemaVersion: 1, configs: { s1: { serverId: 's1', url: 'https://x', enabled: true } }, drift: {}, managed: {} }), 'utf8');
+  const s = createGitopsStore(path);
+  const cfg = await s.getConfig('s1');
+  assert.equal(cfg.autoApplyInstanceConfig, undefined);
+  assert.ok(!cfg.autoApplyInstanceConfig); // falsy — treated exactly like disabled
 });
 
 test('setConfig merges a patch onto an existing config, preserving untouched fields', async () => {

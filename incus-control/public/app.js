@@ -3896,6 +3896,7 @@ async function loadGitopsCenter() {
       <label>Access token (optional)<input id="gitops-token" type="password" placeholder="${cfg?.tokenConfigured ? '(unchanged — leave blank to keep)' : ''}" autocomplete="off" /></label>
       <label>Sync every <input id="gitops-interval" type="number" min="1" value="${cfg?.intervalMinutes ?? 10}" style="width:5rem" /> minutes</label>
       <label><input type="checkbox" id="gitops-enabled" ${cfg?.enabled ? 'checked' : ''} /> Enabled</label>
+      <label><input type="checkbox" id="gitops-auto-apply" ${cfg?.autoApplyInstanceConfig ? 'checked' : ''} /> Auto-apply instance config changes (cpu/memory/cloud-init) without manual approval</label>
       <div class="jarvis-actions">
         <button class="primary" type="submit">Save</button>
         ${canOperate ? '<button class="ghost" type="button" id="gitops-sync-now">Sync now</button>' : ''}
@@ -3923,6 +3924,7 @@ async function loadGitopsCenter() {
     const body = {
       url: $('#gitops-url').value.trim(), branch: $('#gitops-branch').value.trim(), path: $('#gitops-path').value.trim(),
       enabled: $('#gitops-enabled').checked, intervalMinutes: Number($('#gitops-interval').value) || 10,
+      autoApplyInstanceConfig: $('#gitops-auto-apply').checked,
     };
     const token = $('#gitops-token').value;
     if (token) body.token = token;
@@ -3996,7 +3998,7 @@ async function loadGitopsAuditTab() {
   let rows;
   try { rows = await api('GET', `/api/operations/audit?${new URLSearchParams({ limit: '200', serverId: currentServer })}`); }
   catch (e) { $('#center-gitops-audit').innerHTML = `<div class="center-empty">${escapeHtml(e.message)}</div>`; return; }
-  lastGitopsAuditRows = (Array.isArray(rows) ? rows : []).filter((e) => e.action && (e.action.includes('.viaGitOps') || e.action.startsWith('gitops.')));
+  lastGitopsAuditRows = (Array.isArray(rows) ? rows : []).filter((e) => e.action && (e.action.includes('.viaGitOps') || e.action.includes('.autoGitOps') || e.action.startsWith('gitops.')));
   $('#center-gitops-audit').innerHTML = lastGitopsAuditRows.length
     ? `<div class="center-table-wrap"><table><thead><tr><th>Time</th><th>User</th><th>Role</th><th>Action</th><th>Resource</th><th>Result</th><th></th></tr></thead><tbody id="gitops-audit-rows">${renderAuditRows(lastGitopsAuditRows)}</tbody></table></div>`
     : '<div class="center-empty">No GitOps activity recorded yet for this server.</div>';

@@ -31,6 +31,12 @@ test('the GitOps Center config form and drift list hit the expected API endpoint
   assert.match(js, /\/api\/gitops\/drift\/\$\{b\.dataset\.gitopsReject\}\/reject/);
 });
 
+test('the GitOps config form has an auto-apply checkbox, read back and saved as autoApplyInstanceConfig', async () => {
+  const js = await readFile(new URL('../public/app.js', import.meta.url), 'utf8');
+  assert.match(js, /id="gitops-auto-apply" \$\{cfg\?\.autoApplyInstanceConfig \? 'checked' : ''\}/);
+  assert.match(js, /autoApplyInstanceConfig: \$\('#gitops-auto-apply'\)\.checked/);
+});
+
 test('the GitOps file editor dialog is wired: markup, functions, and its API endpoints', async () => {
   const html = await readFile(new URL('../public/index.html', import.meta.url), 'utf8');
   const js = await readFile(new URL('../public/app.js', import.meta.url), 'utf8');
@@ -153,6 +159,6 @@ test('loadGitopsAuditTab scopes to the current server and filters to GitOps-attr
   const fn = js.slice(start, end > start ? end : undefined);
   assert.match(fn, /if \(!currentServer\)/);
   assert.match(fn, /serverId: currentServer/);
-  assert.match(fn, /e\.action\.includes\('\.viaGitOps'\) \|\| e\.action\.startsWith\('gitops\.'\)/);
+  assert.match(fn, /e\.action\.includes\('\.viaGitOps'\) \|\| e\.action\.includes\('\.autoGitOps'\) \|\| e\.action\.startsWith\('gitops\.'\)/);
   assert.match(fn, /renderAuditRows\(lastGitopsAuditRows\)/);
 });

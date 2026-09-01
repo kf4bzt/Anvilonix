@@ -15,6 +15,8 @@ import { validateNetworkForm } from './networkForm.js';
 import { validatePoolForm } from './storagePoolForm.js';
 import { resolvePerMember } from './clusterMembers.js';
 import { decryptSecret } from './secretBox.js';
+import { applyDriftItem } from './gitopsApply.js';
+import { classifyJarvisAction } from './auditLog.js';
 
 const DEFAULT_CHECK_INTERVAL_MS = 5 * 60 * 1000;
 const DEFAULT_INTERVAL_MINUTES = 10;
@@ -59,9 +61,25 @@ function diffCuratedInstanceFields(intent, liveConfig = {}) {
   return diff;
 }
 
-export function createGitopsReconciler({ getServerStore, clientFactory, gitopsStore, getBackupSecret, fetchRepoFn = realFetchRepo, clock = () => Date.now(), intervalMs = DEFAULT_CHECK_INTERVAL_MS }) {
+export function createGitopsReconciler({ getServerStore, clientFactory, gitopsStore, getBackupSecret, getOperationalStore, fetchRepoFn = realFetchRepo, clock = () => Date.now(), intervalMs = DEFAULT_CHECK_INTERVAL_MS }) {
   let timer = null;
   let ticking = false;
+
+  // Appends an honest, clearly-non-human audit entry for an auto-applied (or attempted)
+  // change — there is no req/res here to go through server.js's res.on('finish') audit
+  // middleware, so this calls operationalStore.appendAudit() directly. `via: 'gitops-auto'`
+  // is only ever used on this shallow copy passed to classifyJarvisAction, never persisted
+  // onto the stored drift item itself.
+  async function appendAutoApplyAudit(item, status, outcome) {
+    if (!getOperationalStore) return;
+    const classification = classifyJarvisAction({ ...item, via: 'gitops-auto' });
+    await getOperationalStore().appendAudit({
+      type: classification.type, action: classification.action,
+      resource: classification.resource, serverId: classification.serverId,
+      path: 'internal://gitops/auto-apply', method: 'AUTO',
+      status, outcome, username: 'gitops-auto-apply', role: null,
+    });
+  }
 
   async function syncServer(server, config) {
     const nowIso = new Date(clock()).toISOString();
@@ -222,6 +240,31 @@ export function createGitopsReconciler({ getServerStore, clientFactory, gitopsSt
       }
 
       await gitopsStore.recordDrift(server.id, items);
+
+      // Opt-in per-server auto-apply — v1 covers exactly one kind, update_instance_config, a
+      // curated cpu/memory/cloud-init edit to an instance GitOps already declared and knows
+      // about. This is a literal kind check, not a lookup against any config-driven "enabled
+      // kinds" set — there is no way for a future config value to route a different (let alone
+      // destructive) kind through this path without a code change. Re-reads from gitopsStore
+      // rather than acting on the in-memory `items` array since recordDrift is what
+      // assigns/preserves each item's `id`, which applyDriftItem needs to consume it.
+      if (config.autoApplyInstanceConfig) {
+        const fresh = await gitopsStore.listDrift();
+        const candidates = fresh.filter((d) => d.serverId === server.id && d.kind === 'update_instance_config');
+        for (const item of candidates) {
+          try {
+            const result = await applyDriftItem(item, client, gitopsStore);
+            await appendAutoApplyAudit(item, result.status, 'success');
+          } catch (_err) {
+            // applyDriftItem only consumes after executeApprovedAction succeeds, so a throw
+            // here leaves the item exactly as 'pending' as if auto-apply never ran — it falls
+            // through to the normal human-approval UI. Auto-apply failure always degrades to
+            // "ask a human," never a silently dropped change.
+            await appendAutoApplyAudit(item, 500, 'failure').catch(() => {});
+          }
+        }
+      }
+
       await gitopsStore.recordRun(server.id, { at: nowIso, ok: true });
     } catch (err) {
       await gitopsStore.recordRun(server.id, { at: nowIso, ok: false, error: err.message });

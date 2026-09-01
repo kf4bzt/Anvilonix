@@ -59,7 +59,7 @@ export function createGitopsStore(path) {
     async setConfig(serverId, patch) {
       return mutate((data) => {
         data.configs ||= {};
-        const existing = data.configs[serverId] || { serverId, url: '', branch: 'main', path: '', enabled: false, intervalMinutes: 10, tokenEnc: null, lastRunAt: null, lastOk: null, lastError: null };
+        const existing = data.configs[serverId] || { serverId, url: '', branch: 'main', path: '', enabled: false, intervalMinutes: 10, autoApplyInstanceConfig: false, tokenEnc: null, lastRunAt: null, lastOk: null, lastError: null };
         data.configs[serverId] = { ...existing, ...patch, serverId };
         return strip(data.configs[serverId]);
       });

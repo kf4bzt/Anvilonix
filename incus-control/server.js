@@ -127,6 +127,7 @@ export function createApp({ configPath, usersPath, serversPath, templatesPath, r
   app.locals.gitopsStore = gitopsStore;
   const gitopsReconciler = createGitopsReconciler({
     getServerStore, clientFactory: resolvedClientFactory, gitopsStore, getBackupSecret: () => backupSecret,
+    getOperationalStore: () => operationalStore,
   });
   app.locals.gitopsReconciler = gitopsReconciler;
 

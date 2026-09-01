@@ -3,7 +3,7 @@ import { asyncHandler } from '../lib/asyncHandler.js';
 import { requireRole } from '../auth/auth.js';
 import { encryptSecret, decryptSecret } from '../lib/secretBox.js';
 import { classifyJarvisAction } from '../lib/auditLog.js';
-import { executeApprovedAction } from '../lib/executeApprovedAction.js';
+import { applyDriftItem } from '../lib/gitopsApply.js';
 import { fetchRepo as realFetchRepo, fetchFile as realFetchFile, commitAndPushFile as realCommitAndPushFile, fetchPreviousFileVersion as realFetchPreviousFileVersion } from '../lib/gitopsFetch.js';
 import { parseYamlDoc, loadYamlFile, listYamlFiles, instanceSpecFromYaml, profileSpecFromYaml, networkSpecFromYaml, poolSpecFromYaml } from '../lib/gitopsSpecs.js';
 import { basePathFor } from '../lib/gitopsStore.js';
@@ -52,13 +52,14 @@ export function gitopsRoutes({
   }));
 
   router.put('/api/gitops/config/:serverId', admin, asyncHandler(async (req, res) => {
-    const { url, branch, path, enabled, intervalMinutes, token } = req.body || {};
+    const { url, branch, path, enabled, intervalMinutes, token, autoApplyInstanceConfig } = req.body || {};
     const patch = {};
     if (url != null) patch.url = String(url);
     if (branch != null) patch.branch = String(branch);
     if (path != null) patch.path = String(path);
     if (enabled != null) patch.enabled = !!enabled;
     if (intervalMinutes != null) { const n = Number(intervalMinutes); if (!Number.isFinite(n) || n < 1) return res.status(400).json({ error: 'intervalMinutes must be a positive number' }); patch.intervalMinutes = n; }
+    if (autoApplyInstanceConfig != null) patch.autoApplyInstanceConfig = !!autoApplyInstanceConfig;
     if (token) { if (!needSecret(res)) return; patch.tokenEnc = encryptSecret({ token }, getBackupSecret()); }
     const cfg = await getGitopsStore().setConfig(req.params.serverId, patch);
     res.json({ ok: true, config: cfg });
@@ -83,16 +84,7 @@ export function gitopsRoutes({
     if (!server) return res.status(404).json({ error: 'unknown server' });
     const client = await clientFactory(server);
     req.jarvisAudit = classifyJarvisAction(item);
-    const result = await executeApprovedAction(item, client);
-    // Only consume the drift item once execution has actually succeeded — executeApprovedAction
-    // throws on any Incus-side failure, so a thrown error skips past this line and the item
-    // stays pending, available to retry, instead of being silently and permanently lost.
-    await getGitopsStore().consumeDrift(req.params.id);
-    if (item.kind === 'create_instance') await getGitopsStore().markManaged(item.serverId, 'instances', item.spec.name);
-    if (item.kind === 'create_profile') await getGitopsStore().markManaged(item.serverId, 'profiles', item.spec.name);
-    if (item.kind === 'delete_instance') await getGitopsStore().unmarkManaged(item.serverId, 'instances', item.instance);
-    if (item.kind === 'create_network') await getGitopsStore().markManaged(item.serverId, 'networks', item.spec.name);
-    if (item.kind === 'create_storage_pool') await getGitopsStore().markManaged(item.serverId, 'storagePools', item.spec.name);
+    const result = await applyDriftItem(item, client, getGitopsStore());
     res.status(result.status).json(result.body);
   }));
 
