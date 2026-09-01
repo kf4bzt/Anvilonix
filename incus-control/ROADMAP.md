@@ -11,7 +11,7 @@
 - Milestone 6 — Approved AI Actions (v0.7): Jarvis proposes typed write directives a human must explicitly approve, with permission checks, audit attribution, rollback guidance, and admin policy controls.
 - Cluster-aware Operations (epic): per-member alerts, placement-skew advisory, Fleet Overview rollup, cluster-aware instance/network/storage-pool placement in both the UI and Jarvis.
 - Monitoring Integrations (epic): unauthenticated Prometheus `/metrics` endpoint — server reachability, active alerts (total and per-server/rule breakdown), backup run outcomes, confidence scores, and build/runtime info.
-- Milestone 7 — GitOps Deployment Workflows (v0.8): declare instances/profiles as YAML in a git repo, a background reconciler diffs declared vs. live state and proposes drift through the existing Milestone 6 approval pipeline, plus an in-app file editor with a live resources reference panel, `devices:` support, and a per-field diff preview on config drift.
+- Milestone 7 — GitOps Deployment Workflows (v0.8): declare instances/profiles as YAML in a git repo, a background reconciler diffs declared vs. live state and proposes drift through the existing Milestone 6 approval pipeline, plus an in-app file editor with a live resources reference panel, `devices:` support, a per-field diff preview on config drift, single-file rollback, and stale-drift alerting.
 
 # Incus Control Roadmap
 
@@ -134,12 +134,12 @@ auto-apply mode remain deferred to a follow-up.
 - "Available resources" reference panel — ✅ Delivered: the file editor shows the server's real profiles/networks/storage pools while typing, click-to-insert at the cursor, with each network labeled with the exact field it needs (`network:` for a managed network, `nictype: bridged` + `parent:` for an unmanaged bridge) so a YAML author doesn't have to guess
 - Instance-level `devices:` support — ✅ Delivered: an instance YAML can now attach a nic/disk/gpu/proxy device directly (parity with what profile YAML already supported), so a single instance no longer needs a dedicated profile just to attach one network or pool. Create-time only, matching the same scoping already in place for profiles (no drift/update detection for devices changing after creation)
 - Drift diff preview — ✅ Delivered: an `update_instance_config` drift row expands to a Field/Current/Declared table for every changed cpu/memory/cloud-init field, captured at detection time (same staleness tolerance the description text already had) rather than a live re-fetch, so an admin can see exactly what a change will do before approving it
+- Single-file rollback — ✅ Delivered: a "Revert" button on a declared instance/profile YAML restores that ONE file's previous git-committed content via a new commit — never a `git revert`/`reset`/force-push, and never touches unrelated files, even in a manually-made multi-file commit. A file with no prior version returns a clear, distinguishable error instead of doing anything.
+- Stale-drift alerting — ✅ Delivered: reuses the single admin-configured alert webhook already shared by pressure alerts and the fleet digest — a piece of drift sitting unapproved past a configurable threshold (default 24h) fires an ordinary alert through the exact same fire/resolve/dedup lifecycle every pressure alert already gets, and auto-resolves once the drift is approved, rejected, or no longer detected.
 
 ## Future
 
 - Full-resource GitOps coverage — declaring networks and storage pools *in* the repo (not just attaching existing ones, which instance-level `devices:` now covers), plus an opt-in auto-apply mode for low-risk changes
-- One-click rollback for an approved GitOps change (a git revert of the declaring commit)
-- Stale-drift alerting, reusing the existing fleet health digest webhook
 - Per-server GitOps audit trail view (commit/approver/what-changed), distinct from the general audit log
 - MR/PR-based GitOps review flow as an alternative to direct push, if usage moves from a single admin to a team
 - Plugin/extension model
