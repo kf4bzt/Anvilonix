@@ -18,6 +18,7 @@
 .nav-subitem:hover{background:#152039;color:#fff}.nav-subitem.active{color:var(--primary2);background:color-mix(in srgb,var(--primary) 12%,transparent)}
 .sidebar-footer{margin-top:auto;border-top:1px solid var(--edge);padding-top:16px}
 .user-chip{display:flex;align-items:center;gap:10px;margin-bottom:10px;color:var(--muted);font-size:12px}
+.app-version{margin-top:8px;color:var(--muted);font-size:11px;text-align:center}
 .avatar{width:30px;height:30px;flex:none;border-radius:50%;background:#22304c;display:grid;place-items:center;color:#fff;font-weight:700;font-size:12px}
 
 /* Topbar */

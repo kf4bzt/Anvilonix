@@ -71,9 +71,12 @@ import { summarizeServer } from './lib/overview.js';
 import { dashboardSnapshotRoutes } from './routes/dashboardSnapshot.js';
 
 const __dirname = dirname(fileURLToPath(import.meta.url));
-const appVersion = JSON.parse(readFileSync(join(__dirname, 'package.json'), 'utf8')).version;
+// APP_VERSION is set in the k8s manifest, bumped alongside the image tag on every deploy — the
+// package.json version is a separate, manually-maintained semver, kept only as a local-dev
+// fallback for when APP_VERSION isn't set (e.g. running outside the deployed container).
+const packageJsonVersion = JSON.parse(readFileSync(join(__dirname, 'package.json'), 'utf8')).version;
 
-export function createApp({ configPath, usersPath, serversPath, templatesPath, recoveryMetadataPath, operationalDataPath, backupDataPath, alertDataPath, updatesDataPath, backupSecret = process.env.BACKUP_SECRET || '', clientFactory, cephClientFactory, fetchRemoteImages, discoverFingerprint, openBackupStream, makeUploader = realMakeUploader, postWebhook = realPostWebhook, postDigestWebhook = realPostDigestWebhook, fetchLatestIncusVersion = realFetchLatestIncusVersion, assistantConfigDataPath, assistantUsageDataPath, gitopsDataPath, resolveAssistant, buildSnapshot } = {}) {
+export function createApp({ configPath, usersPath, serversPath, templatesPath, recoveryMetadataPath, operationalDataPath, backupDataPath, alertDataPath, updatesDataPath, backupSecret = process.env.BACKUP_SECRET || '', appVersion = process.env.APP_VERSION || packageJsonVersion, clientFactory, cephClientFactory, fetchRemoteImages, discoverFingerprint, openBackupStream, makeUploader = realMakeUploader, postWebhook = realPostWebhook, postDigestWebhook = realPostDigestWebhook, fetchLatestIncusVersion = realFetchLatestIncusVersion, assistantConfigDataPath, assistantUsageDataPath, gitopsDataPath, resolveAssistant, buildSnapshot } = {}) {
   const app = express();
   app.locals.configPath = configPath;
   app.use(express.json());
@@ -326,7 +329,7 @@ export function createApp({ configPath, usersPath, serversPath, templatesPath, r
   app.use(authRoutes({ getUserStore }));
   app.use('/api', requireAuth({ getUserStore }));
   app.use(dashboardSnapshotRoutes({ getServerStore, getDashboardSnapshotCache: () => dashboardSnapshotCache }));
-  app.use(meRoutes({ getUserStore }));
+  app.use(meRoutes({ getUserStore, appVersion }));
   app.use(userRoutes({ getUserStore }));
   app.use(serverRoutes({ getServerStore }));
   app.use(templateRoutes({ getTemplateStore }));

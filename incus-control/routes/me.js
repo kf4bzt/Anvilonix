@@ -2,11 +2,11 @@ import { Router } from 'express';
 import { verifyPassword, hashPassword } from '../auth/auth.js';
 import { asyncHandler } from '../lib/asyncHandler.js';
 
-export function meRoutes({ getUserStore }) {
+export function meRoutes({ getUserStore, appVersion }) {
   const router = Router();
 
   router.get('/api/me', asyncHandler(async (req, res) => {
-    res.json({ username: req.session.username, role: req.session.role });
+    res.json({ username: req.session.username, role: req.session.role, version: appVersion });
   }));
 
   router.put('/api/me/password', asyncHandler(async (req, res) => {

@@ -17,7 +17,10 @@ test('/api requires a session; /api/me returns the identity', async () => {
   const agent = await loggedInAgent(app);
   const me = await agent.get('/api/me');
   assert.equal(me.status, 200);
-  assert.deepEqual(me.body, { username: 'admin', role: 'admin' });
+  // version is asserted separately (test/me-api.test.js) — not this test's concern, just
+  // excluded here so this identity check isn't coupled to whatever the app version happens to be.
+  const { version: _version, ...identity } = me.body;
+  assert.deepEqual(identity, { username: 'admin', role: 'admin' });
 });
 
 test('viewer is forbidden from admin user management', async () => {
@@ -35,7 +38,8 @@ test('an existing session loses admin access immediately after the user is demot
   assert.equal((await secondAdmin.put(`/api/users/${original.id}`).send({ role: 'viewer' })).status, 200);
 
   assert.equal((await originalAdmin.get('/api/users')).status, 403);
-  assert.deepEqual((await originalAdmin.get('/api/me')).body, { username: 'admin', role: 'viewer' });
+  const { version: _version2, ...demoted } = (await originalAdmin.get('/api/me')).body;
+  assert.deepEqual(demoted, { username: 'admin', role: 'viewer' });
 });
 
 test('an existing session is rejected immediately after the user is deleted', async () => {

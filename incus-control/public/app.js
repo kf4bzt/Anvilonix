@@ -250,6 +250,7 @@ async function showApp(me) {
   $('#whoami').textContent = `${me.username} (${me.role})`;
   $('#topbar-whoami').textContent = `${me.username} (${me.role})`;
   $('#topbar-avatar').textContent = (me.username || '?').slice(0, 1).toUpperCase();
+  if ($('#app-version')) $('#app-version').textContent = me.version || '';
   logEvent(`User ${me.username} logged in`, 'info');
   await loadServers();
   await loadRecommendationStates();
