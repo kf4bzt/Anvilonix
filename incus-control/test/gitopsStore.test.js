@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { mkdtemp } from 'node:fs/promises';
+import { mkdtemp, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { createGitopsStore, basePathFor } from '../lib/gitopsStore.js';
@@ -148,6 +148,25 @@ test('unmarkManaged removes a resource name without disturbing others', async ()
   await s.markManaged('s1', 'instances', 'db');
   await s.unmarkManaged('s1', 'instances', 'web');
   assert.deepEqual(await s.getManaged('s1'), { instances: ['db'], profiles: [], networks: [], storagePools: [] });
+});
+
+test('getManaged backfills networks/storagePools onto a pre-existing managed record that predates those buckets', async () => {
+  const dir = await mkdtemp(join(tmpdir(), 'gitops-store-'));
+  const path = join(dir, 'gitops.json');
+  // Simulates a real record persisted before this feature shipped — instances/profiles only,
+  // no networks/storagePools keys at all (not just empty arrays).
+  await writeFile(path, JSON.stringify({ schemaVersion: 1, configs: {}, drift: {}, managed: { s1: { instances: ['web'], profiles: [] } } }), 'utf8');
+  const s = createGitopsStore(path);
+  assert.deepEqual(await s.getManaged('s1'), { instances: ['web'], profiles: [], networks: [], storagePools: [] });
+});
+
+test('markManaged backfills networks/storagePools onto a pre-existing managed record that predates those buckets', async () => {
+  const dir = await mkdtemp(join(tmpdir(), 'gitops-store-'));
+  const path = join(dir, 'gitops.json');
+  await writeFile(path, JSON.stringify({ schemaVersion: 1, configs: {}, drift: {}, managed: { s1: { instances: ['web'], profiles: [] } } }), 'utf8');
+  const s = createGitopsStore(path);
+  await s.markManaged('s1', 'networks', 'lab-bridge');
+  assert.deepEqual(await s.getManaged('s1'), { instances: ['web'], profiles: [], networks: ['lab-bridge'], storagePools: [] });
 });
 
 test('markManaged/unmarkManaged/getManaged round-trip for the networks and storagePools buckets', async () => {

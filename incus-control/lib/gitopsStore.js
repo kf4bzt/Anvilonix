@@ -119,7 +119,11 @@ export function createGitopsStore(path) {
     async markManaged(serverId, type, name) {
       return mutate((data) => {
         data.managed ||= {};
-        data.managed[serverId] ||= { instances: [], profiles: [], networks: [], storagePools: [] };
+        // Merge onto the default shape rather than `||=` — a record created before the
+        // networks/storagePools buckets existed (any server with GitOps-managed
+        // instances/profiles from before this feature shipped) is missing those keys
+        // entirely, not just empty, so a plain `||=` would never backfill them.
+        data.managed[serverId] = { instances: [], profiles: [], networks: [], storagePools: [], ...(data.managed[serverId] || {}) };
         const bucket = data.managed[serverId][type] || (data.managed[serverId][type] = []);
         if (!bucket.includes(name)) bucket.push(name);
         return true;
@@ -134,7 +138,7 @@ export function createGitopsStore(path) {
     },
     async getManaged(serverId) {
       const d = await read();
-      return d.managed?.[serverId] || { instances: [], profiles: [], networks: [], storagePools: [] };
+      return { instances: [], profiles: [], networks: [], storagePools: [], ...(d.managed?.[serverId] || {}) };
     },
     async flush() { return queue; },
   };

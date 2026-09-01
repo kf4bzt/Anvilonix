@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { mkdtemp, mkdir, writeFile } from 'node:fs/promises';
+import { mkdtemp, mkdir, writeFile, readFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { createGitopsStore } from '../lib/gitopsStore.js';
@@ -174,6 +174,28 @@ test('a declared network that already exists live is surfaced as not-actionable 
   assert.equal(drift.length, 1);
   assert.equal(drift[0].kind, 'network_changed');
   assert.equal(drift[0].status, 'not-actionable');
+});
+
+test('a server with a pre-existing managed record from before networks/storagePools existed does not crash the sync', async () => {
+  // Regression: a real server managed by GitOps before this feature shipped has a managed
+  // record shaped {instances, profiles} with no networks/storagePools keys at all (not merely
+  // empty arrays) — the reconciler's `for (const name of managed.networks)` loop must not
+  // throw on that. markManaged()/getManaged() now backfill missing buckets, but this test
+  // writes the old shape straight to disk to bypass that and exercise the real failure mode.
+  const repo = await repoWith({ 'servers/tardis-lab/networks/lab-bridge.yaml': 'type: bridge\nname: lab-bridge\n' });
+  const storeDir = await mkdtemp(join(tmpdir(), 'gitops-reconciler-store-'));
+  const storePath = join(storeDir, 'gitops.json');
+  const gitopsStore = createGitopsStore(storePath);
+  await gitopsStore.setConfig('s1', { url: 'https://example.com/repo.git', enabled: true });
+  const raw = JSON.parse(await readFile(storePath, 'utf8'));
+  raw.managed = { s1: { instances: ['web'], profiles: [] } }; // old shape, predates networks/storagePools
+  await writeFile(storePath, JSON.stringify(raw), 'utf8');
+  const clientFactory = async () => ({ listInstances: async () => [], listProfiles: async () => [], listNetworks: async () => [], listStoragePools: async () => [] });
+  const reconciler = createGitopsReconciler({ getServerStore: () => serverStoreOf([server]), clientFactory, gitopsStore, getBackupSecret: () => 'sek', fetchRepoFn: fakeFetchRepoFn(repo) });
+  await assert.doesNotReject(() => reconciler.tick());
+  const drift = await gitopsStore.listDrift();
+  assert.equal(drift.length, 1);
+  assert.equal(drift[0].kind, 'create_network');
 });
 
 test('a managed network whose file was removed from the repo produces a not-actionable network_removed item, never auto-deleted', async () => {
