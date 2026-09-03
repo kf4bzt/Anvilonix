@@ -3,7 +3,7 @@ services:
     build:
       context: .
       dockerfile: Dockerfile
-    image: incus-control:phase3
+    image: incus-control:v179
     container_name: incus-control
     restart: unless-stopped
     ports:
