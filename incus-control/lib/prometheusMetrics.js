@@ -9,12 +9,17 @@ const HELP = {
   reachable: '# HELP incus_control_server_reachable Whether the last alert-evaluation cycle could reach this server (1) or not (0).\n# TYPE incus_control_server_reachable gauge',
   alerts: '# HELP incus_control_alerts_active Number of currently active (unresolved) alerts, by severity.\n# TYPE incus_control_alerts_active gauge',
   alertsByRule: '# HELP incus_control_alerts_active_by_rule Number of currently active (unresolved) alerts, by server and rule.\n# TYPE incus_control_alerts_active_by_rule gauge',
-  // gauge, not counter: this reflects the last recorded runs currently retained (the store
-  // caps history, see lib/backupStore.js), a bounded snapshot, not a monotonically
-  // increasing total since process start — a Prometheus counter/rate() would misread it.
-  backupRunsRecorded: '# HELP incus_control_backup_runs_recorded Backup runs currently retained in history, by outcome (bounded window, not a lifetime total).\n# TYPE incus_control_backup_runs_recorded gauge',
-  backupLastRunSuccess: '# HELP incus_control_backup_last_run_success Whether the most recent recorded backup run for this server/instance succeeded (1) or failed (0).\n# TYPE incus_control_backup_last_run_success gauge',
-  backupLastRunTimestamp: '# HELP incus_control_backup_last_run_timestamp_seconds Unix timestamp of the most recent recorded backup run for this server/instance.\n# TYPE incus_control_backup_last_run_timestamp_seconds gauge',
+  // gauge, not counter: reflects the current outcome of each source/instance's most
+  // recent scheduled run, by outcome — not a monotonically increasing total since
+  // process start (a Prometheus counter/rate() would misread it). Phase 6 moved this
+  // off incus-control's own backup store onto Anvilonix Backups' status API, which
+  // reports only the latest run per source/instance, not a run-history window — so
+  // this gauge's meaning narrowed from "recent history depth" to "current status
+  // snapshot" (in practice this now duplicates backup_last_run_success's info,
+  // aggregated by outcome).
+  backupRunsRecorded: '# HELP incus_control_backup_runs_recorded Most recent scheduled backup run per source/instance, by outcome (current status snapshot, not a history count).\n# TYPE incus_control_backup_runs_recorded gauge',
+  backupLastRunSuccess: '# HELP incus_control_backup_last_run_success Whether the most recent scheduled backup run for this Anvilonix source/instance succeeded (1) or failed (0).\n# TYPE incus_control_backup_last_run_success gauge',
+  backupLastRunTimestamp: '# HELP incus_control_backup_last_run_timestamp_seconds Unix timestamp of the most recent scheduled backup run for this Anvilonix source/instance.\n# TYPE incus_control_backup_last_run_timestamp_seconds gauge',
   // Opportunistic cache, not a periodic evaluation: only present for a server once the app
   // has computed its confidence score for some other reason (viewing the dashboard, Fleet
   // Overview, or a Jarvis get_confidence read) since this process started. Use the
@@ -36,7 +41,7 @@ function unixSeconds(iso) {
   return Number.isFinite(ms) ? Math.round(ms / 1000) : null;
 }
 
-export function formatPrometheusMetrics({ servers = [], activeAlerts = [], backupRuns = [], confidenceByServerId = {}, buildInfo = {}, jarvisUsageByProvider = {} } = {}) {
+export function formatPrometheusMetrics({ servers = [], activeAlerts = [], backupRuns = [], backupSourceNameById = {}, confidenceByServerId = {}, buildInfo = {}, jarvisUsageByProvider = {} } = {}) {
   const { version = 'unknown', nodeVersion = 'unknown' } = buildInfo;
   const unreachableServerIds = new Set(activeAlerts.filter((a) => a.rule === 'server-unreachable').map((a) => a.serverId));
   const severities = ['critical', 'warning'];
@@ -60,12 +65,14 @@ export function formatPrometheusMetrics({ servers = [], activeAlerts = [], backu
 
   const backupOutcomes = ['success', 'failed'];
   const backupCounts = Object.fromEntries(backupOutcomes.map((o) => [o, 0]));
-  // backupRuns is newest-first (see backupStore.recordRun's unshift), so the first entry
-  // seen for a given server/instance pair is its most recent run.
+  // backupRuns is expected newest-first (whether or not the caller's source can
+  // still produce more than one entry per source/instance pair — see the Phase 6
+  // note on backupRunsRecorded above), so the first entry seen for a given
+  // source/instance pair is its most recent run.
   const lastRunByKey = new Map();
   for (const r of backupRuns) {
     if (r.status in backupCounts) backupCounts[r.status] += 1;
-    const k = `${r.serverId} ${r.instance}`;
+    const k = `${r.sourceId} ${r.instance}`;
     if (!lastRunByKey.has(k)) lastRunByKey.set(k, r);
   }
   const lastRuns = [...lastRunByKey.values()];
@@ -98,13 +105,13 @@ export function formatPrometheusMetrics({ servers = [], activeAlerts = [], backu
     ...backupOutcomes.map((o) => `incus_control_backup_runs_recorded{status="${o}"} ${backupCounts[o]}`),
     '',
     HELP.backupLastRunSuccess,
-    ...lastRuns.map((r) => `incus_control_backup_last_run_success{server="${escapeLabelValue(serverNameById.get(r.serverId) || '')}",server_id="${escapeLabelValue(r.serverId)}",instance="${escapeLabelValue(r.instance)}"} ${r.status === 'success' ? 1 : 0}`),
+    ...lastRuns.map((r) => `incus_control_backup_last_run_success{source="${escapeLabelValue(backupSourceNameById[r.sourceId] || '')}",source_id="${escapeLabelValue(r.sourceId)}",instance="${escapeLabelValue(r.instance)}"} ${r.status === 'success' ? 1 : 0}`),
     '',
     HELP.backupLastRunTimestamp,
     ...lastRuns
       .map((r) => ({ r, ts: unixSeconds(r.finishedAt || r.startedAt || r.timestamp) }))
       .filter(({ ts }) => ts != null)
-      .map(({ r, ts }) => `incus_control_backup_last_run_timestamp_seconds{server="${escapeLabelValue(serverNameById.get(r.serverId) || '')}",server_id="${escapeLabelValue(r.serverId)}",instance="${escapeLabelValue(r.instance)}"} ${ts}`),
+      .map(({ r, ts }) => `incus_control_backup_last_run_timestamp_seconds{source="${escapeLabelValue(backupSourceNameById[r.sourceId] || '')}",source_id="${escapeLabelValue(r.sourceId)}",instance="${escapeLabelValue(r.instance)}"} ${ts}`),
     '',
     HELP.confidenceScore,
     ...confidenceEntries.map(([serverId, c]) => `incus_control_confidence_score{server="${escapeLabelValue(serverNameById.get(serverId))}",server_id="${escapeLabelValue(serverId)}"} ${c.score}`),

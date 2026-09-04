@@ -277,9 +277,17 @@ export function createApp({ configPath, usersPath, serversPath, templatesPath, r
   // never triggers a live call to any registered Incus server.
   app.get('/metrics', async (_req, res) => {
     try {
-      const [servers, { active }, backupRuns, usageSnapshot] = await Promise.all([serverStore.list(), alertStore.getEvaluatorInputs(), backupStore.listRuns({ limit: 500 }), assistantUsageStore.snapshot()]);
+      const [servers, { active }, anvilonixStatus, usageSnapshot] = await Promise.all([
+        serverStore.list(), alertStore.getEvaluatorInputs(),
+        fetchAnvilonixStatus({ url: anvilonixUrl, token: anvilonixStatusToken }),
+        assistantUsageStore.snapshot(),
+      ]);
+      // Anvilonix reports only the latest run per source/instance, not history — see
+      // lib/prometheusMetrics.js's Phase 6 note on backupRunsRecorded's narrowed meaning.
+      const backupRuns = (anvilonixStatus?.resources || []).filter((r) => r.lastRun).map((r) => ({ sourceId: r.sourceId, instance: r.instance, ...r.lastRun }));
+      const backupSourceNameById = Object.fromEntries((anvilonixStatus?.sources || []).map((s) => [s.id, s.name]));
       res.set('Content-Type', 'text/plain; version=0.0.4; charset=utf-8');
-      res.send(formatPrometheusMetrics({ servers, activeAlerts: Object.values(active || {}), backupRuns, confidenceByServerId: confidenceCache.all(), buildInfo: { version: appVersion, nodeVersion: process.version }, jarvisUsageByProvider: usageSnapshot.byProvider }));
+      res.send(formatPrometheusMetrics({ servers, activeAlerts: Object.values(active || {}), backupRuns, backupSourceNameById, confidenceByServerId: confidenceCache.all(), buildInfo: { version: appVersion, nodeVersion: process.version }, jarvisUsageByProvider: usageSnapshot.byProvider }));
     } catch (err) { res.status(500).send(`# error gathering metrics: ${err.message}\n`); }
   });
 
