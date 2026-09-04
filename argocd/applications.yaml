@@ -83,6 +83,34 @@ spec:
     value: 'https://gitlab.timsseclab.com/kf4bzt/homelab/-/tree/main/incus-control'
 
 ---
+# ArgoCD Application for Anvilonix Backups
+apiVersion: argoproj.io/v1alpha1
+kind: Application
+metadata:
+  name: anvilonix-backups
+  namespace: argocd
+spec:
+  project: default
+  source:
+    repoURL: https://gitlab.timsseclab.com/kf4bzt/homelab.git
+    targetRevision: main
+    path: k8s/anvilonix-backups
+  destination:
+    server: https://kubernetes.default.svc
+    namespace: anvilonix-backups
+  syncPolicy:
+    automated:
+      prune: true
+      selfHeal: true
+    syncOptions:
+    - CreateNamespace=true
+  info:
+  - name: 'Application'
+    value: 'Anvilonix Backups'
+  - name: 'URL'
+    value: 'https://gitlab.timsseclab.com/kf4bzt/homelab/-/tree/main/anvilonix-backups'
+
+---
 # ArgoCD Application for the in-cluster Docker Registry (192.168.1.156:5000)
 apiVersion: argoproj.io/v1alpha1
 kind: Application

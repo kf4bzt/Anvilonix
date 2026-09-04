@@ -1,0 +1,26 @@
+services:
+  anvilonix-backups:
+    build:
+      context: .
+      dockerfile: Dockerfile
+    image: anvilonix-backups:v1
+    container_name: anvilonix-backups
+    restart: unless-stopped
+    ports:
+      - "8081:8080"
+    environment:
+      CONFIG_PATH: /app/config.json
+      USERS_PATH: /app/data/users.json
+      SOURCES_PATH: /app/data/sources.json
+      STORAGE_ROOT: /app/storage
+      SESSION_SECRET: ${SESSION_SECRET:?Set SESSION_SECRET in .env}
+      ANVILONIX_SECRET: ${ANVILONIX_SECRET:?Set ANVILONIX_SECRET in .env}
+    volumes:
+      - ./data:/app/data
+      - ./storage:/app/storage
+    healthcheck:
+      test: ["CMD", "node", "-e", "fetch('http://127.0.0.1:8080/healthz').then(r=>{if(!r.ok)process.exit(1)}).catch(()=>process.exit(1))"]
+      interval: 30s
+      timeout: 5s
+      retries: 3
+      start_period: 15s

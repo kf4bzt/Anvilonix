@@ -1,0 +1,13 @@
+apiVersion: v1
+kind: PersistentVolumeClaim
+metadata:
+  name: anvilonix-backups-storage
+  namespace: anvilonix-backups
+spec:
+  accessModes:
+    - ReadWriteOnce
+  resources:
+    requests:
+      # Sized against real instance sizes at deploy time (per the design spec).
+      # 50Gi to start — grow via PVC resize once real backup volume is known.
+      storage: 50Gi

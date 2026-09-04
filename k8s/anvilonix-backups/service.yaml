@@ -1,0 +1,19 @@
+apiVersion: v1
+kind: Service
+metadata:
+  name: anvilonix-backups
+  namespace: anvilonix-backups
+  labels:
+    app: anvilonix-backups
+spec:
+  # ClusterIP for now — not LAN-facing yet. Reach it via
+  # `kubectl -n anvilonix-backups port-forward svc/anvilonix-backups 8080:8080`
+  # until it's decided this should stand on its own with a LoadBalancer IP.
+  type: ClusterIP
+  ports:
+  - port: 8080
+    targetPort: 8080
+    protocol: TCP
+    name: http
+  selector:
+    app: anvilonix-backups

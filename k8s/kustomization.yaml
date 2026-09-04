@@ -5,3 +5,4 @@ resources:
   - homepage-bookmarks/kustomization.yaml
   - ansible-incus/kustomization.yaml
   - incus-control/kustomization.yaml
+  - anvilonix-backups/kustomization.yaml
