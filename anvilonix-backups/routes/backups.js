@@ -36,7 +36,7 @@ export function backupRoutes({ getSourceStore, incusClientFactory, openBackupStr
     const backups = await Promise.all(keys.map(async (key) => {
       const info = await storageTarget.stat(key);
       const name = key.slice(prefix.length).replace(/\.tar\.gz$/, '');
-      return { name, file: backupFileName(req.params.name, name), createdAt: info.mtime, expiresAt: '', instanceOnly: false, optimizedStorage: true };
+      return { name, file: backupFileName(req.params.name, name), bytes: info.size, createdAt: info.mtime, expiresAt: '', instanceOnly: false, optimizedStorage: true };
     }));
     backups.sort((a, b) => (a.createdAt < b.createdAt ? 1 : -1)); // newest first
     res.json({ backups });

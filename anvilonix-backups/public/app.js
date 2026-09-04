@@ -108,6 +108,14 @@ function populateScheduleForm(schedule) {
   form.elements.keepDays.value = (s.retention && s.retention.keepDays) ?? 0;
 }
 
+function formatBytes(n) {
+  if (!Number.isFinite(n) || n <= 0) return '';
+  const units = ['B', 'KB', 'MB', 'GB', 'TB'];
+  let i = 0; let v = n;
+  while (v >= 1024 && i < units.length - 1) { v /= 1024; i++; }
+  return `${v.toFixed(i === 0 ? 0 : 1)} ${units[i]}`;
+}
+
 function renderRuns(runs) {
   const tbody = $('#runs-table tbody');
   tbody.innerHTML = '';
@@ -115,7 +123,8 @@ function renderRuns(runs) {
     const tr = document.createElement('tr');
     tr.innerHTML = `<td class="muted">${escapeHtml(r.sourceId)}</td><td>${escapeHtml(r.instance)}</td>
       <td>${escapeHtml(r.status)}</td><td class="muted">${escapeHtml(r.startedAt || r.timestamp || '')}</td>
-      <td>${r.file ? escapeHtml(r.file) : `<span class="error">${escapeHtml(r.error || '')}</span>`}</td>`;
+      <td>${r.file ? escapeHtml(r.file) : `<span class="error">${escapeHtml(r.error || '')}</span>`}</td>
+      <td class="muted">${escapeHtml(formatBytes(r.bytes))}</td>`;
     tbody.appendChild(tr);
   }
 }
@@ -134,7 +143,7 @@ function renderBackups(backups, instance) {
       ? `<a href="/api/sources/${state.selectedSource.id}/instances/${encodeURIComponent(instance)}/backups/${encodeURIComponent(b.name)}/download">Download</a>
          <button type="button" class="danger" data-delete-backup="${b.name}">Delete</button>`
       : '';
-    tr.innerHTML = `<td>${escapeHtml(b.name)}</td><td class="muted">${escapeHtml(b.file || '')}</td><td class="muted">${escapeHtml(b.createdAt || '')}</td><td>${actions}</td>`;
+    tr.innerHTML = `<td>${escapeHtml(b.name)}</td><td class="muted">${escapeHtml(b.file || '')}</td><td class="muted">${escapeHtml(formatBytes(b.bytes))}</td><td class="muted">${escapeHtml(b.createdAt || '')}</td><td>${actions}</td>`;
     tbody.appendChild(tr);
   }
 }

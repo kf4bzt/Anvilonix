@@ -8,10 +8,12 @@ export async function performBackup({ source, instance, client, storageTarget, o
   const spec = buildBackupSpec({ name: backupName() });
   await client.createBackup(instance, spec);
   const stream = await openBackupStream({ source, instance, backup: spec.name });
-  await storageTarget.upload(stream, remoteKey(source.id, instance, spec.name));
+  const key = remoteKey(source.id, instance, spec.name);
+  await storageTarget.upload(stream, key);
   // The copy on the source itself was only needed to produce the export —
   // Anvilonix's durable copy is the one just written to storageTarget. Best-
   // effort: a failure here must never fail a backup that already succeeded.
   await client.deleteBackup(instance, spec.name).catch(() => {});
-  return { name: spec.name };
+  const { size } = await storageTarget.stat(key);
+  return { name: spec.name, bytes: size };
 }

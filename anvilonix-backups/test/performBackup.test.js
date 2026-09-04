@@ -3,26 +3,30 @@ import assert from 'node:assert/strict';
 import { Readable } from 'node:stream';
 import { performBackup } from '../lib/performBackup.js';
 
-test('creates on the source, uploads to storage, deletes the on-source copy, returns the name', async () => {
+test('creates on the source, uploads to storage, deletes the on-source copy, returns the name and byte size', async () => {
   const calls = [];
   const client = {
     createBackup: async (name, spec) => { calls.push(`create ${name} ${spec.name}`); },
     deleteBackup: async (name, backupName) => { calls.push(`delete ${name} ${backupName}`); },
   };
   const uploaded = [];
-  const storageTarget = { upload: async (stream, key) => { uploaded.push(key); for await (const _ of stream); } };
+  const storageTarget = {
+    upload: async (stream, key) => { uploaded.push(key); for await (const _ of stream); },
+    stat: async () => ({ size: 12345, mtime: '2026-09-04T00:00:00.000Z' }),
+  };
   const result = await performBackup({
     source: { id: 'src-1' }, instance: 'web-01', client, storageTarget,
     openBackupStream: async () => Readable.from(['bytes']),
   });
   assert.match(result.name, /^backup-\d{8}-\d{6}$/);
+  assert.equal(result.bytes, 12345);
   assert.deepEqual(uploaded, [`src-1/web-01/${result.name}.tar.gz`]);
   assert.deepEqual(calls, [`create web-01 ${result.name}`, `delete web-01 ${result.name}`]);
 });
 
 test('a failed on-source delete does not fail the overall backup (best-effort cleanup)', async () => {
   const client = { createBackup: async () => {}, deleteBackup: async () => { throw new Error('already gone'); } };
-  const storageTarget = { upload: async (stream) => { for await (const _ of stream); } };
+  const storageTarget = { upload: async (stream) => { for await (const _ of stream); }, stat: async () => ({ size: 1, mtime: '2026-09-04T00:00:00.000Z' }) };
   const result = await performBackup({ source: { id: 'src-1' }, instance: 'web-01', client, storageTarget, openBackupStream: async () => Readable.from(['bytes']) });
   assert.ok(result.name);
 });
@@ -30,7 +34,7 @@ test('a failed on-source delete does not fail the overall backup (best-effort cl
 test('openBackupStream receives the source, instance, and the exact spec name that was created', async () => {
   const seen = [];
   const client = { createBackup: async () => {}, deleteBackup: async () => {} };
-  const storageTarget = { upload: async (stream) => { for await (const _ of stream); } };
+  const storageTarget = { upload: async (stream) => { for await (const _ of stream); }, stat: async () => ({ size: 1, mtime: '2026-09-04T00:00:00.000Z' }) };
   await performBackup({
     source: { id: 'src-1', apiUrl: 'https://x' }, instance: 'web-01', client, storageTarget,
     openBackupStream: async (args) => { seen.push(args); return Readable.from(['bytes']); },

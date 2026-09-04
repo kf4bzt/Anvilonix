@@ -43,6 +43,13 @@ test('backups and runs tables show the archive file name, not just the abstract 
   assert.match(js, /r\.file/);
 });
 
+test('backups and runs tables show a human-readable archive size', () => {
+  assert.match(html, /<th>Size<\/th>/);
+  assert.match(js, /function formatBytes/);
+  assert.match(js, /formatBytes\(b\.bytes\)/);
+  assert.match(js, /formatBytes\(r\.bytes\)/);
+});
+
 test('app.js gives visible feedback while a request is in flight', () => {
   // Live-observed bug: "Back up now" streams a multi-hundred-MB export with no
   // other sign of progress, so a slow (but working) request looked identical to
