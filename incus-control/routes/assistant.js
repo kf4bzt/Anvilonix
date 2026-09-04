@@ -15,7 +15,7 @@ import { normalizeMember } from '../lib/clusterView.js';
 import { normalizeNetwork, normalizeProfile } from '../lib/health.js';
 import { assembleStoragePools } from '../lib/assembleStoragePools.js';
 import { evaluateServerConfidence } from '../lib/overview.js';
-import { normalizeBackup } from '../lib/backup.js';
+import { matchSourceForServer } from '../lib/anvilonixStatus.js';
 import { snapshotName } from '../lib/snapshotName.js';
 import { validateNetworkForm } from '../lib/networkForm.js';
 import { validatePoolForm } from '../lib/storagePoolForm.js';
@@ -60,7 +60,7 @@ function describeInstanceForJarvis(projected, raw) {
   };
 }
 
-async function executeReadTool(directive, { getServerStore, clientFactory, fetchRemoteImages, getUpdatesStore, getBackupStore, getConfidenceCache, getAlertStore }) {
+async function executeReadTool(directive, { getServerStore, clientFactory, fetchRemoteImages, getUpdatesStore, fetchAnvilonixStatus, getAnvilonixUrl, getAnvilonixStatusToken, getConfidenceCache, getAlertStore }) {
   const servers = await getServerStore().list();
   const server = servers.find((s) => s.name === directive.server);
   if (!server) return { error: `unknown server "${directive.server}"` };
@@ -134,11 +134,17 @@ async function executeReadTool(directive, { getServerStore, clientFactory, fetch
         .map((a) => ({ rule: a.rule, subject: a.subject || '', severity: a.severity, title: a.title, message: a.message, state: a.state, firstSeen: a.firstSeen, lastSeen: a.lastSeen }));
     }
     if (directive.tool === 'get_backups') {
-      const [rawBackups, schedule] = await Promise.all([
-        client.listBackups(directive.instance).catch(() => []),
-        getBackupStore().getSchedule(server.id, directive.instance),
-      ]);
-      return { backups: (Array.isArray(rawBackups) ? rawBackups : []).map(normalizeBackup), schedule };
+      // Anvilonix Backups is the source of truth (Phase 6) — this server's own Incus
+      // API no longer holds any backups to list (Anvilonix deletes the on-source copy
+      // right after export), so this reads Anvilonix's published status instead of a
+      // live Incus call. Reports latest backup + schedule + last scheduled run, not
+      // full backup history — browsing that is Anvilonix's own UI's job now.
+      const status = await fetchAnvilonixStatus({ url: getAnvilonixUrl(), token: getAnvilonixStatusToken() });
+      if (!status) return { error: 'backup status unavailable' };
+      const source = matchSourceForServer(status.sources, server);
+      const resource = source ? (status.resources || []).find((r) => r.sourceId === source.id && r.instance === directive.instance) : null;
+      if (!resource) return { latestBackup: null, backupCount: 0, schedule: null, lastRun: null };
+      return { latestBackup: resource.latestBackup, backupCount: resource.backupCount, schedule: resource.schedule, lastRun: resource.lastRun };
     }
     // listInstances() uses recursion=2, which is what actually populates live
     // state (CPU/memory usage, IPs) — getInstance(name) alone does not, so
@@ -291,7 +297,7 @@ function appendToolResult(loopMessages, assistantMessage, toolUse, result) {
 async function runChatLoop(initialMessages, system, {
   getRawReply, getFinalReply = getRawReply, onRoundResolved = () => {}, trimmed,
   disabledSet, getServerStore, clientFactory, getPendingActionTickets, req,
-  fetchRemoteImages, getUpdatesStore, getBackupStore, getConfidenceCache, getAlertStore,
+  fetchRemoteImages, getUpdatesStore, fetchAnvilonixStatus, getAnvilonixUrl, getAnvilonixStatusToken, getConfidenceCache, getAlertStore,
 }) {
   let loopMessages = initialMessages;
   let finalVisibleText = '';
@@ -484,7 +490,7 @@ async function runChatLoop(initialMessages, system, {
       return { reply: visibleText, trimmed, pendingAction: { id, description, rollback } };
     }
     if (kind !== 'read') { finalVisibleText = visibleText; break; }
-    const toolResult = await executeReadTool(directive, { getServerStore, clientFactory, fetchRemoteImages, getUpdatesStore, getBackupStore, getConfidenceCache, getAlertStore });
+    const toolResult = await executeReadTool(directive, { getServerStore, clientFactory, fetchRemoteImages, getUpdatesStore, fetchAnvilonixStatus, getAnvilonixUrl, getAnvilonixStatusToken, getConfidenceCache, getAlertStore });
     loopMessages = appendToolResult(loopMessages, assistantMessage, toolUse, toolResult);
     if (i === MAX_READ_ROUNDTRIPS - 1) {
       // The round budget is spent and the model is STILL calling tools rather than
@@ -538,7 +544,7 @@ async function streamRoundToClient(res, writeSSE, assistant, messages, system, s
   };
 }
 
-export function assistantRoutes({ resolveAssistant, buildSnapshot, getServerStore, clientFactory, getPendingActionTickets, fetchRemoteImages, getUpdatesStore, getBackupStore, getAssistantConfigStore, getConfidenceCache, getAlertStore, getAssistantUsageStore }) {
+export function assistantRoutes({ resolveAssistant, buildSnapshot, getServerStore, clientFactory, getPendingActionTickets, fetchRemoteImages, getUpdatesStore, fetchAnvilonixStatus, getAnvilonixUrl, getAnvilonixStatusToken, getAssistantConfigStore, getConfidenceCache, getAlertStore, getAssistantUsageStore }) {
   const router = Router();
 
   // Accumulates as a side effect of getRawReply/getFinalReply, which every runChatLoop
@@ -641,7 +647,7 @@ export function assistantRoutes({ resolveAssistant, buildSnapshot, getServerStor
     const result = await runChatLoop(bounded, system, {
       assistant, getRawReply, getFinalReply, trimmed,
       disabledSet, getServerStore, clientFactory, getPendingActionTickets, req,
-      fetchRemoteImages, getUpdatesStore, getBackupStore, getConfidenceCache, getAlertStore,
+      fetchRemoteImages, getUpdatesStore, fetchAnvilonixStatus, getAnvilonixUrl, getAnvilonixStatusToken, getConfidenceCache, getAlertStore,
     });
     await recordUsage(assistant, req, usageAccum);
     res.json(result);
@@ -665,7 +671,7 @@ export function assistantRoutes({ resolveAssistant, buildSnapshot, getServerStor
         assistant, getRawReply, getFinalReply, trimmed,
         onRoundResolved: () => writeSSE('round_continue', {}),
         disabledSet, getServerStore, clientFactory, getPendingActionTickets, req,
-        fetchRemoteImages, getUpdatesStore, getBackupStore, getConfidenceCache, getAlertStore,
+        fetchRemoteImages, getUpdatesStore, fetchAnvilonixStatus, getAnvilonixUrl, getAnvilonixStatusToken, getConfidenceCache, getAlertStore,
       });
       await recordUsage(assistant, req, usageAccum);
       writeSSE('done', result);

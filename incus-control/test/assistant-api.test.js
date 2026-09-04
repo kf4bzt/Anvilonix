@@ -646,7 +646,7 @@ test('POST /api/assistant/chat executes a list_alerts read directive, scoped to 
   assert.doesNotMatch(toolResultMessage.content, /other-server is unreachable/); // other server's alert must not leak in
 });
 
-test('POST /api/assistant/chat executes a get_backups read directive, combining backup list and schedule', async () => {
+test('POST /api/assistant/chat executes a get_backups read directive, sourced from Anvilonix Backups\' status API', async () => {
   const chatCalls = [];
   const resolveAssistant = async () => ({
     enabled: true,
@@ -657,19 +657,47 @@ test('POST /api/assistant/chat executes a get_backups read directive, combining 
     },
   });
   const buildSnapshot = async () => 'snapshot text';
-  const clientFactory = async () => ({
-    listBackups: async () => [{ name: 'backup-1', created_at: '2026-08-01T00:00:00Z', expires_at: '', instance_only: false, optimized_storage: false }],
+  // Correlated by apiUrl+fingerprint, not id — Anvilonix's own registry, separate from
+  // incus-control's serverStore (see lib/anvilonixStatus.js's matchSourceForServer).
+  const fetchAnvilonixStatus = async () => ({
+    sources: [{ id: 'src-1', name: 'Anvilonix Lab', type: 'incus', apiUrl: 'https://x:8443', fingerprint: 'aa' }],
+    resources: [{
+      sourceId: 'src-1', instance: 'web',
+      latestBackup: { name: 'backup-1', bytes: 12345, createdAt: '2026-08-01T00:00:00Z' },
+      backupCount: 1,
+      schedule: { enabled: true, kind: 'daily', hour: 3, minute: 0 },
+      lastRun: { status: 'success', startedAt: '2026-08-01T00:00:00Z', finishedAt: '2026-08-01T00:00:05Z' },
+    }],
+    storage: { bytesUsed: 12345, backupCount: 1 },
   });
-  const { app } = await makeApp({ resolveAssistant, buildSnapshot, clientFactory });
+  const { app } = await makeApp({ resolveAssistant, buildSnapshot, anvilonixUrl: 'http://anvilonix:8080', anvilonixStatusToken: 'tok', fetchAnvilonixStatus });
   const agent = await loggedInAgent(app);
-  const serverId = (await agent.post('/api/servers').send({ name: 'tardis-lab', apiUrl: 'https://x:8443', fingerprint: 'aa' })).body.id;
-  const admin = agent;
-  await admin.put(`/api/servers/${serverId}/instances/web/backup-schedule`).send({ enabled: true, kind: 'daily', hour: 3, minute: 0, keepLast: 5 });
+  await agent.post('/api/servers').send({ name: 'tardis-lab', apiUrl: 'https://x:8443', fingerprint: 'aa' });
   const res = await agent.post('/api/assistant/chat').send({ messages: [{ role: 'user', content: 'what backups exist for web on tardis-lab?' }] });
   assert.equal(res.status, 200);
   const toolResultMessage = findToolResult(chatCalls[1].messages);
   assert.match(toolResultMessage.content, /backup-1/);
   assert.match(toolResultMessage.content, /daily/);
+});
+
+test('POST /api/assistant/chat get_backups degrades gracefully when Anvilonix is unreachable', async () => {
+  const chatCalls = [];
+  const resolveAssistant = async () => ({
+    enabled: true,
+    chat: async (args) => {
+      chatCalls.push(args);
+      if (chatCalls.length === 1) return toolReply(null, "get_backups", {"server":"tardis-lab","instance":"web"});
+      return textReply('backup status is unavailable right now.');
+    },
+  });
+  const buildSnapshot = async () => 'snapshot text';
+  const { app } = await makeApp({ resolveAssistant, buildSnapshot, anvilonixUrl: 'http://anvilonix:8080', anvilonixStatusToken: 'tok', fetchAnvilonixStatus: async () => null });
+  const agent = await loggedInAgent(app);
+  await agent.post('/api/servers').send({ name: 'tardis-lab', apiUrl: 'https://x:8443', fingerprint: 'aa' });
+  const res = await agent.post('/api/assistant/chat').send({ messages: [{ role: 'user', content: 'what backups exist for web on tardis-lab?' }] });
+  assert.equal(res.status, 200);
+  const toolResultMessage = findToolResult(chatCalls[1].messages);
+  assert.match(toolResultMessage.content, /unavailable/);
 });
 
 test('POST /api/assistant/chat executes a list_networks read directive', async () => {
