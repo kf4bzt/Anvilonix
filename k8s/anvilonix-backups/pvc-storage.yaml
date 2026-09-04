@@ -9,5 +9,10 @@ spec:
   resources:
     requests:
       # Sized against real instance sizes at deploy time (per the design spec).
-      # 50Gi to start — grow via PVC resize once real backup volume is known.
-      storage: 50Gi
+      # 50Gi didn't actually fit: this cluster's Longhorn nodes have ~100GB
+      # disks shared across every app's PVCs, with ~32GB reserved off the top
+      # and Longhorn's 25%-must-stay-free rule on top of that — leaving only
+      # ~48GB truly schedulable per node, which a fresh 50Gi/3-replica request
+      # landed right on the edge of ("insufficient storage" at attach time).
+      # 15Gi to start — grow via PVC resize once real backup volume is known.
+      storage: 15Gi
