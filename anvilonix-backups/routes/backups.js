@@ -1,7 +1,8 @@
 import { Router } from 'express';
 import { asyncHandler } from '../lib/asyncHandler.js';
 import { requireRole } from '../auth/auth.js';
-import { buildBackupSpec, backupName, backupFileName, isValidBackupName } from '../lib/backup.js';
+import { backupFileName, isValidBackupName } from '../lib/backup.js';
+import { performBackup } from '../lib/performBackup.js';
 import { decryptSecret } from '../lib/secretBox.js';
 
 const remoteDir = (sourceId, instance) => `${sourceId}/${instance}/`;
@@ -42,14 +43,8 @@ export function backupRoutes({ getSourceStore, incusClientFactory, openBackupStr
 
   router.post('/api/sources/:sourceId/instances/:name/backups', operator, asyncHandler(async (req, res) => {
     const ctx = await clientFor(req, res); if (!ctx) return;
-    const spec = buildBackupSpec({ name: backupName() });
-    await ctx.client.createBackup(req.params.name, spec);
-    const stream = await openBackupStream({ source: ctx.sourceWithCred, instance: req.params.name, backup: spec.name });
-    await storageTarget.upload(stream, remoteKey(ctx.source.id, req.params.name, spec.name));
-    // The copy on the source itself was only needed to produce the export —
-    // Anvilonix's durable copy is the one just written to storageTarget.
-    await ctx.client.deleteBackup(req.params.name, spec.name).catch(() => {});
-    res.json({ ok: true, name: spec.name });
+    const result = await performBackup({ source: ctx.sourceWithCred, instance: req.params.name, client: ctx.client, storageTarget, openBackupStream });
+    res.json({ ok: true, name: result.name });
   }));
 
   router.get('/api/sources/:sourceId/instances/:name/backups/:backup/download', operator, asyncHandler(async (req, res) => {
