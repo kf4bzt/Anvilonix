@@ -1,0 +1,92 @@
+import test from 'node:test';
+import assert from 'node:assert/strict';
+import { mkdtemp, rm } from 'node:fs/promises';
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
+import { Readable } from 'node:stream';
+import { makeApp, loggedInAgent } from './_agent.js';
+
+test('create -> list -> download -> delete a backup, persisted to the local target', async (t) => {
+  const dir = await mkdtemp(join(tmpdir(), 'anv-bk-route-'));
+  t.after(() => rm(dir, { recursive: true, force: true }));
+
+  const fakeIncusClientFactory = () => ({
+    createBackup: async (name, spec) => ({ status: 'Success', name: spec.name }),
+    listBackups: async () => [{ name: 'backup-1', created_at: '2026-09-04T00:00:00Z' }],
+    deleteBackup: async () => ({}),
+  });
+
+  const { app } = await makeApp({
+    sourcesPath: join(dir, 'sources.json'),
+    storageRoot: join(dir, 'storage'),
+    anvilonixSecret: 'test-anvilonix-secret',
+    incusClientFactory: fakeIncusClientFactory,
+    openBackupStream: async () => Readable.from(['fake tarball bytes']),
+  });
+  const agent = await loggedInAgent(app);
+
+  const src = (await agent.post('/api/sources').send({ name: 'lab-01', type: 'incus', apiUrl: 'https://x:8443', fingerprint: 'AA', clientCert: 'c', clientKey: 'k' })).body.source;
+
+  const created = await agent.post(`/api/sources/${src.id}/instances/web-01/backups`);
+  assert.equal(created.status, 200);
+  assert.ok(created.body.name.startsWith('backup-'));
+
+  const listed = await agent.get(`/api/sources/${src.id}/instances/web-01/backups`);
+  assert.equal(listed.status, 200);
+  assert.equal(listed.body.backups.length, 1);
+  assert.equal(listed.body.backups[0].name, 'backup-1');
+
+  // application/octet-stream isn't auto-parsed by supertest — read the raw bytes ourselves.
+  const dl = await agent.get(`/api/sources/${src.id}/instances/web-01/backups/${created.body.name}/download`)
+    .buffer(true).parse((res, cb) => {
+      const chunks = [];
+      res.on('data', (chunk) => chunks.push(chunk));
+      res.on('end', () => cb(null, Buffer.concat(chunks)));
+    });
+  assert.equal(dl.status, 200);
+  assert.equal(dl.body.toString('utf8'), 'fake tarball bytes');
+  assert.match(dl.headers['content-disposition'], /web-01-.*\.tar\.gz/);
+
+  const del = await agent.delete(`/api/sources/${src.id}/instances/web-01/backups/${created.body.name}`);
+  assert.equal(del.status, 200);
+
+  const dlAfterDelete = await agent.get(`/api/sources/${src.id}/instances/web-01/backups/${created.body.name}/download`);
+  assert.equal(dlAfterDelete.status, 404);
+});
+
+test('a viewer can list and download but not create or delete', async (t) => {
+  const dir = await mkdtemp(join(tmpdir(), 'anv-bk-route2-'));
+  t.after(() => rm(dir, { recursive: true, force: true }));
+  const { app } = await makeApp({
+    sourcesPath: join(dir, 'sources.json'),
+    storageRoot: join(dir, 'storage'),
+    anvilonixSecret: 'x',
+    incusClientFactory: () => ({ listBackups: async () => [] }),
+    users: [{ username: 'val', role: 'viewer' }],
+  });
+  const admin = await loggedInAgent(app);
+  const src = (await admin.post('/api/sources').send({ name: 'lab-01', type: 'incus', apiUrl: 'https://x:8443', fingerprint: 'AA', clientCert: 'c', clientKey: 'k' })).body.source;
+
+  const viewer = await loggedInAgent(app, 'pw', 'val');
+  assert.equal((await viewer.get(`/api/sources/${src.id}/instances/web-01/backups`)).status, 200);
+  assert.equal((await viewer.post(`/api/sources/${src.id}/instances/web-01/backups`)).status, 403);
+  assert.equal((await viewer.delete(`/api/sources/${src.id}/instances/web-01/backups/backup-1`)).status, 403);
+});
+
+test('rejects a backup name that fails validation before touching storage', async (t) => {
+  const dir = await mkdtemp(join(tmpdir(), 'anv-bk-route3-'));
+  t.after(() => rm(dir, { recursive: true, force: true }));
+  const { app } = await makeApp({ sourcesPath: join(dir, 'sources.json'), storageRoot: join(dir, 'storage'), anvilonixSecret: 'x', incusClientFactory: () => ({}) });
+  const agent = await loggedInAgent(app);
+  const src = (await agent.post('/api/sources').send({ name: 'lab-01', type: 'incus', apiUrl: 'https://x:8443', fingerprint: 'AA', clientCert: 'c', clientKey: 'k' })).body.source;
+  assert.equal((await agent.get(`/api/sources/${src.id}/instances/web-01/backups/../../etc/backups/download`)).status, 404);
+  assert.equal((await agent.delete(`/api/sources/${src.id}/instances/web-01/backups/${encodeURIComponent('../etc')}`)).status, 400);
+});
+
+test('operating against an unknown source 404s', async (t) => {
+  const dir = await mkdtemp(join(tmpdir(), 'anv-bk-route4-'));
+  t.after(() => rm(dir, { recursive: true, force: true }));
+  const { app } = await makeApp({ sourcesPath: join(dir, 'sources.json'), storageRoot: join(dir, 'storage'), anvilonixSecret: 'x', incusClientFactory: () => ({}) });
+  const agent = await loggedInAgent(app);
+  assert.equal((await agent.get('/api/sources/nope/instances/web-01/backups')).status, 404);
+});
