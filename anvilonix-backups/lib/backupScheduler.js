@@ -4,7 +4,7 @@ import { nextDue, dueSchedules } from './backupSchedule.js';
 // records each outcome, and advances nextDueAt — even on failure, so one bad
 // run doesn't wedge the schedule. Missed runs (pod was down) fire once on the
 // next tick.
-export function createBackupScheduler({ store, runBackup, clock = () => Date.now(), intervalMs = 60000 }) {
+export function createBackupScheduler({ store, runBackup, notifyFailure, clock = () => Date.now(), intervalMs = 60000 }) {
   let timer = null;
   let ticking = false;
 
@@ -20,6 +20,10 @@ export function createBackupScheduler({ store, runBackup, clock = () => Date.now
         catch (e) { status = 'failed'; error = e.message || String(e); }
         await store.markRun(sourceId, instance, { nextDueAt: nextDue(schedule, clock()), lastRunAt: startedAt });
         await store.recordRun({ sourceId, instance, startedAt, finishedAt: new Date(clock()).toISOString(), status, bytes, name, error });
+        // Best-effort, same as remote copy/retention elsewhere in this codebase — a
+        // broken/unreachable webhook must never break the tick or block other due
+        // schedules from running.
+        if (status === 'failed' && notifyFailure) await notifyFailure({ sourceId, instance, error }).catch(() => {});
       }
     } finally { ticking = false; }
   }

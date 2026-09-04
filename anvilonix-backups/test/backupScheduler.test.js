@@ -80,6 +80,60 @@ test('an overlapping tick() call is a no-op while one is already running', async
   assert.equal(running, 1);
 });
 
+test('a failed run calls the injected notifyFailure with sourceId/instance/error', async (t) => {
+  const store = await withStore(t);
+  await store.setSchedule('src-1', 'web-01', { enabled: true, kind: 'hourly', minute: 0, nextDueAt: 1000 });
+  const notifications = [];
+  const scheduler = createBackupScheduler({
+    store, clock: () => 1000,
+    runBackup: async () => { throw new Error('incus unreachable'); },
+    notifyFailure: async (n) => { notifications.push(n); },
+  });
+  await scheduler.tick();
+  assert.equal(notifications.length, 1);
+  assert.equal(notifications[0].sourceId, 'src-1');
+  assert.equal(notifications[0].instance, 'web-01');
+  assert.match(notifications[0].error, /incus unreachable/);
+});
+
+test('a successful run never calls notifyFailure', async (t) => {
+  const store = await withStore(t);
+  await store.setSchedule('src-1', 'web-01', { enabled: true, kind: 'hourly', minute: 0, nextDueAt: 1000 });
+  let called = false;
+  const scheduler = createBackupScheduler({
+    store, clock: () => 1000,
+    runBackup: async () => ({ name: 'backup-x', bytes: 1 }),
+    notifyFailure: async () => { called = true; },
+  });
+  await scheduler.tick();
+  assert.equal(called, false);
+});
+
+test('notifyFailure itself throwing never breaks the tick or blocks other due schedules', async (t) => {
+  const store = await withStore(t);
+  await store.setSchedule('src-1', 'a', { enabled: true, kind: 'hourly', minute: 0, nextDueAt: 1000 });
+  await store.setSchedule('src-1', 'b', { enabled: true, kind: 'hourly', minute: 0, nextDueAt: 1000 });
+  const ran = [];
+  const scheduler = createBackupScheduler({
+    store, clock: () => 1000,
+    runBackup: async ({ instance }) => { ran.push(instance); throw new Error('boom'); },
+    notifyFailure: async () => { throw new Error('webhook unreachable'); },
+  });
+  await scheduler.tick();
+  assert.deepEqual(ran, ['a', 'b']);
+  const runs = await store.listRuns();
+  assert.equal(runs.length, 2);
+});
+
+test('tick works fine with no notifyFailure injected at all (optional)', async (t) => {
+  const store = await withStore(t);
+  await store.setSchedule('src-1', 'web-01', { enabled: true, kind: 'hourly', minute: 0, nextDueAt: 1000 });
+  const scheduler = createBackupScheduler({ store, clock: () => 1000, runBackup: async () => { throw new Error('x'); } });
+  await scheduler.tick(); // must not throw
+  const runs = await store.listRuns();
+  assert.equal(runs[0].status, 'failed');
+});
+
 test('start()/stop() runs an immediate catch-up tick and can be torn down cleanly', async (t) => {
   const store = await withStore(t);
   await store.setSchedule('src-1', 'a', { enabled: true, kind: 'hourly', minute: 0, nextDueAt: 1000 });

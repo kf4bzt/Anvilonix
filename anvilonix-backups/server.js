@@ -128,7 +128,16 @@ export function createApp({
 
     return result;
   };
-  const backupScheduler = createBackupScheduler({ store: backupStore, runBackup: runScheduledBackup });
+  // Independent of incus-control — Anvilonix must be able to tell you a
+  // scheduled backup failed whether or not that app is even installed.
+  const notifyFailure = async ({ sourceId, instance, error }) => {
+    const cfg = await backupStore.getRawWebhookConfig();
+    if (!cfg) return;
+    const source = await sourceStore.get(sourceId);
+    const authValue = cfg.secretEnc && anvilonixSecret ? decryptSecret(cfg.secretEnc, anvilonixSecret).token : undefined;
+    await postWebhook({ url: cfg.url, flavor: cfg.flavor, authHeader: cfg.authHeader, authValue }, { status: 'failed', sourceId, sourceName: (source && source.name) || sourceId, instance, name: '', error });
+  };
+  const backupScheduler = createBackupScheduler({ store: backupStore, runBackup: runScheduledBackup, notifyFailure });
   app.locals.backupScheduler = backupScheduler;
   if (process.env.NODE_ENV !== 'test') backupScheduler.start();
 
