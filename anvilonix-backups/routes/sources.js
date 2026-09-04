@@ -12,14 +12,23 @@ export function sourceRoutes({ getSourceStore, getAnvilonixSecret }) {
   }));
 
   router.post('/api/sources', admin, asyncHandler(async (req, res) => {
-    const { name, type, apiUrl, fingerprint, clientCert, clientKey } = req.body || {};
-    if (type !== 'incus') return res.status(400).json({ error: 'unsupported source type' });
-    if (!name || !apiUrl || !fingerprint || !clientCert || !clientKey) {
-      return res.status(400).json({ error: 'name, apiUrl, fingerprint, clientCert, and clientKey are required' });
+    const { name, type, apiUrl, fingerprint, host, port, ca, clientCert, clientKey } = req.body || {};
+    if (type !== 'incus' && type !== 'docker') return res.status(400).json({ error: 'unsupported source type' });
+    if (!name || !clientCert || !clientKey) {
+      return res.status(400).json({ error: 'name, clientCert, and clientKey are required' });
+    }
+    if (type === 'incus' && (!apiUrl || !fingerprint)) {
+      return res.status(400).json({ error: 'apiUrl and fingerprint are required for an incus source' });
+    }
+    if (type === 'docker' && !host) {
+      return res.status(400).json({ error: 'host is required for a docker source' });
     }
     if (!getAnvilonixSecret()) return res.status(501).json({ error: 'sources disabled: ANVILONIX_SECRET is not set' });
     const credEnc = encryptSecret({ clientCert, clientKey }, getAnvilonixSecret());
-    const source = await getSourceStore().add({ name: String(name).slice(0, 80), type, apiUrl, fingerprint, credEnc });
+    const record = type === 'incus'
+      ? { name: String(name).slice(0, 80), type, apiUrl, fingerprint, credEnc }
+      : { name: String(name).slice(0, 80), type, host, port: port || 2376, ca, credEnc };
+    const source = await getSourceStore().add(record);
     res.json({ ok: true, source });
   }));
 

@@ -50,8 +50,18 @@ test('registering a source is rejected when ANVILONIX_SECRET is not set', async 
 test('rejects an unsupported source type and missing fields', async (t) => {
   const app = await withApp(t);
   const agent = await loggedInAgent(app);
-  assert.equal((await agent.post('/api/sources').send({ name: 'x', type: 'docker', apiUrl: 'https://x', fingerprint: 'A', clientCert: 'c', clientKey: 'k' })).status, 400);
+  assert.equal((await agent.post('/api/sources').send({ name: 'x', type: 'lxd', apiUrl: 'https://x', fingerprint: 'A', clientCert: 'c', clientKey: 'k' })).status, 400);
   assert.equal((await agent.post('/api/sources').send({ name: 'x', type: 'incus' })).status, 400);
+  assert.equal((await agent.post('/api/sources').send({ name: 'x', type: 'docker' })).status, 400);
+});
+
+test('admin can register a docker source with its own field shape', async (t) => {
+  const app = await withApp(t);
+  const agent = await loggedInAgent(app);
+  const res = await agent.post('/api/sources').send({ name: 'docker-01', type: 'docker', host: '192.168.1.50', port: 2376, ca: '-----BEGIN CERTIFICATE-----...', clientCert: 'c', clientKey: 'k' });
+  assert.equal(res.status, 200);
+  assert.equal(res.body.source.type, 'docker');
+  assert.equal(res.body.source.clientCert, undefined);
 });
 
 test('admin can delete a source', async (t) => {
