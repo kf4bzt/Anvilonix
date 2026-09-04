@@ -1548,7 +1548,6 @@ function toggleRowMenu(inst, anchorBtn) {
   item('Recovery Center', () => openInstanceDrawer(inst) || setDrawerTab('snapshots'));
   if (inst.category === 'oci') item('Ports', () => openPorts(inst.name));
   item('Logs', () => openLogs(inst));
-  item('Backups', () => openBackups(inst.name));
   item('Configure', () => openConfig(inst.name));
   if (clusterMembers.length) item('Migrate…', () => openMove([inst.name]));
   item('Delete', () => openProtectedAction(inst.name, 'delete'), 'danger');
@@ -2264,137 +2263,6 @@ function renderResources() {
 }
 
 function fmtDate(iso) { if (!iso) return ''; const d = new Date(iso); return isNaN(d.getTime()) ? iso : d.toLocaleString(); }
-
-async function openBackups(name) {
-  const dialog = $('#backups-dialog');
-  dialog.dataset.instance = name;
-  $('#backups-instance').textContent = name;
-  dialog.showModal();
-  await loadBackups();
-  await loadBackupSchedule();
-  await loadBackupRuns();
-}
-
-async function loadBackupSchedule() {
-  const name = $('#backups-dialog').dataset.instance;
-  try {
-    const { schedule } = await api('GET', `/api/servers/${currentServer}/instances/${encodeURIComponent(name)}/backup-schedule`);
-    const s = schedule || {};
-    $('#bk-sched-enabled').checked = !!s.enabled;
-    if (s.kind) $('#bk-sched-kind').value = s.kind;
-    if (s.weekday != null) $('#bk-sched-weekday').value = String(s.weekday);
-    if (s.hour != null) $('#bk-sched-hour').value = s.hour;
-    if (s.minute != null) $('#bk-sched-minute').value = s.minute;
-    if (s.retention) { $('#bk-keep-last').value = s.retention.keepLast ?? 7; $('#bk-keep-days').value = s.retention.keepDays ?? 0; }
-    $('#bk-sched-status').textContent = s.nextDueAt ? `Next: ${new Date(s.nextDueAt).toISOString().replace('T', ' ').slice(0, 16)} UTC` : '';
-    await loadTargetOptions(s.targetId);
-  } catch { /* schedule form stays at defaults */ }
-}
-
-async function loadTargetOptions(selectedId) {
-  const sel = $('#bk-sched-target');
-  if (!sel || document.body.dataset.role !== 'admin') return;
-  try {
-    const { targets } = await api('GET', '/api/backup-targets');
-    sel.innerHTML = '<option value="">On-host only</option>' + targets.map((t) => `<option value="${escapeHtml(t.id)}">${escapeHtml(t.name)} (${escapeHtml(t.type)})</option>`).join('');
-    if (selectedId) sel.value = selectedId;
-  } catch { /* non-admin or disabled: leave the default option */ }
-}
-
-function openBackupTargets() { $('#backup-targets-dialog').showModal(); loadBackupTargets(); }
-
-async function loadBackupTargets() {
-  const list = $('#bt-list');
-  list.innerHTML = '<p class="events-empty">Loading…</p>';
-  try {
-    const { targets } = await api('GET', '/api/backup-targets');
-    list.innerHTML = targets.length ? targets.map((t) => `<div class="snap-row"><strong>${escapeHtml(t.name)}</strong><small class="muted">${escapeHtml(t.type)}</small><span><button class="ghost compact" data-bt-test="${escapeHtml(t.id)}" type="button">Test</button><button class="ghost compact danger" data-bt-del="${escapeHtml(t.id)}" type="button">Delete</button></span></div>`).join('') : '<p class="events-empty">No targets yet.</p>';
-    list.querySelectorAll('[data-bt-test]').forEach((b) => b.addEventListener('click', () => testBackupTarget(b.dataset.btTest)));
-    list.querySelectorAll('[data-bt-del]').forEach((b) => b.addEventListener('click', () => deleteBackupTarget(b.dataset.btDel)));
-  } catch (e) { list.innerHTML = `<p class="error">${escapeHtml(e.message)}</p>`; }
-}
-
-async function saveBackupTarget(e) {
-  e.preventDefault();
-  const type = $('#bt-type').value;
-  const body = type === 's3'
-    ? { name: $('#bt-name').value, type, config: { endpoint: $('#bt-s3-endpoint').value, port: Number($('#bt-s3-port').value) || undefined, useSSL: $('#bt-s3-ssl').checked, bucket: $('#bt-s3-bucket').value, prefix: $('#bt-s3-prefix').value }, secret: { accessKey: $('#bt-s3-access').value, secretKey: $('#bt-s3-secret').value } }
-    : { name: $('#bt-name').value, type, config: { host: $('#bt-sftp-host').value, port: Number($('#bt-sftp-port').value) || undefined, path: $('#bt-sftp-path').value, username: $('#bt-sftp-user').value }, secret: { password: $('#bt-sftp-pass').value } };
-  try { await api('POST', '/api/backup-targets', body); toast('Target added', 'success'); $('#bt-add').reset(); await loadBackupTargets(); }
-  catch (err) { toast(err.message, 'error'); }
-}
-
-async function testBackupTarget(id) {
-  try { await api('POST', `/api/backup-targets/${encodeURIComponent(id)}/test`); toast('Connection OK', 'success'); }
-  catch (e) { toast(`Test failed: ${e.message}`, 'error'); }
-}
-
-async function deleteBackupTarget(id) {
-  if (!(await confirmDialog('Delete this target?'))) return;
-  try { await api('DELETE', `/api/backup-targets/${encodeURIComponent(id)}`); toast('Target deleted', 'success'); await loadBackupTargets(); }
-  catch (e) { toast(e.message, 'error'); }
-}
-
-async function saveBackupSchedule() {
-  const name = $('#backups-dialog').dataset.instance;
-  const body = {
-    enabled: $('#bk-sched-enabled').checked,
-    kind: $('#bk-sched-kind').value,
-    weekday: Number($('#bk-sched-weekday').value),
-    hour: Number($('#bk-sched-hour').value),
-    minute: Number($('#bk-sched-minute').value),
-    keepLast: Number($('#bk-keep-last').value),
-    keepDays: Number($('#bk-keep-days').value),
-    targetId: $('#bk-sched-target') ? ($('#bk-sched-target').value || null) : null,
-  };
-  try { await api('PUT', `/api/servers/${currentServer}/instances/${encodeURIComponent(name)}/backup-schedule`, body); toast('Schedule saved', 'success'); await loadBackupSchedule(); }
-  catch (e) { toast(e.message, 'error'); }
-}
-
-async function loadBackupRuns() {
-  const name = $('#backups-dialog').dataset.instance;
-  const box = $('#bk-runs');
-  try {
-    const { runs } = await api('GET', `/api/backup-runs?serverId=${encodeURIComponent(currentServer)}&instance=${encodeURIComponent(name)}&limit=10`);
-    if (!runs.length) { box.innerHTML = '<p class="events-empty">No runs yet.</p>'; return; }
-    box.innerHTML = runs.map((r) => `<div class="snap-row"><span class="${r.status === 'failed' ? 'error' : 'muted'}">${escapeHtml(r.status)}</span><small class="muted">${escapeHtml((r.startedAt || '').replace('T', ' ').slice(0, 19))} ${escapeHtml(r.name || r.error || '')}</small></div>`).join('');
-  } catch { box.innerHTML = '<p class="events-empty">—</p>'; }
-}
-
-async function loadBackups() {
-  const dialog = $('#backups-dialog');
-  const name = dialog.dataset.instance;
-  const list = $('#backups-list');
-  list.innerHTML = '<p class="events-empty">Loading…</p>';
-  try {
-    const data = await api('GET', `/api/servers/${currentServer}/instances/${encodeURIComponent(name)}/backups`);
-    const backups = data.backups || [];
-    if (!backups.length) { list.innerHTML = '<p class="events-empty">No backups yet.</p>'; return; }
-    const isOp = ['operator', 'admin'].includes(document.body.dataset.role);
-    list.innerHTML = backups.map((b) => {
-      const exportUrl = `/api/servers/${currentServer}/instances/${encodeURIComponent(name)}/backups/${encodeURIComponent(b.name)}/export`;
-      const actions = isOp
-        ? `<a class="ghost compact" href="${exportUrl}" download>Download</a><button class="ghost compact danger" data-del-backup="${escapeHtml(b.name)}" type="button">Delete</button>`
-        : '';
-      return `<div class="snap-row"><div><strong>${escapeHtml(b.name)}</strong><small class="muted"> ${escapeHtml(b.createdAt || 'creating…')}${b.expiresAt ? ' · expires ' + escapeHtml(b.expiresAt) : ''}</small></div><div>${actions}</div></div>`;
-    }).join('');
-    list.querySelectorAll('[data-del-backup]').forEach((btn) => btn.addEventListener('click', () => deleteBackup(name, btn.dataset.delBackup)));
-  } catch (e) { list.innerHTML = `<p class="error">${escapeHtml(e.message)}</p>`; }
-}
-
-async function createBackup() {
-  const name = $('#backups-dialog').dataset.instance;
-  const btn = $('#backups-create'); btn.disabled = true;
-  try { await api('POST', `/api/servers/${currentServer}/instances/${encodeURIComponent(name)}/backups`, {}); toast('Backup started', 'success'); await loadBackups(); }
-  catch (e) { toast(e.message, 'error'); }
-  finally { btn.disabled = false; }
-}
-
-async function deleteBackup(instance, backup) {
-  if (!(await confirmDialog(`Delete backup "${backup}"?`))) return;
-  try { await api('DELETE', `/api/servers/${currentServer}/instances/${encodeURIComponent(instance)}/backups/${encodeURIComponent(backup)}`); toast('Backup deleted', 'success'); await loadBackups(); }
-  catch (e) { toast(e.message, 'error'); }
-}
 
 function cell(text) { const td = document.createElement('td'); td.textContent = text || ''; return td; }
 function useBtn(label, fn) { const b = document.createElement('button'); b.className = 'act'; b.textContent = label; b.onclick = fn; return b; }
@@ -3702,23 +3570,13 @@ async function renderOperationsCenter() {
   $('#center-health').innerHTML = `<div class="center-grid">${Object.entries(infrastructure?.categories || {}).map(([key, value]) => centerMetric(key.replace(/^./, (c) => c.toUpperCase()), `${value}%`, 'Category confidence')).join('') || '<div class="center-empty center-wide">Confidence categories are not available.</div>'}</div>`;
   $('#center-resources').innerHTML = `<div class="recommendation-list">${recommendations.map((rec) => `<article class="recommendation-card"><header><div><p class="eyebrow priority-${escapeHtml(rec.priority || 'medium')}">${escapeHtml(rec.priority || 'medium')} priority</p><h3>${escapeHtml(rec.title || rec.category)}</h3></div><strong>+${rec.potentialGain}</strong></header><p><b>${escapeHtml(rec.workload)}:</b> ${escapeHtml(rec.text)}</p><div class="recommendation-meta"><span>${escapeHtml(rec.category)}</span><span>≈ ${Number(rec.estimatedMinutes || 5)} min</span><span>Potential confidence gain +${rec.potentialGain}</span></div></article>`).join('') || '<div class="center-empty">No immediate confidence improvements were identified.</div>'}</div>`;
   const timeline = eventsLog.map((event) => `<article class="operations-event ${escapeHtml(event.kind)}"><span class="operations-event-icon">${event.kind === 'error' ? '!' : event.kind === 'success' ? '✓' : '•'}</span><div><strong>${escapeHtml(event.text)}</strong><p>${event.kind === 'error' ? 'Action requires review.' : event.kind === 'success' ? 'Operation completed successfully.' : 'Operational activity recorded.'}</p></div><time>${new Date(event.ts).toLocaleString()}</time></article>`).join('');
-  $('#center-activity').innerHTML = `<div class="operations-timeline">${timeline || '<div class="center-empty">No operational activity has been recorded in this session.</div>'}</div><h3>Automation runs</h3><div id="center-activity-runs" class="center-table-wrap"><div class="center-empty">Loading…</div></div>`;
+  $('#center-activity').innerHTML = `<div class="operations-timeline">${timeline || '<div class="center-empty">No operational activity has been recorded in this session.</div>'}</div>`;
   $('#center-actions').innerHTML = `<div class="center-grid"><article class="center-card center-wide"><p class="eyebrow">Operating principle</p><h3>Observe → Understand → Prioritize → Act → Verify</h3><p>Use recommendations to address the highest-value issue, then refresh confidence to verify improvement.</p><button class="primary" type="button" id="operations-refresh">↻ Refresh operational picture</button></article></div>`;
   $('#operations-refresh')?.addEventListener('click', refreshOperationsCenter);
   const top = recommendations[0];
   $('#center-recommendation-title').textContent = top ? `${top.workload}: ${top.title || top.category}` : 'No urgent action identified';
   $('#center-recommendation-text').textContent = top ? `${top.text} Estimated time ${top.estimatedMinutes || 5} minutes; potential confidence gain +${top.potentialGain}.` : 'The evaluated operational signals do not currently identify a high-value next action.';
   try { await renderJarvisTab(); } catch (_e) { $('#center-jarvis').innerHTML = '<div class="center-empty">Unable to load Jarvis AI status.</div>'; }
-  let runs = [];
-  try { ({ runs } = await api('GET', '/api/backup-runs?limit=20')); }
-  catch (e) { $('#center-activity-runs').innerHTML = `<div class="center-empty">Unable to load automation runs: ${escapeHtml(e.message)}</div>`; return; }
-  const rowsHtml = (runs || []).map((r) => {
-    const serverName = (servers.find((s) => s.id === r.serverId) || {}).name || r.serverId;
-    const cls = r.status === 'failed' ? 'error' : 'muted';
-    const ts = (r.startedAt || r.timestamp || '').replace('T', ' ').slice(0, 19);
-    return `<div class="snap-row"><span class="${cls}">${escapeHtml(r.status)}</span><small class="muted">${escapeHtml(ts)} — ${escapeHtml(serverName)} / ${escapeHtml(r.instance || '')} ${escapeHtml(r.name || r.error || '')}</small></div>`;
-  }).join('');
-  $('#center-activity-runs').innerHTML = rowsHtml || '<div class="center-empty">No automation runs recorded yet.</div>';
 }
 const AUDIT_TYPES = ['auth', 'server', 'user', 'instance', 'snapshot', 'resource', 'recommendation', 'api'];
 async function loadAuditCenter() {
@@ -4920,16 +4778,6 @@ $('#users-btn').addEventListener('click', openUsers);
 $('#users-close').addEventListener('click', () => $('#users-dialog').close());
 $('#new-user-form').addEventListener('submit', createUser);
 
-$('#backups-close')?.addEventListener('click', () => $('#backups-dialog').close());
-$('#backups-create')?.addEventListener('click', createBackup);
-$('#bk-sched-save')?.addEventListener('click', saveBackupSchedule);
-$('#bt-close')?.addEventListener('click', () => $('#backup-targets-dialog').close());
-$('#bt-add')?.addEventListener('submit', saveBackupTarget);
-$('#bk-manage-targets')?.addEventListener('click', openBackupTargets);
-$('#bt-type')?.addEventListener('change', () => {
-  const t = $('#bt-type').value;
-  document.querySelectorAll('#bt-add [data-bt]').forEach((el) => el.classList.toggle('hidden', el.dataset.bt !== t));
-});
 $('#alerts-bell')?.addEventListener('click', openAlerts);
 
 const jarvisPanelHomeParent = document.getElementById('jarvis-panel')?.parentElement || null;

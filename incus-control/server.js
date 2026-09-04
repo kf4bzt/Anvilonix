@@ -32,17 +32,10 @@ import { clusterRoutes } from './routes/cluster.js';
 import { attachConsole } from './lib/consoleWs.js';
 import { attachLogFollow } from './lib/logFollowWs.js';
 import { makeCredsLoader } from './lib/incusCreds.js';
-import { fetchServerFingerprint, openPinnedStream } from './lib/incusTransport.js';
-import { backupRoutes } from './routes/backups.js';
-import { createBackupStore } from './lib/backupStore.js';
-import { createBackupScheduler } from './lib/backupScheduler.js';
-import { buildBackupSpec, backupName, normalizeBackup } from './lib/backup.js';
-import { toPrune } from './lib/backupRetention.js';
-import { backupTargetRoutes } from './routes/backupTargets.js';
+import { fetchServerFingerprint } from './lib/incusTransport.js';
 import { gitopsRoutes } from './routes/gitops.js';
 import { createGitopsStore } from './lib/gitopsStore.js';
 import { createGitopsReconciler } from './lib/gitopsReconciler.js';
-import { makeUploader as realMakeUploader, remoteKey, remoteDir } from './lib/backupTargets/index.js';
 import { decryptSecret } from './lib/secretBox.js';
 import { alertRoutes } from './routes/alerts.js';
 import { createAlertStore } from './lib/alertStore.js';
@@ -78,7 +71,7 @@ const __dirname = dirname(fileURLToPath(import.meta.url));
 // fallback for when APP_VERSION isn't set (e.g. running outside the deployed container).
 const packageJsonVersion = JSON.parse(readFileSync(join(__dirname, 'package.json'), 'utf8')).version;
 
-export function createApp({ configPath, usersPath, serversPath, templatesPath, recoveryMetadataPath, operationalDataPath, backupDataPath, alertDataPath, updatesDataPath, backupSecret = process.env.BACKUP_SECRET || '', appVersion = process.env.APP_VERSION || packageJsonVersion, clientFactory, cephClientFactory, fetchRemoteImages, discoverFingerprint, openBackupStream, makeUploader = realMakeUploader, postWebhook = realPostWebhook, postDigestWebhook = realPostDigestWebhook, fetchLatestIncusVersion = realFetchLatestIncusVersion, assistantConfigDataPath, assistantUsageDataPath, gitopsDataPath, resolveAssistant, buildSnapshot, anvilonixUrl = process.env.ANVILONIX_URL || '', anvilonixStatusToken = process.env.ANVILONIX_STATUS_TOKEN || '', fetchAnvilonixStatus = realFetchAnvilonixStatus } = {}) {
+export function createApp({ configPath, usersPath, serversPath, templatesPath, recoveryMetadataPath, operationalDataPath, alertDataPath, updatesDataPath, backupSecret = process.env.BACKUP_SECRET || '', appVersion = process.env.APP_VERSION || packageJsonVersion, clientFactory, cephClientFactory, fetchRemoteImages, discoverFingerprint, postWebhook = realPostWebhook, postDigestWebhook = realPostDigestWebhook, fetchLatestIncusVersion = realFetchLatestIncusVersion, assistantConfigDataPath, assistantUsageDataPath, gitopsDataPath, resolveAssistant, buildSnapshot, anvilonixUrl = process.env.ANVILONIX_URL || '', anvilonixStatusToken = process.env.ANVILONIX_STATUS_TOKEN || '', fetchAnvilonixStatus = realFetchAnvilonixStatus } = {}) {
   const app = express();
   app.locals.configPath = configPath;
   app.use(express.json());
@@ -117,17 +110,6 @@ export function createApp({ configPath, usersPath, serversPath, templatesPath, r
     const { cert, key } = await discoverCredsLoader();
     return fetchServerFingerprint({ apiUrl, clientCert: cert, clientKey: key });
   });
-  const resolvedOpenBackupStream = openBackupStream || (async ({ server, instance, backup }) => {
-    const { cert, key } = await discoverCredsLoader();
-    return openPinnedStream({
-      apiUrl: server.apiUrl, fingerprint: server.fingerprint, clientCert: cert, clientKey: key,
-      path: `/1.0/instances/${encodeURIComponent(instance)}/backups/${encodeURIComponent(backup)}/export`,
-    });
-  });
-
-  const backupStore = createBackupStore(backupDataPath || join(__dirname, 'data', 'backups.json'));
-  app.locals.backupStore = backupStore;
-
   const gitopsStore = createGitopsStore(gitopsDataPath || join(__dirname, 'data', 'gitops.json'));
   app.locals.gitopsStore = gitopsStore;
   const gitopsReconciler = createGitopsReconciler({
@@ -147,39 +129,6 @@ export function createApp({ configPath, usersPath, serversPath, templatesPath, r
     const apiKey = cfg.credentialEnc ? decryptSecret(cfg.credentialEnc, backupSecret) : undefined;
     return createAssistant({ provider: cfg.provider, apiKey, baseUrl: cfg.baseUrl, model: cfg.model });
   });
-  const runScheduledBackup = async ({ serverId, instance, schedule }) => {
-    const server = await serverStore.get(serverId);
-    if (!server) throw new Error('unknown server');
-    const client = await resolvedClientFactory(server);
-    const keepDays = schedule.retention && schedule.retention.keepDays;
-    const expiresAt = keepDays ? new Date(Date.now() + keepDays * 86400000).toISOString() : '';
-    const spec = buildBackupSpec({ name: backupName(), expiresAt });
-    await client.createBackup(instance, spec);
-    const raw = await client.listBackups(instance).catch(() => []);
-    const prune = toPrune((Array.isArray(raw) ? raw : []).map(normalizeBackup), schedule.retention || {}, Date.now());
-    for (const name of prune) await client.deleteBackup(instance, name).catch(() => {});
-    if (schedule.targetId && backupSecret) {
-      const target = await backupStore.getTarget(schedule.targetId);
-      if (target) {
-        const secret = decryptSecret(target.secretEnc, backupSecret);
-        const uploader = makeUploader(target, secret);
-        const stream = await resolvedOpenBackupStream({ server, instance, backup: spec.name });
-        await uploader.upload(stream, remoteKey(target.config && target.config.prefix, instance, spec.name));
-        const keepLast = (schedule.retention && schedule.retention.keepLast) || 0;
-        if (keepLast) {
-          try {
-            const dir = remoteDir(target.config && target.config.prefix, instance);
-            const keys = await uploader.list(`${dir}/`).catch(() => []);
-            for (const k of [...keys].sort().reverse().slice(keepLast)) await uploader.remove(k).catch(() => {});
-          } catch { /* remote prune is best-effort */ }
-        }
-      }
-    }
-    return { name: spec.name, bytes: 0 };
-  };
-  const backupScheduler = createBackupScheduler({ store: backupStore, runBackup: runScheduledBackup });
-  app.locals.backupScheduler = backupScheduler;
-
   const alertStore = createAlertStore(alertDataPath || join(__dirname, 'data', 'alerts.json'));
   app.locals.alertStore = alertStore;
   const alertPost = (webhook, event) => {
@@ -346,8 +295,6 @@ export function createApp({ configPath, usersPath, serversPath, templatesPath, r
   const invalidateDashboard = (serverId) => { dashboardSnapshotCache.invalidate(serverId); assistantFleetCache.invalidate(serverId); };
   app.use(instanceRoutes({ getServerStore, clientFactory: resolvedClientFactory, getUpdatesStore: () => updatesStore, invalidateDashboard }));
   app.use(snapshotRoutes({ getServerStore, getRecoveryMetadataStore: () => recoveryMetadataStore, clientFactory: resolvedClientFactory, invalidateDashboard }));
-  app.use(backupRoutes({ getServerStore, clientFactory: resolvedClientFactory, openBackupStream: resolvedOpenBackupStream, getBackupStore: () => backupStore }));
-  app.use(backupTargetRoutes({ getBackupStore: () => backupStore, getBackupSecret: () => backupSecret, makeUploader }));
   app.use(gitopsRoutes({ getServerStore, clientFactory: resolvedClientFactory, getGitopsStore: () => gitopsStore, getGitopsReconciler: () => gitopsReconciler, getBackupSecret: () => backupSecret }));
   app.use(alertRoutes({ getAlertStore: () => alertStore, getBackupSecret: () => backupSecret, postWebhook, getDigestScheduler: () => digestScheduler }));
   app.use(updateRoutes({ getUpdatesStore: () => updatesStore, getUpdateScanner: () => updateScanner }));
@@ -406,7 +353,6 @@ if (import.meta.url === `file://${process.argv[1]}`) {
   server.listen(cfg.port, cfg.host, () =>
     console.log(`incus-control on ${cfg.host}:${cfg.port}`));
   // Start the background workers only in the running server (never under test).
-  app.locals.backupScheduler.start();
   app.locals.alertEvaluator.start();
   app.locals.updateScanner.start();
   app.locals.digestScheduler.start();

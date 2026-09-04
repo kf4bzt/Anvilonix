@@ -753,43 +753,6 @@
     </form>
   </dialog>
 
-  <dialog id="backups-dialog">
-    <div class="images-head">
-      <h2>Backups — <span id="backups-instance"></span></h2>
-      <span class="spacer"></span>
-      <button type="button" id="backups-create" class="primary op-only">Create backup</button>
-      <button type="button" id="backups-close">Close</button>
-    </div>
-    <p class="muted">Full, exportable archives (distinct from on-host snapshots). Download for an off-host copy.</p>
-    <div id="backups-list"><p class="events-empty">Loading…</p></div>
-    <div class="op-only bk-schedule">
-      <h3>Automatic backups (UTC)</h3>
-      <div class="snap-row">
-        <label><input type="checkbox" id="bk-sched-enabled" /> Enabled</label>
-        <label>Frequency
-          <select id="bk-sched-kind"><option value="hourly">Hourly</option><option value="daily" selected>Daily</option><option value="weekly">Weekly</option></select>
-        </label>
-        <label>Weekday
-          <select id="bk-sched-weekday"><option value="0">Sun</option><option value="1">Mon</option><option value="2">Tue</option><option value="3">Wed</option><option value="4">Thu</option><option value="5">Fri</option><option value="6">Sat</option></select>
-        </label>
-        <label>Hour <input id="bk-sched-hour" type="number" min="0" max="23" value="3" /></label>
-        <label>Minute <input id="bk-sched-minute" type="number" min="0" max="59" value="0" /></label>
-      </div>
-      <div class="snap-row">
-        <label>Keep last <input id="bk-keep-last" type="number" min="0" max="1000" value="7" /></label>
-        <label>Keep days <input id="bk-keep-days" type="number" min="0" max="3650" value="0" /></label>
-        <label>Target <select id="bk-sched-target"><option value="">On-host only</option></select></label>
-        <button type="button" id="bk-manage-targets" class="op-only">Manage targets…</button>
-        <button type="button" id="bk-sched-save">Save schedule</button>
-        <span id="bk-sched-status" class="muted"></span>
-      </div>
-    </div>
-    <div class="bk-runs-wrap">
-      <h3>Recent backup runs</h3>
-      <div id="bk-runs"><p class="events-empty">—</p></div>
-    </div>
-  </dialog>
-
   <dialog id="alerts-dialog">
     <div class="images-head">
       <h2>Alerts</h2>
@@ -831,40 +794,6 @@
       <span id="ac-digest-status" class="muted"></span>
     </div>
     <div class="snap-row"><button type="button" id="ac-save">Save</button><button type="button" id="ac-test" class="ghost">Send test</button><span id="ac-status" class="muted"></span></div>
-  </dialog>
-
-  <dialog id="backup-targets-dialog">
-    <div class="images-head">
-      <h2>Backup targets</h2>
-      <span class="spacer"></span>
-      <button type="button" id="bt-close">Close</button>
-    </div>
-    <p class="muted">Remote destinations for scheduled backups. Credentials are encrypted at rest and never shown again.</p>
-    <div id="bt-list"><p class="events-empty">Loading…</p></div>
-    <form id="bt-add" class="bt-form">
-      <h3>Add target</h3>
-      <div class="snap-row">
-        <label>Name <input id="bt-name" /></label>
-        <label>Type <select id="bt-type"><option value="s3">S3-compatible</option><option value="sftp">SFTP</option></select></label>
-      </div>
-      <div class="snap-row" data-bt="s3">
-        <label>Endpoint <input id="bt-s3-endpoint" placeholder="minio.local" /></label>
-        <label>Port <input id="bt-s3-port" type="number" placeholder="9000" /></label>
-        <label>SSL <input id="bt-s3-ssl" type="checkbox" checked /></label>
-        <label>Bucket <input id="bt-s3-bucket" /></label>
-        <label>Prefix <input id="bt-s3-prefix" placeholder="backups" /></label>
-        <label>Access key <input id="bt-s3-access" autocomplete="off" /></label>
-        <label>Secret key <input id="bt-s3-secret" type="password" autocomplete="off" /></label>
-      </div>
-      <div class="snap-row hidden" data-bt="sftp">
-        <label>Host <input id="bt-sftp-host" /></label>
-        <label>Port <input id="bt-sftp-port" type="number" placeholder="22" /></label>
-        <label>Path <input id="bt-sftp-path" placeholder="/backups" /></label>
-        <label>Username <input id="bt-sftp-user" /></label>
-        <label>Password <input id="bt-sftp-pass" type="password" autocomplete="off" /></label>
-      </div>
-      <div class="snap-row"><button type="submit">Add target</button><span id="bt-status" class="muted"></span></div>
-    </form>
   </dialog>
 
   <dialog id="bulk-confirm-dialog">
