@@ -1,0 +1,49 @@
+import { mkdir, unlink, readdir, access, stat } from 'node:fs/promises';
+import { constants as fsConstants } from 'node:fs';
+import { dirname, relative, resolve } from 'node:path';
+import { pipeline } from 'node:stream/promises';
+import { createWriteStream, createReadStream } from 'node:fs';
+
+function safeJoin(root, key) {
+  const full = resolve(root, key);
+  if (full !== root && !full.startsWith(`${root}/`)) {
+    throw Object.assign(new Error('invalid key: escapes storage root'), { statusCode: 400, expose: true });
+  }
+  return full;
+}
+
+// Storage target over a mounted directory — the default, first-class target for
+// Phase 1 (most homelab users have a NAS/large-disk mount before they have S3 or
+// SFTP set up). Implements the same {upload, list, remove, test} interface Phase 3
+// extends to S3/SFTP, plus `download` (this target's own retrieval path — remote
+// targets in Phase 3 don't need one, since a browser download re-fetches from Incus).
+export function localTarget({ root }) {
+  return {
+    async upload(stream, key) {
+      const dest = safeJoin(root, key);
+      await mkdir(dirname(dest), { recursive: true });
+      await pipeline(stream, createWriteStream(dest));
+    },
+    async download(key) {
+      const src = safeJoin(root, key);
+      return createReadStream(src);
+    },
+    async list(prefix = '') {
+      const dir = safeJoin(root, prefix);
+      let entries;
+      try { entries = await readdir(dir); } catch (err) { if (err.code === 'ENOENT') return []; throw err; }
+      const files = await Promise.all(entries.map(async (name) => {
+        const s = await stat(resolve(dir, name)).catch(() => null);
+        return s && s.isFile() ? `${prefix}${name}` : null;
+      }));
+      return files.filter(Boolean);
+    },
+    async remove(key) {
+      await unlink(safeJoin(root, key)).catch((err) => { if (err.code !== 'ENOENT') throw err; });
+    },
+    async test() {
+      await mkdir(root, { recursive: true });
+      await access(root, fsConstants.W_OK);
+    },
+  };
+}
