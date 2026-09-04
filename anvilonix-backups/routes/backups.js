@@ -1,10 +1,11 @@
 import { Router } from 'express';
 import { asyncHandler } from '../lib/asyncHandler.js';
 import { requireRole } from '../auth/auth.js';
-import { normalizeBackup, buildBackupSpec, backupName, backupFileName, isValidBackupName } from '../lib/backup.js';
+import { buildBackupSpec, backupName, backupFileName, isValidBackupName } from '../lib/backup.js';
 import { decryptSecret } from '../lib/secretBox.js';
 
-const remoteKey = (sourceId, instance, backup) => `${sourceId}/${instance}/${backup}.tar.gz`;
+const remoteDir = (sourceId, instance) => `${sourceId}/${instance}/`;
+const remoteKey = (sourceId, instance, backup) => `${remoteDir(sourceId, instance)}${backup}.tar.gz`;
 
 export function backupRoutes({ getSourceStore, incusClientFactory, openBackupStream, storageTarget, getAnvilonixSecret }) {
   const router = Router();
@@ -21,10 +22,22 @@ export function backupRoutes({ getSourceStore, incusClientFactory, openBackupStr
     return { source, sourceWithCred: { ...source, ...cred }, client: incusClientFactory({ ...source, ...cred }) };
   }
 
+  // Reads Anvilonix's own storage, never the source: the on-source copy is
+  // deleted right after export (see the create route below), so the source
+  // itself has no record of a backup once it exists here. Anvilonix's storage
+  // is the sole source of truth for what backups exist.
   router.get('/api/sources/:sourceId/instances/:name/backups', asyncHandler(async (req, res) => {
-    const ctx = await clientFor(req, res); if (!ctx) return;
-    const raw = await ctx.client.listBackups(req.params.name).catch(() => []);
-    res.json({ backups: (Array.isArray(raw) ? raw : []).map(normalizeBackup) });
+    const source = await getSourceStore().get(req.params.sourceId);
+    if (!source) return res.status(404).json({ error: 'unknown source' });
+    const prefix = remoteDir(source.id, req.params.name);
+    const keys = await storageTarget.list(prefix);
+    const backups = await Promise.all(keys.map(async (key) => {
+      const info = await storageTarget.stat(key);
+      const name = key.slice(prefix.length).replace(/\.tar\.gz$/, '');
+      return { name, createdAt: info.mtime, expiresAt: '', instanceOnly: false, optimizedStorage: true };
+    }));
+    backups.sort((a, b) => (a.createdAt < b.createdAt ? 1 : -1)); // newest first
+    res.json({ backups });
   }));
 
   router.post('/api/sources/:sourceId/instances/:name/backups', operator, asyncHandler(async (req, res) => {

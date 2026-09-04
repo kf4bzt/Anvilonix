@@ -34,7 +34,10 @@ test('create -> list -> download -> delete a backup, persisted to the local targ
   const listed = await agent.get(`/api/sources/${src.id}/instances/web-01/backups`);
   assert.equal(listed.status, 200);
   assert.equal(listed.body.backups.length, 1);
-  assert.equal(listed.body.backups[0].name, 'backup-1');
+  // Reflects what's actually in storage (the real created name), not the fake
+  // Incus client's listBackups — the route never calls that for listing.
+  assert.equal(listed.body.backups[0].name, created.body.name);
+  assert.ok(!Number.isNaN(Date.parse(listed.body.backups[0].createdAt)));
 
   // application/octet-stream isn't auto-parsed by supertest — read the raw bytes ourselves.
   const dl = await agent.get(`/api/sources/${src.id}/instances/web-01/backups/${created.body.name}/download`)
@@ -52,6 +55,34 @@ test('create -> list -> download -> delete a backup, persisted to the local targ
 
   const dlAfterDelete = await agent.get(`/api/sources/${src.id}/instances/web-01/backups/${created.body.name}/download`);
   assert.equal(dlAfterDelete.status, 404);
+});
+
+test('listing reads Anvilonix\'s own storage, never the source — regression for a live bug', async (t) => {
+  // The create route deletes the on-source copy right after export (by design:
+  // Anvilonix's durable copy is the one in its own storage). A list route that
+  // queried the source instead would therefore always see nothing, even for a
+  // backup that genuinely exists — this reproduces exactly that bug and pins
+  // the fix: listBackups on the fake client always throws, list must still work.
+  const dir = await mkdtemp(join(tmpdir(), 'anv-bk-route5-'));
+  t.after(() => rm(dir, { recursive: true, force: true }));
+  const { app } = await makeApp({
+    sourcesPath: join(dir, 'sources.json'),
+    storageRoot: join(dir, 'storage'),
+    anvilonixSecret: 'x',
+    incusClientFactory: () => ({
+      createBackup: async (name, spec) => ({ status: 'Success', name: spec.name }),
+      listBackups: async () => { throw new Error('list route must never call this'); },
+      deleteBackup: async () => ({}),
+    }),
+    openBackupStream: async () => Readable.from(['bytes']),
+  });
+  const agent = await loggedInAgent(app);
+  const src = (await agent.post('/api/sources').send({ name: 'lab-01', type: 'incus', apiUrl: 'https://x:8443', fingerprint: 'AA', clientCert: 'c', clientKey: 'k' })).body.source;
+  const created = await agent.post(`/api/sources/${src.id}/instances/web-01/backups`);
+  assert.equal(created.status, 200);
+  const listed = await agent.get(`/api/sources/${src.id}/instances/web-01/backups`);
+  assert.equal(listed.status, 200);
+  assert.deepEqual(listed.body.backups.map((b) => b.name), [created.body.name]);
 });
 
 test('a viewer can list and download but not create or delete', async (t) => {

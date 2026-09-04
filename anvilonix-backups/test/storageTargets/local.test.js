@@ -55,3 +55,21 @@ test('rejects a key that would escape root (path traversal)', async (t) => {
   await assert.rejects(() => target.download('../../etc/passwd'));
   await assert.rejects(() => target.list('../'));
 });
+
+test('stat reports size and an ISO mtime for an uploaded key', async (t) => {
+  const root = await mkdtemp(join(tmpdir(), 'anv-local-'));
+  t.after(() => rm(root, { recursive: true, force: true }));
+  const target = localTarget({ root });
+  await target.upload(Readable.from(['hello world']), 'lab-01/web-01/backup-1.tar.gz');
+  const info = await target.stat('lab-01/web-01/backup-1.tar.gz');
+  assert.equal(info.size, 11);
+  assert.ok(!Number.isNaN(Date.parse(info.mtime)));
+});
+
+test('stat rejects a key that would escape root, and rejects a missing key', async (t) => {
+  const root = await mkdtemp(join(tmpdir(), 'anv-local-'));
+  t.after(() => rm(root, { recursive: true, force: true }));
+  const target = localTarget({ root });
+  await assert.rejects(() => target.stat('../../etc/passwd'));
+  await assert.rejects(() => target.stat('nope/nope.tar.gz'));
+});

@@ -41,6 +41,14 @@ export function localTarget({ root }) {
     async remove(key) {
       await unlink(safeJoin(root, key)).catch((err) => { if (err.code !== 'ENOENT') throw err; });
     },
+    // Local-target-only, like `download` — Anvilonix is the source of truth for
+    // what backups exist (the on-source copy is deleted right after export), so
+    // listing a source's backups reads this metadata back from storage itself
+    // rather than re-querying the source.
+    async stat(key) {
+      const s = await stat(safeJoin(root, key));
+      return { size: s.size, mtime: s.mtime.toISOString() };
+    },
     async test() {
       await mkdir(root, { recursive: true });
       await access(root, fsConstants.W_OK);
