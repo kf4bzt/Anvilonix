@@ -16,7 +16,7 @@
   th, td { text-align: left; padding: 0.4rem 0.5rem; border-bottom: 1px solid var(--border); font-size: 0.9rem; }
   form.inline { display: flex; gap: 0.5rem; flex-wrap: wrap; align-items: center; margin: 0.75rem 0; }
   form.inline input { padding: 0.35rem; }
-  form.inline input[name="clientCert"], form.inline input[name="clientKey"] { flex: 1 1 100%; }
+  form.inline textarea { flex: 1 1 100%; padding: 0.35rem; font-family: ui-monospace, monospace; font-size: 0.8rem; white-space: pre; }
   button { cursor: pointer; padding: 0.35rem 0.75rem; }
   button.danger { color: var(--danger); }
   .muted { color: var(--muted); font-size: 0.85rem; }
@@ -57,8 +57,8 @@
         <input name="name" placeholder="Name" required>
         <input name="apiUrl" placeholder="https://host:8443" required>
         <input name="fingerprint" placeholder="SHA-256 fingerprint" required>
-        <input name="clientCert" placeholder="Client cert (PEM)" required>
-        <input name="clientKey" placeholder="Client key (PEM)" required>
+        <textarea name="clientCert" placeholder="Client cert (PEM)" rows="4" required></textarea>
+        <textarea name="clientKey" placeholder="Client key (PEM)" rows="4" required></textarea>
         <button type="submit">Add source</button>
         <p id="source-error" class="error" hidden></p>
       </form>
