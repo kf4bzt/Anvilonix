@@ -1,7 +1,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { Readable } from 'node:stream';
-import { performBackup, copyToRemote } from '../lib/performBackup.js';
+import { performBackup, copyToRemote, pruneLocalRetention, pruneRemoteRetention } from '../lib/performBackup.js';
 
 test('creates on the source, uploads to storage, deletes the on-source copy, returns the name and byte size', async () => {
   const calls = [];
@@ -42,6 +42,46 @@ test('openBackupStream receives the source, instance, and the exact spec name th
   assert.equal(seen[0].source.apiUrl, 'https://x');
   assert.equal(seen[0].instance, 'web-01');
   assert.match(seen[0].backup, /^backup-\d{8}-\d{6}$/);
+});
+
+test('pruneLocalRetention is a no-op returning [] when retention is unset or both keepLast/keepDays are 0', async () => {
+  const storageTarget = { list: async () => { throw new Error('must not be called'); } };
+  assert.deepEqual(await pruneLocalRetention({ sourceId: 'src-1', instance: 'web-01', storageTarget, retention: null }), []);
+  assert.deepEqual(await pruneLocalRetention({ sourceId: 'src-1', instance: 'web-01', storageTarget, retention: { keepLast: 0, keepDays: 0 } }), []);
+});
+
+test('pruneLocalRetention lists, prunes by keepLast, and removes the pruned keys from local storage', async () => {
+  const removed = [];
+  const storageTarget = {
+    list: async (prefix) => [`${prefix}backup-20260101-000000.tar.gz`, `${prefix}backup-20260102-000000.tar.gz`],
+    stat: async (key) => ({ size: 1, mtime: key.includes('0102') ? '2026-01-02T00:00:00.000Z' : '2026-01-01T00:00:00.000Z' }),
+    remove: async (key) => { removed.push(key); },
+  };
+  const pruned = await pruneLocalRetention({ sourceId: 'src-1', instance: 'web-01', storageTarget, retention: { keepLast: 1 } });
+  assert.deepEqual(pruned, ['backup-20260101-000000']);
+  assert.deepEqual(removed, ['src-1/web-01/backup-20260101-000000.tar.gz']);
+});
+
+test('pruneRemoteRetention is a no-op returning [] when retention is unset', async () => {
+  const remoteUploader = { list: async () => { throw new Error('must not be called'); } };
+  assert.deepEqual(await pruneRemoteRetention({ sourceId: 'src-1', instance: 'web-01', remoteUploader, retention: null }), []);
+});
+
+test('pruneRemoteRetention lists, prunes by keepLast (parsing createdAt from the name), and removes from the remote target', async () => {
+  const removed = [];
+  const remoteUploader = {
+    list: async (prefix) => [`${prefix}backup-20260101-000000.tar.gz`, `${prefix}backup-20260102-000000.tar.gz`],
+    remove: async (key) => { removed.push(key); },
+  };
+  const pruned = await pruneRemoteRetention({ sourceId: 'src-1', instance: 'web-01', remoteUploader, retention: { keepLast: 1 } });
+  assert.deepEqual(pruned, ['backup-20260101-000000']);
+  assert.deepEqual(removed, ['src-1/web-01/backup-20260101-000000.tar.gz']);
+});
+
+test('pruneRemoteRetention swallows a listing failure and prunes nothing (best-effort)', async () => {
+  const remoteUploader = { list: async () => { throw new Error('unreachable'); }, remove: async () => { throw new Error('must not be called'); } };
+  const pruned = await pruneRemoteRetention({ sourceId: 'src-1', instance: 'web-01', remoteUploader, retention: { keepLast: 1 } });
+  assert.deepEqual(pruned, []);
 });
 
 test('copyToRemote downloads from local storage and uploads to the remote target under the same key', async () => {

@@ -1,5 +1,7 @@
 import { buildBackupSpec, backupName } from './backup.js';
-import { remoteKey } from './remoteKey.js';
+import { remoteDir, remoteKey } from './remoteKey.js';
+import { toPrune } from './backupRetention.js';
+import { backupCreatedAtFromName } from './backupName.js';
 
 // Create → export → store → clean up the on-source copy. The one implementation
 // both the HTTP "Back up now" route and the scheduler call, so they can't drift.
@@ -27,4 +29,40 @@ export async function copyToRemote({ sourceId, instance, backupName: name, stora
   const key = remoteKey(sourceId, instance, name);
   const stream = await storageTarget.download(key);
   await remoteUploader.upload(stream, key);
+}
+
+// Retention is a property of the instance, not of how a given run was
+// triggered — both the scheduler and a manual "Back up now" call these with
+// the instance's schedule's own retention settings, so a manual backup is
+// pruned exactly the same as a scheduled one (Phase 10). No-op (returns [])
+// when retention is unset/both zero, matching toPrune's own contract.
+export async function pruneLocalRetention({ sourceId, instance, storageTarget, retention }) {
+  if (!retention || (!retention.keepLast && !retention.keepDays)) return [];
+  const prefix = remoteDir(sourceId, instance);
+  const keys = await storageTarget.list(prefix);
+  const existing = await Promise.all(keys.map(async (k) => ({ name: k.slice(prefix.length).replace(/\.tar\.gz$/, ''), createdAt: (await storageTarget.stat(k)).mtime })));
+  const prune = toPrune(existing, retention, Date.now());
+  for (const name of prune) await storageTarget.remove(`${prefix}${name}.tar.gz`).catch(() => {});
+  return prune;
+}
+
+// Mirrors pruneLocalRetention against a remote target — no stat()/mtime on
+// remote storage the way local has, so createdAt comes from the backup
+// name's own embedded timestamp instead. Best-effort: an unreachable/
+// misconfigured remote target prunes nothing rather than throwing.
+export async function pruneRemoteRetention({ sourceId, instance, remoteUploader, retention }) {
+  if (!retention || (!retention.keepLast && !retention.keepDays)) return [];
+  const prefix = remoteDir(sourceId, instance);
+  try {
+    const remoteKeys = await remoteUploader.list(prefix).catch(() => []);
+    const remoteBackups = remoteKeys.map((k) => {
+      const remoteName = k.slice(prefix.length).replace(/\.tar\.gz$/, '');
+      return { name: remoteName, createdAt: backupCreatedAtFromName(remoteName) || '' };
+    });
+    const prune = toPrune(remoteBackups, retention, Date.now());
+    for (const name of prune) await remoteUploader.remove(remoteKey(sourceId, instance, name)).catch(() => {});
+    return prune;
+  } catch {
+    return [];
+  }
 }
