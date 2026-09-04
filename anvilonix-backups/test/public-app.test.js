@@ -111,6 +111,16 @@ test('primary call-to-action buttons are visually distinguished from secondary/g
   assert.match(html, /class="ghost">Load backups/);
 });
 
+test('an admin-only Notifications section can save a webhook config and send a test notification', () => {
+  assert.match(html, /id="notifications-section"/);
+  assert.match(html, /id="notification-form"/);
+  assert.match(html, /id="notification-test-btn"/);
+  assert.match(js, /show\(\$\('#notifications-section'\), isAdmin\(\)\)/);
+  assert.match(js, /async function loadNotificationConfig/);
+  assert.match(js, /'\/api\/notification-config'/);
+  assert.match(js, /\/api\/notification-config\/test/);
+});
+
 test('app.js gives visible feedback while a request is in flight', () => {
   // Live-observed bug: "Back up now" streams a multi-hundred-MB export with no
   // other sign of progress, so a slow (but working) request looked identical to

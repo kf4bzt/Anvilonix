@@ -58,11 +58,12 @@ async function showApp() {
   show($('#add-source-form'), isAdmin());
   show($('#schedule-form'), canOperate());
   show($('#targets-section'), isAdmin());
+  show($('#notifications-section'), isAdmin());
   show($('#instances-section'), true);
   await loadSources();
   await loadInstances();
   await loadRuns();
-  if (isAdmin()) await loadTargets();
+  if (isAdmin()) { await loadTargets(); await loadNotificationConfig(); }
 }
 
 function renderSources() {
@@ -143,6 +144,16 @@ function renderTargets() {
 async function loadTargets() {
   state.targets = (await api('GET', '/api/backup-targets')).targets;
   renderTargets();
+}
+
+async function loadNotificationConfig() {
+  try {
+    const { config } = await api('GET', '/api/notification-config');
+    const form = $('#notification-form');
+    form.elements.url.value = (config && config.url) || '';
+    form.elements.flavor.value = (config && config.flavor) || 'generic';
+    form.elements.authHeader.value = (config && config.authHeader) || '';
+  } catch { /* leave the form blank */ }
 }
 
 function selectSource(id) {
@@ -367,6 +378,36 @@ $('#targets-table').addEventListener('click', async (e) => {
     if (!confirm('Delete this target? Backups already copied there are not removed.')) return;
     await api('DELETE', `/api/backup-targets/${deleteId}`);
     await loadTargets();
+  }
+});
+
+$('#notification-form').addEventListener('submit', async (e) => {
+  e.preventDefault();
+  show($('#notification-error'), false);
+  $('#notification-status').textContent = '';
+  const form = new FormData(e.target);
+  const token = form.get('token');
+  const body = { url: form.get('url'), flavor: form.get('flavor'), authHeader: form.get('authHeader') || '' };
+  if (token) body.secret = { token };
+  try {
+    await withBusy(e.submitter, 'Saving…', () => api('PUT', '/api/notification-config', body));
+    e.target.elements.token.value = '';
+    $('#notification-status').textContent = 'Saved.';
+  } catch (err) {
+    $('#notification-error').textContent = err.message;
+    show($('#notification-error'), true);
+  }
+});
+
+$('#notification-test-btn').addEventListener('click', async () => {
+  show($('#notification-error'), false);
+  $('#notification-status').textContent = '';
+  try {
+    await withBusy($('#notification-test-btn'), 'Sending…', () => api('POST', '/api/notification-config/test'));
+    $('#notification-status').textContent = 'Test sent.';
+  } catch (err) {
+    $('#notification-error').textContent = err.message;
+    show($('#notification-error'), true);
   }
 });
 

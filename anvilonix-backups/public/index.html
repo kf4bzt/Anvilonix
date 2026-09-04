@@ -100,6 +100,25 @@
       </form>
     </section>
 
+    <section id="notifications-section" hidden>
+      <h2>Notifications</h2>
+      <p class="muted">Get notified when a scheduled backup fails — independent of any other app, works whether or not incus-control is installed.</p>
+      <form id="notification-form" class="inline">
+        <input name="url" placeholder="https://hooks.example.com/..." required>
+        <select name="flavor">
+          <option value="generic">Generic JSON</option>
+          <option value="slack">Slack</option>
+          <option value="discord">Discord</option>
+        </select>
+        <input name="authHeader" placeholder="Auth header (optional)">
+        <input name="token" type="password" autocomplete="off" placeholder="Auth token (unchanged if blank)">
+        <button type="submit" class="primary">Save</button>
+        <button type="button" id="notification-test-btn" class="ghost">Send test</button>
+        <span id="notification-status" class="muted"></span>
+      </form>
+      <p id="notification-error" class="error" hidden></p>
+    </section>
+
     <section id="backups-section" hidden>
       <h2>Backups — <span id="backups-source-name"></span></h2>
       <form id="load-instance-form" class="inline">
