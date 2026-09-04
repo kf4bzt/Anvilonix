@@ -24,6 +24,7 @@ import { makeUploader as realMakeUploader } from './lib/backupTargets/index.js';
 import { authRoutes } from './routes/auth.js';
 import { meRoutes } from './routes/me.js';
 import { sourceRoutes } from './routes/sources.js';
+import { instanceRoutes } from './routes/instances.js';
 import { backupRoutes } from './routes/backups.js';
 import { backupTargetRoutes } from './routes/backupTargets.js';
 import { statusRoutes } from './routes/status.js';
@@ -149,6 +150,7 @@ export function createApp({
   app.use('/api', requireAuth({ getUserStore }));
   app.use(meRoutes({ appVersion }));
   app.use(sourceRoutes({ getSourceStore, getAnvilonixSecret }));
+  app.use(instanceRoutes({ getSourceStore, incusClientFactory, dockerClientFactory, getAnvilonixSecret }));
   app.use(backupRoutes({ getSourceStore, incusClientFactory, dockerClientFactory, openBackupStream: resolvedOpenBackupStream, storageTarget, getAnvilonixSecret, getBackupStore, makeUploader, tmpDir }));
   app.use(backupTargetRoutes({ getBackupStore, getAnvilonixSecret, makeUploader }));
 
