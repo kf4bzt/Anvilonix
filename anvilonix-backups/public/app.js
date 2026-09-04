@@ -202,15 +202,20 @@ $('#logout-btn').addEventListener('click', async () => {
   location.reload();
 });
 
+$('#source-type-select').addEventListener('change', (e) => {
+  for (const el of document.querySelectorAll('[data-source-fields]')) show(el, el.dataset.sourceFields === e.target.value);
+});
+
 $('#add-source-form').addEventListener('submit', async (e) => {
   e.preventDefault();
   show($('#source-error'), false);
   const form = new FormData(e.target);
+  const type = form.get('type');
+  const body = type === 'docker'
+    ? { name: form.get('name'), type, host: form.get('host'), port: form.get('port') || undefined, ca: form.get('ca') || undefined, clientCert: form.get('clientCert'), clientKey: form.get('clientKey') }
+    : { name: form.get('name'), type, apiUrl: form.get('apiUrl'), fingerprint: form.get('fingerprint'), clientCert: form.get('clientCert'), clientKey: form.get('clientKey') };
   try {
-    await withBusy(e.submitter, 'Adding…', () => api('POST', '/api/sources', {
-      name: form.get('name'), type: 'incus', apiUrl: form.get('apiUrl'),
-      fingerprint: form.get('fingerprint'), clientCert: form.get('clientCert'), clientKey: form.get('clientKey'),
-    }));
+    await withBusy(e.submitter, 'Adding…', () => api('POST', '/api/sources', body));
     e.target.reset();
     await loadSources();
   } catch (err) {

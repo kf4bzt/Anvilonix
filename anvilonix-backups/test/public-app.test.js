@@ -66,6 +66,15 @@ test('app.js offers Restore with an explicit, instance-naming confirmation', () 
   assert.match(js, /data-restore-backup/);
 });
 
+test('add-source-form offers an Incus/Docker type toggle with Docker\'s own field shape', () => {
+  assert.match(html, /id="source-type-select"/);
+  assert.match(html, /data-source-fields="incus"/);
+  assert.match(html, /data-source-fields="docker"/);
+  assert.match(js, /source-type-select/);
+  assert.match(js, /data-source-fields/);
+  assert.match(js, /form\.get\('host'\)/);
+});
+
 test('app.js gives visible feedback while a request is in flight', () => {
   // Live-observed bug: "Back up now" streams a multi-hundred-MB export with no
   // other sign of progress, so a slow (but working) request looked identical to

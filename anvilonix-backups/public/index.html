@@ -56,8 +56,19 @@
       </table>
       <form id="add-source-form" class="inline" hidden>
         <input name="name" placeholder="Name" required>
-        <input name="apiUrl" placeholder="https://host:8443" required>
-        <input name="fingerprint" placeholder="SHA-256 fingerprint" required>
+        <select name="type" id="source-type-select">
+          <option value="incus">Incus</option>
+          <option value="docker">Docker</option>
+        </select>
+        <span data-source-fields="incus">
+          <input name="apiUrl" placeholder="https://host:8443">
+          <input name="fingerprint" placeholder="SHA-256 fingerprint">
+        </span>
+        <span data-source-fields="docker" hidden>
+          <input name="host" placeholder="Docker host">
+          <input name="port" placeholder="Port (2376)" style="width:6em">
+          <textarea name="ca" placeholder="CA cert (PEM)" rows="4"></textarea>
+        </span>
         <textarea name="clientCert" placeholder="Client cert (PEM)" rows="4" required></textarea>
         <textarea name="clientKey" placeholder="Client key (PEM)" rows="4" required></textarea>
         <button type="submit">Add source</button>
