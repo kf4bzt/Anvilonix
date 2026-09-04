@@ -392,3 +392,50 @@ test('POST .../restore on a docker source uses the docker collector, not restore
   assert.equal(res.status, 200);
   assert.deepEqual(calls, ['inspectContainer', 'createContainer', 'startContainer']);
 });
+
+test('a manual "Back up now" is pruned by the instance\'s own schedule retention, just like a scheduled run', async (t) => {
+  const dir = await mkdtemp(join(tmpdir(), 'anv-bk-manual-retention-'));
+  t.after(() => rm(dir, { recursive: true, force: true }));
+  const { app } = await makeApp({
+    sourcesPath: join(dir, 'sources.json'),
+    storageRoot: join(dir, 'storage'),
+    anvilonixSecret: 'x',
+    incusClientFactory: () => ({ createBackup: async (name, spec) => ({ status: 'Success', name: spec.name }), deleteBackup: async () => ({}) }),
+    openBackupStream: async () => Readable.from(['bytes']),
+  });
+  const agent = await loggedInAgent(app);
+  const src = (await agent.post('/api/sources').send({ name: 'lab-01', type: 'incus', apiUrl: 'https://x:8443', fingerprint: 'AA', clientCert: 'c', clientKey: 'k' })).body.source;
+  await agent.put(`/api/sources/${src.id}/instances/web-01/backup-schedule`).send({ enabled: true, kind: 'daily', hour: 3, keepLast: 1 });
+
+  const first = await agent.post(`/api/sources/${src.id}/instances/web-01/backups`);
+  assert.equal(first.status, 200);
+  await new Promise((r) => setTimeout(r, 1100)); // distinct second-resolution backup name
+  const second = await agent.post(`/api/sources/${src.id}/instances/web-01/backups`);
+  assert.equal(second.status, 200);
+  assert.notEqual(first.body.name, second.body.name);
+
+  const listed = await agent.get(`/api/sources/${src.id}/instances/web-01/backups`);
+  assert.equal(listed.body.backups.length, 1);
+  assert.equal(listed.body.backups[0].name, second.body.name);
+});
+
+test('a manual "Back up now" with no schedule set accumulates normally (no regression)', async (t) => {
+  const dir = await mkdtemp(join(tmpdir(), 'anv-bk-manual-noschedule-'));
+  t.after(() => rm(dir, { recursive: true, force: true }));
+  const { app } = await makeApp({
+    sourcesPath: join(dir, 'sources.json'),
+    storageRoot: join(dir, 'storage'),
+    anvilonixSecret: 'x',
+    incusClientFactory: () => ({ createBackup: async (name, spec) => ({ status: 'Success', name: spec.name }), deleteBackup: async () => ({}) }),
+    openBackupStream: async () => Readable.from(['bytes']),
+  });
+  const agent = await loggedInAgent(app);
+  const src = (await agent.post('/api/sources').send({ name: 'lab-01', type: 'incus', apiUrl: 'https://x:8443', fingerprint: 'AA', clientCert: 'c', clientKey: 'k' })).body.source;
+
+  await agent.post(`/api/sources/${src.id}/instances/web-01/backups`);
+  await new Promise((r) => setTimeout(r, 1100));
+  await agent.post(`/api/sources/${src.id}/instances/web-01/backups`);
+
+  const listed = await agent.get(`/api/sources/${src.id}/instances/web-01/backups`);
+  assert.equal(listed.body.backups.length, 2);
+});

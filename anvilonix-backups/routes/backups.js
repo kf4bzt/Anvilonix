@@ -2,7 +2,7 @@ import { Router } from 'express';
 import { asyncHandler } from '../lib/asyncHandler.js';
 import { requireRole } from '../auth/auth.js';
 import { backupFileName, isValidBackupName, backupName as generateBackupName } from '../lib/backup.js';
-import { performBackup, copyToRemote } from '../lib/performBackup.js';
+import { performBackup, copyToRemote, pruneLocalRetention, pruneRemoteRetention } from '../lib/performBackup.js';
 import { restoreBackup } from '../lib/restoreBackup.js';
 import { dockerBackup } from '../lib/dockerBackup.js';
 import { dockerRestore } from '../lib/dockerRestore.js';
@@ -51,6 +51,13 @@ export function backupRoutes({ getSourceStore, incusClientFactory, dockerClientF
     const result = ctx.source.type === 'docker'
       ? await dockerBackup({ source: ctx.sourceWithCred, instance: req.params.name, backupName: generateBackupName(), client: ctx.client, storageTarget, tmpDir })
       : await performBackup({ source: ctx.sourceWithCred, instance: req.params.name, client: ctx.client, storageTarget, openBackupStream });
+
+    // Retention is a property of the instance's own schedule, not of how this
+    // particular run was triggered — a manual "Back up now" is pruned exactly
+    // like a scheduled run (Phase 10). No schedule means no retention rule to
+    // apply, same as before this phase — manual backups still just accumulate.
+    const schedule = await getBackupStore().getSchedule(ctx.source.id, req.params.name);
+
     // Additional off-site copy, best-effort: never fails a backup that
     // already succeeded locally, and an unknown/deleted target is a no-op
     // rather than an error (the local copy is still the one that matters).
@@ -58,9 +65,12 @@ export function backupRoutes({ getSourceStore, incusClientFactory, dockerClientF
       const target = await getBackupStore().getRawTarget(req.body.targetId);
       if (target) {
         const secret = decryptSecret(target.secretEnc, getAnvilonixSecret());
-        await copyToRemote({ sourceId: ctx.source.id, instance: req.params.name, backupName: result.name, storageTarget, remoteUploader: makeUploader(target, secret) }).catch(() => {});
+        const remoteUploader = makeUploader(target, secret);
+        await copyToRemote({ sourceId: ctx.source.id, instance: req.params.name, backupName: result.name, storageTarget, remoteUploader }).catch(() => {});
+        if (schedule) await pruneRemoteRetention({ sourceId: ctx.source.id, instance: req.params.name, remoteUploader, retention: schedule.retention }).catch(() => {});
       }
     }
+    if (schedule) await pruneLocalRetention({ sourceId: ctx.source.id, instance: req.params.name, storageTarget, retention: schedule.retention }).catch(() => {});
     res.json({ ok: true, name: result.name });
   }));
 
