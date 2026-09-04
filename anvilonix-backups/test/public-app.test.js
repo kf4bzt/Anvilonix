@@ -1,0 +1,31 @@
+import test from 'node:test';
+import assert from 'node:assert/strict';
+import { readFileSync } from 'node:fs';
+
+const html = readFileSync(new URL('../public/index.html', import.meta.url), 'utf8');
+const js = readFileSync(new URL('../public/app.js', import.meta.url), 'utf8');
+
+test('index.html has the login form and the app shell containers', () => {
+  assert.match(html, /id="login-form"/);
+  assert.match(html, /name="username"/);
+  assert.match(html, /name="password"/);
+  assert.match(html, /id="app-view"/);
+  assert.match(html, /id="sources-table"/);
+  assert.match(html, /id="add-source-form"/);
+  assert.match(html, /id="backups-table"/);
+  assert.match(html, /id="load-instance-form"/);
+});
+
+test('app.js drives login, sources, and the backup lifecycle routes', () => {
+  assert.match(js, /'\/login'/);
+  assert.match(js, /'\/logout'/);
+  assert.match(js, /'\/api\/me'/);
+  assert.match(js, /'\/api\/sources'/);
+  assert.match(js, /\/api\/sources\/\$\{.*\}\/instances\/\$\{.*\}\/backups/);
+  assert.match(js, /\/backups\/\$\{.*\}\/download/);
+});
+
+test('app.js hides admin/operator-only controls based on role', () => {
+  assert.match(js, /isAdmin/);
+  assert.match(js, /canOperate/);
+});

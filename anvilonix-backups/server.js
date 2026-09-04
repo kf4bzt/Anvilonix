@@ -57,6 +57,7 @@ export function createApp({
     }));
 
   app.get('/healthz', (_req, res) => res.json({ status: 'ok', service: 'anvilonix-backups' }));
+  app.use(express.static(join(__dirname, 'public')));
 
   // Session cookie, keyed lazily off config.sessionSecret so the app can boot and
   // answer /healthz even before `npm run init` has ever been run.
