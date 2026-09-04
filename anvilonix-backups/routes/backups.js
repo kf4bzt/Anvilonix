@@ -3,6 +3,7 @@ import { asyncHandler } from '../lib/asyncHandler.js';
 import { requireRole } from '../auth/auth.js';
 import { backupFileName, isValidBackupName } from '../lib/backup.js';
 import { performBackup, copyToRemote } from '../lib/performBackup.js';
+import { restoreBackup } from '../lib/restoreBackup.js';
 import { parseSchedule, nextDue } from '../lib/backupSchedule.js';
 import { decryptSecret } from '../lib/secretBox.js';
 import { remoteDir, remoteKey } from '../lib/remoteKey.js';
@@ -69,6 +70,18 @@ export function backupRoutes({ getSourceStore, incusClientFactory, openBackupStr
   router.delete('/api/sources/:sourceId/instances/:name/backups/:backup', operator, asyncHandler(async (req, res) => {
     if (!isValidBackupName(req.params.backup)) return res.status(400).json({ error: 'invalid backup name' });
     await storageTarget.remove(remoteKey(req.params.sourceId, req.params.name, req.params.backup));
+    res.json({ ok: true });
+  }));
+
+  // Restoring "in place" (the common case) is inherently destructive —
+  // Incus refuses to import over an existing instance name, so restoreBackup()
+  // deletes the current instance first. The UI's confirmation names exactly
+  // what this does; nothing soft-fails here except the instance-stop step
+  // inside restoreBackup() itself.
+  router.post('/api/sources/:sourceId/instances/:name/backups/:backup/restore', operator, asyncHandler(async (req, res) => {
+    if (!isValidBackupName(req.params.backup)) return res.status(400).json({ error: 'invalid backup name' });
+    const ctx = await clientFor(req, res); if (!ctx) return;
+    await restoreBackup({ source: ctx.source, instance: req.params.name, backupName: req.params.backup, client: ctx.client, storageTarget });
     res.json({ ok: true });
   }));
 

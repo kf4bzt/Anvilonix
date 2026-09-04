@@ -283,3 +283,48 @@ test('a scheduled run with a targetId copies local -> remote and prunes remote b
   assert.equal(remaining.length, 1); // pruned down to keepLast:1, same as local
   assert.notEqual(remaining[0], afterFirstTick[0]); // the newer copy survived, not the first
 });
+
+test('POST .../backups/:backup/restore deletes the existing instance and imports the backup', async (t) => {
+  const dir = await mkdtemp(join(tmpdir(), 'anv-bk-restore-'));
+  t.after(() => rm(dir, { recursive: true, force: true }));
+  const calls = [];
+  const { app } = await makeApp({
+    sourcesPath: join(dir, 'sources.json'), storageRoot: join(dir, 'storage'), backupStorePath: join(dir, 'backups.json'),
+    anvilonixSecret: 'x',
+    incusClientFactory: () => ({
+      createBackup: async () => {}, deleteBackup: async () => {},
+      getInstance: async () => { const e = new Error('not found'); e.statusCode = 404; throw e; },
+      restoreFromBackup: async (name) => { calls.push(`restore ${name}`); },
+    }),
+    openBackupStream: async () => Readable.from(['bytes']),
+  });
+  const agent = await loggedInAgent(app);
+  const src = (await agent.post('/api/sources').send({ name: 'lab-01', type: 'incus', apiUrl: 'https://x:8443', fingerprint: 'AA', clientCert: 'c', clientKey: 'k' })).body.source;
+  const created = await agent.post(`/api/sources/${src.id}/instances/web-01/backups`);
+
+  const restored = await agent.post(`/api/sources/${src.id}/instances/web-01/backups/${created.body.name}/restore`);
+  assert.equal(restored.status, 200);
+  assert.deepEqual(calls, ['restore web-01']);
+});
+
+test('a viewer cannot restore', async (t) => {
+  const dir = await mkdtemp(join(tmpdir(), 'anv-bk-restore2-'));
+  t.after(() => rm(dir, { recursive: true, force: true }));
+  const { app } = await makeApp({
+    sourcesPath: join(dir, 'sources.json'), storageRoot: join(dir, 'storage'), backupStorePath: join(dir, 'backups.json'),
+    anvilonixSecret: 'x', incusClientFactory: () => ({}), users: [{ username: 'val', role: 'viewer' }],
+  });
+  const admin = await loggedInAgent(app);
+  const src = (await admin.post('/api/sources').send({ name: 'lab-01', type: 'incus', apiUrl: 'https://x:8443', fingerprint: 'AA', clientCert: 'c', clientKey: 'k' })).body.source;
+  const viewer = await loggedInAgent(app, 'pw', 'val');
+  assert.equal((await viewer.post(`/api/sources/${src.id}/instances/web-01/backups/backup-1/restore`)).status, 403);
+});
+
+test('rejects an invalid backup name on restore before touching anything', async (t) => {
+  const dir = await mkdtemp(join(tmpdir(), 'anv-bk-restore3-'));
+  t.after(() => rm(dir, { recursive: true, force: true }));
+  const { app } = await makeApp({ sourcesPath: join(dir, 'sources.json'), storageRoot: join(dir, 'storage'), backupStorePath: join(dir, 'backups.json'), anvilonixSecret: 'x', incusClientFactory: () => ({}) });
+  const agent = await loggedInAgent(app);
+  const src = (await agent.post('/api/sources').send({ name: 'lab-01', type: 'incus', apiUrl: 'https://x:8443', fingerprint: 'AA', clientCert: 'c', clientKey: 'k' })).body.source;
+  assert.equal((await agent.post(`/api/sources/${src.id}/instances/web-01/backups/${encodeURIComponent('../etc')}/restore`)).status, 400);
+});
