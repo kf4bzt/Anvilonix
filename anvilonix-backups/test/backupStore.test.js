@@ -51,3 +51,36 @@ test('listRuns filters by sourceId/instance and respects limit', async (t) => {
   assert.equal((await store.listRuns({ sourceId: 'src-1' })).length, 1);
   assert.equal((await store.listRuns({ limit: 1 })).length, 1);
 });
+
+test('add/list/get/getRaw/update/delete a target; secrets never come back except via getRawTarget', async (t) => {
+  const dir = await mkdtemp(join(tmpdir(), 'anv-bstore-target-'));
+  t.after(() => rm(dir, { recursive: true, force: true }));
+  const store = createBackupStore(join(dir, 'backups.json'));
+
+  const added = await store.addTarget({ name: 's3-offsite', type: 's3', config: { bucket: 'x', endpoint: 's3.example.com' }, secretEnc: { v: 1, iv: 'a', tag: 'b', ct: 'c' } });
+  assert.ok(added.id);
+  assert.equal(added.secretEnc, undefined);
+
+  const listed = await store.listTargets();
+  assert.equal(listed.length, 1);
+  assert.equal(listed[0].secretEnc, undefined);
+
+  assert.equal((await store.getTarget(added.id)).secretEnc, undefined);
+  assert.ok((await store.getRawTarget(added.id)).secretEnc);
+
+  const updated = await store.updateTarget(added.id, { name: 'renamed' });
+  assert.equal(updated.name, 'renamed');
+  assert.equal(updated.secretEnc, undefined);
+
+  assert.equal(await store.deleteTarget(added.id), true);
+  assert.equal((await store.listTargets()).length, 0);
+});
+
+test('getTarget/updateTarget return null for an unknown id', async (t) => {
+  const dir = await mkdtemp(join(tmpdir(), 'anv-bstore-target2-'));
+  t.after(() => rm(dir, { recursive: true, force: true }));
+  const store = createBackupStore(join(dir, 'backups.json'));
+  assert.equal(await store.getTarget('nope'), null);
+  assert.equal(await store.updateTarget('nope', { name: 'x' }), null);
+  assert.equal(await store.getRawTarget('nope'), null);
+});

@@ -2,13 +2,15 @@ import { mkdir, readFile, writeFile, rename } from 'node:fs/promises';
 import { dirname } from 'node:path';
 import { randomUUID } from 'node:crypto';
 
+const stripTarget = ({ secretEnc: _secretEnc, ...safe }) => safe;
+
 export function createBackupStore(path) {
   let queue = Promise.resolve();
   const key = (sourceId, instance) => `${sourceId} ${instance}`;
 
   async function read() {
     try { return JSON.parse(await readFile(path, 'utf8')); }
-    catch (err) { if (err.code === 'ENOENT') return { schemaVersion: 1, schedules: {}, runs: [] }; throw err; }
+    catch (err) { if (err.code === 'ENOENT') return { schemaVersion: 1, schedules: {}, runs: [], targets: {} }; throw err; }
   }
   async function write(data) {
     await mkdir(dirname(path), { recursive: true });
@@ -56,5 +58,23 @@ export function createBackupStore(path) {
       const d = await read();
       return (d.runs || []).filter((r) => (!sourceId || r.sourceId === sourceId) && (!instance || r.instance === instance)).slice(0, Math.min(Number(limit) || 100, 500));
     },
+    async addTarget(record) {
+      const id = randomUUID();
+      return mutate((data) => { data.targets ||= {}; data.targets[id] = { id, ...record, createdAt: new Date().toISOString() }; return stripTarget(data.targets[id]); });
+    },
+    async listTargets() { const d = await read(); return Object.values(d.targets || {}).map(stripTarget); },
+    async getTarget(id) { const d = await read(); const t = (d.targets || {})[id]; return t ? stripTarget(t) : null; },
+    // Internal-only: returns secretEnc too. Never call from a route handler
+    // directly — only from code building a live connection to the target.
+    async getRawTarget(id) { const d = await read(); return (d.targets || {})[id] || null; },
+    async updateTarget(id, patch) {
+      const updated = await mutate((data) => {
+        if (!data.targets || !data.targets[id]) return null;
+        data.targets[id] = { ...data.targets[id], ...patch, id };
+        return data.targets[id];
+      });
+      return updated ? stripTarget(updated) : null;
+    },
+    async deleteTarget(id) { return mutate((data) => { if (data.targets) delete data.targets[id]; return true; }); },
   };
 }
