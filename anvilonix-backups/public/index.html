@@ -77,6 +77,32 @@
         <thead><tr><th>Name</th><th>Created</th><th></th></tr></thead>
         <tbody></tbody>
       </table>
+
+      <h3>Schedule</h3>
+      <form id="schedule-form" class="inline">
+        <label><input type="checkbox" name="enabled"> Enabled</label>
+        <select name="kind">
+          <option value="hourly">Hourly</option>
+          <option value="daily" selected>Daily</option>
+          <option value="weekly">Weekly</option>
+        </select>
+        <label class="muted">at hour <input type="number" name="hour" min="0" max="23" value="3" style="width:4em"></label>
+        <label class="muted">min <input type="number" name="minute" min="0" max="59" value="0" style="width:4em"></label>
+        <label class="muted">weekday <input type="number" name="weekday" min="0" max="6" value="0" style="width:4em"></label>
+        <label class="muted">keep last <input type="number" name="keepLast" min="0" value="0" style="width:4em"></label>
+        <label class="muted">keep days <input type="number" name="keepDays" min="0" value="0" style="width:4em"></label>
+        <button type="submit">Save schedule</button>
+        <p id="schedule-error" class="error" hidden></p>
+      </form>
+    </section>
+
+    <section id="runs-section">
+      <h2>Recent runs</h2>
+      <button type="button" id="refresh-runs-btn">Refresh</button>
+      <table id="runs-table">
+        <thead><tr><th>Source</th><th>Instance</th><th>Status</th><th>Started</th><th>Name</th></tr></thead>
+        <tbody></tbody>
+      </table>
     </section>
   </main>
 </div>

@@ -1,6 +1,6 @@
 'use strict';
 
-const state = { me: null, sources: [], selectedSource: null };
+const state = { me: null, sources: [], selectedSource: null, selectedInstance: null };
 
 const $ = (sel) => document.querySelector(sel);
 const show = (el, on = true) => { el.hidden = !on; };
@@ -56,7 +56,9 @@ async function showApp() {
   show($('#app-view'), true);
   $('#whoami').textContent = `${state.me.username} (${state.me.role})`;
   show($('#add-source-form'), isAdmin());
+  show($('#schedule-form'), canOperate());
   await loadSources();
+  await loadRuns();
 }
 
 function renderSources() {
@@ -84,11 +86,43 @@ async function loadSources() {
 
 function selectSource(id) {
   state.selectedSource = state.sources.find((s) => s.id === id) || null;
+  state.selectedInstance = null;
   if (!state.selectedSource) return;
   $('#backups-source-name').textContent = state.selectedSource.name;
   show($('#backups-section'), true);
   $('#backups-table tbody').innerHTML = '';
   show($('#backups-error'), false);
+  $('#schedule-form').reset();
+  show($('#schedule-error'), false);
+}
+
+function populateScheduleForm(schedule) {
+  const form = $('#schedule-form');
+  const s = schedule || { enabled: false, kind: 'daily', hour: 3, minute: 0, weekday: 0, retention: { keepLast: 0, keepDays: 0 } };
+  form.elements.enabled.checked = !!s.enabled;
+  form.elements.kind.value = s.kind || 'daily';
+  form.elements.hour.value = s.hour ?? 3;
+  form.elements.minute.value = s.minute ?? 0;
+  form.elements.weekday.value = s.weekday ?? 0;
+  form.elements.keepLast.value = (s.retention && s.retention.keepLast) ?? 0;
+  form.elements.keepDays.value = (s.retention && s.retention.keepDays) ?? 0;
+}
+
+function renderRuns(runs) {
+  const tbody = $('#runs-table tbody');
+  tbody.innerHTML = '';
+  for (const r of runs) {
+    const tr = document.createElement('tr');
+    tr.innerHTML = `<td class="muted">${escapeHtml(r.sourceId)}</td><td>${escapeHtml(r.instance)}</td>
+      <td>${escapeHtml(r.status)}</td><td class="muted">${escapeHtml(r.startedAt || r.timestamp || '')}</td>
+      <td>${escapeHtml(r.name || r.error || '')}</td>`;
+    tbody.appendChild(tr);
+  }
+}
+
+async function loadRuns() {
+  const { runs } = await api('GET', '/api/backup-runs');
+  renderRuns(runs);
 }
 
 function renderBackups(backups, instance) {
@@ -168,12 +202,39 @@ $('#load-instance-form').addEventListener('submit', async (e) => {
       if (isCreate) await api('POST', `/api/sources/${state.selectedSource.id}/instances/${encodeURIComponent(instance)}/backups`);
       const { backups } = await api('GET', `/api/sources/${state.selectedSource.id}/instances/${encodeURIComponent(instance)}/backups`);
       renderBackups(backups, instance);
+      state.selectedInstance = instance;
+      const { schedule } = await api('GET', `/api/sources/${state.selectedSource.id}/instances/${encodeURIComponent(instance)}/backup-schedule`);
+      populateScheduleForm(schedule);
     });
+    if (isCreate) await loadRuns();
   } catch (err) {
     $('#backups-error').textContent = err.message;
     show($('#backups-error'), true);
   }
 });
+
+$('#schedule-form').addEventListener('submit', async (e) => {
+  e.preventDefault();
+  if (!state.selectedSource || !state.selectedInstance) return;
+  show($('#schedule-error'), false);
+  const form = new FormData(e.target);
+  try {
+    await withBusy(e.submitter, 'Saving…', () => api('PUT', `/api/sources/${state.selectedSource.id}/instances/${encodeURIComponent(state.selectedInstance)}/backup-schedule`, {
+      enabled: form.get('enabled') === 'on',
+      kind: form.get('kind'),
+      hour: Number(form.get('hour')),
+      minute: Number(form.get('minute')),
+      weekday: Number(form.get('weekday')),
+      keepLast: Number(form.get('keepLast')),
+      keepDays: Number(form.get('keepDays')),
+    }));
+  } catch (err) {
+    $('#schedule-error').textContent = err.message;
+    show($('#schedule-error'), true);
+  }
+});
+
+$('#refresh-runs-btn').addEventListener('click', () => loadRuns());
 
 $('#backups-table').addEventListener('click', async (e) => {
   const name = e.target.getAttribute?.('data-delete-backup');

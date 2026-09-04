@@ -14,6 +14,8 @@ test('index.html has the login form and the app shell containers', () => {
   assert.match(html, /id="add-source-form"/);
   assert.match(html, /id="backups-table"/);
   assert.match(html, /id="load-instance-form"/);
+  assert.match(html, /id="schedule-form"/);
+  assert.match(html, /id="runs-table"/);
 });
 
 test('app.js drives login, sources, and the backup lifecycle routes', () => {
@@ -28,6 +30,11 @@ test('app.js drives login, sources, and the backup lifecycle routes', () => {
 test('app.js hides admin/operator-only controls based on role', () => {
   assert.match(js, /isAdmin/);
   assert.match(js, /canOperate/);
+});
+
+test('app.js drives the schedule and run-history routes', () => {
+  assert.match(js, /backup-schedule/);
+  assert.match(js, /\/api\/backup-runs/);
 });
 
 test('app.js gives visible feedback while a request is in flight', () => {
