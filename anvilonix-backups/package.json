@@ -8,9 +8,11 @@
     "test": "node --test"
   },
   "dependencies": {
-    "express": "^4.19.2",
+    "bcryptjs": "^2.4.3",
     "cookie-session": "^2.1.0",
-    "bcryptjs": "^2.4.3"
+    "express": "^4.19.2",
+    "minio": "^8.0.7",
+    "ssh2-sftp-client": "^12.1.1"
   },
   "devDependencies": {
     "supertest": "^7.0.0"
