@@ -16,6 +16,8 @@ test('index.html has the login form and the app shell containers', () => {
   assert.match(html, /id="load-instance-form"/);
   assert.match(html, /id="schedule-form"/);
   assert.match(html, /id="runs-table"/);
+  assert.match(html, /id="targets-table"/);
+  assert.match(html, /id="add-target-form"/);
 });
 
 test('app.js drives login, sources, and the backup lifecycle routes', () => {
@@ -48,6 +50,14 @@ test('backups and runs tables show a human-readable archive size', () => {
   assert.match(js, /function formatBytes/);
   assert.match(js, /formatBytes\(b\.bytes\)/);
   assert.match(js, /formatBytes\(r\.bytes\)/);
+});
+
+test('app.js drives target CRUD/test routes and offers a target picker on the schedule and manual-backup forms', () => {
+  assert.match(js, /'\/api\/backup-targets'/);
+  assert.match(js, /\/api\/backup-targets\/\$\{.*\}\/test/);
+  assert.match(html, /id="schedule-target-select"/);
+  assert.match(html, /id="manual-target-select"/);
+  assert.match(js, /targetId/);
 });
 
 test('app.js gives visible feedback while a request is in flight', () => {

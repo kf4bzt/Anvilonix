@@ -65,12 +65,49 @@
       </form>
     </section>
 
+    <section id="targets-section" hidden>
+      <h2>Backup Targets</h2>
+      <p class="muted">Optional off-site copies. Local storage is always the primary, durable copy — a target only adds a further backup elsewhere.</p>
+      <table id="targets-table">
+        <thead><tr><th>Name</th><th>Type</th><th>Where</th><th></th></tr></thead>
+        <tbody></tbody>
+      </table>
+      <form id="add-target-form" class="inline">
+        <input name="name" placeholder="Name" required>
+        <select name="type" id="target-type-select">
+          <option value="s3">S3</option>
+          <option value="sftp">SFTP</option>
+        </select>
+        <span data-target-fields="s3">
+          <input name="s3_endpoint" placeholder="Endpoint (s3.example.com)">
+          <input name="s3_port" placeholder="Port" style="width:6em">
+          <input name="s3_bucket" placeholder="Bucket">
+          <input name="s3_region" placeholder="Region (default us-east-1)">
+          <label><input type="checkbox" name="s3_useSSL" checked> TLS</label>
+          <input name="s3_accessKey" placeholder="Access key">
+          <input name="s3_secretKey" type="password" placeholder="Secret key">
+        </span>
+        <span data-target-fields="sftp" hidden>
+          <input name="sftp_host" placeholder="Host">
+          <input name="sftp_port" placeholder="Port (22)" style="width:6em">
+          <input name="sftp_path" placeholder="Remote path">
+          <input name="sftp_username" placeholder="Username">
+          <input name="sftp_password" type="password" placeholder="Password">
+        </span>
+        <button type="submit">Add target</button>
+        <p id="target-error" class="error" hidden></p>
+      </form>
+    </section>
+
     <section id="backups-section" hidden>
       <h2>Backups — <span id="backups-source-name"></span></h2>
       <form id="load-instance-form" class="inline">
         <input name="instance" placeholder="Instance name" required>
         <button type="submit">Load backups</button>
         <button type="submit" name="create" value="1">Back up now</button>
+        <select name="targetId" id="manual-target-select" title="Also copy this backup to a remote target">
+          <option value="">Local only</option>
+        </select>
       </form>
       <p id="backups-error" class="error" hidden></p>
       <table id="backups-table">
@@ -91,6 +128,9 @@
         <label class="muted">weekday <input type="number" name="weekday" min="0" max="6" value="0" style="width:4em"></label>
         <label class="muted">keep last <input type="number" name="keepLast" min="0" value="0" style="width:4em"></label>
         <label class="muted">keep days <input type="number" name="keepDays" min="0" value="0" style="width:4em"></label>
+        <select name="targetId" id="schedule-target-select">
+          <option value="">Local only</option>
+        </select>
         <button type="submit">Save schedule</button>
         <p id="schedule-error" class="error" hidden></p>
       </form>

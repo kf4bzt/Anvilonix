@@ -1,6 +1,6 @@
 'use strict';
 
-const state = { me: null, sources: [], selectedSource: null, selectedInstance: null };
+const state = { me: null, sources: [], selectedSource: null, selectedInstance: null, targets: [] };
 
 const $ = (sel) => document.querySelector(sel);
 const show = (el, on = true) => { el.hidden = !on; };
@@ -57,8 +57,10 @@ async function showApp() {
   $('#whoami').textContent = `${state.me.username} (${state.me.role})`;
   show($('#add-source-form'), isAdmin());
   show($('#schedule-form'), canOperate());
+  show($('#targets-section'), isAdmin());
   await loadSources();
   await loadRuns();
+  if (isAdmin()) await loadTargets();
 }
 
 function renderSources() {
@@ -84,6 +86,33 @@ async function loadSources() {
   renderSources();
 }
 
+function whereText(target) {
+  if (target.type === 's3') return `${(target.config && target.config.bucket) || ''} @ ${(target.config && target.config.endpoint) || ''}`;
+  if (target.type === 'sftp') return `${(target.config && target.config.username) || ''}@${(target.config && target.config.host) || ''}:${(target.config && target.config.path) || ''}`;
+  return '';
+}
+
+function renderTargets() {
+  const tbody = $('#targets-table tbody');
+  tbody.innerHTML = '';
+  for (const t of state.targets) {
+    const tr = document.createElement('tr');
+    tr.innerHTML = `<td>${escapeHtml(t.name)}</td><td>${escapeHtml(t.type)}</td><td class="muted">${escapeHtml(whereText(t))}</td>
+      <td><button type="button" data-test-target="${t.id}">Test</button> <button type="button" class="danger" data-delete-target="${t.id}">Delete</button></td>`;
+    tbody.appendChild(tr);
+  }
+  for (const sel of [$('#schedule-target-select'), $('#manual-target-select')]) {
+    const current = sel.value;
+    sel.innerHTML = '<option value="">Local only</option>' + state.targets.map((t) => `<option value="${t.id}">${escapeHtml(t.name)} (${escapeHtml(t.type)})</option>`).join('');
+    sel.value = current; // keep the current selection if it still exists, else falls back to "Local only"
+  }
+}
+
+async function loadTargets() {
+  state.targets = (await api('GET', '/api/backup-targets')).targets;
+  renderTargets();
+}
+
 function selectSource(id) {
   state.selectedSource = state.sources.find((s) => s.id === id) || null;
   state.selectedInstance = null;
@@ -106,6 +135,7 @@ function populateScheduleForm(schedule) {
   form.elements.weekday.value = s.weekday ?? 0;
   form.elements.keepLast.value = (s.retention && s.retention.keepLast) ?? 0;
   form.elements.keepDays.value = (s.retention && s.retention.keepDays) ?? 0;
+  form.elements.targetId.value = s.targetId || '';
 }
 
 function formatBytes(n) {
@@ -204,11 +234,13 @@ $('#load-instance-form').addEventListener('submit', async (e) => {
   e.preventDefault();
   if (!state.selectedSource) return;
   show($('#backups-error'), false);
-  const instance = new FormData(e.target).get('instance');
+  const form = new FormData(e.target);
+  const instance = form.get('instance');
+  const targetId = form.get('targetId') || null;
   const isCreate = e.submitter && e.submitter.name === 'create';
   try {
     await withBusy(e.submitter, isCreate ? 'Backing up… (large instances can take a while)' : 'Loading…', async () => {
-      if (isCreate) await api('POST', `/api/sources/${state.selectedSource.id}/instances/${encodeURIComponent(instance)}/backups`);
+      if (isCreate) await api('POST', `/api/sources/${state.selectedSource.id}/instances/${encodeURIComponent(instance)}/backups`, targetId ? { targetId } : undefined);
       const { backups } = await api('GET', `/api/sources/${state.selectedSource.id}/instances/${encodeURIComponent(instance)}/backups`);
       renderBackups(backups, instance);
       state.selectedInstance = instance;
@@ -236,10 +268,53 @@ $('#schedule-form').addEventListener('submit', async (e) => {
       weekday: Number(form.get('weekday')),
       keepLast: Number(form.get('keepLast')),
       keepDays: Number(form.get('keepDays')),
+      targetId: form.get('targetId') || null,
     }));
   } catch (err) {
     $('#schedule-error').textContent = err.message;
     show($('#schedule-error'), true);
+  }
+});
+
+$('#target-type-select').addEventListener('change', (e) => {
+  for (const el of document.querySelectorAll('[data-target-fields]')) show(el, el.dataset.targetFields === e.target.value);
+});
+
+$('#add-target-form').addEventListener('submit', async (e) => {
+  e.preventDefault();
+  show($('#target-error'), false);
+  const form = new FormData(e.target);
+  const type = form.get('type');
+  const config = type === 's3'
+    ? { endpoint: form.get('s3_endpoint'), port: form.get('s3_port') || undefined, bucket: form.get('s3_bucket'), region: form.get('s3_region') || undefined, useSSL: form.get('s3_useSSL') === 'on' }
+    : { host: form.get('sftp_host'), port: form.get('sftp_port') || undefined, path: form.get('sftp_path'), username: form.get('sftp_username') };
+  const secret = type === 's3'
+    ? { accessKey: form.get('s3_accessKey'), secretKey: form.get('s3_secretKey') }
+    : { password: form.get('sftp_password') };
+  try {
+    await withBusy(e.submitter, 'Adding…', () => api('POST', '/api/backup-targets', { name: form.get('name'), type, config, secret }));
+    e.target.reset();
+    await loadTargets();
+  } catch (err) {
+    $('#target-error').textContent = err.message;
+    show($('#target-error'), true);
+  }
+});
+
+$('#targets-table').addEventListener('click', async (e) => {
+  const testId = e.target.getAttribute?.('data-test-target');
+  if (testId) {
+    await withBusy(e.target, 'Testing…', async () => {
+      try { await api('POST', `/api/backup-targets/${testId}/test`); alert('Target reachable.'); }
+      catch (err) { alert(`Target test failed: ${err.message}`); }
+    });
+    return;
+  }
+  const deleteId = e.target.getAttribute?.('data-delete-target');
+  if (deleteId) {
+    if (!confirm('Delete this target? Backups already copied there are not removed.')) return;
+    await api('DELETE', `/api/backup-targets/${deleteId}`);
+    await loadTargets();
   }
 });
 
