@@ -40,3 +40,14 @@ test('createIncusCall throws on an error envelope', async () => {
   const call = createIncusCall({ request });
   await assert.rejects(() => call('GET', '/1.0/instances/nope/backups'), /not found/);
 });
+
+test('createIncusCall passes a stream + extra headers through to request() unchanged', async () => {
+  const seen = [];
+  const request = async (req) => { seen.push(req); return { statusCode: 200, json: { type: 'sync', metadata: { ok: true } } }; };
+  const call = createIncusCall({ request });
+  const fakeStream = { fake: 'stream' };
+  await call('POST', '/1.0/instances', undefined, undefined, { stream: fakeStream, contentType: 'application/octet-stream', headers: { 'X-Incus-name': 'web-01' } });
+  assert.equal(seen[0].stream, fakeStream);
+  assert.equal(seen[0].contentType, 'application/octet-stream');
+  assert.deepEqual(seen[0].headers, { 'X-Incus-name': 'web-01' });
+});

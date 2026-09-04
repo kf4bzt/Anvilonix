@@ -61,14 +61,17 @@ export function openPinnedStream({ apiUrl, fingerprint, clientCert, clientKey, p
   });
 }
 
-// Returns a transport: ({ method, path, body, headerTimeoutMs?, totalTimeoutMs? })
-// -> Promise<{ statusCode, json, raw, headers }>. Server cert is self-signed, so TLS
-// chain validation is disabled and the peer cert is pinned by SHA-256 fingerprint
-// before any response body is trusted.
+// Returns a transport: ({ method, path, body, stream?, headers?, contentType?,
+// headerTimeoutMs?, totalTimeoutMs? }) -> Promise<{ statusCode, json, raw, headers }>.
+// Server cert is self-signed, so TLS chain validation is disabled and the peer
+// cert is pinned by SHA-256 fingerprint before any response body is trusted.
+// `stream` (a raw octet-stream upload, e.g. a backup import) and `body` (JSON)
+// are mutually exclusive — when `stream` is given it's piped as the request
+// body verbatim instead of JSON-encoding `body`.
 export function createHttpsTransport({ apiUrl, fingerprint, clientCert, clientKey, headerTimeoutMs = 8000, totalTimeoutMs = 30000 }) {
   const base = new URL(apiUrl);
   const want = normalizeFingerprint(fingerprint);
-  return function request({ method, path, body, headerTimeoutMs: requestHeaderTimeoutMs = headerTimeoutMs, totalTimeoutMs: requestTotalTimeoutMs = totalTimeoutMs }) {
+  return function request({ method, path, body, stream, headers: extraHeaders, contentType, headerTimeoutMs: requestHeaderTimeoutMs = headerTimeoutMs, totalTimeoutMs: requestTotalTimeoutMs = totalTimeoutMs }) {
     return new Promise((resolve, reject) => {
       const data = body ? JSON.stringify(body) : null;
       let req;
@@ -125,7 +128,11 @@ export function createHttpsTransport({ apiUrl, fingerprint, clientCert, clientKe
           // getPeerCertificate() returns an empty object, which would break the
           // fingerprint pin below. Low request volume makes no-pooling a non-issue.
           agent: false,
-          headers: { 'content-type': 'application/json', ...(data ? { 'content-length': Buffer.byteLength(data) } : {}) },
+          headers: {
+            'content-type': contentType || 'application/json',
+            ...(data ? { 'content-length': Buffer.byteLength(data) } : {}),
+            ...extraHeaders,
+          },
         }, (res) => {
           if (settled) { res.destroy(); return; }
           headerDeadlineActive = false;
@@ -151,8 +158,8 @@ export function createHttpsTransport({ apiUrl, fingerprint, clientCert, clientKe
           });
         });
         req.on('error', failRequest);
-        if (data) req.write(data);
-        req.end();
+        if (stream) { stream.on('error', failRequest); stream.pipe(req); }
+        else { if (data) req.write(data); req.end(); }
       } catch (err) {
         failRequest(err);
       }
@@ -168,8 +175,8 @@ export function createIncusCall({ request }) {
   const operationWaitDeadlines = { headerTimeoutMs: null, totalTimeoutMs: null };
   const createDeadlines = { headerTimeoutMs: 60_000, totalTimeoutMs: 65_000 };
 
-  return async function call(method, path, body, deadlines = method === 'POST' ? createDeadlines : undefined) {
-    const { statusCode, json } = await request({ method, path, body, ...deadlines });
+  return async function call(method, path, body, deadlines = method === 'POST' ? createDeadlines : undefined, extra = {}) {
+    const { statusCode, json } = await request({ method, path, body, ...extra, ...deadlines });
     if (json.type === 'error') {
       const e = new Error(json.error || `incus error ${statusCode}`);
       e.statusCode = json.error_code || statusCode || 500;

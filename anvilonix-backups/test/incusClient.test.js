@@ -44,3 +44,22 @@ test('instance names are URL-encoded in every path', async () => {
     '/1.0/instances/web%2F01/backups/a%20b',
   ]);
 });
+
+test('getInstance/stopInstance/deleteInstance/restoreFromBackup hit the right paths', async () => {
+  const calls = [];
+  const client = makeIncusClient({ call: async (method, path, body, deadlines, extra) => { calls.push({ method, path, body, extra }); return {}; } });
+  await client.getInstance('web-01');
+  await client.stopInstance('web-01');
+  await client.deleteInstance('web-01');
+  await client.restoreFromBackup('web-01', 'fake-stream');
+  assert.equal(calls[0].path, '/1.0/instances/web-01');
+  assert.equal(calls[1].path, '/1.0/instances/web-01/state');
+  assert.deepEqual(calls[1].body, { action: 'stop', timeout: 30, force: true });
+  assert.equal(calls[2].method, 'DELETE');
+  assert.equal(calls[2].path, '/1.0/instances/web-01');
+  assert.equal(calls[3].method, 'POST');
+  assert.equal(calls[3].path, '/1.0/instances');
+  assert.equal(calls[3].extra.stream, 'fake-stream');
+  assert.equal(calls[3].extra.contentType, 'application/octet-stream');
+  assert.deepEqual(calls[3].extra.headers, { 'X-Incus-name': 'web-01' });
+});
