@@ -195,7 +195,7 @@ export function createApp({ configPath, usersPath, serversPath, templatesPath, r
         return await gatherSignals(c, server, daemon);
       } catch { return { serverId: server.id, serverName: server.name, reachable: false }; }
     },
-    alertStore, backupStore, gitopsStore, post: alertPost,
+    alertStore, fetchAnvilonixStatus, getAnvilonixUrl: () => anvilonixUrl, getAnvilonixStatusToken: () => anvilonixStatusToken, gitopsStore, post: alertPost,
   });
   app.locals.alertEvaluator = alertEvaluator;
 

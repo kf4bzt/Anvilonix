@@ -1,6 +1,6 @@
 import { evaluateServer, diffAlerts, staleDriftAlerts } from './alertRules.js';
 
-export function createAlertEvaluator({ listServers, gather, alertStore, backupStore, gitopsStore, post, clock = () => Date.now(), intervalMs = 60000 }) {
+export function createAlertEvaluator({ listServers, gather, alertStore, fetchAnvilonixStatus, getAnvilonixUrl, getAnvilonixStatusToken, gitopsStore, post, clock = () => Date.now(), intervalMs = 60000 }) {
   let timer = null;
   let ticking = false;
 
@@ -31,18 +31,35 @@ export function createAlertEvaluator({ listServers, gather, alertStore, backupSt
 
       const { toFire, toResolve, nextActive } = diffAlerts(active, allFiring, nowIso);
 
-      // backup-failed: event-based, history only, tracked by cursor
+      // backup-failed: event-based, history only. Anvilonix Backups' status API (Phase 6)
+      // reports only the latest run per source/instance, not a full history feed with
+      // stable per-run ids the way incus-control's own retired backup store did — so the
+      // cursor here is keyed by (sourceId, instance) -> that resource's failed run's own
+      // finishedAt/startedAt, not a run id. This fires once per *distinct* failed lastRun
+      // seen; if two scheduled runs fail back-to-back before any success in between, only
+      // the second is caught (a deliberate, accepted approximation — the resource stays
+      // visibly failed in the Backup Server panel and Prometheus gauges regardless).
       const backupEvents = [];
-      let lastRunCursor = evaluatorState.lastRunCursor || null;
+      const backupRunCursor = { ...(evaluatorState.backupRunCursor || {}) };
       const backupEnabled = !config.rules || !config.rules.backupFailed || config.rules.backupFailed.enabled !== false;
-      if (backupEnabled && backupStore) {
-        const runs = await backupStore.listRuns({ limit: 100 });
-        const idx = lastRunCursor ? runs.findIndex((r) => r.id === lastRunCursor) : runs.length;
-        const fresh = idx === -1 ? runs : runs.slice(0, idx);
-        for (const run of fresh.filter((r) => r.status === 'failed')) {
-          backupEvents.push({ key: `${run.serverId}:backup-failed:${run.id}`, rule: 'backup-failed', serverId: run.serverId, subject: run.instance, severity: 'critical', title: `Backup failed: ${run.instance}`, message: run.error || 'backup run failed', state: 'resolved', firstSeen: run.startedAt || nowIso, resolvedAt: nowIso });
+      if (backupEnabled && fetchAnvilonixStatus) {
+        const status = await fetchAnvilonixStatus({ url: getAnvilonixUrl(), token: getAnvilonixStatusToken() });
+        if (status) {
+          const sourceById = new Map((status.sources || []).map((s) => [s.id, s]));
+          const servers = await listServers();
+          const serverByApiFingerprint = new Map(servers.map((s) => [`${s.apiUrl} ${s.fingerprint}`, s]));
+          for (const r of status.resources || []) {
+            if (!r.lastRun || r.lastRun.status !== 'failed') continue;
+            const cursorKey = `${r.sourceId} ${r.instance}`;
+            const runKey = r.lastRun.finishedAt || r.lastRun.startedAt || '';
+            if (backupRunCursor[cursorKey] === runKey) continue; // already reported this exact failed run
+            backupRunCursor[cursorKey] = runKey;
+            const source = sourceById.get(r.sourceId);
+            const server = source ? serverByApiFingerprint.get(`${source.apiUrl} ${source.fingerprint}`) : null;
+            const resolvedServerId = server ? server.id : r.sourceId; // falls back to the raw Anvilonix source id, same as the alertsByRule "deleted server" fallback elsewhere
+            backupEvents.push({ key: `${resolvedServerId}:backup-failed:${runKey}`, rule: 'backup-failed', serverId: resolvedServerId, subject: r.instance, severity: 'critical', title: `Backup failed: ${r.instance}`, message: r.lastRun.error || 'backup run failed', state: 'resolved', firstSeen: r.lastRun.startedAt || nowIso, resolvedAt: nowIso });
+          }
         }
-        if (runs[0]) lastRunCursor = runs[0].id;
       }
 
       if (config.webhook && post) {
@@ -52,7 +69,7 @@ export function createAlertEvaluator({ listServers, gather, alertStore, backupSt
       }
 
       const historyAppend = [...toFire.map((a) => ({ ...a })), ...toResolve, ...backupEvents];
-      await alertStore.persistEvaluation({ active: nextActive, historyAppend, evaluatorState: { seenRunning, lastRunCursor } });
+      await alertStore.persistEvaluation({ active: nextActive, historyAppend, evaluatorState: { seenRunning, backupRunCursor } });
     } finally { ticking = false; }
   }
 

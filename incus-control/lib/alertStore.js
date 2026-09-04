@@ -15,7 +15,7 @@ export function createAlertStore(path) {
   }
   async function read() {
     try { return withDefaults(JSON.parse(await readFile(path, 'utf8'))); }
-    catch (err) { if (err.code === 'ENOENT') return withDefaults({ schemaVersion: 1, config: { rules: { ...DEFAULT_RULES }, webhook: null }, active: {}, history: [], evaluatorState: { seenRunning: [], lastRunCursor: null } }); throw err; }
+    catch (err) { if (err.code === 'ENOENT') return withDefaults({ schemaVersion: 1, config: { rules: { ...DEFAULT_RULES }, webhook: null }, active: {}, history: [], evaluatorState: { seenRunning: [], backupRunCursor: {} } }); throw err; }
   }
   async function write(data) {
     await mkdir(dirname(path), { recursive: true });
@@ -47,7 +47,7 @@ export function createAlertStore(path) {
         return data.digestState;
       });
     },
-    async getEvaluatorInputs() { const d = await read(); return { config: d.config, active: d.active || {}, evaluatorState: d.evaluatorState || { seenRunning: [], lastRunCursor: null } }; },
+    async getEvaluatorInputs() { const d = await read(); return { config: d.config, active: d.active || {}, evaluatorState: d.evaluatorState || { seenRunning: [], backupRunCursor: {} } }; },
     async persistEvaluation({ active, historyAppend, evaluatorState }) {
       return mutate((data) => {
         data.active = active;
