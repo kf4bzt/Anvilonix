@@ -4,6 +4,7 @@ import { readFileSync } from 'node:fs';
 
 const html = readFileSync(new URL('../public/index.html', import.meta.url), 'utf8');
 const js = readFileSync(new URL('../public/app.js', import.meta.url), 'utf8');
+const css = readFileSync(new URL('../public/styles.css', import.meta.url), 'utf8');
 
 test('index.html has the login form and the app shell containers', () => {
   assert.match(html, /id="login-form"/);
@@ -83,6 +84,31 @@ test('a live Instances section lists every registered source\'s instances and le
   assert.match(js, /'\/api\/instances'/);
   assert.match(js, /data-select-instance/);
   assert.match(js, /form\.elements\.instance\.value = e\.target\.getAttribute\('data-instance-name'\)/);
+});
+
+test('index.html links a real stylesheet, not an inline <style> block', () => {
+  assert.match(html, /<link rel="stylesheet" href="\/styles\.css">/);
+  assert.doesNotMatch(html, /<style>/);
+});
+
+test('the stylesheet matches incus-control\'s Neon theme tokens', () => {
+  assert.match(css, /--bg:\s*#080d1a/);
+  assert.match(css, /--panel:\s*#0f172a/);
+  assert.match(css, /--edge:\s*#1e293b/);
+  assert.match(css, /--primary:\s*#f97316/);
+  assert.match(css, /--danger:\s*#fb7185/);
+  assert.match(css, /Inter,\s*ui-sans-serif,\s*system-ui/);
+});
+
+test('the login card gets the same gradient heading treatment as incus-control\'s', () => {
+  assert.match(css, /#login-view h1\s*\{[^}]*linear-gradient\(90deg,\s*#fb923c,\s*#fde68a,\s*#22d3ee\)/);
+});
+
+test('primary call-to-action buttons are visually distinguished from secondary/ghost ones', () => {
+  assert.match(html, /class="primary">Log in/);
+  assert.match(html, /class="primary">Add source/);
+  assert.match(html, /class="primary">Back up now/);
+  assert.match(html, /class="ghost">Load backups/);
 });
 
 test('app.js gives visible feedback while a request is in flight', () => {

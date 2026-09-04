@@ -4,28 +4,7 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>Anvilonix Backups</title>
-<style>
-  :root { color-scheme: light dark; --border: #ccc; --muted: #666; --danger: #b00020; }
-  * { box-sizing: border-box; }
-  body { font-family: system-ui, sans-serif; margin: 0; padding: 0; }
-  header { display: flex; justify-content: space-between; align-items: center; padding: 0.75rem 1.25rem; border-bottom: 1px solid var(--border); }
-  main { max-width: 960px; margin: 0 auto; padding: 1.25rem; }
-  h1 { font-size: 1.1rem; margin: 0; }
-  section { margin-bottom: 2rem; }
-  table { width: 100%; border-collapse: collapse; }
-  th, td { text-align: left; padding: 0.4rem 0.5rem; border-bottom: 1px solid var(--border); font-size: 0.9rem; }
-  form.inline { display: flex; gap: 0.5rem; flex-wrap: wrap; align-items: center; margin: 0.75rem 0; }
-  form.inline input { padding: 0.35rem; }
-  form.inline textarea { flex: 1 1 100%; padding: 0.35rem; font-family: ui-monospace, monospace; font-size: 0.8rem; white-space: pre; }
-  button { cursor: pointer; padding: 0.35rem 0.75rem; }
-  button.danger { color: var(--danger); }
-  button:disabled { cursor: wait; opacity: 0.7; }
-  .muted { color: var(--muted); font-size: 0.85rem; }
-  .error { color: var(--danger); font-size: 0.9rem; }
-  [hidden] { display: none !important; }
-  #login-view { max-width: 320px; margin: 4rem auto; }
-  #login-view form { display: flex; flex-direction: column; gap: 0.6rem; }
-</style>
+<link rel="stylesheet" href="/styles.css">
 </head>
 <body>
 
@@ -34,7 +13,7 @@
   <form id="login-form">
     <input name="username" placeholder="Username" autocomplete="username" required>
     <input name="password" type="password" placeholder="Password" autocomplete="current-password" required>
-    <button type="submit">Log in</button>
+    <button type="submit" class="primary">Log in</button>
     <p id="login-error" class="error" hidden></p>
   </form>
 </div>
@@ -44,7 +23,7 @@
     <h1>Anvilonix Backups</h1>
     <div>
       <span id="whoami" class="muted"></span>
-      <button id="logout-btn">Log out</button>
+      <button id="logout-btn" class="ghost">Log out</button>
     </div>
   </header>
   <main>
@@ -71,7 +50,7 @@
         </span>
         <textarea name="clientCert" placeholder="Client cert (PEM)" rows="4" required></textarea>
         <textarea name="clientKey" placeholder="Client key (PEM)" rows="4" required></textarea>
-        <button type="submit">Add source</button>
+        <button type="submit" class="primary">Add source</button>
         <p id="source-error" class="error" hidden></p>
       </form>
     </section>
@@ -79,7 +58,7 @@
     <section id="instances-section" hidden>
       <h2>Instances</h2>
       <p class="muted">Live from each registered source — click one to load its backups below.</p>
-      <button type="button" id="instances-refresh">Refresh</button>
+      <button type="button" id="instances-refresh" class="ghost">Refresh</button>
       <table id="instances-table">
         <thead><tr><th>Host</th><th>Name</th><th>Type</th><th>Status</th></tr></thead>
         <tbody></tbody>
@@ -116,7 +95,7 @@
           <input name="sftp_username" placeholder="Username">
           <input name="sftp_password" type="password" placeholder="Password">
         </span>
-        <button type="submit">Add target</button>
+        <button type="submit" class="primary">Add target</button>
         <p id="target-error" class="error" hidden></p>
       </form>
     </section>
@@ -125,8 +104,8 @@
       <h2>Backups — <span id="backups-source-name"></span></h2>
       <form id="load-instance-form" class="inline">
         <input name="instance" placeholder="Instance name" required>
-        <button type="submit">Load backups</button>
-        <button type="submit" name="create" value="1">Back up now</button>
+        <button type="submit" class="ghost">Load backups</button>
+        <button type="submit" name="create" value="1" class="primary">Back up now</button>
         <select name="targetId" id="manual-target-select" title="Also copy this backup to a remote target">
           <option value="">Local only</option>
         </select>
@@ -153,14 +132,14 @@
         <select name="targetId" id="schedule-target-select">
           <option value="">Local only</option>
         </select>
-        <button type="submit">Save schedule</button>
+        <button type="submit" class="primary">Save schedule</button>
         <p id="schedule-error" class="error" hidden></p>
       </form>
     </section>
 
     <section id="runs-section">
       <h2>Recent runs</h2>
-      <button type="button" id="refresh-runs-btn">Refresh</button>
+      <button type="button" id="refresh-runs-btn" class="ghost">Refresh</button>
       <table id="runs-table">
         <thead><tr><th>Source</th><th>Instance</th><th>Status</th><th>Started</th><th>Archive file</th><th>Size</th></tr></thead>
         <tbody></tbody>
