@@ -1,0 +1,13 @@
+import test from 'node:test';
+import assert from 'node:assert/strict';
+import { createApp } from '../server.js';
+
+test('GET /healthz reports ok', async () => {
+  const app = createApp({ configPath: '/tmp/anv-nonexistent-config.json' });
+  const server = app.listen(0);
+  const { port } = server.address();
+  const res = await fetch(`http://127.0.0.1:${port}/healthz`);
+  assert.equal(res.status, 200);
+  assert.deepEqual(await res.json(), { status: 'ok', service: 'anvilonix-backups' });
+  server.close();
+});

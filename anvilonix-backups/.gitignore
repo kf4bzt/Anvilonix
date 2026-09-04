@@ -1,0 +1,7 @@
+node_modules
+data
+storage
+config.json
+*.log
+.env
+config.production.json
