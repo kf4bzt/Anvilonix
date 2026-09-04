@@ -15,6 +15,9 @@ export function parseSchedule(body = {}) {
     hour: clampInt(body.hour, 0, 23, 0),
     weekday: clampInt(body.weekday, 0, 6, 0),
     retention: { keepLast: clampInt(body.keepLast, 0, 1000, 0), keepDays: clampInt(body.keepDays, 0, 3650, 0) },
+    // null = local only. A remote copy is additive (Phase 3) — local always
+    // remains the canonical copy list/download/delete read from.
+    targetId: body.targetId ? String(body.targetId).slice(0, 64) : null,
   };
 }
 

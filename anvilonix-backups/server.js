@@ -8,13 +8,14 @@ import { createUserStore } from './lib/userStore.js';
 import { createSourceStore } from './lib/sourceStore.js';
 import { createBackupStore } from './lib/backupStore.js';
 import { createBackupScheduler } from './lib/backupScheduler.js';
-import { performBackup } from './lib/performBackup.js';
+import { performBackup, copyToRemote } from './lib/performBackup.js';
 import { toPrune } from './lib/backupRetention.js';
+import { backupCreatedAtFromName } from './lib/backupName.js';
 import { createIncusClientFactory } from './lib/incusClient.js';
 import { openPinnedStream } from './lib/incusTransport.js';
 import { localTarget } from './lib/storageTargets/local.js';
 import { decryptSecret } from './lib/secretBox.js';
-import { remoteDir } from './lib/remoteKey.js';
+import { remoteDir, remoteKey } from './lib/remoteKey.js';
 import { makeUploader as realMakeUploader } from './lib/backupTargets/index.js';
 import { authRoutes } from './routes/auth.js';
 import { meRoutes } from './routes/me.js';
@@ -86,6 +87,29 @@ export function createApp({
     const existing = await Promise.all(keys.map(async (k) => ({ name: k.slice(prefix.length).replace(/\.tar\.gz$/, ''), createdAt: (await storageTarget.stat(k)).mtime })));
     const prune = toPrune(existing, schedule.retention || {}, Date.now());
     for (const name of prune) await storageTarget.remove(`${prefix}${name}.tar.gz`).catch(() => {});
+
+    // Additional off-site copy, best-effort: an unreachable/misconfigured
+    // remote target must never fail a backup that already succeeded locally.
+    if (schedule.targetId) {
+      try {
+        const target = await backupStore.getRawTarget(schedule.targetId);
+        if (target) {
+          const secret = decryptSecret(target.secretEnc, anvilonixSecret);
+          const remoteUploader = makeUploader(target, secret);
+          await copyToRemote({ sourceId, instance, backupName: result.name, storageTarget, remoteUploader });
+          // No stat()/mtime on remote storage the way local has — the backup
+          // name itself already carries a full sortable timestamp.
+          const remoteKeys = await remoteUploader.list(prefix).catch(() => []);
+          const remoteBackups = remoteKeys.map((k) => {
+            const remoteName = k.slice(prefix.length).replace(/\.tar\.gz$/, '');
+            return { name: remoteName, createdAt: backupCreatedAtFromName(remoteName) || '' };
+          });
+          const remotePrune = toPrune(remoteBackups, schedule.retention || {}, Date.now());
+          for (const name of remotePrune) await remoteUploader.remove(remoteKey(sourceId, instance, name)).catch(() => {});
+        }
+      } catch { /* remote copy/prune is best-effort */ }
+    }
+
     return result;
   };
   const backupScheduler = createBackupScheduler({ store: backupStore, runBackup: runScheduledBackup });
@@ -110,7 +134,7 @@ export function createApp({
   app.use('/api', requireAuth({ getUserStore }));
   app.use(meRoutes({ appVersion }));
   app.use(sourceRoutes({ getSourceStore, getAnvilonixSecret }));
-  app.use(backupRoutes({ getSourceStore, incusClientFactory, openBackupStream: resolvedOpenBackupStream, storageTarget, getAnvilonixSecret, getBackupStore }));
+  app.use(backupRoutes({ getSourceStore, incusClientFactory, openBackupStream: resolvedOpenBackupStream, storageTarget, getAnvilonixSecret, getBackupStore, makeUploader }));
   app.use(backupTargetRoutes({ getBackupStore, getAnvilonixSecret, makeUploader }));
 
   return app;

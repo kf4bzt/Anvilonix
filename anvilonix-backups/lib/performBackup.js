@@ -16,3 +16,15 @@ export async function performBackup({ source, instance, client, storageTarget, o
   const { size } = await storageTarget.stat(key);
   return { name: spec.name, bytes: size };
 }
+
+// Additional off-site copy (Phase 3): local storage is already the durable,
+// canonical copy by the time this runs, so this streams local -> remote
+// rather than re-fetching from the Incus source a second time (which by now
+// no longer even has a copy — performBackup deleted it). A sibling export,
+// not folded into performBackup itself: the local write must never be gated
+// on a remote target's availability.
+export async function copyToRemote({ sourceId, instance, backupName: name, storageTarget, remoteUploader }) {
+  const key = remoteKey(sourceId, instance, name);
+  const stream = await storageTarget.download(key);
+  await remoteUploader.upload(stream, key);
+}

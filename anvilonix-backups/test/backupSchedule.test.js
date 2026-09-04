@@ -8,6 +8,13 @@ test('parseSchedule clamps fields and defaults kind to daily', () => {
   assert.equal(s.hour, 23); // clamped to max
   assert.equal(s.minute, 0); // clamped to min
   assert.deepEqual(s.retention, { keepLast: 3, keepDays: 7 });
+  assert.equal(s.targetId, null);
+});
+
+test('parseSchedule carries an optional targetId (local-only when omitted)', () => {
+  assert.equal(parseSchedule({}).targetId, null);
+  assert.equal(parseSchedule({ targetId: 'target-1' }).targetId, 'target-1');
+  assert.equal(parseSchedule({ targetId: '' }).targetId, null);
 });
 
 test('nextDue: hourly rolls to the next hour once the minute has passed', () => {

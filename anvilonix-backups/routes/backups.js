@@ -2,12 +2,13 @@ import { Router } from 'express';
 import { asyncHandler } from '../lib/asyncHandler.js';
 import { requireRole } from '../auth/auth.js';
 import { backupFileName, isValidBackupName } from '../lib/backup.js';
-import { performBackup } from '../lib/performBackup.js';
+import { performBackup, copyToRemote } from '../lib/performBackup.js';
 import { parseSchedule, nextDue } from '../lib/backupSchedule.js';
 import { decryptSecret } from '../lib/secretBox.js';
 import { remoteDir, remoteKey } from '../lib/remoteKey.js';
+import { makeUploader as realMakeUploader } from '../lib/backupTargets/index.js';
 
-export function backupRoutes({ getSourceStore, incusClientFactory, openBackupStream, storageTarget, getAnvilonixSecret, getBackupStore }) {
+export function backupRoutes({ getSourceStore, incusClientFactory, openBackupStream, storageTarget, getAnvilonixSecret, getBackupStore, makeUploader = realMakeUploader }) {
   const router = Router();
   const operator = requireRole('operator');
 
@@ -43,6 +44,16 @@ export function backupRoutes({ getSourceStore, incusClientFactory, openBackupStr
   router.post('/api/sources/:sourceId/instances/:name/backups', operator, asyncHandler(async (req, res) => {
     const ctx = await clientFor(req, res); if (!ctx) return;
     const result = await performBackup({ source: ctx.sourceWithCred, instance: req.params.name, client: ctx.client, storageTarget, openBackupStream });
+    // Additional off-site copy, best-effort: never fails a backup that
+    // already succeeded locally, and an unknown/deleted target is a no-op
+    // rather than an error (the local copy is still the one that matters).
+    if (req.body && req.body.targetId) {
+      const target = await getBackupStore().getRawTarget(req.body.targetId);
+      if (target) {
+        const secret = decryptSecret(target.secretEnc, getAnvilonixSecret());
+        await copyToRemote({ sourceId: ctx.source.id, instance: req.params.name, backupName: result.name, storageTarget, remoteUploader: makeUploader(target, secret) }).catch(() => {});
+      }
+    }
     res.json({ ok: true, name: result.name });
   }));
 

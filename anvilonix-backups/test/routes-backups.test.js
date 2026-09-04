@@ -190,3 +190,96 @@ test('GET /api/backup-runs returns recorded runs', async (t) => {
   const failed = res.body.runs.find((r) => r.status === 'failed');
   assert.equal(failed.file, '');
 });
+
+test('POST .../backups with a targetId also copies local -> remote', async (t) => {
+  const dir = await mkdtemp(join(tmpdir(), 'anv-bk-remote-'));
+  t.after(() => rm(dir, { recursive: true, force: true }));
+  const uploaded = [];
+  const fakeRemote = { upload: async (stream, key) => { uploaded.push(key); for await (const _ of stream); } };
+  const { app } = await makeApp({
+    sourcesPath: join(dir, 'sources.json'), storageRoot: join(dir, 'storage'), backupStorePath: join(dir, 'backups.json'),
+    anvilonixSecret: 'x', incusClientFactory: () => ({ createBackup: async () => {}, deleteBackup: async () => {} }),
+    openBackupStream: async () => Readable.from(['bytes']),
+    makeUploader: () => fakeRemote,
+  });
+  const agent = await loggedInAgent(app);
+  const src = (await agent.post('/api/sources').send({ name: 'lab-01', type: 'incus', apiUrl: 'https://x:8443', fingerprint: 'AA', clientCert: 'c', clientKey: 'k' })).body.source;
+  const target = (await agent.post('/api/backup-targets').send({ name: 'offsite', type: 's3', config: {}, secret: {} })).body.target;
+
+  const created = await agent.post(`/api/sources/${src.id}/instances/web-01/backups`).send({ targetId: target.id });
+  assert.equal(created.status, 200);
+  assert.deepEqual(uploaded, [`${src.id}/web-01/${created.body.name}.tar.gz`]);
+});
+
+test('POST .../backups without a targetId never touches a remote uploader', async (t) => {
+  const dir = await mkdtemp(join(tmpdir(), 'anv-bk-remote2-'));
+  t.after(() => rm(dir, { recursive: true, force: true }));
+  const { app } = await makeApp({
+    sourcesPath: join(dir, 'sources.json'), storageRoot: join(dir, 'storage'), backupStorePath: join(dir, 'backups.json'),
+    anvilonixSecret: 'x', incusClientFactory: () => ({ createBackup: async () => {}, deleteBackup: async () => {} }),
+    openBackupStream: async () => Readable.from(['bytes']),
+    makeUploader: () => { throw new Error('must not be called without a targetId'); },
+  });
+  const agent = await loggedInAgent(app);
+  const src = (await agent.post('/api/sources').send({ name: 'lab-01', type: 'incus', apiUrl: 'https://x:8443', fingerprint: 'AA', clientCert: 'c', clientKey: 'k' })).body.source;
+  const created = await agent.post(`/api/sources/${src.id}/instances/web-01/backups`);
+  assert.equal(created.status, 200);
+});
+
+test('POST .../backups with an unknown targetId still succeeds locally (best-effort remote)', async (t) => {
+  const dir = await mkdtemp(join(tmpdir(), 'anv-bk-remote3-'));
+  t.after(() => rm(dir, { recursive: true, force: true }));
+  const { app } = await makeApp({
+    sourcesPath: join(dir, 'sources.json'), storageRoot: join(dir, 'storage'), backupStorePath: join(dir, 'backups.json'),
+    anvilonixSecret: 'x', incusClientFactory: () => ({ createBackup: async () => {}, deleteBackup: async () => {} }),
+    openBackupStream: async () => Readable.from(['bytes']),
+  });
+  const agent = await loggedInAgent(app);
+  const src = (await agent.post('/api/sources').send({ name: 'lab-01', type: 'incus', apiUrl: 'https://x:8443', fingerprint: 'AA', clientCert: 'c', clientKey: 'k' })).body.source;
+  const created = await agent.post(`/api/sources/${src.id}/instances/web-01/backups`).send({ targetId: 'nope' });
+  assert.equal(created.status, 200);
+});
+
+test('a scheduled run with a targetId copies local -> remote and prunes remote by retention', async (t) => {
+  const dir = await mkdtemp(join(tmpdir(), 'anv-bk-sched-remote-'));
+  t.after(() => rm(dir, { recursive: true, force: true }));
+  const remoteFiles = new Map(); // key -> chunks, for a realistic list()/remove() round-trip
+  const fakeRemote = {
+    upload: async (stream, key) => { const chunks = []; for await (const c of stream) chunks.push(c); remoteFiles.set(key, chunks); },
+    list: async (prefix) => [...remoteFiles.keys()].filter((k) => k.startsWith(prefix)),
+    remove: async (key) => { remoteFiles.delete(key); },
+  };
+  const { app, appLocals } = await makeApp({
+    sourcesPath: join(dir, 'sources.json'), storageRoot: join(dir, 'storage'), backupStorePath: join(dir, 'backups.json'),
+    anvilonixSecret: 'x',
+    incusClientFactory: () => ({ createBackup: async () => {}, deleteBackup: async () => {} }),
+    openBackupStream: async () => Readable.from(['bytes']),
+    makeUploader: () => fakeRemote,
+  });
+  const agent = await loggedInAgent(app);
+  const src = (await agent.post('/api/sources').send({ name: 'lab-01', type: 'incus', apiUrl: 'https://x:8443', fingerprint: 'AA', clientCert: 'c', clientKey: 'k' })).body.source;
+  const target = (await agent.post('/api/backup-targets').send({ name: 'offsite', type: 's3', config: {}, secret: {} })).body.target;
+  await agent.put(`/api/sources/${src.id}/instances/web-01/backup-schedule`).send({ enabled: true, kind: 'hourly', minute: 0, keepLast: 1, targetId: target.id });
+
+  // Force two ticks (two backups, keepLast:1 -> the older one gets pruned both
+  // locally and remotely). Directly drives the scheduler rather than waiting
+  // on a real interval, same technique backupScheduler.test.js uses. backupName()
+  // has only second resolution, so the two ticks are spaced >1s apart —
+  // otherwise both backups could land on the identical name/key, silently
+  // collapsing to one remote object and making the prune assertion below
+  // pass trivially regardless of whether pruning actually ran.
+  const schedule = await appLocals.backupStore.getSchedule(src.id, 'web-01');
+  await appLocals.backupStore.setSchedule(src.id, 'web-01', { ...schedule, nextDueAt: 0 });
+  await appLocals.backupScheduler.tick();
+  const afterFirstTick = await fakeRemote.list(`${src.id}/web-01/`);
+  assert.equal(afterFirstTick.length, 1);
+
+  await new Promise((r) => setTimeout(r, 1100));
+  const schedule2 = await appLocals.backupStore.getSchedule(src.id, 'web-01');
+  await appLocals.backupStore.setSchedule(src.id, 'web-01', { ...schedule2, nextDueAt: 0 });
+  await appLocals.backupScheduler.tick();
+
+  const remaining = await fakeRemote.list(`${src.id}/web-01/`);
+  assert.equal(remaining.length, 1); // pruned down to keepLast:1, same as local
+  assert.notEqual(remaining[0], afterFirstTick[0]); // the newer copy survived, not the first
+});

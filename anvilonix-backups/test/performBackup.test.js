@@ -1,7 +1,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { Readable } from 'node:stream';
-import { performBackup } from '../lib/performBackup.js';
+import { performBackup, copyToRemote } from '../lib/performBackup.js';
 
 test('creates on the source, uploads to storage, deletes the on-source copy, returns the name and byte size', async () => {
   const calls = [];
@@ -42,4 +42,14 @@ test('openBackupStream receives the source, instance, and the exact spec name th
   assert.equal(seen[0].source.apiUrl, 'https://x');
   assert.equal(seen[0].instance, 'web-01');
   assert.match(seen[0].backup, /^backup-\d{8}-\d{6}$/);
+});
+
+test('copyToRemote downloads from local storage and uploads to the remote target under the same key', async () => {
+  const storageTarget = { download: async (key) => { downloadedKey = key; return Readable.from(['local bytes']); } };
+  let downloadedKey;
+  const uploaded = [];
+  const remoteUploader = { upload: async (stream, key) => { uploaded.push(key); for await (const _ of stream); } };
+  await copyToRemote({ sourceId: 'src-1', instance: 'web-01', backupName: 'backup-20260904-000000', storageTarget, remoteUploader });
+  assert.equal(downloadedKey, 'src-1/web-01/backup-20260904-000000.tar.gz');
+  assert.deepEqual(uploaded, ['src-1/web-01/backup-20260904-000000.tar.gz']);
 });
