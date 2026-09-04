@@ -95,7 +95,7 @@ spec:
         # The LAN address a person's browser opens (Phase 8) — never the same as
         # ANVILONIX_URL above, which is only resolvable from inside the cluster.
         - name: ANVILONIX_PUBLIC_URL
-          value: "http://192.168.1.159:8080"
+          value: "http://192.168.1.160:8080"
         volumeMounts:
         - name: data
           mountPath: /app/data
