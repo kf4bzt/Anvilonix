@@ -121,3 +121,62 @@ test('operating against an unknown source 404s', async (t) => {
   const agent = await loggedInAgent(app);
   assert.equal((await agent.get('/api/sources/nope/instances/web-01/backups')).status, 404);
 });
+
+test('GET/PUT backup-schedule round-trips; only operator+ can set it', async (t) => {
+  const dir = await mkdtemp(join(tmpdir(), 'anv-bk-sched-'));
+  t.after(() => rm(dir, { recursive: true, force: true }));
+  const { app } = await makeApp({
+    sourcesPath: join(dir, 'sources.json'), storageRoot: join(dir, 'storage'),
+    backupStorePath: join(dir, 'backups.json'), anvilonixSecret: 'x',
+    incusClientFactory: () => ({}), users: [{ username: 'val', role: 'viewer' }],
+  });
+  const admin = await loggedInAgent(app);
+  const src = (await admin.post('/api/sources').send({ name: 'lab-01', type: 'incus', apiUrl: 'https://x:8443', fingerprint: 'AA', clientCert: 'c', clientKey: 'k' })).body.source;
+
+  const viewer = await loggedInAgent(app, 'pw', 'val');
+  assert.equal((await viewer.put(`/api/sources/${src.id}/instances/web-01/backup-schedule`).send({ enabled: true, kind: 'daily', hour: 3 })).status, 403);
+
+  const put = await admin.put(`/api/sources/${src.id}/instances/web-01/backup-schedule`).send({ enabled: true, kind: 'daily', hour: 3, keepLast: 5 });
+  assert.equal(put.status, 200);
+  assert.equal(put.body.schedule.kind, 'daily');
+  assert.ok(put.body.schedule.nextDueAt);
+
+  const got = await viewer.get(`/api/sources/${src.id}/instances/web-01/backup-schedule`);
+  assert.equal(got.body.schedule.retention.keepLast, 5);
+});
+
+test('PUT backup-schedule with enabled:false clears nextDueAt', async (t) => {
+  const dir = await mkdtemp(join(tmpdir(), 'anv-bk-sched2-'));
+  t.after(() => rm(dir, { recursive: true, force: true }));
+  const { app } = await makeApp({ sourcesPath: join(dir, 'sources.json'), storageRoot: join(dir, 'storage'), backupStorePath: join(dir, 'backups.json'), anvilonixSecret: 'x', incusClientFactory: () => ({}) });
+  const agent = await loggedInAgent(app);
+  const src = (await agent.post('/api/sources').send({ name: 'lab-01', type: 'incus', apiUrl: 'https://x:8443', fingerprint: 'AA', clientCert: 'c', clientKey: 'k' })).body.source;
+  await agent.put(`/api/sources/${src.id}/instances/web-01/backup-schedule`).send({ enabled: true, kind: 'daily', hour: 3 });
+  const put = await agent.put(`/api/sources/${src.id}/instances/web-01/backup-schedule`).send({ enabled: false, kind: 'daily', hour: 3 });
+  assert.equal(put.body.schedule.nextDueAt, null);
+});
+
+test('GET backup-schedule for an instance with none set returns null, not an error', async (t) => {
+  const dir = await mkdtemp(join(tmpdir(), 'anv-bk-sched3-'));
+  t.after(() => rm(dir, { recursive: true, force: true }));
+  const { app } = await makeApp({ sourcesPath: join(dir, 'sources.json'), storageRoot: join(dir, 'storage'), backupStorePath: join(dir, 'backups.json'), anvilonixSecret: 'x', incusClientFactory: () => ({}) });
+  const agent = await loggedInAgent(app);
+  const src = (await agent.post('/api/sources').send({ name: 'lab-01', type: 'incus', apiUrl: 'https://x:8443', fingerprint: 'AA', clientCert: 'c', clientKey: 'k' })).body.source;
+  const res = await agent.get(`/api/sources/${src.id}/instances/web-01/backup-schedule`);
+  assert.equal(res.status, 200);
+  assert.equal(res.body.schedule, null);
+});
+
+test('GET /api/backup-runs returns recorded runs', async (t) => {
+  const dir = await mkdtemp(join(tmpdir(), 'anv-bk-runs-'));
+  t.after(() => rm(dir, { recursive: true, force: true }));
+  const { app, appLocals } = await makeApp({
+    sourcesPath: join(dir, 'sources.json'), storageRoot: join(dir, 'storage'),
+    backupStorePath: join(dir, 'backups.json'), anvilonixSecret: 'x', incusClientFactory: () => ({}),
+  });
+  const agent = await loggedInAgent(app);
+  await appLocals.backupStore.recordRun({ sourceId: 'src-1', instance: 'web-01', status: 'success' });
+  const res = await agent.get('/api/backup-runs');
+  assert.equal(res.status, 200);
+  assert.equal(res.body.runs.length, 1);
+});

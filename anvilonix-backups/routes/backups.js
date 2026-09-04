@@ -3,12 +3,13 @@ import { asyncHandler } from '../lib/asyncHandler.js';
 import { requireRole } from '../auth/auth.js';
 import { backupFileName, isValidBackupName } from '../lib/backup.js';
 import { performBackup } from '../lib/performBackup.js';
+import { parseSchedule, nextDue } from '../lib/backupSchedule.js';
 import { decryptSecret } from '../lib/secretBox.js';
 
 const remoteDir = (sourceId, instance) => `${sourceId}/${instance}/`;
 const remoteKey = (sourceId, instance, backup) => `${remoteDir(sourceId, instance)}${backup}.tar.gz`;
 
-export function backupRoutes({ getSourceStore, incusClientFactory, openBackupStream, storageTarget, getAnvilonixSecret }) {
+export function backupRoutes({ getSourceStore, incusClientFactory, openBackupStream, storageTarget, getAnvilonixSecret, getBackupStore }) {
   const router = Router();
   const operator = requireRole('operator');
 
@@ -60,6 +61,21 @@ export function backupRoutes({ getSourceStore, incusClientFactory, openBackupStr
     if (!isValidBackupName(req.params.backup)) return res.status(400).json({ error: 'invalid backup name' });
     await storageTarget.remove(remoteKey(req.params.sourceId, req.params.name, req.params.backup));
     res.json({ ok: true });
+  }));
+
+  router.get('/api/sources/:sourceId/instances/:name/backup-schedule', asyncHandler(async (req, res) => {
+    res.json({ schedule: await getBackupStore().getSchedule(req.params.sourceId, req.params.name) });
+  }));
+
+  router.put('/api/sources/:sourceId/instances/:name/backup-schedule', operator, asyncHandler(async (req, res) => {
+    const parsed = parseSchedule(req.body || {});
+    const nextDueAt = parsed.enabled ? nextDue(parsed, Date.now()) : null;
+    const saved = await getBackupStore().setSchedule(req.params.sourceId, req.params.name, { ...parsed, nextDueAt });
+    res.json({ ok: true, schedule: saved });
+  }));
+
+  router.get('/api/backup-runs', asyncHandler(async (req, res) => {
+    res.json({ runs: await getBackupStore().listRuns({ limit: Number(req.query.limit) || 100, sourceId: req.query.sourceId, instance: req.query.instance }) });
   }));
 
   return router;

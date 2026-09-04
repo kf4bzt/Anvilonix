@@ -6,9 +6,14 @@ import { fileURLToPath } from 'node:url';
 import { loadConfig } from './lib/config.js';
 import { createUserStore } from './lib/userStore.js';
 import { createSourceStore } from './lib/sourceStore.js';
+import { createBackupStore } from './lib/backupStore.js';
+import { createBackupScheduler } from './lib/backupScheduler.js';
+import { performBackup } from './lib/performBackup.js';
+import { toPrune } from './lib/backupRetention.js';
 import { createIncusClientFactory } from './lib/incusClient.js';
 import { openPinnedStream } from './lib/incusTransport.js';
 import { localTarget } from './lib/storageTargets/local.js';
+import { decryptSecret } from './lib/secretBox.js';
 import { authRoutes } from './routes/auth.js';
 import { meRoutes } from './routes/me.js';
 import { sourceRoutes } from './routes/sources.js';
@@ -23,6 +28,7 @@ export function createApp({
   usersPath,
   sourcesPath,
   storageRoot,
+  backupStorePath,
   incusClientFactory = createIncusClientFactory(),
   openBackupStream,
   anvilonixSecret = process.env.ANVILONIX_SECRET || '',
@@ -56,6 +62,32 @@ export function createApp({
       path: `/1.0/instances/${encodeURIComponent(instance)}/backups/${encodeURIComponent(backup)}/export`,
     }));
 
+  const backupStore = createBackupStore(backupStorePath || process.env.BACKUP_STORE_PATH || join(__dirname, 'data', 'backups.json'));
+  const getBackupStore = () => backupStore;
+  app.locals.backupStore = backupStore;
+
+  // What the scheduler actually runs on each due tick: the same performBackup()
+  // the HTTP "Back up now" route uses, plus retention pruning against Anvilonix's
+  // own storage afterward — never against the source, which never accumulates
+  // backups in the first place (performBackup deletes the on-source copy).
+  const runScheduledBackup = async ({ sourceId, instance, schedule }) => {
+    const source = await sourceStore.get(sourceId);
+    if (!source) throw new Error('unknown source');
+    const raw = await sourceStore.getRaw(sourceId);
+    const cred = decryptSecret(raw.credEnc, anvilonixSecret);
+    const client = incusClientFactory({ ...source, ...cred });
+    const result = await performBackup({ source: { ...source, ...cred }, instance, client, storageTarget, openBackupStream: resolvedOpenBackupStream });
+    const prefix = `${sourceId}/${instance}/`;
+    const keys = await storageTarget.list(prefix);
+    const existing = await Promise.all(keys.map(async (k) => ({ name: k.slice(prefix.length).replace(/\.tar\.gz$/, ''), createdAt: (await storageTarget.stat(k)).mtime })));
+    const prune = toPrune(existing, schedule.retention || {}, Date.now());
+    for (const name of prune) await storageTarget.remove(`${prefix}${name}.tar.gz`).catch(() => {});
+    return result;
+  };
+  const backupScheduler = createBackupScheduler({ store: backupStore, runBackup: runScheduledBackup });
+  app.locals.backupScheduler = backupScheduler;
+  if (process.env.NODE_ENV !== 'test') backupScheduler.start();
+
   app.get('/healthz', (_req, res) => res.json({ status: 'ok', service: 'anvilonix-backups' }));
   app.use(express.static(join(__dirname, 'public')));
 
@@ -74,7 +106,7 @@ export function createApp({
   app.use('/api', requireAuth({ getUserStore }));
   app.use(meRoutes({ appVersion }));
   app.use(sourceRoutes({ getSourceStore, getAnvilonixSecret }));
-  app.use(backupRoutes({ getSourceStore, incusClientFactory, openBackupStream: resolvedOpenBackupStream, storageTarget, getAnvilonixSecret }));
+  app.use(backupRoutes({ getSourceStore, incusClientFactory, openBackupStream: resolvedOpenBackupStream, storageTarget, getAnvilonixSecret, getBackupStore }));
 
   return app;
 }

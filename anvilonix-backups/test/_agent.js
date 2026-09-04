@@ -19,7 +19,8 @@ export async function makeApp({ users = [], appVersion, ...extra } = {}) {
   const store = createUserStore(usersPath);
   await store.add({ username: 'admin', passwordHash: await hashPassword('pw'), role: 'admin' });
   for (const u of users) await store.add({ username: u.username, passwordHash: await hashPassword('pw'), role: u.role });
-  return { app: createApp({ configPath, usersPath, appVersion, ...extra }), configPath, usersPath, dir };
+  const app = createApp({ configPath, usersPath, appVersion, ...extra });
+  return { app, appLocals: app.locals, configPath, usersPath, dir };
 }
 
 export async function loggedInAgent(app, password = 'pw', username = 'admin') {
