@@ -37,6 +37,12 @@ test('app.js drives the schedule and run-history routes', () => {
   assert.match(js, /\/api\/backup-runs/);
 });
 
+test('backups and runs tables show the archive file name, not just the abstract backup name', () => {
+  assert.match(html, /Archive file/);
+  assert.match(js, /b\.file/);
+  assert.match(js, /r\.file/);
+});
+
 test('app.js gives visible feedback while a request is in flight', () => {
   // Live-observed bug: "Back up now" streams a multi-hundred-MB export with no
   // other sign of progress, so a slow (but working) request looked identical to

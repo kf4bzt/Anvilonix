@@ -38,6 +38,7 @@ test('create -> list -> download -> delete a backup, persisted to the local targ
   // Incus client's listBackups — the route never calls that for listing.
   assert.equal(listed.body.backups[0].name, created.body.name);
   assert.ok(!Number.isNaN(Date.parse(listed.body.backups[0].createdAt)));
+  assert.equal(listed.body.backups[0].file, `web-01-${created.body.name}.tar.gz`);
 
   // application/octet-stream isn't auto-parsed by supertest — read the raw bytes ourselves.
   const dl = await agent.get(`/api/sources/${src.id}/instances/web-01/backups/${created.body.name}/download`)
@@ -175,8 +176,15 @@ test('GET /api/backup-runs returns recorded runs', async (t) => {
     backupStorePath: join(dir, 'backups.json'), anvilonixSecret: 'x', incusClientFactory: () => ({}),
   });
   const agent = await loggedInAgent(app);
-  await appLocals.backupStore.recordRun({ sourceId: 'src-1', instance: 'web-01', status: 'success' });
+  await appLocals.backupStore.recordRun({ sourceId: 'src-1', instance: 'web-01', status: 'success', name: 'backup-20260904-000000' });
+  await appLocals.backupStore.recordRun({ sourceId: 'src-1', instance: 'web-01', status: 'failed', error: 'boom' });
   const res = await agent.get('/api/backup-runs');
   assert.equal(res.status, 200);
-  assert.equal(res.body.runs.length, 1);
+  assert.equal(res.body.runs.length, 2);
+  // A successful run's archive filename, same format the download endpoint uses.
+  const success = res.body.runs.find((r) => r.status === 'success');
+  assert.equal(success.file, 'web-01-backup-20260904-000000.tar.gz');
+  // A failed run never produced a file — no name to build one from.
+  const failed = res.body.runs.find((r) => r.status === 'failed');
+  assert.equal(failed.file, '');
 });
