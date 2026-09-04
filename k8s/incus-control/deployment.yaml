@@ -33,7 +33,7 @@ spec:
           type: RuntimeDefault
       initContainers:
       - name: fix-data-perms
-        image: 192.168.1.156:5000/incus-control:v179
+        image: 192.168.1.156:5000/incus-control:v180
         command: ["chown", "-R", "10001:10001", "/app/data"]
         securityContext:
           runAsUser: 0
@@ -51,7 +51,7 @@ spec:
           mountPath: /app/data
       containers:
       - name: app
-        image: 192.168.1.156:5000/incus-control:v179
+        image: 192.168.1.156:5000/incus-control:v180
         imagePullPolicy: Always
         workingDir: /app
         command: ["node", "server.js"]
@@ -66,20 +66,32 @@ spec:
         - name: NODE_ENV
           value: "production"
         - name: APP_VERSION
-          value: "v179"
+          value: "v180"
         - name: SESSION_SECRET
           valueFrom:
             secretKeyRef:
               name: incus-control-session
               key: sessionSecret
-        # Optional: enables encrypted remote backup-target credentials. Until the
-        # secret exists, remote-target routes return 501 and backups stay on-host.
+        # Shared secretBox key for webhook/gitops/assistant-config secrets (name is
+        # legacy — backups themselves moved to Anvilonix Backups in Phase 6, this key
+        # is no longer backup-specific). Optional: until the secret exists, routes
+        # that need it return 501 rather than failing to boot.
         - name: BACKUP_SECRET
           valueFrom:
             secretKeyRef:
               name: incus-control-backup
               key: backupSecret
               optional: true
+        # Anvilonix Backups' status API (Phase 6) — powers the read-only Backup
+        # Server panel, the backup Prometheus gauges, and Jarvis's get_backups tool.
+        # Same shared token as anvilonix-backups' own ANVILONIX_STATUS_TOKEN.
+        - name: ANVILONIX_URL
+          value: "http://anvilonix-backups.anvilonix-backups.svc.cluster.local:8080"
+        - name: ANVILONIX_STATUS_TOKEN
+          valueFrom:
+            secretKeyRef:
+              name: anvilonix-backups-statustoken
+              key: statusToken
         volumeMounts:
         - name: data
           mountPath: /app/data
