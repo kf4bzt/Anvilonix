@@ -1,0 +1,30 @@
+import request from 'supertest';
+import { mkdtemp } from 'node:fs/promises';
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
+import { saveConfig } from '../lib/config.js';
+import { hashPassword } from '../auth/auth.js';
+import { createUserStore } from '../lib/userStore.js';
+import { createApp } from '../server.js';
+
+// Foundation helper for route tests: a throwaway temp dir, a seeded 'admin'/'pw'
+// user (plus any extra `users`), and a real createApp() wired to it. Later tasks
+// extend the `extra` passthrough with sourcesPath/storageRoot/collector factories
+// as those pieces land, same shape as incus-control's test/_agent.js.
+export async function makeApp({ users = [], appVersion, ...extra } = {}) {
+  const dir = await mkdtemp(join(tmpdir(), 'anv-'));
+  const configPath = join(dir, 'config.json');
+  const usersPath = join(dir, 'users.json');
+  await saveConfig(configPath, { host: '0.0.0.0', port: 8080, sessionSecret: 'test-secret' });
+  const store = createUserStore(usersPath);
+  await store.add({ username: 'admin', passwordHash: await hashPassword('pw'), role: 'admin' });
+  for (const u of users) await store.add({ username: u.username, passwordHash: await hashPassword('pw'), role: u.role });
+  return { app: createApp({ configPath, usersPath, appVersion, ...extra }), configPath, usersPath, dir };
+}
+
+export async function loggedInAgent(app, password = 'pw', username = 'admin') {
+  const agent = request.agent(app);
+  const res = await agent.post('/login').send({ username, password });
+  if (res.status !== 200) throw new Error('login failed in test helper');
+  return agent;
+}
