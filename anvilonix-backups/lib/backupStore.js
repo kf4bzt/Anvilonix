@@ -3,6 +3,7 @@ import { dirname } from 'node:path';
 import { randomUUID } from 'node:crypto';
 
 const stripTarget = ({ secretEnc: _secretEnc, ...safe }) => safe;
+const stripSecretEnc = ({ secretEnc: _secretEnc, ...safe }) => safe;
 
 export function createBackupStore(path) {
   let queue = Promise.resolve();
@@ -76,5 +77,16 @@ export function createBackupStore(path) {
       return updated ? stripTarget(updated) : null;
     },
     async deleteTarget(id) { return mutate((data) => { if (data.targets) delete data.targets[id]; return true; }); },
+    async getWebhookConfig() { const d = await read(); return d.webhook ? stripSecretEnc(d.webhook) : null; },
+    // Internal-only: returns secretEnc too. Never call from a route handler
+    // directly — only from code building the auth header for a real POST.
+    async getRawWebhookConfig() { const d = await read(); return d.webhook || null; },
+    async setWebhookConfig(config) {
+      return mutate((data) => {
+        if (!config) { data.webhook = null; return null; }
+        data.webhook = { ...config, updatedAt: new Date().toISOString() };
+        return stripSecretEnc(data.webhook);
+      });
+    },
   };
 }

@@ -84,3 +84,32 @@ test('getTarget/updateTarget return null for an unknown id', async (t) => {
   assert.equal(await store.updateTarget('nope', { name: 'x' }), null);
   assert.equal(await store.getRawTarget('nope'), null);
 });
+
+test('webhook config: null until set, write-only (secretEnc stripped by getWebhookConfig, present via getRawWebhookConfig)', async (t) => {
+  const dir = await mkdtemp(join(tmpdir(), 'anv-bstore-webhook-'));
+  t.after(() => rm(dir, { recursive: true, force: true }));
+  const store = createBackupStore(join(dir, 'backups.json'));
+
+  assert.equal(await store.getWebhookConfig(), null);
+  assert.equal(await store.getRawWebhookConfig(), null);
+
+  const saved = await store.setWebhookConfig({ url: 'https://hooks.example.com/x', flavor: 'slack', authHeader: 'X-Token', secretEnc: { v: 1, iv: 'a', tag: 'b', ct: 'c' } });
+  assert.equal(saved.url, 'https://hooks.example.com/x');
+  assert.equal(saved.secretEnc, undefined);
+
+  const cfg = await store.getWebhookConfig();
+  assert.equal(cfg.flavor, 'slack');
+  assert.equal(cfg.secretEnc, undefined);
+
+  assert.ok((await store.getRawWebhookConfig()).secretEnc);
+});
+
+test('setWebhookConfig(null) clears the config', async (t) => {
+  const dir = await mkdtemp(join(tmpdir(), 'anv-bstore-webhook2-'));
+  t.after(() => rm(dir, { recursive: true, force: true }));
+  const store = createBackupStore(join(dir, 'backups.json'));
+  await store.setWebhookConfig({ url: 'https://x', flavor: 'generic', authHeader: '' });
+  assert.ok(await store.getWebhookConfig());
+  await store.setWebhookConfig(null);
+  assert.equal(await store.getWebhookConfig(), null);
+});

@@ -24,6 +24,8 @@ import { makeUploader as realMakeUploader } from './lib/backupTargets/index.js';
 import { authRoutes } from './routes/auth.js';
 import { meRoutes } from './routes/me.js';
 import { sourceRoutes } from './routes/sources.js';
+import { notificationRoutes } from './routes/notifications.js';
+import { postWebhook as realPostWebhook } from './lib/backupWebhook.js';
 import { instanceRoutes } from './routes/instances.js';
 import { backupRoutes } from './routes/backups.js';
 import { backupTargetRoutes } from './routes/backupTargets.js';
@@ -43,6 +45,7 @@ export function createApp({
   dockerClientFactory = createDockerClientFactory(),
   openBackupStream,
   makeUploader = realMakeUploader,
+  postWebhook = realPostWebhook,
   anvilonixSecret = process.env.ANVILONIX_SECRET || '',
   anvilonixStatusToken = process.env.ANVILONIX_STATUS_TOKEN || '',
   appVersion = process.env.APP_VERSION || packageJsonVersion,
@@ -151,6 +154,7 @@ export function createApp({
   app.use(meRoutes({ appVersion }));
   app.use(sourceRoutes({ getSourceStore, getAnvilonixSecret }));
   app.use(instanceRoutes({ getSourceStore, incusClientFactory, dockerClientFactory, getAnvilonixSecret }));
+  app.use(notificationRoutes({ getBackupStore, getAnvilonixSecret, postWebhook }));
   app.use(backupRoutes({ getSourceStore, incusClientFactory, dockerClientFactory, openBackupStream: resolvedOpenBackupStream, storageTarget, getAnvilonixSecret, getBackupStore, makeUploader, tmpDir }));
   app.use(backupTargetRoutes({ getBackupStore, getAnvilonixSecret, makeUploader }));
 
