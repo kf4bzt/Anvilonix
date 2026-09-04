@@ -12,7 +12,8 @@
     "cookie-session": "^2.1.0",
     "express": "^4.19.2",
     "minio": "^8.0.7",
-    "ssh2-sftp-client": "^12.1.1"
+    "ssh2-sftp-client": "^12.1.1",
+    "tar-stream": "^3.2.1"
   },
   "devDependencies": {
     "supertest": "^7.0.0"
