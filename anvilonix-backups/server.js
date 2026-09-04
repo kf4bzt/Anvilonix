@@ -15,10 +15,12 @@ import { openPinnedStream } from './lib/incusTransport.js';
 import { localTarget } from './lib/storageTargets/local.js';
 import { decryptSecret } from './lib/secretBox.js';
 import { remoteDir } from './lib/remoteKey.js';
+import { makeUploader as realMakeUploader } from './lib/backupTargets/index.js';
 import { authRoutes } from './routes/auth.js';
 import { meRoutes } from './routes/me.js';
 import { sourceRoutes } from './routes/sources.js';
 import { backupRoutes } from './routes/backups.js';
+import { backupTargetRoutes } from './routes/backupTargets.js';
 import { requireAuth } from './auth/auth.js';
 
 const __dirname = dirname(fileURLToPath(import.meta.url));
@@ -32,6 +34,7 @@ export function createApp({
   backupStorePath,
   incusClientFactory = createIncusClientFactory(),
   openBackupStream,
+  makeUploader = realMakeUploader,
   anvilonixSecret = process.env.ANVILONIX_SECRET || '',
   appVersion = process.env.APP_VERSION || packageJsonVersion,
 } = {}) {
@@ -108,6 +111,7 @@ export function createApp({
   app.use(meRoutes({ appVersion }));
   app.use(sourceRoutes({ getSourceStore, getAnvilonixSecret }));
   app.use(backupRoutes({ getSourceStore, incusClientFactory, openBackupStream: resolvedOpenBackupStream, storageTarget, getAnvilonixSecret, getBackupStore }));
+  app.use(backupTargetRoutes({ getBackupStore, getAnvilonixSecret, makeUploader }));
 
   return app;
 }
