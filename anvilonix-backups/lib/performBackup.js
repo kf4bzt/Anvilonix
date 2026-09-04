@@ -1,6 +1,5 @@
 import { buildBackupSpec, backupName } from './backup.js';
-
-const remoteKey = (sourceId, instance, backup) => `${sourceId}/${instance}/${backup}.tar.gz`;
+import { remoteKey } from './remoteKey.js';
 
 // Create → export → store → clean up the on-source copy. The one implementation
 // both the HTTP "Back up now" route and the scheduler call, so they can't drift.

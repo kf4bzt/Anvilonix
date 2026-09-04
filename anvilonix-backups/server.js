@@ -14,6 +14,7 @@ import { createIncusClientFactory } from './lib/incusClient.js';
 import { openPinnedStream } from './lib/incusTransport.js';
 import { localTarget } from './lib/storageTargets/local.js';
 import { decryptSecret } from './lib/secretBox.js';
+import { remoteDir } from './lib/remoteKey.js';
 import { authRoutes } from './routes/auth.js';
 import { meRoutes } from './routes/me.js';
 import { sourceRoutes } from './routes/sources.js';
@@ -77,7 +78,7 @@ export function createApp({
     const cred = decryptSecret(raw.credEnc, anvilonixSecret);
     const client = incusClientFactory({ ...source, ...cred });
     const result = await performBackup({ source: { ...source, ...cred }, instance, client, storageTarget, openBackupStream: resolvedOpenBackupStream });
-    const prefix = `${sourceId}/${instance}/`;
+    const prefix = remoteDir(sourceId, instance);
     const keys = await storageTarget.list(prefix);
     const existing = await Promise.all(keys.map(async (k) => ({ name: k.slice(prefix.length).replace(/\.tar\.gz$/, ''), createdAt: (await storageTarget.stat(k)).mtime })));
     const prune = toPrune(existing, schedule.retention || {}, Date.now());

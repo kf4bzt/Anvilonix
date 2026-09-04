@@ -5,9 +5,7 @@ import { backupFileName, isValidBackupName } from '../lib/backup.js';
 import { performBackup } from '../lib/performBackup.js';
 import { parseSchedule, nextDue } from '../lib/backupSchedule.js';
 import { decryptSecret } from '../lib/secretBox.js';
-
-const remoteDir = (sourceId, instance) => `${sourceId}/${instance}/`;
-const remoteKey = (sourceId, instance, backup) => `${remoteDir(sourceId, instance)}${backup}.tar.gz`;
+import { remoteDir, remoteKey } from '../lib/remoteKey.js';
 
 export function backupRoutes({ getSourceStore, incusClientFactory, openBackupStream, storageTarget, getAnvilonixSecret, getBackupStore }) {
   const router = Router();
