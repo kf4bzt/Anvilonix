@@ -29,3 +29,11 @@ test('app.js hides admin/operator-only controls based on role', () => {
   assert.match(js, /isAdmin/);
   assert.match(js, /canOperate/);
 });
+
+test('app.js gives visible feedback while a request is in flight', () => {
+  // Live-observed bug: "Back up now" streams a multi-hundred-MB export with no
+  // other sign of progress, so a slow (but working) request looked identical to
+  // a broken one. withBusy disables the button and swaps its label meanwhile.
+  assert.match(js, /function withBusy/);
+  assert.match(js, /withBusy\(e\.submitter,.*Backing up/);
+});

@@ -5,6 +5,22 @@ const state = { me: null, sources: [], selectedSource: null };
 const $ = (sel) => document.querySelector(sel);
 const show = (el, on = true) => { el.hidden = !on; };
 
+// A backup create/export can take real time (streaming a multi-hundred-MB tarball
+// off the source) with no other visible sign of progress — without this, a slow
+// request looks identical to a broken one. Disables the button and swaps its label
+// for the duration; always restores, even on error.
+async function withBusy(button, busyLabel, fn) {
+  const original = button.textContent;
+  button.disabled = true;
+  button.textContent = busyLabel;
+  try {
+    return await fn();
+  } finally {
+    button.disabled = false;
+    button.textContent = original;
+  }
+}
+
 async function api(method, path, body) {
   const res = await fetch(path, {
     method,
@@ -98,7 +114,8 @@ $('#login-form').addEventListener('submit', async (e) => {
   show($('#login-error'), false);
   const form = new FormData(e.target);
   try {
-    await api('POST', '/login', { username: form.get('username'), password: form.get('password') });
+    await withBusy(e.submitter, 'Logging in…', () =>
+      api('POST', '/login', { username: form.get('username'), password: form.get('password') }));
     await checkSession();
   } catch (err) {
     $('#login-error').textContent = err.message;
@@ -116,10 +133,10 @@ $('#add-source-form').addEventListener('submit', async (e) => {
   show($('#source-error'), false);
   const form = new FormData(e.target);
   try {
-    await api('POST', '/api/sources', {
+    await withBusy(e.submitter, 'Adding…', () => api('POST', '/api/sources', {
       name: form.get('name'), type: 'incus', apiUrl: form.get('apiUrl'),
       fingerprint: form.get('fingerprint'), clientCert: form.get('clientCert'), clientKey: form.get('clientKey'),
-    });
+    }));
     e.target.reset();
     await loadSources();
   } catch (err) {
@@ -147,9 +164,11 @@ $('#load-instance-form').addEventListener('submit', async (e) => {
   const instance = new FormData(e.target).get('instance');
   const isCreate = e.submitter && e.submitter.name === 'create';
   try {
-    if (isCreate) await api('POST', `/api/sources/${state.selectedSource.id}/instances/${encodeURIComponent(instance)}/backups`);
-    const { backups } = await api('GET', `/api/sources/${state.selectedSource.id}/instances/${encodeURIComponent(instance)}/backups`);
-    renderBackups(backups, instance);
+    await withBusy(e.submitter, isCreate ? 'Backing up… (large instances can take a while)' : 'Loading…', async () => {
+      if (isCreate) await api('POST', `/api/sources/${state.selectedSource.id}/instances/${encodeURIComponent(instance)}/backups`);
+      const { backups } = await api('GET', `/api/sources/${state.selectedSource.id}/instances/${encodeURIComponent(instance)}/backups`);
+      renderBackups(backups, instance);
+    });
   } catch (err) {
     $('#backups-error').textContent = err.message;
     show($('#backups-error'), true);
