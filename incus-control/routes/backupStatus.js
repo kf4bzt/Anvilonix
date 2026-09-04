@@ -6,16 +6,21 @@ import { asyncHandler } from '../lib/asyncHandler.js';
 // published summary. Never a 500: an unconfigured or unreachable Anvilonix
 // degrades to {reachable:false}, since this panel must not break the rest
 // of the dashboard it lives on.
-export function backupStatusRoutes({ getServerStore, fetchAnvilonixStatus, getAnvilonixUrl, getAnvilonixStatusToken }) {
+export function backupStatusRoutes({ getServerStore, fetchAnvilonixStatus, getAnvilonixUrl, getAnvilonixStatusToken, getAnvilonixPublicUrl }) {
   const router = Router();
 
   router.get('/api/backup-status', asyncHandler(async (_req, res) => {
+    // Static config, not live status — included even when Anvilonix is
+    // unreachable/unconfigured, since that's exactly when a human most
+    // wants a link to go look directly. Never the in-cluster getAnvilonixUrl
+    // the server itself calls (unresolvable from a browser).
+    const publicUrl = getAnvilonixPublicUrl ? getAnvilonixPublicUrl() : '';
     const url = getAnvilonixUrl();
     const token = getAnvilonixStatusToken();
-    if (!url || !token) return res.json({ reachable: false, resources: [], storage: null });
+    if (!url || !token) return res.json({ reachable: false, resources: [], storage: null, publicUrl });
 
     const status = await fetchAnvilonixStatus({ url, token });
-    if (!status) return res.json({ reachable: false, resources: [], storage: null });
+    if (!status) return res.json({ reachable: false, resources: [], storage: null, publicUrl });
 
     const servers = await getServerStore().list();
     const serverByApiFingerprint = new Map(servers.map((s) => [`${s.apiUrl} ${s.fingerprint}`, s]));
@@ -33,7 +38,7 @@ export function backupStatusRoutes({ getServerStore, fetchAnvilonixStatus, getAn
       };
     });
 
-    res.json({ reachable: true, resources, storage: status.storage || null });
+    res.json({ reachable: true, resources, storage: status.storage || null, publicUrl });
   }));
 
   return router;

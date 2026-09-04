@@ -3285,8 +3285,14 @@ function fleetHealthCardHtml(t) {
 // actually create/restore/manage backups now (Phase 6 of that project
 // retired this dashboard's own backup UI in favor of linking out there).
 function backupStatusSectionHtml(status) {
+  // publicUrl is static config, present even when Anvilonix is unreachable —
+  // exactly when a human most wants a link to go look directly, rather than
+  // only appearing once everything's already working.
+  const openLink = status && status.publicUrl
+    ? `<a class="ghost" href="${escapeHtml(status.publicUrl)}" target="_blank" rel="noopener">Open Anvilonix Backups →</a>`
+    : '';
   if (!status || !status.reachable) {
-    return '<div class="fleet-head"><div><p class="eyebrow">Backup Server</p><h2>Anvilonix Backups</h2></div></div><p class="muted">Anvilonix Backups is not reachable or not configured.</p>';
+    return `<div class="fleet-head"><div><p class="eyebrow">Backup Server</p><h2>Anvilonix Backups</h2></div>${openLink}</div><p class="muted">Anvilonix Backups is not reachable or not configured.</p>`;
   }
   const storage = status.storage || { bytesUsed: 0, backupCount: 0 };
   const cards = (status.resources || []).map((r) => {
@@ -3299,7 +3305,7 @@ function backupStatusSectionHtml(status) {
     return `<article class="fleet-card" data-backup-source="${escapeHtml(r.sourceId)}"><header><h3>${escapeHtml(label)}</h3><span class="fleet-dot ${dotClass}"></span></header><div class="fleet-metrics"><div><span>Latest backup</span><strong>${fmtBytes(latest.bytes || 0)} · ${latest.createdAt ? new Date(latest.createdAt).toLocaleString() : '—'}</strong></div><div><span>Backups kept</span><strong>${Number(r.backupCount || 0)}</strong></div><div><span>Last scheduled run</span><strong>${escapeHtml(lastText)}</strong></div><div><span>Next scheduled</span><strong>${escapeHtml(nextText)}</strong></div></div></article>`;
   }).join('');
   const grid = cards || '<p class="muted">No backups yet.</p>';
-  return `<div class="fleet-head"><div><p class="eyebrow">Backup Server</p><h2>Anvilonix Backups</h2></div><div class="fleet-totals"><span>${fmtBytes(storage.bytesUsed)} used</span><span>${Number(storage.backupCount || 0)} backups</span></div></div><div class="fleet-grid">${grid}</div>`;
+  return `<div class="fleet-head"><div><p class="eyebrow">Backup Server</p><h2>Anvilonix Backups</h2></div><div class="fleet-totals"><span>${fmtBytes(storage.bytesUsed)} used</span><span>${Number(storage.backupCount || 0)} backups</span></div>${openLink}</div><div class="fleet-grid">${grid}</div>`;
 }
 
 async function loadFleet() {

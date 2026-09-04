@@ -29,3 +29,9 @@ test('fleet view includes a read-only Backup Server panel polling Anvilonix', as
   // Never a page-breaking error — unreachable/unconfigured degrades to a message.
   assert.match(js, /status\.reachable/);
 });
+
+test('Backup Server panel links out to Anvilonix\'s own UI when a public URL is configured', async () => {
+  const js = await readFile(new URL('../public/app.js', import.meta.url), 'utf8');
+  assert.match(js, /status\.publicUrl/);
+  assert.match(js, /target="_blank"/);
+});
