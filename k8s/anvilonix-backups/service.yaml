@@ -6,10 +6,9 @@ metadata:
   labels:
     app: anvilonix-backups
 spec:
-  # ClusterIP for now — not LAN-facing yet. Reach it via
-  # `kubectl -n anvilonix-backups port-forward svc/anvilonix-backups 8080:8080`
-  # until it's decided this should stand on its own with a LoadBalancer IP.
-  type: ClusterIP
+  # LoadBalancer, same as incus-control (Phase 8) — MetalLB assigns a LAN IP,
+  # no pin. Lets incus-control's Backup Server panel link straight to it.
+  type: LoadBalancer
   ports:
   - port: 8080
     targetPort: 8080
