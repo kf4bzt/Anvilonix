@@ -452,6 +452,7 @@ tr.audit-fail td:last-child{color:#ff8a8a;font-weight:600}
 .fleet-totals{display:flex;gap:14px;margin-left:auto}
 .fleet-totals span{padding:6px 12px;border:1px solid var(--edge);border-radius:999px;color:var(--muted);font-size:13px}
 .fleet-grid{display:grid;grid-template-columns:repeat(auto-fill,minmax(240px,1fr));gap:14px}
+.fleet-backup-section{margin-top:28px}
 .fleet-card{padding:16px;border:1px solid var(--edge);border-radius:14px;background:#0d1829;cursor:pointer}
 .fleet-card:hover{border-color:var(--accent,#4bd1c6)}
 .fleet-card.unreachable{opacity:.65;cursor:default}

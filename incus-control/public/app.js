@@ -3413,12 +3413,35 @@ function fleetHealthCardHtml(t) {
   const updatesText = outdated ? `${outdated} server${outdated === 1 ? '' : 's'} outdated` : 'All up to date';
   return `<article class="fleet-card fleet-health-card"><header><h3>Fleet Health</h3><span class="fleet-dot ${dotClass}"></span></header><div class="fleet-metrics"><div><span>Active alerts</span><strong>${escapeHtml(alertsText)}</strong></div><div><span>Confidence</span><strong>${confText}</strong></div><div><span>Updates</span><strong>${escapeHtml(updatesText)}</strong></div></div></article>`;
 }
+// Read-only — Anvilonix Backups is the source of truth and the place to
+// actually create/restore/manage backups now (Phase 6 of that project
+// retired this dashboard's own backup UI in favor of linking out there).
+function backupStatusSectionHtml(status) {
+  if (!status || !status.reachable) {
+    return '<div class="fleet-head"><div><p class="eyebrow">Backup Server</p><h2>Anvilonix Backups</h2></div></div><p class="muted">Anvilonix Backups is not reachable or not configured.</p>';
+  }
+  const storage = status.storage || { bytesUsed: 0, backupCount: 0 };
+  const cards = (status.resources || []).map((r) => {
+    const last = r.lastRun;
+    const dotClass = last ? (last.status === 'success' ? 'good' : 'risk') : 'warn';
+    const lastText = last ? `${last.status} · ${new Date(last.finishedAt || last.startedAt).toLocaleString()}` : 'No scheduled run yet';
+    const nextText = r.schedule && r.schedule.enabled && r.schedule.nextDueAt ? new Date(r.schedule.nextDueAt).toLocaleString() : 'Not scheduled';
+    const label = r.serverName ? `${r.serverName} / ${r.instance}` : `${r.sourceName} / ${r.instance}`;
+    const latest = r.latestBackup || {};
+    return `<article class="fleet-card" data-backup-source="${escapeHtml(r.sourceId)}"><header><h3>${escapeHtml(label)}</h3><span class="fleet-dot ${dotClass}"></span></header><div class="fleet-metrics"><div><span>Latest backup</span><strong>${fmtBytes(latest.bytes || 0)} · ${latest.createdAt ? new Date(latest.createdAt).toLocaleString() : '—'}</strong></div><div><span>Backups kept</span><strong>${Number(r.backupCount || 0)}</strong></div><div><span>Last scheduled run</span><strong>${escapeHtml(lastText)}</strong></div><div><span>Next scheduled</span><strong>${escapeHtml(nextText)}</strong></div></div></article>`;
+  }).join('');
+  const grid = cards || '<p class="muted">No backups yet.</p>';
+  return `<div class="fleet-head"><div><p class="eyebrow">Backup Server</p><h2>Anvilonix Backups</h2></div><div class="fleet-totals"><span>${fmtBytes(storage.bytesUsed)} used</span><span>${Number(storage.backupCount || 0)} backups</span></div></div><div class="fleet-grid">${grid}</div>`;
+}
+
 async function loadFleet() {
   const view = $('#fleet-view');
   view.innerHTML = '<p class="muted">Loading fleet…</p>';
   let data;
   try { data = await api('GET', '/api/overview'); }
   catch (e) { view.innerHTML = `<p class="error">${escapeHtml(e.message)}</p>`; return; }
+  let backupStatus = null;
+  try { backupStatus = await api('GET', '/api/backup-status'); } catch { backupStatus = null; }
   const t = data.totals || { servers: 0, instances: 0, running: 0, cpuThreads: 0, memoryUsed: 0, memoryTotal: 0, storageUsed: 0, storageTotal: 0 };
   const capacityCard = (data.servers || []).length ? fleetCapacityCardHtml(t) + fleetHealthCardHtml(t) : '';
   const cards = (data.servers || []).map((s) => {
@@ -3433,7 +3456,7 @@ async function loadFleet() {
     return `<article class="fleet-card" data-fleet-server="${escapeHtml(s.id)}"><header><h3>${escapeHtml(s.name)}</h3><span class="fleet-dot good"></span></header><div class="fleet-metrics"><div><span>Instances</span><strong>${s.instances.total} / ${s.instances.running} running</strong></div><div><span>CPU threads</span><strong>${escapeHtml(String(s.cpuThreads ?? '—'))}</strong></div><div><span>Memory</span><strong>${memPct}%</strong></div><div><span>Worst pool</span><strong>${s.worstPoolPct == null ? '—' : `${s.worstPoolPct}%`}</strong></div><div><span>Confidence</span><strong>${conf.score == null ? '—' : `${conf.score}% (${escapeHtml(conf.label || '')})`}</strong></div>${cluster}</div></article>`;
   }).join('');
   const grid = capacityCard || cards ? `${capacityCard}${cards}` : '<p class="muted">No servers registered.</p>';
-  view.innerHTML = `<div class="fleet-head"><div><p class="eyebrow">Infrastructure workspace</p><h2>Fleet Overview</h2></div><div class="fleet-totals"><span>${Number(t.servers)} servers</span><span>${Number(t.instances)} instances</span><span>${Number(t.running)} running</span>${t.clusters ? `<span>${Number(t.clusters)} clustered</span>` : ''}</div><button class="ghost" id="fleet-refresh" type="button">↻ Refresh</button></div><div class="fleet-grid">${grid}</div>`;
+  view.innerHTML = `<div class="fleet-head"><div><p class="eyebrow">Infrastructure workspace</p><h2>Fleet Overview</h2></div><div class="fleet-totals"><span>${Number(t.servers)} servers</span><span>${Number(t.instances)} instances</span><span>${Number(t.running)} running</span>${t.clusters ? `<span>${Number(t.clusters)} clustered</span>` : ''}</div><button class="ghost" id="fleet-refresh" type="button">↻ Refresh</button></div><div class="fleet-grid">${grid}</div><div class="fleet-backup-section">${backupStatusSectionHtml(backupStatus)}</div>`;
   const refresh = $('#fleet-refresh'); if (refresh) refresh.addEventListener('click', loadFleet);
   document.querySelectorAll('[data-fleet-server]').forEach((card) => card.addEventListener('click', () => selectFleetServer(card.dataset.fleetServer)));
 }

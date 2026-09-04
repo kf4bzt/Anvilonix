@@ -20,3 +20,12 @@ test('fleet overview view is wired', async () => {
   assert.match(js, /function fleetHealthCardHtml\(/);
   assert.match(js, /fleet-health-card/);
 });
+
+test('fleet view includes a read-only Backup Server panel polling Anvilonix', async () => {
+  const js = await readFile(new URL('../public/app.js', import.meta.url), 'utf8');
+  assert.match(js, /function backupStatusSectionHtml\(/);
+  assert.match(js, /\/api\/backup-status/);
+  assert.match(js, /fleet-backup-section/);
+  // Never a page-breaking error — unreachable/unconfigured degrades to a message.
+  assert.match(js, /status\.reachable/);
+});
