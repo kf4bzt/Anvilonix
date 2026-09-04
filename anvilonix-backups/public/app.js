@@ -171,6 +171,7 @@ function renderBackups(backups, instance) {
     const tr = document.createElement('tr');
     const actions = canOperate()
       ? `<a href="/api/sources/${state.selectedSource.id}/instances/${encodeURIComponent(instance)}/backups/${encodeURIComponent(b.name)}/download">Download</a>
+         <button type="button" class="danger" data-restore-backup="${b.name}">Restore</button>
          <button type="button" class="danger" data-delete-backup="${b.name}">Delete</button>`
       : '';
     tr.innerHTML = `<td>${escapeHtml(b.name)}</td><td class="muted">${escapeHtml(b.file || '')}</td><td class="muted">${escapeHtml(formatBytes(b.bytes))}</td><td class="muted">${escapeHtml(b.createdAt || '')}</td><td>${actions}</td>`;
@@ -321,9 +322,27 @@ $('#targets-table').addEventListener('click', async (e) => {
 $('#refresh-runs-btn').addEventListener('click', () => loadRuns());
 
 $('#backups-table').addEventListener('click', async (e) => {
+  const instance = new FormData($('#load-instance-form')).get('instance');
+
+  const restoreName = e.target.getAttribute?.('data-restore-backup');
+  if (restoreName && state.selectedSource) {
+    // Incus refuses to import a backup over an existing instance name, so
+    // restoring "in place" means deleting the current instance first — the
+    // confirmation names exactly that, not a generic "are you sure?".
+    const sure = confirm(`Restore "${restoreName}"?\n\nThis will DELETE the current "${instance}" on ${state.selectedSource.name} (if it exists) and replace it with this backup's contents. This cannot be undone.`);
+    if (!sure) return;
+    try {
+      await withBusy(e.target, 'Restoring… (large instances can take a while)', () =>
+        api('POST', `/api/sources/${state.selectedSource.id}/instances/${encodeURIComponent(instance)}/backups/${encodeURIComponent(restoreName)}/restore`));
+      alert(`Restored "${instance}" from "${restoreName}".`);
+    } catch (err) {
+      alert(`Restore failed: ${err.message}`);
+    }
+    return;
+  }
+
   const name = e.target.getAttribute?.('data-delete-backup');
   if (!name || !state.selectedSource) return;
-  const instance = new FormData($('#load-instance-form')).get('instance');
   if (!confirm(`Delete backup "${name}"? This cannot be undone.`)) return;
   await api('DELETE', `/api/sources/${state.selectedSource.id}/instances/${encodeURIComponent(instance)}/backups/${encodeURIComponent(name)}`);
   const { backups } = await api('GET', `/api/sources/${state.selectedSource.id}/instances/${encodeURIComponent(instance)}/backups`);

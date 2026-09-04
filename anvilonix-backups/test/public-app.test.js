@@ -60,6 +60,12 @@ test('app.js drives target CRUD/test routes and offers a target picker on the sc
   assert.match(js, /targetId/);
 });
 
+test('app.js offers Restore with an explicit, instance-naming confirmation', () => {
+  assert.match(js, /\/backups\/\$\{.*\}\/restore/);
+  assert.match(js, /DELETE the current/);
+  assert.match(js, /data-restore-backup/);
+});
+
 test('app.js gives visible feedback while a request is in flight', () => {
   // Live-observed bug: "Back up now" streams a multi-hundred-MB export with no
   // other sign of progress, so a slow (but working) request looked identical to
