@@ -1,0 +1,91 @@
+import test from 'node:test';
+import assert from 'node:assert/strict';
+import { mkdtemp, rm } from 'node:fs/promises';
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
+import { createBackupStore } from '../lib/backupStore.js';
+import { createBackupScheduler } from '../lib/backupScheduler.js';
+
+async function withStore(t) {
+  const dir = await mkdtemp(join(tmpdir(), 'anv-sched-'));
+  t.after(() => rm(dir, { recursive: true, force: true }));
+  return createBackupStore(join(dir, 'backups.json'));
+}
+
+test('tick runs due schedules, advances nextDueAt, records a success run', async (t) => {
+  const store = await withStore(t);
+  await store.setSchedule('src-1', 'web-01', { enabled: true, kind: 'hourly', minute: 0, retention: { keepLast: 0, keepDays: 0 }, nextDueAt: 1000 });
+  const clock = 1000;
+  const calls = [];
+  const scheduler = createBackupScheduler({
+    store, clock: () => clock,
+    runBackup: async ({ sourceId, instance }) => { calls.push(`${sourceId} ${instance}`); return { name: 'backup-x', bytes: 42 }; },
+  });
+  await scheduler.tick();
+  assert.deepEqual(calls, ['src-1 web-01']);
+  const updated = await store.getSchedule('src-1', 'web-01');
+  assert.ok(updated.nextDueAt > 1000);
+  const runs = await store.listRuns();
+  assert.equal(runs[0].status, 'success');
+  assert.equal(runs[0].name, 'backup-x');
+});
+
+test('a failing run still advances nextDueAt and records a failed run — never wedges the schedule', async (t) => {
+  const store = await withStore(t);
+  await store.setSchedule('src-1', 'web-01', { enabled: true, kind: 'hourly', minute: 0, nextDueAt: 1000 });
+  const scheduler = createBackupScheduler({ store, clock: () => 1000, runBackup: async () => { throw new Error('incus unreachable'); } });
+  await scheduler.tick();
+  const updated = await store.getSchedule('src-1', 'web-01');
+  assert.ok(updated.nextDueAt > 1000);
+  const runs = await store.listRuns();
+  assert.equal(runs[0].status, 'failed');
+  assert.match(runs[0].error, /incus unreachable/);
+});
+
+test('disabled or not-yet-due schedules are left alone', async (t) => {
+  const store = await withStore(t);
+  await store.setSchedule('src-1', 'disabled', { enabled: false, kind: 'hourly', minute: 0, nextDueAt: 1000 });
+  await store.setSchedule('src-1', 'future', { enabled: true, kind: 'hourly', minute: 0, nextDueAt: 5000 });
+  const calls = [];
+  const scheduler = createBackupScheduler({ store, clock: () => 1000, runBackup: async ({ instance }) => { calls.push(instance); return { name: 'x' }; } });
+  await scheduler.tick();
+  assert.deepEqual(calls, []);
+});
+
+test('due runs are serialized, never overlapping', async (t) => {
+  const store = await withStore(t);
+  await store.setSchedule('src-1', 'a', { enabled: true, kind: 'hourly', minute: 0, nextDueAt: 1000 });
+  await store.setSchedule('src-1', 'b', { enabled: true, kind: 'hourly', minute: 0, nextDueAt: 1000 });
+  let concurrent = 0; let maxConcurrent = 0;
+  const scheduler = createBackupScheduler({
+    store, clock: () => 1000,
+    runBackup: async () => { concurrent++; maxConcurrent = Math.max(maxConcurrent, concurrent); await new Promise((r) => setTimeout(r, 5)); concurrent--; return { name: 'x' }; },
+  });
+  await scheduler.tick();
+  assert.equal(maxConcurrent, 1);
+});
+
+test('an overlapping tick() call is a no-op while one is already running', async (t) => {
+  const store = await withStore(t);
+  await store.setSchedule('src-1', 'a', { enabled: true, kind: 'hourly', minute: 0, nextDueAt: 1000 });
+  let running = 0;
+  const scheduler = createBackupScheduler({
+    store, clock: () => 1000,
+    runBackup: async () => { running++; await new Promise((r) => setTimeout(r, 20)); return { name: 'x' }; },
+  });
+  const p1 = scheduler.tick();
+  const p2 = scheduler.tick(); // should return immediately, doing nothing
+  await Promise.all([p1, p2]);
+  assert.equal(running, 1);
+});
+
+test('start()/stop() runs an immediate catch-up tick and can be torn down cleanly', async (t) => {
+  const store = await withStore(t);
+  await store.setSchedule('src-1', 'a', { enabled: true, kind: 'hourly', minute: 0, nextDueAt: 1000 });
+  let calls = 0;
+  const scheduler = createBackupScheduler({ store, clock: () => 1000, intervalMs: 3600_000, runBackup: async () => { calls++; return { name: 'x' }; } });
+  scheduler.start();
+  await new Promise((r) => setTimeout(r, 20)); // let the immediate catch-up tick settle
+  scheduler.stop();
+  assert.equal(calls, 1);
+});
