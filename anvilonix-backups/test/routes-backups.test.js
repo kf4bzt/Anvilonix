@@ -328,3 +328,67 @@ test('rejects an invalid backup name on restore before touching anything', async
   const src = (await agent.post('/api/sources').send({ name: 'lab-01', type: 'incus', apiUrl: 'https://x:8443', fingerprint: 'AA', clientCert: 'c', clientKey: 'k' })).body.source;
   assert.equal((await agent.post(`/api/sources/${src.id}/instances/web-01/backups/${encodeURIComponent('../etc')}/restore`)).status, 400);
 });
+
+test('POST .../backups on a docker source uses the docker collector, not performBackup', async (t) => {
+  const dir = await mkdtemp(join(tmpdir(), 'anv-bk-docker-'));
+  t.after(() => rm(dir, { recursive: true, force: true }));
+  const calls = [];
+  const fakeDockerClientFactory = () => ({
+    inspectContainer: async () => { calls.push('inspectContainer'); return { Config: { Image: 'nginx' }, Mounts: [{ Type: 'volume', Name: 'web-01-data', Destination: '/data' }] }; },
+    getArchive: async () => { calls.push('getArchive'); return Readable.from(['fake vol tar']); },
+  });
+  const { app } = await makeApp({
+    sourcesPath: join(dir, 'sources.json'),
+    storageRoot: join(dir, 'storage'),
+    anvilonixSecret: 'x',
+    incusClientFactory: () => ({ createBackup: async () => { throw new Error('must not use the incus collector for a docker source'); } }),
+    dockerClientFactory: fakeDockerClientFactory,
+    tmpDir: dir,
+  });
+  const agent = await loggedInAgent(app);
+  const src = (await agent.post('/api/sources').send({ name: 'docker-01', type: 'docker', host: '192.168.1.50', port: 2376, ca: 'ca', clientCert: 'c', clientKey: 'k' })).body.source;
+  const created = await agent.post(`/api/sources/${src.id}/instances/web-01/backups`);
+  assert.equal(created.status, 200);
+  assert.ok(created.body.name.startsWith('backup-'));
+  assert.deepEqual(calls, ['inspectContainer', 'getArchive']);
+});
+
+test('POST .../restore on a docker source uses the docker collector, not restoreBackup', async (t) => {
+  const dir = await mkdtemp(join(tmpdir(), 'anv-bk-docker-restore-'));
+  t.after(() => rm(dir, { recursive: true, force: true }));
+  const calls = [];
+  const fakeDockerClientFactory = () => ({
+    inspectContainer: async () => { calls.push('inspectContainer'); const e = new Error('no such container'); e.statusCode = 404; throw e; },
+    createContainer: async (name) => { calls.push('createContainer'); return { Id: 'new-id' }; },
+    startContainer: async () => { calls.push('startContainer'); },
+  });
+  const { app } = await makeApp({
+    sourcesPath: join(dir, 'sources.json'),
+    storageRoot: join(dir, 'storage'),
+    anvilonixSecret: 'x',
+    incusClientFactory: () => ({ deleteInstance: async () => { throw new Error('must not use the incus collector for a docker source'); } }),
+    dockerClientFactory: fakeDockerClientFactory,
+    tmpDir: dir,
+  });
+  const agent = await loggedInAgent(app);
+  const src = (await agent.post('/api/sources').send({ name: 'docker-01', type: 'docker', host: '192.168.1.50', port: 2376, ca: 'ca', clientCert: 'c', clientKey: 'k' })).body.source;
+
+  // Stage a fake backup archive directly in local storage — restore reads from
+  // storageTarget, never re-derives it from a live create in this test.
+  const { localTarget } = await import('../lib/storageTargets/local.js');
+  const { remoteKey } = await import('../lib/remoteKey.js');
+  const tar = (await import('tar-stream')).default;
+  const { createGzip } = await import('node:zlib');
+  const { PassThrough } = await import('node:stream');
+  const target = localTarget({ root: join(dir, 'storage') });
+  const pack = tar.pack();
+  pack.entry({ name: 'inspect.json' }, JSON.stringify({ Config: { Image: 'nginx' }, HostConfig: {}, Mounts: [] }));
+  pack.finalize();
+  const gz = new PassThrough();
+  pack.pipe(createGzip()).pipe(gz);
+  await target.upload(gz, remoteKey(src.id, 'web-01', 'backup-1'));
+
+  const res = await agent.post(`/api/sources/${src.id}/instances/web-01/backups/backup-1/restore`);
+  assert.equal(res.status, 200);
+  assert.deepEqual(calls, ['inspectContainer', 'createContainer', 'startContainer']);
+});

@@ -2,6 +2,7 @@ import express from 'express';
 import cookieSession from 'cookie-session';
 import { readFile } from 'node:fs/promises';
 import { join, dirname } from 'node:path';
+import { tmpdir } from 'node:os';
 import { fileURLToPath } from 'node:url';
 import { loadConfig } from './lib/config.js';
 import { createUserStore } from './lib/userStore.js';
@@ -9,9 +10,12 @@ import { createSourceStore } from './lib/sourceStore.js';
 import { createBackupStore } from './lib/backupStore.js';
 import { createBackupScheduler } from './lib/backupScheduler.js';
 import { performBackup, copyToRemote } from './lib/performBackup.js';
+import { dockerBackup } from './lib/dockerBackup.js';
+import { backupName as generateBackupName } from './lib/backup.js';
 import { toPrune } from './lib/backupRetention.js';
 import { backupCreatedAtFromName } from './lib/backupName.js';
 import { createIncusClientFactory } from './lib/incusClient.js';
+import { createDockerClientFactory } from './lib/dockerClient.js';
 import { openPinnedStream } from './lib/incusTransport.js';
 import { localTarget } from './lib/storageTargets/local.js';
 import { decryptSecret } from './lib/secretBox.js';
@@ -34,10 +38,12 @@ export function createApp({
   storageRoot,
   backupStorePath,
   incusClientFactory = createIncusClientFactory(),
+  dockerClientFactory = createDockerClientFactory(),
   openBackupStream,
   makeUploader = realMakeUploader,
   anvilonixSecret = process.env.ANVILONIX_SECRET || '',
   appVersion = process.env.APP_VERSION || packageJsonVersion,
+  tmpDir = tmpdir(),
 } = {}) {
   const app = express();
   app.use(express.json());
@@ -80,8 +86,11 @@ export function createApp({
     if (!source) throw new Error('unknown source');
     const raw = await sourceStore.getRaw(sourceId);
     const cred = decryptSecret(raw.credEnc, anvilonixSecret);
-    const client = incusClientFactory({ ...source, ...cred });
-    const result = await performBackup({ source: { ...source, ...cred }, instance, client, storageTarget, openBackupStream: resolvedOpenBackupStream });
+    const sourceWithCred = { ...source, ...cred };
+    const client = source.type === 'docker' ? dockerClientFactory(sourceWithCred) : incusClientFactory(sourceWithCred);
+    const result = source.type === 'docker'
+      ? await dockerBackup({ source: sourceWithCred, instance, backupName: generateBackupName(), client, storageTarget, tmpDir })
+      : await performBackup({ source: sourceWithCred, instance, client, storageTarget, openBackupStream: resolvedOpenBackupStream });
     const prefix = remoteDir(sourceId, instance);
     const keys = await storageTarget.list(prefix);
     const existing = await Promise.all(keys.map(async (k) => ({ name: k.slice(prefix.length).replace(/\.tar\.gz$/, ''), createdAt: (await storageTarget.stat(k)).mtime })));
@@ -134,7 +143,7 @@ export function createApp({
   app.use('/api', requireAuth({ getUserStore }));
   app.use(meRoutes({ appVersion }));
   app.use(sourceRoutes({ getSourceStore, getAnvilonixSecret }));
-  app.use(backupRoutes({ getSourceStore, incusClientFactory, openBackupStream: resolvedOpenBackupStream, storageTarget, getAnvilonixSecret, getBackupStore, makeUploader }));
+  app.use(backupRoutes({ getSourceStore, incusClientFactory, dockerClientFactory, openBackupStream: resolvedOpenBackupStream, storageTarget, getAnvilonixSecret, getBackupStore, makeUploader, tmpDir }));
   app.use(backupTargetRoutes({ getBackupStore, getAnvilonixSecret, makeUploader }));
 
   return app;

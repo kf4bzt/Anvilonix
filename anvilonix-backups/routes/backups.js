@@ -1,15 +1,17 @@
 import { Router } from 'express';
 import { asyncHandler } from '../lib/asyncHandler.js';
 import { requireRole } from '../auth/auth.js';
-import { backupFileName, isValidBackupName } from '../lib/backup.js';
+import { backupFileName, isValidBackupName, backupName as generateBackupName } from '../lib/backup.js';
 import { performBackup, copyToRemote } from '../lib/performBackup.js';
 import { restoreBackup } from '../lib/restoreBackup.js';
+import { dockerBackup } from '../lib/dockerBackup.js';
+import { dockerRestore } from '../lib/dockerRestore.js';
 import { parseSchedule, nextDue } from '../lib/backupSchedule.js';
 import { decryptSecret } from '../lib/secretBox.js';
 import { remoteDir, remoteKey } from '../lib/remoteKey.js';
 import { makeUploader as realMakeUploader } from '../lib/backupTargets/index.js';
 
-export function backupRoutes({ getSourceStore, incusClientFactory, openBackupStream, storageTarget, getAnvilonixSecret, getBackupStore, makeUploader = realMakeUploader }) {
+export function backupRoutes({ getSourceStore, incusClientFactory, dockerClientFactory, openBackupStream, storageTarget, getAnvilonixSecret, getBackupStore, makeUploader = realMakeUploader, tmpDir }) {
   const router = Router();
   const operator = requireRole('operator');
 
@@ -19,9 +21,11 @@ export function backupRoutes({ getSourceStore, incusClientFactory, openBackupStr
     const raw = await getSourceStore().getRaw(req.params.sourceId);
     const cred = decryptSecret(raw.credEnc, getAnvilonixSecret());
     // `source` (credential-stripped) is safe to hand to route logic/logging;
-    // `sourceWithCred` is only for building a live connection (Incus client,
-    // export stream) and must never be sent back in an HTTP response.
-    return { source, sourceWithCred: { ...source, ...cred }, client: incusClientFactory({ ...source, ...cred }) };
+    // `sourceWithCred` is only for building a live connection (Incus/Docker
+    // client, export stream) and must never be sent back in an HTTP response.
+    const sourceWithCred = { ...source, ...cred };
+    const factory = source.type === 'docker' ? dockerClientFactory : incusClientFactory;
+    return { source, sourceWithCred, client: factory(sourceWithCred) };
   }
 
   // Reads Anvilonix's own storage, never the source: the on-source copy is
@@ -44,7 +48,9 @@ export function backupRoutes({ getSourceStore, incusClientFactory, openBackupStr
 
   router.post('/api/sources/:sourceId/instances/:name/backups', operator, asyncHandler(async (req, res) => {
     const ctx = await clientFor(req, res); if (!ctx) return;
-    const result = await performBackup({ source: ctx.sourceWithCred, instance: req.params.name, client: ctx.client, storageTarget, openBackupStream });
+    const result = ctx.source.type === 'docker'
+      ? await dockerBackup({ source: ctx.sourceWithCred, instance: req.params.name, backupName: generateBackupName(), client: ctx.client, storageTarget, tmpDir })
+      : await performBackup({ source: ctx.sourceWithCred, instance: req.params.name, client: ctx.client, storageTarget, openBackupStream });
     // Additional off-site copy, best-effort: never fails a backup that
     // already succeeded locally, and an unknown/deleted target is a no-op
     // rather than an error (the local copy is still the one that matters).
@@ -81,7 +87,11 @@ export function backupRoutes({ getSourceStore, incusClientFactory, openBackupStr
   router.post('/api/sources/:sourceId/instances/:name/backups/:backup/restore', operator, asyncHandler(async (req, res) => {
     if (!isValidBackupName(req.params.backup)) return res.status(400).json({ error: 'invalid backup name' });
     const ctx = await clientFor(req, res); if (!ctx) return;
-    await restoreBackup({ source: ctx.source, instance: req.params.name, backupName: req.params.backup, client: ctx.client, storageTarget });
+    if (ctx.source.type === 'docker') {
+      await dockerRestore({ source: ctx.source, instance: req.params.name, backupName: req.params.backup, client: ctx.client, storageTarget, tmpDir });
+    } else {
+      await restoreBackup({ source: ctx.source, instance: req.params.name, backupName: req.params.backup, client: ctx.client, storageTarget });
+    }
     res.json({ ok: true });
   }));
 
