@@ -58,7 +58,9 @@ async function showApp() {
   show($('#add-source-form'), isAdmin());
   show($('#schedule-form'), canOperate());
   show($('#targets-section'), isAdmin());
+  show($('#instances-section'), true);
   await loadSources();
+  await loadInstances();
   await loadRuns();
   if (isAdmin()) await loadTargets();
 }
@@ -84,6 +86,36 @@ function renderSources() {
 async function loadSources() {
   state.sources = (await api('GET', '/api/sources')).sources;
   renderSources();
+}
+
+function renderInstances(sourceEntries) {
+  const tbody = $('#instances-table tbody');
+  tbody.innerHTML = '';
+  for (const entry of sourceEntries) {
+    if (!entry.reachable) {
+      const tr = document.createElement('tr');
+      tr.innerHTML = `<td>${escapeHtml(entry.sourceName)}</td><td class="muted" colspan="3">Unreachable${entry.error ? `: ${escapeHtml(entry.error)}` : ''}</td>`;
+      tbody.appendChild(tr);
+      continue;
+    }
+    for (const inst of entry.instances) {
+      const tr = document.createElement('tr');
+      const host = entry.sourceName + (inst.member ? ` / ${inst.member}` : '');
+      tr.innerHTML = `<td>${escapeHtml(host)}</td><td><a href="#" data-select-instance="${escapeHtml(entry.sourceId)}" data-instance-name="${escapeHtml(inst.name)}">${escapeHtml(inst.name)}</a></td><td>${escapeHtml(inst.type)}</td><td>${escapeHtml(inst.status)}</td>`;
+      tbody.appendChild(tr);
+    }
+  }
+}
+
+async function loadInstances() {
+  show($('#instances-error'), false);
+  try {
+    const { sources } = await api('GET', '/api/instances');
+    renderInstances(sources);
+  } catch (err) {
+    $('#instances-error').textContent = err.message;
+    show($('#instances-error'), true);
+  }
 }
 
 function whereText(target) {
@@ -234,6 +266,20 @@ $('#sources-table').addEventListener('click', async (e) => {
     if (state.selectedSource && state.selectedSource.id === deleteId) show($('#backups-section'), false);
     await loadSources();
   }
+});
+
+$('#instances-refresh').addEventListener('click', loadInstances);
+
+// Clicking a listed instance is the whole point of the inventory: select its
+// source and load its backups without ever having to type the name in.
+$('#instances-table').addEventListener('click', (e) => {
+  const sourceId = e.target.getAttribute?.('data-select-instance');
+  if (!sourceId) return;
+  e.preventDefault();
+  selectSource(sourceId);
+  const form = $('#load-instance-form');
+  form.elements.instance.value = e.target.getAttribute('data-instance-name');
+  form.querySelector('button[type="submit"]:not([name="create"])').click();
 });
 
 $('#load-instance-form').addEventListener('submit', async (e) => {

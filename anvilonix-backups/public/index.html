@@ -76,6 +76,17 @@
       </form>
     </section>
 
+    <section id="instances-section" hidden>
+      <h2>Instances</h2>
+      <p class="muted">Live from each registered source — click one to load its backups below.</p>
+      <button type="button" id="instances-refresh">Refresh</button>
+      <table id="instances-table">
+        <thead><tr><th>Host</th><th>Name</th><th>Type</th><th>Status</th></tr></thead>
+        <tbody></tbody>
+      </table>
+      <p id="instances-error" class="error" hidden></p>
+    </section>
+
     <section id="targets-section" hidden>
       <h2>Backup Targets</h2>
       <p class="muted">Optional off-site copies. Local storage is always the primary, durable copy — a target only adds a further backup elsewhere.</p>

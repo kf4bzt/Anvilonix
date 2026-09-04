@@ -75,6 +75,16 @@ test('add-source-form offers an Incus/Docker type toggle with Docker\'s own fiel
   assert.match(js, /form\.get\('host'\)/);
 });
 
+test('a live Instances section lists every registered source\'s instances and lets you select one to load its backups', () => {
+  assert.match(html, /id="instances-section"/);
+  assert.match(html, /id="instances-table"/);
+  assert.match(html, /id="instances-refresh"/);
+  assert.match(js, /function loadInstances/);
+  assert.match(js, /'\/api\/instances'/);
+  assert.match(js, /data-select-instance/);
+  assert.match(js, /form\.elements\.instance\.value = e\.target\.getAttribute\('data-instance-name'\)/);
+});
+
 test('app.js gives visible feedback while a request is in flight', () => {
   // Live-observed bug: "Back up now" streams a multi-hundred-MB export with no
   // other sign of progress, so a slow (but working) request looked identical to
