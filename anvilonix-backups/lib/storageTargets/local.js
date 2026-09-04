@@ -53,5 +53,29 @@ export function localTarget({ root }) {
       await mkdir(root, { recursive: true });
       await access(root, fsConstants.W_OK);
     },
+    // Recursively walks the whole root, unlike `list(prefix)` which only ever
+    // reads one directory level (fine for its own callers — a source/instance
+    // dir never nests further). Used by the status API (Phase 6) to enumerate
+    // every backup that exists, including on-demand ones with no schedule and
+    // therefore no recorded run, and to total storage used.
+    async listAll() {
+      const out = [];
+      async function walk(dir, prefix) {
+        let entries;
+        try { entries = await readdir(dir, { withFileTypes: true }); }
+        catch (err) { if (err.code === 'ENOENT') return; throw err; }
+        for (const entry of entries) {
+          const key = `${prefix}${entry.name}`;
+          const full = resolve(dir, entry.name);
+          if (entry.isDirectory()) await walk(full, `${key}/`);
+          else {
+            const s = await stat(full);
+            out.push({ key, size: s.size, mtime: s.mtime.toISOString() });
+          }
+        }
+      }
+      await walk(root, '');
+      return out;
+    },
   };
 }

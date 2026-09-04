@@ -73,3 +73,29 @@ test('stat rejects a key that would escape root, and rejects a missing key', asy
   await assert.rejects(() => target.stat('../../etc/passwd'));
   await assert.rejects(() => target.stat('nope/nope.tar.gz'));
 });
+
+test('listAll recursively enumerates every stored key across sources/instances, with size + mtime', async (t) => {
+  const root = await mkdtemp(join(tmpdir(), 'anv-local-'));
+  t.after(() => rm(root, { recursive: true, force: true }));
+  const target = localTarget({ root });
+  await target.upload(Readable.from(['hello world']), 'src-1/web-01/backup-1.tar.gz');
+  await target.upload(Readable.from(['x']), 'src-1/web-01/backup-2.tar.gz');
+  await target.upload(Readable.from(['ab']), 'src-1/db-01/backup-1.tar.gz');
+  await target.upload(Readable.from(['abcd']), 'src-2/app-01/backup-1.tar.gz');
+
+  const all = await target.listAll();
+  assert.equal(all.length, 4);
+  const byKey = Object.fromEntries(all.map((e) => [e.key, e]));
+  assert.equal(byKey['src-1/web-01/backup-1.tar.gz'].size, 11);
+  assert.equal(byKey['src-1/web-01/backup-2.tar.gz'].size, 1);
+  assert.equal(byKey['src-1/db-01/backup-1.tar.gz'].size, 2);
+  assert.equal(byKey['src-2/app-01/backup-1.tar.gz'].size, 4);
+  for (const e of all) assert.ok(!Number.isNaN(Date.parse(e.mtime)));
+});
+
+test('listAll on an empty root returns an empty array, not an error', async (t) => {
+  const root = await mkdtemp(join(tmpdir(), 'anv-local-empty-'));
+  t.after(() => rm(root, { recursive: true, force: true }));
+  const target = localTarget({ root });
+  assert.deepEqual(await target.listAll(), []);
+});
