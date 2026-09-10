@@ -34,6 +34,21 @@ test('testConnection/listInstances hit the right paths', async () => {
   assert.deepEqual(calls, ['GET /1.0', 'GET /1.0/instances?recursion=1']);
 });
 
+test('createSnapshot/listSnapshots/deleteSnapshot/restoreSnapshot hit the right paths', async () => {
+  const calls = [];
+  const client = makeIncusClient({ call: async (method, path, body) => { calls.push({ method, path, body }); return {}; } });
+  await client.createSnapshot('web-01', { name: 'snap-1', stateful: false });
+  await client.listSnapshots('web-01');
+  await client.deleteSnapshot('web-01', 'snap-1');
+  await client.restoreSnapshot('web-01', 'snap-1');
+  assert.deepEqual(calls[0], { method: 'POST', path: '/1.0/instances/web-01/snapshots', body: { name: 'snap-1', stateful: false } });
+  assert.equal(calls[1].path, '/1.0/instances/web-01/snapshots?recursion=1');
+  assert.equal(calls[2].path, '/1.0/instances/web-01/snapshots/snap-1');
+  assert.equal(calls[2].method, 'DELETE');
+  // Restoring in place is a PUT to the instance itself, not delete+recreate.
+  assert.deepEqual(calls[3], { method: 'PUT', path: '/1.0/instances/web-01', body: { restore: 'snap-1' } });
+});
+
 test('instance names are URL-encoded in every path', async () => {
   const calls = [];
   const client = makeIncusClient({ call: async (method, path) => { calls.push(path); return []; } });

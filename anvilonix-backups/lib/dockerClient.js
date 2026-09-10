@@ -21,6 +21,14 @@ export function makeDockerClient({ call, request }) {
     startContainer: (name) => tolerating304(() => call('POST', `/containers/${enc(name)}/start`)),
     createContainer: (name, body) => call('POST', '/containers/create', body, { query: { name } }),
     createVolume: (name) => call('POST', '/volumes/create', { Name: name }),
+    // Snapshots (Phase 11): Docker has no container-snapshot primitive, so a
+    // snapshot is a `docker commit` to a locally tagged image — container
+    // filesystem only, named volumes are not captured. listImages/removeImage
+    // manage those tagged images; the label filter is how the snapshot list
+    // and retention prune find "ours" among all images on the host.
+    commitContainer: (name, repo, tag) => call('POST', '/commit', undefined, { query: { container: name, repo, tag } }),
+    listImages: () => call('GET', '/images/json', undefined, { query: { all: 'true' } }),
+    removeImage: (id) => call('DELETE', `/images/${enc(id)}`),
     putArchive: (name, path, stream) => call('PUT', `/containers/${enc(name)}/archive`, undefined, { stream, contentType: 'application/x-tar', query: { path } }),
     loadImage: (stream) => call('POST', '/images/load', undefined, { stream, contentType: 'application/x-tar' }),
     // Binary streaming reads — bypass call()'s JSON parsing entirely (same

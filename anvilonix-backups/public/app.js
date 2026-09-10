@@ -57,6 +57,8 @@ async function showApp() {
   $('#whoami').textContent = `${state.me.username} (${state.me.role})`;
   show($('#add-source-form'), isAdmin());
   show($('#schedule-form'), canOperate());
+  show($('#snapshot-now-form'), canOperate());
+  show($('#snapshot-schedule-form'), canOperate());
   show($('#targets-section'), isAdmin());
   show($('#notifications-section'), isAdmin());
   show($('#instances-section'), true);
@@ -166,6 +168,7 @@ function selectSource(id) {
   show($('#backups-error'), false);
   $('#schedule-form').reset();
   show($('#schedule-error'), false);
+  show($('#snapshots-section'), false);
 }
 
 function populateScheduleForm(schedule) {
@@ -179,6 +182,18 @@ function populateScheduleForm(schedule) {
   form.elements.keepLast.value = (s.retention && s.retention.keepLast) ?? 0;
   form.elements.keepDays.value = (s.retention && s.retention.keepDays) ?? 0;
   form.elements.targetId.value = s.targetId || '';
+}
+
+function populateSnapshotScheduleForm(schedule) {
+  const form = $('#snapshot-schedule-form');
+  const s = schedule || { enabled: false, kind: 'hourly', hour: 3, minute: 0, weekday: 0, retention: { keepLast: 24, keepDays: 0 } };
+  form.elements.enabled.checked = !!s.enabled;
+  form.elements.kind.value = s.kind || 'hourly';
+  form.elements.hour.value = s.hour ?? 3;
+  form.elements.minute.value = s.minute ?? 0;
+  form.elements.weekday.value = s.weekday ?? 0;
+  form.elements.keepLast.value = (s.retention && s.retention.keepLast) ?? 24;
+  form.elements.keepDays.value = (s.retention && s.retention.keepDays) ?? 0;
 }
 
 function formatBytes(n) {
@@ -219,6 +234,36 @@ function renderBackups(backups, instance) {
       : '';
     tr.innerHTML = `<td>${escapeHtml(b.name)}</td><td class="muted">${escapeHtml(b.file || '')}</td><td class="muted">${escapeHtml(formatBytes(b.bytes))}</td><td class="muted">${escapeHtml(b.createdAt || '')}</td><td>${actions}</td>`;
     tbody.appendChild(tr);
+  }
+}
+
+function renderSnapshots(snapshots) {
+  const tbody = $('#snapshots-table tbody');
+  tbody.innerHTML = '';
+  for (const s of snapshots) {
+    const tr = document.createElement('tr');
+    const actions = canOperate()
+      ? `<button type="button" class="danger" data-restore-snapshot="${escapeHtml(s.name)}">Restore</button>
+         <button type="button" class="danger" data-delete-snapshot="${escapeHtml(s.name)}">Delete</button>`
+      : '';
+    tr.innerHTML = `<td>${escapeHtml(s.name)}</td><td class="muted">${escapeHtml(s.createdAt || '')}</td><td>${actions}</td>`;
+    tbody.appendChild(tr);
+  }
+}
+
+async function loadSnapshots(instance) {
+  if (!state.selectedSource) return;
+  $('#snapshots-source-name').textContent = state.selectedSource.name;
+  show($('#snapshots-section'), true);
+  show($('#snapshots-error'), false);
+  try {
+    const { snapshots } = await api('GET', `/api/sources/${state.selectedSource.id}/instances/${encodeURIComponent(instance)}/snapshots`);
+    renderSnapshots(snapshots);
+    const { schedule } = await api('GET', `/api/sources/${state.selectedSource.id}/instances/${encodeURIComponent(instance)}/snapshot-schedule`);
+    populateSnapshotScheduleForm(schedule);
+  } catch (err) {
+    $('#snapshots-error').textContent = err.message;
+    show($('#snapshots-error'), true);
   }
 }
 
@@ -309,6 +354,7 @@ $('#load-instance-form').addEventListener('submit', async (e) => {
       state.selectedInstance = instance;
       const { schedule } = await api('GET', `/api/sources/${state.selectedSource.id}/instances/${encodeURIComponent(instance)}/backup-schedule`);
       populateScheduleForm(schedule);
+      await loadSnapshots(instance);
     });
     if (isCreate) await loadRuns();
   } catch (err) {
@@ -337,6 +383,72 @@ $('#schedule-form').addEventListener('submit', async (e) => {
     $('#schedule-error').textContent = err.message;
     show($('#schedule-error'), true);
   }
+});
+
+$('#snapshot-now-form').addEventListener('submit', async (e) => {
+  e.preventDefault();
+  if (!state.selectedSource || !state.selectedInstance) return;
+  show($('#snapshots-error'), false);
+  try {
+    await withBusy(e.submitter, 'Snapshotting…', () =>
+      api('POST', `/api/sources/${state.selectedSource.id}/instances/${encodeURIComponent(state.selectedInstance)}/snapshots`));
+    await loadSnapshots(state.selectedInstance);
+  } catch (err) {
+    $('#snapshots-error').textContent = err.message;
+    show($('#snapshots-error'), true);
+  }
+});
+
+$('#snapshot-schedule-form').addEventListener('submit', async (e) => {
+  e.preventDefault();
+  if (!state.selectedSource || !state.selectedInstance) return;
+  show($('#snapshot-schedule-error'), false);
+  const form = new FormData(e.target);
+  try {
+    await withBusy(e.submitter, 'Saving…', () => api('PUT', `/api/sources/${state.selectedSource.id}/instances/${encodeURIComponent(state.selectedInstance)}/snapshot-schedule`, {
+      enabled: form.get('enabled') === 'on',
+      kind: form.get('kind'),
+      hour: Number(form.get('hour')),
+      minute: Number(form.get('minute')),
+      weekday: Number(form.get('weekday')),
+      keepLast: Number(form.get('keepLast')),
+      keepDays: Number(form.get('keepDays')),
+    }));
+  } catch (err) {
+    $('#snapshot-schedule-error').textContent = err.message;
+    show($('#snapshot-schedule-error'), true);
+  }
+});
+
+$('#snapshots-table').addEventListener('click', async (e) => {
+  if (!state.selectedSource || !state.selectedInstance) return;
+  const instance = state.selectedInstance;
+
+  const restoreName = e.target.getAttribute?.('data-restore-snapshot');
+  if (restoreName) {
+    // Incus restores in place; Docker recreates the container and drops
+    // volumes — the confirmation names exactly what will happen for this
+    // source's type rather than one generic warning for both.
+    const isDocker = state.selectedSource.type === 'docker';
+    const msg = isDocker
+      ? `Restore "${restoreName}"?\n\nThis will recreate "${instance}" on ${state.selectedSource.name} from this snapshot's committed image. Named volumes are NOT part of a snapshot and will not be restored. This cannot be undone.`
+      : `Restore "${restoreName}"?\n\nThis restores "${instance}" on ${state.selectedSource.name} in place from this snapshot.`;
+    if (!confirm(msg)) return;
+    try {
+      await withBusy(e.target, 'Restoring…', () =>
+        api('POST', `/api/sources/${state.selectedSource.id}/instances/${encodeURIComponent(instance)}/snapshots/${encodeURIComponent(restoreName)}/restore`));
+      alert(`Restored "${instance}" from "${restoreName}".`);
+    } catch (err) {
+      alert(`Restore failed: ${err.message}`);
+    }
+    return;
+  }
+
+  const name = e.target.getAttribute?.('data-delete-snapshot');
+  if (!name) return;
+  if (!confirm(`Delete snapshot "${name}"? This cannot be undone.`)) return;
+  await api('DELETE', `/api/sources/${state.selectedSource.id}/instances/${encodeURIComponent(instance)}/snapshots/${encodeURIComponent(name)}`);
+  await loadSnapshots(instance);
 });
 
 $('#target-type-select').addEventListener('change', (e) => {

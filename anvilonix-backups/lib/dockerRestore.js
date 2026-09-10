@@ -12,10 +12,12 @@ const VOLUME_ENTRY_RE = /^volumes\/(.+)\.tar$/;
 // `createContainer`'s scoped subset — Docker's inspect payload also carries
 // read-only/derived fields (State, NetworkSettings, Id, ...) that `create`
 // doesn't accept and would reject or silently ignore.
-const CONFIG_KEYS = ['Image', 'Env', 'Cmd', 'Entrypoint', 'Labels', 'WorkingDir', 'ExposedPorts'];
-const HOST_CONFIG_KEYS = ['Binds', 'PortBindings', 'RestartPolicy'];
+// Exported so dockerSnapshot.js's restore path shares one definition of
+// "what's recreatable" rather than drifting from this one.
+export const CONFIG_KEYS = ['Image', 'Env', 'Cmd', 'Entrypoint', 'Labels', 'WorkingDir', 'ExposedPorts'];
+export const HOST_CONFIG_KEYS = ['Binds', 'PortBindings', 'RestartPolicy'];
 
-function pick(obj, keys) {
+export function pick(obj, keys) {
   const out = {};
   for (const k of keys) if (obj && obj[k] !== undefined) out[k] = obj[k];
   return out;

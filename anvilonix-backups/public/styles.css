@@ -24,6 +24,10 @@
 body {
   margin: 0;
   background: var(--bg);
+  background-image:
+    linear-gradient(rgba(var(--neon-orange), 0.03) 1px, transparent 1px),
+    linear-gradient(90deg, rgba(var(--neon-orange), 0.03) 1px, transparent 1px);
+  background-size: 40px 40px;
   color: var(--text);
   font: 14px/1.5 Inter, ui-sans-serif, system-ui, -apple-system, "Segoe UI", sans-serif;
 }
@@ -43,7 +47,8 @@ h3 { font-size: .95rem; color: var(--muted); text-transform: uppercase; letter-s
 section {
   margin-bottom: 1.75rem; padding: 1.25rem 1.4rem;
   background: linear-gradient(145deg, rgba(9, 18, 33, .96), rgba(7, 14, 27, .96));
-  border: 1px solid var(--edge); border-radius: 14px; box-shadow: var(--shadow);
+  border: 1px solid rgba(var(--neon-orange), .3); border-radius: 14px;
+  box-shadow: var(--shadow), 0 0 20px rgba(var(--neon-orange), .1), inset 0 0 30px rgba(var(--neon-orange), .02);
 }
 
 table { width: 100%; border-collapse: collapse; }
@@ -67,10 +72,15 @@ button { cursor: pointer; }
 button:hover { border-color: #475569; background: #0d1d31; }
 button:disabled { cursor: wait; opacity: .7; }
 button.primary {
-  background: rgba(var(--neon-orange), .14); border-color: var(--primary); color: #fff; font-weight: 700;
-  box-shadow: 0 0 9px rgba(var(--neon-orange), .32), inset 0 0 10px rgba(var(--neon-orange), .1);
+  background: linear-gradient(135deg, rgba(var(--neon-orange), .2), rgba(var(--neon-orange), .1));
+  border-color: var(--primary); color: #fff; font-weight: 700;
+  text-shadow: 0 0 8px rgba(var(--neon-orange), .6);
+  box-shadow: 0 0 15px rgba(var(--neon-orange), .4), 0 0 30px rgba(var(--neon-orange), .2), inset 0 0 10px rgba(var(--neon-orange), .1);
 }
-button.primary:hover { background: rgba(var(--neon-orange), .24); box-shadow: 0 0 14px rgba(var(--neon-orange), .42), inset 0 0 12px rgba(var(--neon-orange), .14); }
+button.primary:hover {
+  background: linear-gradient(135deg, rgba(var(--neon-orange), .35), rgba(var(--neon-orange), .25));
+  box-shadow: 0 0 25px rgba(var(--neon-orange), .6), 0 0 50px rgba(var(--neon-orange), .3), inset 0 0 12px rgba(var(--neon-orange), .14);
+}
 button.ghost { background: transparent; color: var(--muted); }
 button.danger { color: var(--danger); }
 

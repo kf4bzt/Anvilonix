@@ -5,12 +5,13 @@ import { URL } from 'node:url';
 // Near-verbatim port of incus-control's lib/alertWebhook.js, adapted to
 // backup-run events instead of alert events — proven shape, not redesigned.
 export function formatWebhook(flavor, event) {
+  const kind = event.kind || 'backup'; // snapshot runs (Phase 11) pass kind: 'snapshot' so a message can tell the two apart
   const line = event.status === 'failed'
-    ? `[FAILED] backup for ${event.instance} on ${event.sourceName} — ${event.error}`
-    : `[OK] backup for ${event.instance} on ${event.sourceName} — ${event.name}`;
+    ? `[FAILED] ${kind} for ${event.instance} on ${event.sourceName} — ${event.error}`
+    : `[OK] ${kind} for ${event.instance} on ${event.sourceName} — ${event.name}`;
   if (flavor === 'slack') return { text: line };
   if (flavor === 'discord') return { content: line };
-  return { event: event.status, sourceId: event.sourceId, sourceName: event.sourceName, instance: event.instance, name: event.name, error: event.error, ts: new Date().toISOString() };
+  return { event: event.status, kind, sourceId: event.sourceId, sourceName: event.sourceName, instance: event.instance, name: event.name, error: event.error, ts: new Date().toISOString() };
 }
 
 function sendJson(url, authHeader, authValue, body) {

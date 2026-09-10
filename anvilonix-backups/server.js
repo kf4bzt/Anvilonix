@@ -8,10 +8,13 @@ import { loadConfig } from './lib/config.js';
 import { createUserStore } from './lib/userStore.js';
 import { createSourceStore } from './lib/sourceStore.js';
 import { createBackupStore } from './lib/backupStore.js';
+import { createSnapshotStore } from './lib/snapshotStore.js';
 import { createBackupScheduler } from './lib/backupScheduler.js';
 import { performBackup, copyToRemote, pruneLocalRetention, pruneRemoteRetention } from './lib/performBackup.js';
 import { dockerBackup } from './lib/dockerBackup.js';
 import { backupName as generateBackupName } from './lib/backup.js';
+import { performSnapshot as incusPerformSnapshot, pruneSnapshotRetention as pruneIncusSnapshotRetention } from './lib/incusSnapshot.js';
+import { performSnapshot as dockerPerformSnapshot, pruneSnapshotRetention as pruneDockerSnapshotRetention } from './lib/dockerSnapshot.js';
 import { createIncusClientFactory } from './lib/incusClient.js';
 import { createDockerClientFactory } from './lib/dockerClient.js';
 import { openPinnedStream } from './lib/incusTransport.js';
@@ -25,6 +28,7 @@ import { notificationRoutes } from './routes/notifications.js';
 import { postWebhook as realPostWebhook } from './lib/backupWebhook.js';
 import { instanceRoutes } from './routes/instances.js';
 import { backupRoutes } from './routes/backups.js';
+import { snapshotRoutes } from './routes/snapshots.js';
 import { backupTargetRoutes } from './routes/backupTargets.js';
 import { statusRoutes } from './routes/status.js';
 import { requireAuth } from './auth/auth.js';
@@ -38,6 +42,7 @@ export function createApp({
   sourcesPath,
   storageRoot,
   backupStorePath,
+  snapshotStorePath,
   incusClientFactory = createIncusClientFactory(),
   dockerClientFactory = createDockerClientFactory(),
   openBackupStream,
@@ -126,6 +131,38 @@ export function createApp({
   app.locals.backupScheduler = backupScheduler;
   if (process.env.NODE_ENV !== 'test') backupScheduler.start();
 
+  // Snapshots (Phase 11): a fast, on-source checkpoint distinct from the
+  // export-based backups above — its own store/schedule/retention, no
+  // storageTarget or remote-target concept (nothing ever leaves the source).
+  const snapshotStore = createSnapshotStore(snapshotStorePath || process.env.SNAPSHOT_STORE_PATH || join(__dirname, 'data', 'snapshots.json'));
+  const getSnapshotStore = () => snapshotStore;
+  app.locals.snapshotStore = snapshotStore;
+
+  const runScheduledSnapshot = async ({ sourceId, instance, schedule }) => {
+    const source = await sourceStore.get(sourceId);
+    if (!source) throw new Error('unknown source');
+    const raw = await sourceStore.getRaw(sourceId);
+    const cred = decryptSecret(raw.credEnc, anvilonixSecret);
+    const sourceWithCred = { ...source, ...cred };
+    const client = source.type === 'docker' ? dockerClientFactory(sourceWithCred) : incusClientFactory(sourceWithCred);
+    const result = source.type === 'docker'
+      ? await dockerPerformSnapshot({ client, instance })
+      : await incusPerformSnapshot({ client, instance });
+    const pruneRetention = source.type === 'docker' ? pruneDockerSnapshotRetention : pruneIncusSnapshotRetention;
+    await pruneRetention({ client, instance, retention: schedule.retention });
+    return result;
+  };
+  const notifySnapshotFailure = async ({ sourceId, instance, error }) => {
+    const cfg = await backupStore.getRawWebhookConfig();
+    if (!cfg) return;
+    const source = await sourceStore.get(sourceId);
+    const authValue = cfg.secretEnc && anvilonixSecret ? decryptSecret(cfg.secretEnc, anvilonixSecret).token : undefined;
+    await postWebhook({ url: cfg.url, flavor: cfg.flavor, authHeader: cfg.authHeader, authValue }, { status: 'failed', kind: 'snapshot', sourceId, sourceName: (source && source.name) || sourceId, instance, name: '', error });
+  };
+  const snapshotScheduler = createBackupScheduler({ store: snapshotStore, runBackup: runScheduledSnapshot, notifyFailure: notifySnapshotFailure });
+  app.locals.snapshotScheduler = snapshotScheduler;
+  if (process.env.NODE_ENV !== 'test') snapshotScheduler.start();
+
   app.get('/healthz', (_req, res) => res.json({ status: 'ok', service: 'anvilonix-backups' }));
   // Token-gated, not session-cookie-gated — mounted ahead of the session/auth
   // middleware below so it never depends on a browser login.
@@ -150,6 +187,7 @@ export function createApp({
   app.use(instanceRoutes({ getSourceStore, incusClientFactory, dockerClientFactory, getAnvilonixSecret }));
   app.use(notificationRoutes({ getBackupStore, getAnvilonixSecret, postWebhook }));
   app.use(backupRoutes({ getSourceStore, incusClientFactory, dockerClientFactory, openBackupStream: resolvedOpenBackupStream, storageTarget, getAnvilonixSecret, getBackupStore, makeUploader, tmpDir }));
+  app.use(snapshotRoutes({ getSourceStore, incusClientFactory, dockerClientFactory, getAnvilonixSecret, getSnapshotStore }));
   app.use(backupTargetRoutes({ getBackupStore, getAnvilonixSecret, makeUploader }));
 
   return app;

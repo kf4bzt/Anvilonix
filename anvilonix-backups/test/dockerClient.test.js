@@ -59,6 +59,19 @@ test('putArchive/loadImage send a stream through call() with the right content-t
   assert.equal(calls[1].extra.stream, fakeStream);
 });
 
+test('commitContainer/listImages/removeImage hit the right paths', async () => {
+  const calls = [];
+  const client = makeDockerClient({ call: async (method, path, body, extra) => { calls.push({ method, path, body, extra }); return { Id: 'sha256:abc' }; } });
+  await client.commitContainer('web-01', 'anvilonix-snap-web-01', 'snap-1');
+  await client.listImages();
+  await client.removeImage('sha256:abc');
+  assert.equal(calls[0].path, '/commit');
+  assert.deepEqual(calls[0].extra.query, { container: 'web-01', repo: 'anvilonix-snap-web-01', tag: 'snap-1' });
+  assert.equal(calls[1].path, '/images/json');
+  assert.equal(calls[2].method, 'DELETE');
+  assert.equal(calls[2].path, `/images/${encodeURIComponent('sha256:abc')}`);
+});
+
 test('getArchive/exportImage use request() directly with responseStream, bypassing call()', async () => {
   const seen = [];
   const fakeStream = { fake: 'stream' };
