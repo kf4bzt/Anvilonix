@@ -108,6 +108,26 @@ Every previous image tag stays in the registry, so a rollback is the same
 process as a deploy: bump `deployment.yaml` back to the last-known-good `vN`,
 commit, push.
 
+## Deploying to an Incus container
+
+For a standalone instance running directly on an Incus host (outside the
+k8s/ArgoCD setup above) — native Node.js + systemd inside a Debian container,
+no Docker involved. One-time container setup (Node.js install, system user,
+`/etc/anvilonix-backups/config.json` + secrets, the systemd unit) isn't
+scripted here; do that once by hand when the container is first created.
+
+Once the container exists and the service is enabled, redeploy with:
+
+```bash
+deploy/incus-redeploy.sh [container-name]   # defaults to "anvilonix-backups"
+```
+
+This packages the current working tree, pushes it into the container,
+replaces `/opt/anvilonix-backups` (app code only — config in
+`/etc/anvilonix-backups` and data in `/var/lib/anvilonix-backups` are
+untouched), reinstalls dependencies, restarts the service, and checks
+`/healthz`.
+
 ## Local development
 
 ```bash
