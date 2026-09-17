@@ -95,11 +95,11 @@ spec:
           mountPath: /app/storage
         resources:
           requests:
-            memory: "128Mi"
+            memory: "256Mi"
             cpu: "100m"
           limits:
-            memory: "512Mi"
-            cpu: "500m"
+            memory: "1Gi"
+            cpu: "1000m"
         livenessProbe:
           httpGet: { path: /healthz, port: 8080 }
           initialDelaySeconds: 20
