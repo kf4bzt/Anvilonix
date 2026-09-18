@@ -49,7 +49,13 @@ export function createAlertEvaluator({ listServers, gather, alertStore, fetchAnv
           const servers = await listServers();
           const serverByApiFingerprint = new Map(servers.map((s) => [`${s.apiUrl} ${s.fingerprint}`, s]));
           for (const r of status.resources || []) {
-            if (!r.lastRun || r.lastRun.status !== 'failed') continue;
+            // A failed local backup and a failed off-site copy are both real
+            // failures worth alerting on — the run can be recorded 'success'
+            // overall (the local copy did land) while remoteStatus is 'failed',
+            // and that must not go silently unreported the way it used to.
+            const localFailed = r.lastRun && r.lastRun.status === 'failed';
+            const remoteFailed = r.lastRun && r.lastRun.remoteStatus === 'failed';
+            if (!localFailed && !remoteFailed) continue;
             const cursorKey = `${r.sourceId} ${r.instance}`;
             const runKey = r.lastRun.finishedAt || r.lastRun.startedAt || '';
             if (backupRunCursor[cursorKey] === runKey) continue; // already reported this exact failed run
@@ -57,7 +63,9 @@ export function createAlertEvaluator({ listServers, gather, alertStore, fetchAnv
             const source = sourceById.get(r.sourceId);
             const server = source ? serverByApiFingerprint.get(`${source.apiUrl} ${source.fingerprint}`) : null;
             const resolvedServerId = server ? server.id : r.sourceId; // falls back to the raw Anvilonix source id, same as the alertsByRule "deleted server" fallback elsewhere
-            backupEvents.push({ key: `${resolvedServerId}:backup-failed:${runKey}`, rule: 'backup-failed', serverId: resolvedServerId, subject: r.instance, severity: 'critical', title: `Backup failed: ${r.instance}`, message: r.lastRun.error || 'backup run failed', state: 'resolved', firstSeen: r.lastRun.startedAt || nowIso, resolvedAt: nowIso });
+            const title = localFailed ? `Backup failed: ${r.instance}` : `Off-site backup copy failed: ${r.instance}`;
+            const message = (localFailed ? r.lastRun.error : r.lastRun.remoteError) || 'backup run failed';
+            backupEvents.push({ key: `${resolvedServerId}:backup-failed:${runKey}`, rule: 'backup-failed', serverId: resolvedServerId, subject: r.instance, severity: 'critical', title, message, state: 'resolved', firstSeen: r.lastRun.startedAt || nowIso, resolvedAt: nowIso });
           }
         }
       }

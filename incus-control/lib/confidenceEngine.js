@@ -3,7 +3,8 @@ const DAY = 24 * 60 * 60 * 1000;
 
 export const CONFIDENCE_WEIGHTS = Object.freeze({
   state: 20,
-  recovery: 20,
+  recovery: 10,
+  offsiteBackup: 10,
   host: 15,
   storage: 15,
   network: 10,
@@ -20,15 +21,23 @@ export function labelFor(score) {
 }
 function factor(key, earned, reason, recommendation = null, available = true) {
   const maximum = CONFIDENCE_WEIGHTS[key];
-  return { key, label: ({ state: 'Workload state', recovery: 'Recovery', host: 'Host health', storage: 'Storage', network: 'Networking', resources: 'Resource pressure', maintenance: 'Maintenance' })[key], earned: clamp(Math.round(earned), 0, maximum), maximum, reason, recommendation, available };
+  return { key, label: ({ state: 'Workload state', recovery: 'Recovery', offsiteBackup: 'Off-site backup', host: 'Host health', storage: 'Storage', network: 'Networking', resources: 'Resource pressure', maintenance: 'Maintenance' })[key], earned: clamp(Math.round(earned), 0, maximum), maximum, reason, recommendation, available };
 }
 function snapshotTime(snapshot) {
   const raw = snapshot?.created_at || snapshot?.createdAt || snapshot?.creation_date || snapshot?.expires_at;
   const value = raw ? new Date(raw).getTime() : NaN;
   return Number.isFinite(value) ? value : null;
 }
+// Shared by both recovery-ish factors (on-source snapshot recency and off-site
+// backup recency) — same day-tier shape, just scaled to each factor's own weight.
+function ageTierScore(ageDays, maximum) {
+  if (ageDays <= 1) return maximum;
+  if (ageDays <= 7) return Math.round(maximum * 0.8);
+  if (ageDays <= 30) return Math.round(maximum * 0.5);
+  return Math.round(maximum * 0.2);
+}
 
-export function calculateWorkloadConfidence({ instance = {}, snapshots = [], host = {}, guestUpdate, now = Date.now() } = {}) {
+export function calculateWorkloadConfidence({ instance = {}, snapshots = [], host = {}, guestUpdate, offsiteBackup, now = Date.now() } = {}) {
   const running = String(instance.status || '').toLowerCase() === 'running';
   const knownStopped = String(instance.status || '').toLowerCase() === 'stopped';
   const state = running
@@ -37,15 +46,56 @@ export function calculateWorkloadConfidence({ instance = {}, snapshots = [], hos
       ? factor('state', 12, 'Workload is stopped.', 'Start it if it is expected to provide a service.')
       : factor('state', 5, `Workload state is ${instance.status || 'unknown'}.`, 'Review the workload lifecycle state.');
 
+  // On-source recovery point (an Incus snapshot) — fast, but lives on the same
+  // storage as the workload itself, so it doesn't survive a host/pool failure.
+  // Off-site backup (below) is scored as its own factor precisely so a workload
+  // can't hide a missing/broken off-site copy behind a healthy local snapshot.
   const times = snapshots.map(snapshotTime).filter(Boolean).sort((a, b) => b - a);
   let recovery;
-  if (!times.length) recovery = factor('recovery', 0, 'No recovery point is available.', 'Create a recovery point before making changes.');
+  if (!times.length) recovery = factor('recovery', 0, 'No on-source recovery point (snapshot) is available.', 'Create a snapshot before making changes.');
   else {
     const ageDays = (now - times[0]) / DAY;
-    if (ageDays <= 1) recovery = factor('recovery', 20, 'A recovery point was created within the last 24 hours.');
-    else if (ageDays <= 7) recovery = factor('recovery', 17, `Newest recovery point is ${Math.floor(ageDays)} days old.`, 'Create a fresh recovery point before high-risk changes.');
-    else if (ageDays <= 30) recovery = factor('recovery', 10, `Newest recovery point is ${Math.floor(ageDays)} days old.`, 'Create a current recovery point.');
-    else recovery = factor('recovery', 4, `Newest recovery point is ${Math.floor(ageDays)} days old.`, 'Create and verify a current recovery point.');
+    const earned = ageTierScore(ageDays, CONFIDENCE_WEIGHTS.recovery);
+    if (ageDays <= 1) recovery = factor('recovery', earned, 'An on-source snapshot was created within the last 24 hours.');
+    else recovery = factor('recovery', earned, `Newest on-source snapshot is ${Math.floor(ageDays)} days old.`, ageDays <= 7 ? 'Create a fresh snapshot before high-risk changes.' : 'Create and verify a current snapshot.');
+  }
+
+  // Off-site backup (Anvilonix Backups) — `offsiteBackup` is undefined when the
+  // Anvilonix integration isn't reachable/configured for this server at all
+  // (partial credit, same "unavailable telemetry" treatment as host/storage
+  // below); otherwise it's { configured, lastRun } from
+  // lib/anvilonixStatus.js#offsiteBackupInfoForInstance.
+  let offsite;
+  if (offsiteBackup == null) {
+    offsite = factor('offsiteBackup', CONFIDENCE_WEIGHTS.offsiteBackup * 0.6, 'Off-site backup status could not be determined for this server.', 'Verify the Anvilonix Backups integration for this server.', false);
+  } else if (!offsiteBackup.configured) {
+    offsite = factor('offsiteBackup', 0, 'No off-site backup schedule is configured for this workload.', 'Configure an off-site backup schedule and target for this workload.');
+  } else {
+    const lastRun = offsiteBackup.lastRun;
+    if (!lastRun) {
+      offsite = factor('offsiteBackup', CONFIDENCE_WEIGHTS.offsiteBackup * 0.5, 'Off-site backup is scheduled but has not run yet.', 'Wait for the first scheduled off-site backup, or run one now.');
+    } else if (lastRun.status === 'failed') {
+      offsite = factor('offsiteBackup', 2, `The most recent scheduled backup run failed: ${lastRun.error || 'unknown error'}`, 'Investigate and re-run the failed backup.');
+    } else if (lastRun.remoteStatus === 'failed') {
+      offsite = factor('offsiteBackup', 2, `The most recent off-site backup copy failed: ${lastRun.remoteError || 'unknown error'}`, 'Investigate and re-run the failed off-site backup copy.');
+    } else if (lastRun.remoteStatus !== 'success') {
+      // Older run, recorded before remoteStatus existed, or a run predating this
+      // schedule's off-site target — we know a run happened but not whether the
+      // off-site copy itself actually landed.
+      offsite = factor('offsiteBackup', CONFIDENCE_WEIGHTS.offsiteBackup * 0.5, 'The most recent backup run’s off-site copy status is unknown.', 'Run a fresh backup to confirm the off-site copy succeeds.');
+    } else {
+      const finishedAt = lastRun.finishedAt || lastRun.startedAt;
+      const finishedTime = finishedAt ? new Date(finishedAt).getTime() : NaN;
+      if (!Number.isFinite(finishedTime)) {
+        offsite = factor('offsiteBackup', CONFIDENCE_WEIGHTS.offsiteBackup * 0.5, 'The most recent off-site backup succeeded, but its timestamp is unknown.', 'Run a fresh backup to confirm current off-site coverage.');
+      } else {
+        const ageDays = (now - finishedTime) / DAY;
+        const earned = ageTierScore(ageDays, CONFIDENCE_WEIGHTS.offsiteBackup);
+        offsite = ageDays <= 1
+          ? factor('offsiteBackup', earned, 'An off-site backup completed within the last 24 hours.')
+          : factor('offsiteBackup', earned, `Newest off-site backup is ${Math.floor(ageDays)} days old.`, ageDays <= 7 ? 'Confirm the next scheduled off-site backup runs on time.' : 'Run a fresh off-site backup soon.');
+      }
+    }
   }
 
   const hostAvailable = Number.isFinite(host.memoryTotal) || Number.isFinite(host.cpuThreads);
@@ -97,7 +147,7 @@ export function calculateWorkloadConfidence({ instance = {}, snapshots = [], hos
           : guestUpdate.pending < 20
             ? factor('maintenance', 6, `${guestUpdate.pending} pending package updates were found.`, 'Schedule time to apply pending guest package updates.')
             : factor('maintenance', 3, `${guestUpdate.pending} pending package updates were found.`, 'This workload has a significant backlog of pending guest package updates — plan to apply them.');
-  const factors = [state, recovery, hostFactor, storage, network, resourcePressure, maintenance];
+  const factors = [state, recovery, offsite, hostFactor, storage, network, resourcePressure, maintenance];
   const score = factors.reduce((sum, item) => sum + item.earned, 0);
   const recommendations = buildWorkloadRecommendations(factors, instance.name || 'workload');
   const coverage = Math.round((factors.filter((item) => item.available).reduce((sum, item) => sum + item.maximum, 0) / 100) * 100);

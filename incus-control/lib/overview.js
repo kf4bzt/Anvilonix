@@ -3,6 +3,7 @@ import { projectInstance } from './instanceView.js';
 import { calculateInfrastructureConfidence, calculateWorkloadConfidence, detectPlacementSkew, labelFor } from './confidenceEngine.js';
 import { normalizeMember, sumMemberStorage } from './clusterView.js';
 import { mapLimit } from './mapLimit.js';
+import { offsiteBackupInfoForInstance } from './anvilonixStatus.js';
 
 // Compact cluster rollup for the fleet overview card — reuses the same normalizeMember()
 // the Cluster view and alert signal gathering already use, rather than a new per-member
@@ -53,7 +54,12 @@ async function summarizeCluster(client) {
   };
 }
 
-export function evaluateConfidenceFromInputs({ instances, host, snapshotsByInstance, placementRisk = null, guestUpdatesByInstance = {} }) {
+// `anvilonixStatus`/`anvilonixSource` are optional: a raw fetchAnvilonixStatus() result
+// and the already-matched Anvilonix source for this server (matchSourceForServer). Left
+// undefined, offsiteBackupInfoForInstance's null-safety makes every workload's
+// offsiteBackup factor fall back to its "could not be determined" partial-credit state —
+// same as before this integration existed.
+export function evaluateConfidenceFromInputs({ instances, host, snapshotsByInstance, placementRisk = null, guestUpdatesByInstance = {}, anvilonixStatus = null, anvilonixSource = null }) {
   const workloads = instances.map((instance) => ({
     name: instance.name,
     category: instance.category,
@@ -63,6 +69,7 @@ export function evaluateConfidenceFromInputs({ instances, host, snapshotsByInsta
       snapshots: snapshotsByInstance[instance.name] || [],
       host,
       guestUpdate: guestUpdatesByInstance[instance.name],
+      offsiteBackup: offsiteBackupInfoForInstance(anvilonixStatus, anvilonixSource, instance.name),
     }),
   }));
   return { infrastructure: calculateInfrastructureConfidence(workloads, placementRisk), workloads };
@@ -70,7 +77,7 @@ export function evaluateConfidenceFromInputs({ instances, host, snapshotsByInsta
 
 // Full confidence evaluation for one server — the orchestration shared by the confidence
 // route and the fleet overview (extracted verbatim from routes/confidence.js).
-export async function evaluateServerConfidence(client, serverName, guestUpdatesByInstance = {}) {
+export async function evaluateServerConfidence(client, serverName, guestUpdatesByInstance = {}, { anvilonixStatus = null, anvilonixSource = null } = {}) {
   const [rawInstances, rawResources, rawPools] = await Promise.all([
     client.listInstances(),
     client.getResources().catch(() => ({})),
@@ -98,12 +105,12 @@ export async function evaluateServerConfidence(client, serverName, guestUpdatesB
       placementRisk = detectPlacementSkew({ instances, memberNames });
     }
   } catch { /* not clustered, or the client doesn't implement getCluster at all — no risk to report */ }
-  return { ...evaluateConfidenceFromInputs({ instances, host, snapshotsByInstance, placementRisk, guestUpdatesByInstance }), host, instances };
+  return { ...evaluateConfidenceFromInputs({ instances, host, snapshotsByInstance, placementRisk, guestUpdatesByInstance, anvilonixStatus, anvilonixSource }), host, instances };
 }
 
 // Compact per-server summary card for the fleet overview.
-export async function summarizeServer(client, serverName, guestUpdatesByInstance = {}) {
-  const { infrastructure, host, instances } = await evaluateServerConfidence(client, serverName, guestUpdatesByInstance);
+export async function summarizeServer(client, serverName, guestUpdatesByInstance = {}, anvilonixOpts = {}) {
+  const { infrastructure, host, instances } = await evaluateServerConfidence(client, serverName, guestUpdatesByInstance, anvilonixOpts);
   const running = instances.filter((i) => i.status === 'Running').length;
   const poolPcts = (host.pools || []).filter((p) => p.total > 0).map((p) => (p.used / p.total) * 100);
   const worstPoolPct = poolPcts.length ? Math.round(Math.max(...poolPcts)) : null;

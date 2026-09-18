@@ -12,18 +12,81 @@ test('confidence is deterministic and explains every category', () => {
     host: healthyHost,
     now,
   });
-  assert.equal(result.factors.length, 7);
-  assert.equal(result.score, 96);
+  assert.equal(result.factors.length, 8);
+  assert.equal(result.score, 92);
   assert.equal(result.label, 'Excellent');
-  assert.equal(result.recommendations[0].category, 'Maintenance');
+  // offsiteBackup (undetermined here — no offsiteBackup input given) outranks
+  // maintenance: same potentialGain (4), but offsiteBackup's default priority
+  // is 'high' vs maintenance's 'low'.
+  assert.equal(result.recommendations[0].category, 'Off-site backup');
 });
 
-test('missing recovery point creates a clear deduction and recommendation', () => {
+test('missing on-source recovery point creates a clear deduction and recommendation', () => {
   const result = calculateWorkloadConfidence({ instance: { status: 'Running', ipv4: '10.0.0.2' }, host: healthyHost });
   const recovery = result.factors.find((factor) => factor.key === 'recovery');
   assert.equal(recovery.earned, 0);
-  assert.match(recovery.reason, /No recovery point/);
-  assert.match(recovery.recommendation, /Create a recovery point/);
+  assert.match(recovery.reason, /No on-source recovery point/);
+  assert.match(recovery.recommendation, /Create a snapshot/);
+});
+
+test('offsiteBackup factor: undetermined (no Anvilonix integration data) earns partial credit, unavailable', () => {
+  const result = calculateWorkloadConfidence({ instance: { status: 'Running', ipv4: '10.0.0.2' }, host: healthyHost });
+  const offsite = result.factors.find((f) => f.key === 'offsiteBackup');
+  assert.equal(offsite.earned, 6);
+  assert.equal(offsite.maximum, 10);
+  assert.equal(offsite.available, false);
+  assert.match(offsite.reason, /could not be determined/);
+});
+
+test('offsiteBackup factor: not configured earns zero, and is marked available (a known fact, not missing telemetry)', () => {
+  const result = calculateWorkloadConfidence({ instance: { status: 'Running', ipv4: '10.0.0.2' }, host: healthyHost, offsiteBackup: { configured: false, lastRun: null } });
+  const offsite = result.factors.find((f) => f.key === 'offsiteBackup');
+  assert.equal(offsite.earned, 0);
+  assert.equal(offsite.available, true);
+  assert.match(offsite.reason, /No off-site backup schedule is configured/);
+});
+
+test('offsiteBackup factor: configured but never run yet earns half credit', () => {
+  const result = calculateWorkloadConfidence({ instance: { status: 'Running', ipv4: '10.0.0.2' }, host: healthyHost, offsiteBackup: { configured: true, lastRun: null } });
+  const offsite = result.factors.find((f) => f.key === 'offsiteBackup');
+  assert.equal(offsite.earned, 5);
+  assert.match(offsite.reason, /has not run yet/);
+});
+
+test('offsiteBackup factor: a failed remote copy earns near-zero credit even though the local run succeeded', () => {
+  const result = calculateWorkloadConfidence({
+    instance: { status: 'Running', ipv4: '10.0.0.2' }, host: healthyHost,
+    offsiteBackup: { configured: true, lastRun: { status: 'success', remoteStatus: 'failed', remoteError: 'garage unreachable', finishedAt: '2026-07-27T11:00:00Z' } },
+  });
+  const offsite = result.factors.find((f) => f.key === 'offsiteBackup');
+  assert.equal(offsite.earned, 2);
+  assert.match(offsite.reason, /off-site backup copy failed/);
+  assert.match(offsite.reason, /garage unreachable/);
+});
+
+test('offsiteBackup factor: a fresh successful off-site backup earns full credit', () => {
+  const now = Date.parse('2026-07-27T12:00:00Z');
+  const result = calculateWorkloadConfidence({
+    instance: { status: 'Running', ipv4: '10.0.0.2' }, host: healthyHost, now,
+    offsiteBackup: { configured: true, lastRun: { status: 'success', remoteStatus: 'success', finishedAt: '2026-07-27T06:00:00Z' } },
+  });
+  const offsite = result.factors.find((f) => f.key === 'offsiteBackup');
+  assert.equal(offsite.earned, 10);
+  assert.equal(offsite.available, true);
+});
+
+test('offsiteBackup factor: an aging successful off-site backup loses credit in tiers, same shape as recovery', () => {
+  const now = Date.parse('2026-07-27T12:00:00Z');
+  const weekOld = calculateWorkloadConfidence({
+    instance: { status: 'Running', ipv4: '10.0.0.2' }, host: healthyHost, now,
+    offsiteBackup: { configured: true, lastRun: { status: 'success', remoteStatus: 'success', finishedAt: '2026-07-22T06:00:00Z' } },
+  });
+  const monthOld = calculateWorkloadConfidence({
+    instance: { status: 'Running', ipv4: '10.0.0.2' }, host: healthyHost, now,
+    offsiteBackup: { configured: true, lastRun: { status: 'success', remoteStatus: 'success', finishedAt: '2026-07-10T06:00:00Z' } },
+  });
+  assert.equal(weekOld.factors.find((f) => f.key === 'offsiteBackup').earned, 8);
+  assert.equal(monthOld.factors.find((f) => f.key === 'offsiteBackup').earned, 5);
 });
 
 test('infrastructure confidence averages workloads and prioritizes gains', () => {
@@ -32,7 +95,10 @@ test('infrastructure confidence averages workloads and prioritizes gains', () =>
   const result = calculateInfrastructureConfidence([{ name: 'one', confidence: one }, { name: 'two', confidence: two }]);
   assert.equal(result.workloadCount, 2);
   assert.ok(result.score > 0 && result.score < 100);
-  assert.equal(result.recommendations[0].potentialGain, 20);
+  // Missing on-source recovery (gain 10, the full recovery weight) is a full
+  // miss on both workloads, so it's 'critical' priority and outranks
+  // everything else (offsiteBackup/maintenance gain 4, state gain 8 on 'two').
+  assert.equal(result.recommendations[0].potentialGain, 10);
 });
 
 test('maintenance factor with no guestUpdate argument is byte-identical to the pre-Phase-3 stub (protects the exact-score test above)', () => {

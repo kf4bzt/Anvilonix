@@ -3,6 +3,7 @@ const PRIORITY_ORDER = Object.freeze({ critical: 4, high: 3, medium: 2, low: 1 }
 const DEFAULT_ACTIONS = Object.freeze({
   state: { action: 'Review workload state', estimatedMinutes: 3, priority: 'high' },
   recovery: { action: 'Create a recovery point', estimatedMinutes: 2, priority: 'high' },
+  offsiteBackup: { action: 'Configure or re-run off-site backup', estimatedMinutes: 5, priority: 'high' },
   host: { action: 'Review host health', estimatedMinutes: 5, priority: 'high' },
   storage: { action: 'Review storage capacity', estimatedMinutes: 10, priority: 'high' },
   network: { action: 'Review network attachment', estimatedMinutes: 5, priority: 'medium' },

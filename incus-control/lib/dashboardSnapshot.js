@@ -4,6 +4,7 @@ import { evaluateConfidenceFromInputs } from './overview.js';
 import { detectPlacementSkew } from './confidenceEngine.js';
 import { mapLimit } from './mapLimit.js';
 import { normalizeSnapshot, scheduleFromConfig } from './snapshot.js';
+import { matchSourceForServer } from './anvilonixStatus.js';
 
 async function optional(load, fallback) {
   try {
@@ -27,7 +28,12 @@ export async function buildDashboardSnapshot({
   getRecoveryMetadata = async () => ({}),
   clock = () => Date.now(),
   snapshotConcurrency = 4,
+  // Pre-fetched fetchAnvilonixStatus() result, or null if the integration is
+  // unreachable/unconfigured — matched to this server internally (below) since
+  // this function already has the `server` object matchSourceForServer needs.
+  anvilonixStatus = null,
 } = {}) {
+  const anvilonixSource = matchSourceForServer(anvilonixStatus?.sources, server);
   const rawInstances = await client.listInstances();
   const [rawResources, rawPools, rawNetworks, rawProfiles, rawImages, cluster, serverInfo] = await Promise.all([
     optional(() => client.getResources(), {}),
@@ -67,6 +73,8 @@ export async function buildDashboardSnapshot({
     snapshotsByInstance,
     placementRisk,
     guestUpdatesByInstance,
+    anvilonixStatus,
+    anvilonixSource,
   });
 
   return {

@@ -62,7 +62,7 @@ import { buildDashboardSnapshot } from './lib/dashboardSnapshot.js';
 import { createDashboardSnapshotCache } from './lib/dashboardSnapshotCache.js';
 import { summarizeServer } from './lib/overview.js';
 import { dashboardSnapshotRoutes } from './routes/dashboardSnapshot.js';
-import { fetchAnvilonixStatus as realFetchAnvilonixStatus } from './lib/anvilonixStatus.js';
+import { fetchAnvilonixStatus as realFetchAnvilonixStatus, matchSourceForServer } from './lib/anvilonixStatus.js';
 import { backupStatusRoutes } from './routes/backupStatus.js';
 
 const __dirname = dirname(fileURLToPath(import.meta.url));
@@ -156,6 +156,7 @@ export function createApp({ configPath, usersPath, serversPath, templatesPath, r
   };
   const digestScheduler = createDigestScheduler({
     getServerStore, clientFactory: resolvedClientFactory, getUpdatesStore: () => updatesStore, getAlertStore: () => alertStore, post: digestPost,
+    fetchAnvilonixStatus, getAnvilonixUrl: () => anvilonixUrl, getAnvilonixStatusToken: () => anvilonixStatusToken,
   });
   app.locals.digestScheduler = digestScheduler;
   const dashboardSnapshotCache = createDashboardSnapshotCache({
@@ -166,15 +167,17 @@ export function createApp({ configPath, usersPath, serversPath, templatesPath, r
         error.statusCode = 404;
         throw error;
       }
-      const [client, updates] = await Promise.all([
+      const [client, updates, anvilonixStatus] = await Promise.all([
         resolvedClientFactory(server),
         updatesStore.snapshot(),
+        fetchAnvilonixStatus({ url: anvilonixUrl, token: anvilonixStatusToken }),
       ]);
       return buildDashboardSnapshot({
         client,
         server,
         guestUpdatesByInstance: (updates.guestUpdates || {})[serverId] || {},
         getRecoveryMetadata: (id, instance) => recoveryMetadataStore.list(id, instance),
+        anvilonixStatus,
       });
     },
   });
@@ -190,11 +193,13 @@ export function createApp({ configPath, usersPath, serversPath, templatesPath, r
         error.statusCode = 404;
         throw error;
       }
-      const [client, updates] = await Promise.all([
+      const [client, updates, anvilonixStatus] = await Promise.all([
         resolvedClientFactory(server),
         updatesStore.snapshot(),
+        fetchAnvilonixStatus({ url: anvilonixUrl, token: anvilonixStatusToken }),
       ]);
-      return summarizeServer(client, server.name, (updates.guestUpdates || {})[serverId] || {});
+      const anvilonixSource = matchSourceForServer(anvilonixStatus?.sources, server);
+      return summarizeServer(client, server.name, (updates.guestUpdates || {})[serverId] || {}, { anvilonixStatus, anvilonixSource });
     },
   });
   const doBuildSnapshot = buildSnapshot || (() => buildFleetSnapshot({ getServerStore, getSnapshotCache: () => assistantFleetCache, getAlertStore: () => alertStore }));
@@ -303,8 +308,8 @@ export function createApp({ configPath, usersPath, serversPath, templatesPath, r
   app.use(resourceMgmtRoutes({ getServerStore, clientFactory: resolvedClientFactory, invalidateDashboard }));
   app.use(imageRoutes({ getServerStore, clientFactory: resolvedClientFactory, fetchRemoteImages: resolvedFetchRemoteImages, invalidateDashboard }));
   app.use(consoleRoutes({ getServerStore, tickets: consoleTickets }));
-  app.use(confidenceRoutes({ getServerStore, clientFactory: resolvedClientFactory, getUpdatesStore: () => updatesStore, getConfidenceCache: () => confidenceCache }));
-  app.use(overviewRoutes({ getServerStore, clientFactory: resolvedClientFactory, getUpdatesStore: () => updatesStore, getConfidenceCache: () => confidenceCache, getAlertStore: () => alertStore }));
+  app.use(confidenceRoutes({ getServerStore, clientFactory: resolvedClientFactory, getUpdatesStore: () => updatesStore, getConfidenceCache: () => confidenceCache, fetchAnvilonixStatus, getAnvilonixUrl: () => anvilonixUrl, getAnvilonixStatusToken: () => anvilonixStatusToken }));
+  app.use(overviewRoutes({ getServerStore, clientFactory: resolvedClientFactory, getUpdatesStore: () => updatesStore, getConfidenceCache: () => confidenceCache, getAlertStore: () => alertStore, fetchAnvilonixStatus, getAnvilonixUrl: () => anvilonixUrl, getAnvilonixStatusToken: () => anvilonixStatusToken }));
   app.use(backupStatusRoutes({ getServerStore, fetchAnvilonixStatus, getAnvilonixUrl: () => anvilonixUrl, getAnvilonixStatusToken: () => anvilonixStatusToken, getAnvilonixPublicUrl: () => anvilonixPublicUrl }));
   app.use(clusterRoutes({ getServerStore, clientFactory: resolvedClientFactory, discoverFingerprint: resolvedDiscoverFingerprint, getUpdatesStore: () => updatesStore }));
   app.use(operationsRoutes({ getOperationalStore: () => operationalStore }));

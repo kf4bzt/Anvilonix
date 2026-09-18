@@ -112,7 +112,9 @@ async function executeReadTool(directive, { getServerStore, clientFactory, fetch
     }
     if (directive.tool === 'get_confidence') {
       const guestUpdatesByInstance = (await getUpdatesStore().snapshot()).guestUpdates[server.id] || {};
-      const { infrastructure, workloads } = await evaluateServerConfidence(client, server.name, guestUpdatesByInstance);
+      const anvilonixStatus = fetchAnvilonixStatus ? await fetchAnvilonixStatus({ url: getAnvilonixUrl?.(), token: getAnvilonixStatusToken?.() }) : null;
+      const anvilonixSource = matchSourceForServer(anvilonixStatus?.sources, server);
+      const { infrastructure, workloads } = await evaluateServerConfidence(client, server.name, guestUpdatesByInstance, { anvilonixStatus, anvilonixSource });
       getConfidenceCache?.().set(server.id, { score: infrastructure.score, label: infrastructure.label });
       return { infrastructure, workloads };
     }
