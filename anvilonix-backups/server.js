@@ -113,7 +113,11 @@ export function createApp({
           await copyToRemote({ sourceId, instance, backupName: result.name, storageTarget, remoteUploader });
           await pruneRemoteRetention({ sourceId, instance, remoteUploader, retention: schedule.retention });
         }
-      } catch { /* remote copy/prune is best-effort */ }
+      } catch (err) {
+        // Best-effort still means the backup run counts as a success — but a
+        // silently-swallowed error here left every off-site failure invisible.
+        console.error(`[anvilonix-backups] remote copy to target ${schedule.targetId} failed for ${sourceId}/${instance}: ${err.message || err}`);
+      }
     }
 
     return result;

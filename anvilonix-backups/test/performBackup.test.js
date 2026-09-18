@@ -85,11 +85,14 @@ test('pruneRemoteRetention swallows a listing failure and prunes nothing (best-e
 });
 
 test('copyToRemote downloads from local storage and uploads to the remote target under the same key', async () => {
-  const storageTarget = { download: async (key) => { downloadedKey = key; return Readable.from(['local bytes']); } };
+  const storageTarget = {
+    stat: async () => ({ size: 11 }),
+    download: async (key) => { downloadedKey = key; return Readable.from(['local bytes']); },
+  };
   let downloadedKey;
   const uploaded = [];
-  const remoteUploader = { upload: async (stream, key) => { uploaded.push(key); for await (const _ of stream); } };
+  const remoteUploader = { upload: async (stream, key, size) => { uploaded.push([key, size]); for await (const _ of stream); } };
   await copyToRemote({ sourceId: 'src-1', instance: 'web-01', backupName: 'backup-20260904-000000', storageTarget, remoteUploader });
   assert.equal(downloadedKey, 'src-1/web-01/backup-20260904-000000.tar.gz');
-  assert.deepEqual(uploaded, ['src-1/web-01/backup-20260904-000000.tar.gz']);
+  assert.deepEqual(uploaded, [['src-1/web-01/backup-20260904-000000.tar.gz', 11]]);
 });

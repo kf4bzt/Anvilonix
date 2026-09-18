@@ -11,7 +11,13 @@ export function s3Uploader(config, secret) {
   });
   const bucket = config.bucket;
   return {
-    async upload(stream, key) { await client.putObject(bucket, key, stream); },
+    // The size must be passed explicitly: minio-js's own fallback (stat the
+    // stream when size is omitted) is dead code in the installed version —
+    // it defaults size to its 5TiB max *before* checking whether to stat the
+    // stream, so an unsized call silently inflates the computed part size to
+    // ~560MB instead of a sane one, buffering an entire multi-GB backup into
+    // memory when the upload can't drain as fast as local disk reads it.
+    async upload(stream, key, size) { await client.putObject(bucket, key, stream, size); },
     async list(prefix) {
       return new Promise((resolve, reject) => {
         const keys = [];

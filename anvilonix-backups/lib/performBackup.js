@@ -27,8 +27,9 @@ export async function performBackup({ source, instance, client, storageTarget, o
 // on a remote target's availability.
 export async function copyToRemote({ sourceId, instance, backupName: name, storageTarget, remoteUploader }) {
   const key = remoteKey(sourceId, instance, name);
+  const { size } = await storageTarget.stat(key);
   const stream = await storageTarget.download(key);
-  await remoteUploader.upload(stream, key);
+  await remoteUploader.upload(stream, key, size);
 }
 
 // Retention is a property of the instance, not of how a given run was

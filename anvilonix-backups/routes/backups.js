@@ -66,7 +66,8 @@ export function backupRoutes({ getSourceStore, incusClientFactory, dockerClientF
       if (target) {
         const secret = decryptSecret(target.secretEnc, getAnvilonixSecret());
         const remoteUploader = makeUploader(target, secret);
-        await copyToRemote({ sourceId: ctx.source.id, instance: req.params.name, backupName: result.name, storageTarget, remoteUploader }).catch(() => {});
+        await copyToRemote({ sourceId: ctx.source.id, instance: req.params.name, backupName: result.name, storageTarget, remoteUploader })
+          .catch((err) => console.error(`[anvilonix-backups] remote copy to target ${req.body.targetId} failed for ${ctx.source.id}/${req.params.name}: ${err.message || err}`));
         if (schedule) await pruneRemoteRetention({ sourceId: ctx.source.id, instance: req.params.name, remoteUploader, retention: schedule.retention }).catch(() => {});
       }
     }
