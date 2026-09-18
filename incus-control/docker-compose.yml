@@ -3,7 +3,7 @@ services:
     build:
       context: .
       dockerfile: Dockerfile
-    image: incus-control:v179
+    image: incus-control:v183
     container_name: incus-control
     restart: unless-stopped
     ports:
@@ -12,6 +12,17 @@ services:
       CONFIG_PATH: /app/config.json
       USERS_PATH: /app/data/users.json
       SESSION_SECRET: ${SESSION_SECRET:?Set SESSION_SECRET in .env}
+      # Shared secretBox key for webhook/gitops/assistant-config secrets. Optional:
+      # until set, routes that need it return 501 rather than failing to boot.
+      BACKUP_SECRET: ${BACKUP_SECRET:-}
+      # anvilonix-backups reachable by Docker's own DNS on the shared network
+      # (see anvilonix-net below) rather than k8s-internal Service DNS.
+      ANVILONIX_URL: http://anvilonix-backups:8080
+      ANVILONIX_STATUS_TOKEN: ${ANVILONIX_STATUS_TOKEN:?Set ANVILONIX_STATUS_TOKEN in .env — must match anvilonix-backups' own value}
+      ANVILONIX_TRIGGER_TOKEN: ${ANVILONIX_TRIGGER_TOKEN:?Set ANVILONIX_TRIGGER_TOKEN in .env — must match anvilonix-backups' own value}
+      # The LAN address a person's browser opens — set this to wherever this
+      # host is actually reachable, e.g. http://192.168.1.X:8080.
+      ANVILONIX_PUBLIC_URL: ${ANVILONIX_PUBLIC_URL:?Set ANVILONIX_PUBLIC_URL in .env}
     volumes:
       - ./config.production.json:/app/config.json:ro
       - ./data:/app/data
@@ -22,3 +33,11 @@ services:
       timeout: 5s
       retries: 3
       start_period: 15s
+    networks:
+      - anvilonix-net
+
+# See anvilonix-backups/docker-compose.yml for why this is external rather
+# than owned here — created once, shared by both apps' compose projects.
+networks:
+  anvilonix-net:
+    external: true

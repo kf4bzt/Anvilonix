@@ -3,7 +3,7 @@ services:
     build:
       context: .
       dockerfile: Dockerfile
-    image: anvilonix-backups:v1
+    image: anvilonix-backups:v19
     container_name: anvilonix-backups
     restart: unless-stopped
     ports:
@@ -15,6 +15,13 @@ services:
       STORAGE_ROOT: /app/storage
       SESSION_SECRET: ${SESSION_SECRET:?Set SESSION_SECRET in .env}
       ANVILONIX_SECRET: ${ANVILONIX_SECRET:?Set ANVILONIX_SECRET in .env}
+      # Read-only status polling (incus-control's Backup Server panel, Prometheus
+      # gauges, Jarvis) and the write-capable /api/trigger endpoint (incus-control's
+      # per-instance "Create Backup" button) — deliberately two separate tokens,
+      # same reasoning as the k8s deployment: a leaked read-only token must never
+      # be able to kick off real backup work.
+      ANVILONIX_STATUS_TOKEN: ${ANVILONIX_STATUS_TOKEN:?Set ANVILONIX_STATUS_TOKEN in .env}
+      ANVILONIX_TRIGGER_TOKEN: ${ANVILONIX_TRIGGER_TOKEN:?Set ANVILONIX_TRIGGER_TOKEN in .env}
     volumes:
       - ./data:/app/data
       - ./storage:/app/storage
@@ -24,3 +31,16 @@ services:
       timeout: 5s
       retries: 3
       start_period: 15s
+    networks:
+      - anvilonix-net
+
+# External, not owned by this compose file: created once (`docker network
+# create anvilonix-net`) and shared with incus-control's own compose file, so
+# each app resolves the other by plain container name (e.g.
+# http://anvilonix-backups:8080) instead of a hardcoded IP. Two independent
+# compose projects sharing one network — mirrors how they're two independent
+# Deployments in the k8s setup today, just with Docker's own DNS standing in
+# for cluster-internal DNS.
+networks:
+  anvilonix-net:
+    external: true

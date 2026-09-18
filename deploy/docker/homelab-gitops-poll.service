@@ -1,0 +1,10 @@
+[Unit]
+Description=Poll homelab git repo and redeploy anvilonix-backups/incus-control on change
+After=docker.service
+Requires=docker.service
+
+[Service]
+Type=oneshot
+# Adjust if the repo lives somewhere other than the deploying user's home dir.
+WorkingDirectory=%h/git/homelab
+ExecStart=%h/git/homelab/deploy/docker/gitops-poll.sh
