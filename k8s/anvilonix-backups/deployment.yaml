@@ -88,6 +88,18 @@ spec:
             secretKeyRef:
               name: anvilonix-backups-statustoken
               key: statusToken
+        # Separate, write-capable token for /api/trigger (Incus Control's
+        # per-instance "Create Backup" button) — deliberately NOT the same
+        # secret as ANVILONIX_STATUS_TOKEN above, which is documented and
+        # used elsewhere as read-only; reusing it here would silently widen
+        # what a leaked status token could do. Shared with incus-control's
+        # own deployment the same way ANVILONIX_STATUS_TOKEN is (same secret
+        # name/key, created separately in each namespace).
+        - name: ANVILONIX_TRIGGER_TOKEN
+          valueFrom:
+            secretKeyRef:
+              name: anvilonix-backups-triggertoken
+              key: triggerToken
         volumeMounts:
         - name: state
           mountPath: /app/data

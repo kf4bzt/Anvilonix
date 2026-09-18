@@ -92,6 +92,15 @@ spec:
             secretKeyRef:
               name: anvilonix-backups-statustoken
               key: statusToken
+        # Write-capable trigger token, backing the per-instance "Create Backup"
+        # button — separate from ANVILONIX_STATUS_TOKEN above on purpose (see
+        # anvilonix-backups' own deployment.yaml for why). Same secret
+        # name/key as there, created separately in this namespace.
+        - name: ANVILONIX_TRIGGER_TOKEN
+          valueFrom:
+            secretKeyRef:
+              name: anvilonix-backups-triggertoken
+              key: triggerToken
         # The LAN address a person's browser opens (Phase 8) — never the same as
         # ANVILONIX_URL above, which is only resolvable from inside the cluster.
         - name: ANVILONIX_PUBLIC_URL
