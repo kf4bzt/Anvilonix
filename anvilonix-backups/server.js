@@ -31,6 +31,7 @@ import { backupRoutes } from './routes/backups.js';
 import { snapshotRoutes } from './routes/snapshots.js';
 import { backupTargetRoutes } from './routes/backupTargets.js';
 import { statusRoutes } from './routes/status.js';
+import { triggerRoutes } from './routes/trigger.js';
 import { requireAuth } from './auth/auth.js';
 
 const __dirname = dirname(fileURLToPath(import.meta.url));
@@ -50,6 +51,7 @@ export function createApp({
   postWebhook = realPostWebhook,
   anvilonixSecret = process.env.ANVILONIX_SECRET || '',
   anvilonixStatusToken = process.env.ANVILONIX_STATUS_TOKEN || '',
+  anvilonixTriggerToken = process.env.ANVILONIX_TRIGGER_TOKEN || '',
   appVersion = process.env.APP_VERSION || packageJsonVersion,
   tmpDir = tmpdir(),
 } = {}) {
@@ -72,6 +74,7 @@ export function createApp({
   const storageTarget = localTarget({ root: storageRoot || process.env.STORAGE_ROOT || join(__dirname, 'storage') });
   const getAnvilonixSecret = () => anvilonixSecret;
   const getAnvilonixStatusToken = () => anvilonixStatusToken;
+  const getAnvilonixTriggerToken = () => anvilonixTriggerToken;
 
   // Default: stream a fresh export straight off the source over its own pinned
   // mTLS connection — never re-derives creds from the source registry itself,
@@ -176,6 +179,10 @@ export function createApp({
   // Token-gated, not session-cookie-gated — mounted ahead of the session/auth
   // middleware below so it never depends on a browser login.
   app.use(statusRoutes({ getSourceStore, getBackupStore, storageTarget, getAnvilonixStatusToken }));
+  app.use(triggerRoutes({
+    getSourceStore, incusClientFactory, dockerClientFactory, openBackupStream: resolvedOpenBackupStream,
+    storageTarget, getAnvilonixSecret, getBackupStore, makeUploader, tmpDir, getAnvilonixTriggerToken,
+  }));
   app.use(express.static(join(__dirname, 'public')));
 
   // Session cookie, keyed lazily off config.sessionSecret so the app can boot and
