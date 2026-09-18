@@ -14,5 +14,10 @@ spec:
       # and Longhorn's 25%-must-stay-free rule on top of that — leaving only
       # ~48GB truly schedulable per node, which a fresh 50Gi/3-replica request
       # landed right on the edge of ("insufficient storage" at attach time).
-      # 15Gi to start — grow via PVC resize once real backup volume is known.
-      storage: 15Gi
+      # Resized 15Gi -> 40Gi once 6 instances were on weekly schedules and
+      # real usage started hitting ENOSPC. 60Gi and even 50Gi (see history
+      # above) are rejected outright by Longhorn's scheduling-space check on
+      # this cluster; the real ceiling worked out to ~45Gi (StorageScheduled
+      # vs. ProvisionedLimit on the tightest node), so 40Gi leaves a safety
+      # margin rather than sitting right on that wall.
+      storage: 40Gi
