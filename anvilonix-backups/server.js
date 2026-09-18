@@ -104,6 +104,10 @@ export function createApp({
 
     // Additional off-site copy, best-effort: an unreachable/misconfigured
     // remote target must never fail a backup that already succeeded locally.
+    // Its outcome is still reported back (remoteStatus/remoteError) rather than
+    // swallowed — the caller (the scheduler) records it on the run and can
+    // alert on it, even though the run itself still counts as a success.
+    let remoteStatus = ''; let remoteError = '';
     if (schedule.targetId) {
       try {
         const target = await backupStore.getRawTarget(schedule.targetId);
@@ -112,15 +116,16 @@ export function createApp({
           const remoteUploader = makeUploader(target, secret);
           await copyToRemote({ sourceId, instance, backupName: result.name, storageTarget, remoteUploader });
           await pruneRemoteRetention({ sourceId, instance, remoteUploader, retention: schedule.retention });
+          remoteStatus = 'success';
         }
       } catch (err) {
-        // Best-effort still means the backup run counts as a success — but a
-        // silently-swallowed error here left every off-site failure invisible.
-        console.error(`[anvilonix-backups] remote copy to target ${schedule.targetId} failed for ${sourceId}/${instance}: ${err.message || err}`);
+        remoteStatus = 'failed';
+        remoteError = err.message || String(err);
+        console.error(`[anvilonix-backups] remote copy to target ${schedule.targetId} failed for ${sourceId}/${instance}: ${remoteError}`);
       }
     }
 
-    return result;
+    return { ...result, remoteStatus, remoteError };
   };
   // Independent of incus-control — Anvilonix must be able to tell you a
   // scheduled backup failed whether or not that app is even installed.

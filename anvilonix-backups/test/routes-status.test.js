@@ -64,6 +64,11 @@ test('GET /api/status with the right token returns sources, resources, and stora
   await admin.put(`/api/sources/${dockerSrc.id}/instances/app-01/backup-schedule`).send({ enabled: true, kind: 'daily', hour: 3, minute: 0 });
   await admin.post(`/api/sources/${dockerSrc.id}/instances/app-01/backups`);
 
+  // A schedule with no backup taken yet — must still appear in `schedules`
+  // even though it has no entry in `resources` (grouped from storage, which
+  // has nothing for this instance yet).
+  await admin.put(`/api/sources/${dockerSrc.id}/instances/app-02/backup-schedule`).send({ enabled: true, kind: 'daily', hour: 4, minute: 0 });
+
   const res = await supertest(app).get('/api/status').set('Authorization', 'Bearer test-status-token');
   assert.equal(res.status, 200);
 
@@ -84,4 +89,10 @@ test('GET /api/status with the right token returns sources, resources, and stora
 
   assert.equal(res.body.storage.backupCount, 3);
   assert.ok(res.body.storage.bytesUsed > 0);
+
+  const app01Schedule = res.body.schedules.find((s) => s.sourceId === dockerSrc.id && s.instance === 'app-01');
+  assert.ok(app01Schedule && app01Schedule.schedule.enabled);
+  const app02Schedule = res.body.schedules.find((s) => s.sourceId === dockerSrc.id && s.instance === 'app-02');
+  assert.ok(app02Schedule, 'a schedule with no backup yet must still appear in schedules');
+  assert.equal(res.body.resources.find((r) => r.instance === 'app-02'), undefined, 'but not in resources, since it has no backup on disk');
 });

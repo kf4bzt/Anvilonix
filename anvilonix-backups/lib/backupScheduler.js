@@ -15,15 +15,24 @@ export function createBackupScheduler({ store, runBackup, notifyFailure, clock =
       const due = dueSchedules(await store.listSchedules(), clock());
       for (const { sourceId, instance, schedule } of due) {
         const startedAt = new Date(clock()).toISOString();
-        let status = 'success'; let bytes = 0; let name = ''; let error = '';
-        try { const r = await runBackup({ sourceId, instance, schedule }); name = (r && r.name) || ''; bytes = (r && r.bytes) || 0; }
+        let status = 'success'; let bytes = 0; let name = ''; let error = ''; let remoteStatus = ''; let remoteError = '';
+        try {
+          const r = await runBackup({ sourceId, instance, schedule });
+          name = (r && r.name) || ''; bytes = (r && r.bytes) || 0;
+          remoteStatus = (r && r.remoteStatus) || ''; remoteError = (r && r.remoteError) || '';
+        }
         catch (e) { status = 'failed'; error = e.message || String(e); }
         await store.markRun(sourceId, instance, { nextDueAt: nextDue(schedule, clock()), lastRunAt: startedAt });
-        await store.recordRun({ sourceId, instance, startedAt, finishedAt: new Date(clock()).toISOString(), status, bytes, name, error });
+        await store.recordRun({ sourceId, instance, startedAt, finishedAt: new Date(clock()).toISOString(), status, bytes, name, error, remoteStatus, remoteError });
         // Best-effort, same as remote copy/retention elsewhere in this codebase — a
         // broken/unreachable webhook must never break the tick or block other due
-        // schedules from running.
-        if (status === 'failed' && notifyFailure) await notifyFailure({ sourceId, instance, error }).catch(() => {});
+        // schedules from running. A failed remote copy is reported too, even though
+        // the local backup succeeded and the run itself still counts as a success —
+        // the off-site copy not landing is exactly the kind of thing that used to go
+        // silently unnoticed.
+        if ((status === 'failed' || remoteStatus === 'failed') && notifyFailure) {
+          await notifyFailure({ sourceId, instance, error: error || remoteError }).catch(() => {});
+        }
       }
     } finally { ticking = false; }
   }

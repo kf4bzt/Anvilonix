@@ -43,6 +43,34 @@ test('a failing run still advances nextDueAt and records a failed run — never 
   assert.match(runs[0].error, /incus unreachable/);
 });
 
+test('a successful local backup with a failed remote copy still counts as a success run, but records remoteStatus/remoteError', async (t) => {
+  const store = await withStore(t);
+  await store.setSchedule('src-1', 'web-01', { enabled: true, kind: 'hourly', minute: 0, nextDueAt: 1000 });
+  const scheduler = createBackupScheduler({
+    store, clock: () => 1000,
+    runBackup: async () => ({ name: 'backup-x', bytes: 42, remoteStatus: 'failed', remoteError: 'garage unreachable' }),
+  });
+  await scheduler.tick();
+  const runs = await store.listRuns();
+  assert.equal(runs[0].status, 'success');
+  assert.equal(runs[0].remoteStatus, 'failed');
+  assert.match(runs[0].remoteError, /garage unreachable/);
+});
+
+test('a failed remote copy calls notifyFailure even though the run itself is a success', async (t) => {
+  const store = await withStore(t);
+  await store.setSchedule('src-1', 'web-01', { enabled: true, kind: 'hourly', minute: 0, nextDueAt: 1000 });
+  const notifications = [];
+  const scheduler = createBackupScheduler({
+    store, clock: () => 1000,
+    runBackup: async () => ({ name: 'backup-x', bytes: 42, remoteStatus: 'failed', remoteError: 'garage unreachable' }),
+    notifyFailure: async (n) => { notifications.push(n); },
+  });
+  await scheduler.tick();
+  assert.equal(notifications.length, 1);
+  assert.equal(notifications[0].error, 'garage unreachable');
+});
+
 test('disabled or not-yet-due schedules are left alone', async (t) => {
   const store = await withStore(t);
   await store.setSchedule('src-1', 'disabled', { enabled: false, kind: 'hourly', minute: 0, nextDueAt: 1000 });

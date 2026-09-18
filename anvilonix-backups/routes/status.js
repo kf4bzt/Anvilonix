@@ -25,6 +25,17 @@ export function statusRoutes({ getSourceStore, getBackupStore, storageTarget, ge
     const sources = await getSourceStore().list();
     const entries = await storageTarget.listAll();
 
+    // Schedules, independent of resources below: a freshly-created schedule with
+    // no successful run yet has no local backup on disk (so it'd never appear in
+    // `resources`, which is grouped from storage) but is still real configuration
+    // a caller (incus-control's confidence scoring) needs to see, distinct from
+    // "no off-site backup is configured for this workload at all".
+    const scheduleMap = await getBackupStore().listSchedules();
+    const schedules = Object.entries(scheduleMap).map(([key, schedule]) => {
+      const spaceIdx = key.indexOf(' ');
+      return { sourceId: key.slice(0, spaceIdx), instance: key.slice(spaceIdx + 1), schedule };
+    });
+
     // Grouped from storage directly, not from schedules/runs — an on-demand
     // "Back up now" resource with no schedule (and therefore no recorded run,
     // see lib/backupScheduler.js) must still be reported.
@@ -59,6 +70,7 @@ export function statusRoutes({ getSourceStore, getBackupStore, storageTarget, ge
     res.json({
       sources,
       resources,
+      schedules,
       storage: { bytesUsed, backupCount: entries.length },
     });
   }));
