@@ -11,6 +11,7 @@ import { detectPackageManagerCommand, packageManagerFromDetectOutput, updateCoun
 import { instanceToTemplateSpec } from '../lib/instanceToTemplateSpec.js';
 import { buildCreateSpec } from '../lib/createInstanceSpec.js';
 import { deleteInstanceWithStop } from '../lib/deleteInstance.js';
+import { matchSourceForServer } from '../lib/anvilonixStatus.js';
 
 const ACTIONS = new Set(['start', 'stop', 'restart', 'freeze', 'unfreeze']);
 const LOG_SOURCE_RE = /^[A-Za-z0-9._-]+$/;
@@ -24,7 +25,7 @@ const LOG_TABS = {
   oci: [{ source: 'console', label: 'Console (stdout/stderr)' }],
 };
 
-export function instanceRoutes({ getServerStore, clientFactory, getUpdatesStore, invalidateDashboard = () => {} }) {
+export function instanceRoutes({ getServerStore, clientFactory, getUpdatesStore, invalidateDashboard = () => {}, fetchAnvilonixStatus, triggerAnvilonixBackup, getAnvilonixUrl, getAnvilonixStatusToken, getAnvilonixTriggerToken }) {
   const router = Router();
   const operator = requireRole('operator');
 
@@ -55,6 +56,29 @@ export function instanceRoutes({ getServerStore, clientFactory, getUpdatesStore,
     const result = await c.instanceAction(req.params.name, action, { force, timeout });
     invalidateDashboard(req.params.serverId);
     res.json(result);
+  }));
+
+  // Proxies to Anvilonix Backups' own machine-token-gated trigger endpoint
+  // (routes/trigger.js there) — this route stays behind incus-control's own
+  // session/operator auth like every other action here; the separate
+  // trigger token only guards the outbound call to Anvilonix and is never
+  // sent to the browser.
+  router.post('/api/servers/:serverId/instances/:name/anvilonix-backup', operator, asyncHandler(async (req, res) => {
+    const server = await getServerStore().get(req.params.serverId);
+    if (!server) return res.status(404).json({ error: 'unknown server' });
+    if (!getAnvilonixUrl?.() || !getAnvilonixTriggerToken?.()) return res.status(501).json({ error: 'Anvilonix Backups trigger integration is not configured' });
+    // Reads sources via the read-only status token, purely to correlate this
+    // server to its Anvilonix source id — the actual backup call below uses
+    // the separate write-capable trigger token.
+    const status = await fetchAnvilonixStatus({ url: getAnvilonixUrl?.(), token: getAnvilonixStatusToken?.() });
+    const anvilonixSource = matchSourceForServer(status?.sources, server);
+    if (!anvilonixSource) return res.status(404).json({ error: 'no matching Anvilonix source is registered for this server' });
+    try {
+      const result = await triggerAnvilonixBackup({ url: getAnvilonixUrl?.(), token: getAnvilonixTriggerToken?.(), sourceId: anvilonixSource.id, instance: req.params.name });
+      res.json(result);
+    } catch (err) {
+      res.status(err.statusCode || 502).json({ error: err.message });
+    }
   }));
 
   router.post('/api/servers/:serverId/instances/:name/check-updates', operator, asyncHandler(async (req, res) => {

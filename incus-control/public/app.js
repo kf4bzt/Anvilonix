@@ -1546,6 +1546,7 @@ function toggleRowMenu(inst, anchorBtn) {
   if (running) item('⌘ Console', () => openConsole(inst.name));
   item('↻ Restart', () => openProtectedAction(inst.name, 'restart'));
   item('Recovery Center', () => openInstanceDrawer(inst) || setDrawerTab('snapshots'));
+  item('⤓ Create Backup', () => createAnvilonixBackup(inst.name));
   if (inst.category === 'oci') item('Ports', () => openPorts(inst.name));
   item('Logs', () => openLogs(inst));
   item('Configure', () => openConfig(inst.name));
@@ -1600,6 +1601,32 @@ async function act(name, action) {
   } catch (e) {
     toast(e.message, 'error');
     logEvent(`Failed to ${action} ${name}: ${e.message}`, 'error');
+    setInstanceBusy(name, false);
+  }
+}
+
+// Triggers a real Anvilonix Backups export (off-source, and off-site too if
+// the instance already has a schedule with a target) — distinct from the
+// on-source "Recovery Center" snapshot above, which survives a bad config
+// change but not a lost host or storage pool. Can run for a while on a large
+// instance (same reasoning as Anvilonix's own "Back up now" button), so this
+// just marks the row busy and reports via toast/log rather than blocking the UI.
+async function createAnvilonixBackup(name) {
+  setInstanceBusy(name, true);
+  try {
+    const result = await api('POST', `/api/servers/${currentServer}/instances/${name}/anvilonix-backup`);
+    if (result.remoteStatus === 'failed') {
+      toast(`Backup of ${name} completed locally, but the off-site copy failed: ${result.remoteError || 'unknown error'}`, 'error', 'Backup partially completed');
+      logEvent(`Backup created for ${name}, but its off-site copy failed: ${result.remoteError || 'unknown error'}`, 'error');
+    } else {
+      const suffix = result.remoteStatus === 'success' ? ' and copied off-site' : '';
+      toast(`Backup of ${name} completed${suffix}.`, 'success', 'Backup created');
+      logEvent(`Backup created for ${name}${suffix}`, 'success');
+    }
+  } catch (e) {
+    toast(e.message, 'error');
+    logEvent(`Failed to back up ${name}: ${e.message}`, 'error');
+  } finally {
     setInstanceBusy(name, false);
   }
 }
