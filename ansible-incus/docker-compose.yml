@@ -7,7 +7,9 @@ services:
       dockerfile: Dockerfile
     container_name: ansible-control-panel
     ports:
-      - "8080:8080"
+      # 8080 is already used by incus-control on shared hosts — publish on
+      # 8082 instead; the app still listens on 8080 internally.
+      - "8082:8080"
     volumes:
       - ./data:/app/data
       - ./config.json:/app/config.json:ro
@@ -15,7 +17,11 @@ services:
       - NODE_ENV=production
     restart: unless-stopped
     healthcheck:
-      test: ["CMD", "curl", "-f", "http://localhost:8080/api/health"]
+      # /api/health never existed in this app; the real, actually-public
+      # endpoint is /healthz (mounted before the /api auth middleware). No
+      # curl in this image either — Node's own fetch, same pattern
+      # anvilonix-backups/incus-control/homepage-bookmarks already use.
+      test: ["CMD", "node", "-e", "fetch('http://127.0.0.1:8080/healthz').then(r=>{if(!r.ok)process.exit(1)}).catch(()=>process.exit(1))"]
       interval: 30s
       timeout: 10s
       retries: 3

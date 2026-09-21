@@ -15,7 +15,11 @@ services:
       - NODE_ENV=production
     restart: unless-stopped
     healthcheck:
-      test: ["CMD", "curl", "-f", "http://localhost:3000/api/auth/check"]
+      # No curl in node:18-alpine, and /api/auth/check legitimately 401s when
+      # logged out (curl -f would treat that as failure anyway) — check the
+      # static frontend route instead, via Node's own fetch, same pattern
+      # anvilonix-backups/incus-control already use.
+      test: ["CMD", "node", "-e", "fetch('http://127.0.0.1:3000/').then(r=>{if(!r.ok)process.exit(1)}).catch(()=>process.exit(1))"]
       interval: 30s
       timeout: 10s
       retries: 3

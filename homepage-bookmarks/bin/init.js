@@ -24,32 +24,14 @@ function prompt(question) {
   });
 }
 
+// Was a hand-rolled raw-mode reader for asterisk-masked input; its
+// control-character detection was broken (misfired on ordinary keystrokes,
+// exiting the process immediately) and doubly fragile through any nested
+// pty/exec layer (docker exec, ssh, etc.). Plain rl.question() — same as the
+// username prompt — trades masking for something that actually works
+// everywhere.
 function promptPassword(question) {
-  return new Promise((resolve) => {
-    const stdin = process.stdin;
-    stdin.resume();
-    stdin.setRawMode(true);
-
-    process.stdout.write(question);
-
-    let password = '';
-    stdin.on('data', function (char) {
-      char = String.fromCharCode(char);
-      if (char === '\n' || char === '\r' || char === '') {
-        stdin.setRawMode(false);
-        stdin.pause();
-        process.stdout.write('\n');
-        resolve(password);
-      } else if (char === '') {
-        process.exit();
-      } else if (char === '') {
-        // Backspace
-        password = password.slice(0, -1);
-      } else {
-        password += char;
-      }
-    });
-  });
+  return prompt(question);
 }
 
 async function main() {
@@ -83,7 +65,7 @@ async function main() {
     // Prompt for password
     let password = '';
     while (!password) {
-      password = await promptPassword('Enter password (will not be echoed): ');
+      password = await promptPassword('Enter password (visible, not masked): ');
       if (!password) {
         console.log('Password cannot be empty.');
       }
