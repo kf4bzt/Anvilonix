@@ -1614,18 +1614,17 @@ async function act(name, action) {
 async function createAnvilonixBackup(name) {
   setInstanceBusy(name, true);
   try {
-    const result = await api('POST', `/api/servers/${currentServer}/instances/${name}/anvilonix-backup`);
-    if (result.remoteStatus === 'failed') {
-      toast(`Backup of ${name} completed locally, but the off-site copy failed: ${result.remoteError || 'unknown error'}`, 'error', 'Backup partially completed');
-      logEvent(`Backup created for ${name}, but its off-site copy failed: ${result.remoteError || 'unknown error'}`, 'error');
-    } else {
-      const suffix = result.remoteStatus === 'success' ? ' and copied off-site' : '';
-      toast(`Backup of ${name} completed${suffix}.`, 'success', 'Backup created');
-      logEvent(`Backup created for ${name}${suffix}`, 'success');
-    }
+    // Anvilonix's trigger endpoint responds as soon as the backup starts
+    // (not once it finishes) — a large instance's export can run well past
+    // any reverse proxy's timeout, so waiting for completion here would
+    // just trade one false "failed" for another. The real outcome shows up
+    // in Anvilonix's own run history / status feed shortly after.
+    await api('POST', `/api/servers/${currentServer}/instances/${name}/anvilonix-backup`);
+    toast(`Backup of ${name} started — check Anvilonix's run history for the result.`, 'success', 'Backup started');
+    logEvent(`Backup started for ${name}`, 'success');
   } catch (e) {
     toast(e.message, 'error');
-    logEvent(`Failed to back up ${name}: ${e.message}`, 'error');
+    logEvent(`Failed to start backup for ${name}: ${e.message}`, 'error');
   } finally {
     setInstanceBusy(name, false);
   }

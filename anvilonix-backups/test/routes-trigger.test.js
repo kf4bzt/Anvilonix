@@ -28,6 +28,20 @@ async function post(app, path, token) {
   return token === undefined ? req.send() : req.set('Authorization', `Bearer ${token}`).send();
 }
 
+// The trigger route responds as soon as the backup starts (see routes/trigger.js),
+// not once it finishes — tests that care about the final outcome have to poll
+// for the run to leave 'running' rather than assume it's done by the time the
+// HTTP response arrives.
+async function waitForRunDone(admin, { timeoutMs = 2000 } = {}) {
+  const deadline = Date.now() + timeoutMs;
+  for (;;) {
+    const runs = (await admin.get('/api/backup-runs')).body.runs;
+    if (runs[0] && runs[0].status !== 'running') return runs;
+    if (Date.now() > deadline) throw new Error('timed out waiting for triggered backup run to finish');
+    await new Promise((r) => setTimeout(r, 10));
+  }
+}
+
 test('POST /api/trigger/.../backup is 501 when ANVILONIX_TRIGGER_TOKEN is not set', async (t) => {
   const app = await withApp(t, { anvilonixTriggerToken: '' });
   const res = await post(app, '/api/trigger/sources/x/instances/y/backup', 'whatever');
@@ -46,7 +60,7 @@ test('POST /api/trigger/.../backup is 404 for an unknown source, without needing
   assert.equal(res.status, 404);
 });
 
-test('POST /api/trigger/.../backup performs a local backup and records a run, with no remote target configured', async (t) => {
+test('POST /api/trigger/.../backup responds immediately (before the backup finishes) and records a completed run, with no remote target configured', async (t) => {
   const app = await withApp(t);
   const admin = await loggedInAgent(app);
   const source = (await admin.post('/api/sources').send({ name: 'lab-01', type: 'incus', apiUrl: 'https://x:8443', fingerprint: 'AA', clientCert: 'c', clientKey: 'k' })).body.source;
@@ -54,14 +68,16 @@ test('POST /api/trigger/.../backup performs a local backup and records a run, wi
   const res = await post(app, `/api/trigger/sources/${source.id}/instances/web-01/backup`, 'test-trigger-token');
   assert.equal(res.status, 200);
   assert.equal(res.body.ok, true);
-  assert.ok(res.body.name);
-  assert.ok(res.body.bytes > 0);
-  assert.equal(res.body.remoteStatus, '');
+  assert.equal(res.body.status, 'running');
+  assert.ok(res.body.runId);
 
-  const runs = (await admin.get('/api/backup-runs')).body.runs;
+  const runs = await waitForRunDone(admin);
   assert.equal(runs.length, 1);
+  assert.equal(runs[0].id, res.body.runId);
   assert.equal(runs[0].status, 'success');
-  assert.equal(runs[0].name, res.body.name);
+  assert.ok(runs[0].name);
+  assert.ok(runs[0].bytes > 0);
+  assert.equal(runs[0].remoteStatus, '');
 });
 
 test('POST /api/trigger/.../backup also copies off-site when the instance has a schedule with a target, without the caller needing to know the target id', async (t) => {
@@ -75,13 +91,14 @@ test('POST /api/trigger/.../backup also copies off-site when the instance has a 
 
   const res = await post(app, `/api/trigger/sources/${source.id}/instances/web-01/backup`, 'test-trigger-token');
   assert.equal(res.status, 200);
-  assert.equal(res.body.remoteStatus, 'success');
+  assert.equal(res.body.status, 'running');
 
-  const runs = (await admin.get('/api/backup-runs')).body.runs;
+  const runs = await waitForRunDone(admin);
+  assert.equal(runs[0].status, 'success');
   assert.equal(runs[0].remoteStatus, 'success');
 });
 
-test('POST /api/trigger/.../backup records a failed run (and returns 500) when the local backup itself fails', async (t) => {
+test('POST /api/trigger/.../backup records a failed run when the local backup itself fails', async (t) => {
   const app = await withApp(t, {
     incusClientFactory: () => ({ createBackup: async () => { throw new Error('incus unreachable'); }, deleteBackup: async () => ({}) }),
   });
@@ -89,9 +106,12 @@ test('POST /api/trigger/.../backup records a failed run (and returns 500) when t
   const source = (await admin.post('/api/sources').send({ name: 'lab-01', type: 'incus', apiUrl: 'https://x:8443', fingerprint: 'AA', clientCert: 'c', clientKey: 'k' })).body.source;
 
   const res = await post(app, `/api/trigger/sources/${source.id}/instances/web-01/backup`, 'test-trigger-token');
-  assert.equal(res.status, 500);
+  // The response reports the backup as started, not its (not-yet-known) outcome —
+  // the request that queues the work has already succeeded at this point.
+  assert.equal(res.status, 200);
+  assert.equal(res.body.status, 'running');
 
-  const runs = (await admin.get('/api/backup-runs')).body.runs;
+  const runs = await waitForRunDone(admin);
   assert.equal(runs[0].status, 'failed');
   assert.match(runs[0].error, /incus unreachable/);
 });

@@ -37,7 +37,17 @@ export function triggerRoutes({ getSourceStore, incusClientFactory, dockerClient
     if (!source) return res.status(404).json({ error: 'unknown source' });
     const instance = req.params.name;
 
+    // Large instances can take well over a minute to export — long enough that
+    // an intervening proxy (Cloudflare's edge included) times out the request
+    // and reports failure even though the backup goes on to succeed. Record a
+    // 'running' row and respond immediately; the actual work continues below
+    // and updates the same row in place once it finishes, so callers (Incus
+    // Control's "Create Backup" button, or a poll of /api/status) see the real
+    // outcome without holding the connection open for it.
     const startedAt = new Date().toISOString();
+    const run = await getBackupStore().recordRun({ sourceId: source.id, instance, startedAt, status: 'running', bytes: 0, name: '', error: '', remoteStatus: '', remoteError: '' });
+    res.json({ ok: true, runId: run.id, status: 'running' });
+
     let status = 'success'; let bytes = 0; let name = ''; let error = ''; let remoteStatus = ''; let remoteError = '';
     try {
       const raw = await getSourceStore().getRaw(source.id);
@@ -77,16 +87,20 @@ export function triggerRoutes({ getSourceStore, incusClientFactory, dockerClient
     } catch (err) {
       status = 'failed';
       error = err.message || String(err);
+      console.error(`[anvilonix-backups] triggered backup failed for ${source.id}/${instance}: ${error}`);
     }
 
-    // Recorded as a real run (unlike the browser-facing manual "Back up now"
-    // route) so a button-triggered backup also feeds lastRun — the same
-    // signal incus-control's offsiteBackup confidence factor and
-    // backup-failed alert already read.
-    await getBackupStore().recordRun({ sourceId: source.id, instance, startedAt, finishedAt: new Date().toISOString(), status, bytes, name, error, remoteStatus, remoteError });
-
-    if (status === 'failed') return res.status(500).json({ error });
-    res.json({ ok: true, name, bytes, remoteStatus, remoteError });
+    // Updates the same run row created above (unlike the browser-facing manual
+    // "Back up now" route) so a button-triggered backup also feeds lastRun —
+    // the same signal incus-control's offsiteBackup confidence factor and
+    // backup-failed alert already read. Best-effort: the response was already
+    // sent above, so a failure here must not reach asyncHandler's next() —
+    // there'd be no way to report it to a client that's already moved on.
+    try {
+      await getBackupStore().updateRun(run.id, { finishedAt: new Date().toISOString(), status, bytes, name, error, remoteStatus, remoteError });
+    } catch (err) {
+      console.error(`[anvilonix-backups] triggered backup: failed to record final status for run ${run.id} (${source.id}/${instance}): ${err.message || err}`);
+    }
   }));
 
   return router;

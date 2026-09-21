@@ -55,6 +55,18 @@ export function createBackupStore(path) {
         return entry;
       });
     },
+    // Patches an existing run in place, by id — for a run recorded as
+    // 'running' up front (the trigger route's fire-and-poll pattern) and
+    // updated to its real outcome once the backup actually finishes.
+    async updateRun(id, patch) {
+      return mutate((data) => {
+        data.runs ||= [];
+        const entry = data.runs.find((r) => r.id === id);
+        if (!entry) return null;
+        Object.assign(entry, patch);
+        return entry;
+      });
+    },
     async listRuns({ limit = 100, sourceId, instance } = {}) {
       const d = await read();
       return (d.runs || []).filter((r) => (!sourceId || r.sourceId === sourceId) && (!instance || r.instance === instance)).slice(0, Math.min(Number(limit) || 100, 500));
