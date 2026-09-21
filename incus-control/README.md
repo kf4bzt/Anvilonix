@@ -56,24 +56,17 @@ openssl s_client -connect <host>:8443 </dev/null 2>/dev/null \
   | openssl x509 -noout -fingerprint -sha256
 ```
 
-## k8s Secret holding the client credential
+## Client credential and session secret
 
-```bash
-kubectl -n incus-control create secret generic incus-control-tls \
-  --from-file=client.crt=client.crt --from-file=client.key=client.key
-```
-
-```bash
-kubectl -n incus-control create secret generic incus-control-session \
-  --from-literal=sessionSecret=$(openssl rand -hex 32)
-```
-
-The app reads `SESSION_SECRET` from this Secret at startup; it refuses to start if unset.
+Runs as a Docker Compose service — `client.crt`/`client.key` and
+`SESSION_SECRET` are supplied via the bind-mounted `data/tls` directory and
+`.env` (see [docker-compose.yml](docker-compose.yml)) rather than a
+Kubernetes Secret. The app refuses to start if `SESSION_SECRET` is unset.
 
 ## Architecture
 
 The control panel communicates with Incus servers via mTLS:
-- Client certificate (`client.crt`) and key (`client.key`) are mounted from a k8s Secret at `/app/tls`
+- Client certificate (`client.crt`) and key (`client.key`) are mounted from `data/tls` at `/app/tls`
 - Each server entry pins the server's self-signed certificate fingerprint
 - Fingerprint mismatches are rejected with an error, preventing MITM attacks
 
