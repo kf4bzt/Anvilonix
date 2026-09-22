@@ -33,7 +33,7 @@ test('dashboard snapshot applies state once and coordinates one render', async (
   assert.match(loader, /dashboardState\.applySnapshot\(request, snapshot\)/);
   assert.match(loader, /return snapshot\.generatedAt/);
   assert.match(loader, /applyDashboardState\(dashboardState\.current\(\)\)/);
-  assert.equal((loader.match(/renderDashboardSnapshot\(\)/g) || []).length, 1);
+  assert.equal((loader.match(/renderDashboardSnapshot\(\)/g) || []).length, 2);
   assert.doesNotMatch(loader, /loadGlobalRecoveryCenter\(/);
 });
 

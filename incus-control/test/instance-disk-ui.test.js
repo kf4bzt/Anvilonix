@@ -4,7 +4,7 @@ import { readFile } from 'node:fs/promises';
 
 test('instances table has a Disk column header, next to Memory', async () => {
   const html = await readFile(new URL('../public/index.html', import.meta.url), 'utf8');
-  assert.match(html, /<th>Memory<\/th><th>Disk<\/th><th><\/th>/);
+  assert.match(html, /<th class="col-memory">Memory<\/th><th class="col-disk">Disk<\/th><th><\/th>/);
 });
 
 test('diskMetricEl shows raw used bytes with no bar when the instance has no size quota, and a % bar when it does', async () => {
@@ -21,11 +21,11 @@ test('instanceRow appends a disk cell built from diskMetricEl, and updateInstanc
   const rowStart = js.indexOf('function instanceRow(inst)');
   const rowEnd = js.indexOf('\n}', rowStart);
   const rowFn = js.slice(rowStart, rowEnd);
-  assert.match(rowFn, /const diskTd = document\.createElement\('td'\); diskTd\.className = 'metric-cell'; diskTd\.append\(diskMetricEl\(inst\)\);/);
-  assert.match(rowFn, /tr\.append\(checkTd, nameTd, typeTd, statusTd, recoveryTd, confidenceTd, ipTd, imgTd, createdTd, cpuTd, memTd, diskTd, actTd\);/);
+  assert.match(rowFn, /const diskTd = document\.createElement\('td'\); diskTd\.className = 'metric-cell col-disk'; diskTd\.append\(diskMetricEl\(inst\)\);/);
+  assert.match(rowFn, /tr\.append\(checkTd, nameTd, nodeTd, typeTd, statusTd, recoveryTd, confidenceTd, ipTd, portsTd, imgTd, createdTd, cpuTd, memTd, diskTd, actTd\);/);
 
   const updStart = js.indexOf('function updateInstanceRow(tr, inst)');
   const updEnd = js.indexOf('\n}', updStart);
   const updFn = js.slice(updStart, updEnd);
-  assert.match(updFn, /tds\[11\]\.replaceChildren\(diskMetricEl\(inst\)\);/);
+  assert.match(updFn, /paintMetric\(tds\[13\], 'disk', inst\)/);
 });

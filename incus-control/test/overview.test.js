@@ -88,7 +88,7 @@ test('summarizeServer.cluster rolls up member count, availability, and worst mem
   });
   const s = await summarizeServer(client, 'srv');
   assert.deepEqual(s.cluster, {
-    enabled: true, memberCount: 3, availableCount: 2, worstMemberMemoryPct: 90,
+    enabled: true, memberNames: ['node-a', 'node-b', 'node-c'], memberCount: 3, availableCount: 2, worstMemberMemoryPct: 90,
     cpuThreads: 0, memoryTotal: 200, memoryUsed: 110, storageTotal: 0, storageUsed: 0,
   });
 });
@@ -101,7 +101,7 @@ test('summarizeServer.cluster.worstMemberMemoryPct is null when no member has us
   });
   const s = await summarizeServer(client, 'srv');
   assert.deepEqual(s.cluster, {
-    enabled: true, memberCount: 1, availableCount: 0, worstMemberMemoryPct: null,
+    enabled: true, memberNames: ['node-a'], memberCount: 1, availableCount: 0, worstMemberMemoryPct: null,
     cpuThreads: 0, memoryTotal: 0, memoryUsed: 0, storageTotal: 0, storageUsed: 0,
   });
 });

@@ -28,6 +28,9 @@ export async function buildDashboardSnapshot({
   getRecoveryMetadata = async () => ({}),
   clock = () => Date.now(),
   snapshotConcurrency = 4,
+  // The instance list is the hot path. Recovery reads one snapshot collection
+  // per instance, so a status change can paint before that work starts.
+  includeRecovery = true,
   // Pre-fetched fetchAnvilonixStatus() result, or null if the integration is
   // unreachable/unconfigured — matched to this server internally (below) since
   // this function already has the `server` object matchSourceForServer needs.
@@ -52,7 +55,7 @@ export async function buildDashboardSnapshot({
   const version = (serverInfo && serverInfo.environment && serverInfo.environment.server_version) || '';
   const health = { ...normalizeHostResources(rawResources || {}), pools, version };
   const placementRisk = await placementRiskFor(client, instances, cluster);
-  const recoveryEntries = await mapLimit(instances, snapshotConcurrency, async (instance, index) => {
+  const recoveryEntries = includeRecovery ? await mapLimit(instances, snapshotConcurrency, async (instance, index) => {
     const [rawSnapshots, metadata] = await Promise.all([
       optional(() => client.listSnapshots(instance.name), []),
       optional(() => getRecoveryMetadata(server?.id, instance.name), {}),
@@ -64,7 +67,7 @@ export async function buildDashboardSnapshot({
       }),
       schedule: scheduleFromConfig(rawInstances[index]?.config),
     }];
-  });
+  }) : [];
   const recovery = Object.fromEntries(recoveryEntries);
   const snapshotsByInstance = Object.fromEntries(recoveryEntries.map(([name, value]) => [name, value.snapshots]));
   const confidence = evaluateConfidenceFromInputs({

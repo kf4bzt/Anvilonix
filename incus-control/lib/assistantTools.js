@@ -45,7 +45,7 @@ export const TOOL_DEFS = [
   readTool('list_snapshots', 'List an instance\'s existing snapshots.', { instance: instanceProp }, ['instance']),
   readTool('list_images', 'List images already cached/uploaded on a server.'),
   readTool('search_remote_images', 'Search the remote image catalog. "query" is required — never omit it or invent a placeholder; use a real keyword the human mentioned or a reasonable interpretation of their request (e.g. "ubuntu" for "what Ubuntu images are available").', { query: { type: 'string', description: 'Search keyword, e.g. an OS name or release.' } }, ['query']),
-  readTool('list_cluster_members', 'List a server\'s cluster membership. Always call this when asked about cluster membership or status, even if the server\'s own name contains the word "cluster" — a server\'s NAME is just a label chosen by a human, never proof of its actual clustering state. Returns {enabled:false} if the server genuinely is not part of a cluster, which is normal, not an error — but that must come from calling this tool, never assumed from the name.'),
+  readTool('list_cluster_members', 'List a server\'s cluster membership, including each member\'s status, memory, storage, CPU vendor/model, thread count, and Incus version. Always call this when asked about cluster membership, placement, or which member can run a workload — a server\'s NAME is just a label, never proof of its clustering state or of a member\'s hardware. Use the CPU model when recommending a member for a virtual machine, because a VM uses that member\'s physical CPU. Returns {enabled:false} if the server genuinely is not part of a cluster, which is normal, not an error — but that must come from calling this tool, never assumed from the name.'),
   readTool('list_networks', 'List a server\'s networks.'),
   readTool('list_storage_pools', 'List a server\'s storage pools.'),
   readTool('list_profiles', 'List a server\'s profiles.'),
@@ -196,6 +196,47 @@ export const TOOL_DEFS = [
         },
       },
       required: ['server', 'spec'],
+    },
+  },
+  {
+    name: 'move_instance',
+    kind: 'write',
+    description: 'Propose moving one existing instance from the cluster node it is on now onto another node of the SAME fleet server. The human will say this as "migrate", "move", or "relocate" "from <node> to <node>". Those node names are cluster members (listed in the fleet snapshot, and returned by list_cluster_members), never the server argument. "server" is the fleet server that owns both nodes. "target" is the destination node only. Confirm the instance\'s current host before proposing, and say so if it is not on the source node the human named. "live" defaults to false and must stay false unless the human explicitly asks for a live migration. A running instance cannot be moved cold: if it is running and the human did not ask for a live move, do not set live to true yourself; say that it is running and ask whether they want a live migration or a stop first.',
+    parameters: {
+      type: 'object',
+      properties: {
+        server: serverProp,
+        instance: instanceProp,
+        target: { type: 'string', description: 'Exact cluster member name to move the instance onto.' },
+        live: { type: 'boolean', description: 'True only when the human explicitly asked for a live migration. Omit otherwise.' },
+      },
+      required: ['server', 'instance', 'target'],
+    },
+  },
+  {
+    name: 'evacuate_member',
+    kind: 'write',
+    description: 'Propose evacuating a cluster member before maintenance. This moves every workload on that member onto other members. "member" must be an exact name from a prior list_cluster_members read. This is an administrator action. It does not repair a member that is already offline.',
+    parameters: {
+      type: 'object',
+      properties: {
+        server: serverProp,
+        member: { type: 'string', description: 'Exact cluster member name to evacuate.' },
+      },
+      required: ['server', 'member'],
+    },
+  },
+  {
+    name: 'restore_member',
+    kind: 'write',
+    description: 'Propose restoring a cluster member so it can accept workloads again after an evacuation. Workloads that already moved are not moved back. "member" must be an exact name from a prior list_cluster_members read. This is an administrator action.',
+    parameters: {
+      type: 'object',
+      properties: {
+        server: serverProp,
+        member: { type: 'string', description: 'Exact cluster member name to restore.' },
+      },
+      required: ['server', 'member'],
     },
   },
   {

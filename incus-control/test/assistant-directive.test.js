@@ -195,6 +195,22 @@ test('a list_cluster_members call missing server is invalid', () => {
   assert.equal(validateToolCall('list_cluster_members', {}), null);
 });
 
+test('a move_instance call keeps live false unless the model explicitly sets it', () => {
+  assert.deepEqual(
+    validateToolCall('move_instance', { server: 'lab', instance: 'web', target: 'node-b' }),
+    { tool: 'move_instance', server: 'lab', instance: 'web', target: 'node-b', live: false },
+  );
+  assert.equal(validateToolCall('move_instance', { server: 'lab', instance: 'web', target: 'node-b', live: true }).live, true);
+  assert.equal(validateToolCall('move_instance', { server: 'lab', instance: 'web' }), null);
+  assert.equal(validateToolCall('move_instance', { server: 'lab', instance: 'web', target: 'node-b', live: 'yes' }), null);
+});
+
+test('evacuate and restore member calls require a server and a member name', () => {
+  assert.deepEqual(validateToolCall('evacuate_member', { server: 'lab', member: 'node-b' }), { tool: 'evacuate_member', server: 'lab', member: 'node-b' });
+  assert.deepEqual(validateToolCall('restore_member', { server: 'lab', member: 'node-b' }), { tool: 'restore_member', server: 'lab', member: 'node-b' });
+  assert.equal(validateToolCall('evacuate_member', { server: 'lab' }), null);
+});
+
 test('a valid list_alerts read call is validated', () => {
   assert.deepEqual(validateToolCall('list_alerts', { server: 'tardis-lab' }), { tool: 'list_alerts', server: 'tardis-lab' });
 });

@@ -159,27 +159,29 @@ export function createApp({ configPath, usersPath, serversPath, templatesPath, r
     fetchAnvilonixStatus, getAnvilonixUrl: () => anvilonixUrl, getAnvilonixStatusToken: () => anvilonixStatusToken,
   });
   app.locals.digestScheduler = digestScheduler;
+  async function assembleDashboardSnapshot(serverId, { includeRecovery = true } = {}) {
+    const server = await serverStore.get(serverId);
+    if (!server) {
+      const error = new Error('unknown server');
+      error.statusCode = 404;
+      throw error;
+    }
+    const [client, updates, anvilonixStatus] = await Promise.all([
+      resolvedClientFactory(server),
+      updatesStore.snapshot(),
+      fetchAnvilonixStatus({ url: anvilonixUrl, token: anvilonixStatusToken }),
+    ]);
+    return buildDashboardSnapshot({
+      client,
+      server,
+      guestUpdatesByInstance: (updates.guestUpdates || {})[serverId] || {},
+      getRecoveryMetadata: (id, instance) => recoveryMetadataStore.list(id, instance),
+      anvilonixStatus,
+      includeRecovery,
+    });
+  }
   const dashboardSnapshotCache = createDashboardSnapshotCache({
-    generate: async (serverId) => {
-      const server = await serverStore.get(serverId);
-      if (!server) {
-        const error = new Error('unknown server');
-        error.statusCode = 404;
-        throw error;
-      }
-      const [client, updates, anvilonixStatus] = await Promise.all([
-        resolvedClientFactory(server),
-        updatesStore.snapshot(),
-        fetchAnvilonixStatus({ url: anvilonixUrl, token: anvilonixStatusToken }),
-      ]);
-      return buildDashboardSnapshot({
-        client,
-        server,
-        guestUpdatesByInstance: (updates.guestUpdates || {})[serverId] || {},
-        getRecoveryMetadata: (id, instance) => recoveryMetadataStore.list(id, instance),
-        anvilonixStatus,
-      });
-    },
+    generate: (serverId) => assembleDashboardSnapshot(serverId),
   });
   app.locals.dashboardSnapshotCache = dashboardSnapshotCache;
   // Separate from dashboardSnapshotCache above: Jarvis's fleet snapshot needs only the
@@ -292,7 +294,11 @@ export function createApp({ configPath, usersPath, serversPath, templatesPath, r
 
   app.use(authRoutes({ getUserStore }));
   app.use('/api', requireAuth({ getUserStore }));
-  app.use(dashboardSnapshotRoutes({ getServerStore, getDashboardSnapshotCache: () => dashboardSnapshotCache }));
+  app.use(dashboardSnapshotRoutes({
+    getServerStore,
+    getDashboardSnapshotCache: () => dashboardSnapshotCache,
+    buildInstancesSnapshot: (serverId) => assembleDashboardSnapshot(serverId, { includeRecovery: false }),
+  }));
   app.use(meRoutes({ getUserStore, appVersion }));
   app.use(userRoutes({ getUserStore }));
   app.use(serverRoutes({ getServerStore }));

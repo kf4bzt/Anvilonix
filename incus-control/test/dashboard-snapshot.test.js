@@ -261,3 +261,15 @@ test('buildDashboardSnapshot clamps non-positive snapshot concurrency to one wor
   release();
   await snapshot;
 });
+
+test('buildDashboardSnapshot skips per-instance recovery reads when includeRecovery is false', async () => {
+  const { client, calls } = fakeDashboardClient();
+  const result = await buildDashboardSnapshot({
+    client,
+    server: { id: 's1', name: 'lab' },
+    includeRecovery: false,
+  });
+  assert.equal(calls.listSnapshots.length, 0);
+  assert.deepEqual(result.recovery, {});
+  assert.equal(result.instances.length, 2);
+});

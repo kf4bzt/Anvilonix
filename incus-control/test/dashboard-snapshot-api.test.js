@@ -27,6 +27,30 @@ async function seededDashboard() {
   return { app, admin, serverId: created.body.id };
 }
 
+test('instance-scoped dashboard snapshot returns instances without reading recovery points', async () => {
+  let snapshotCalls = 0;
+  const client = {
+    listInstances: async () => [{ name: 'web', status: 'Running', type: 'container', config: {}, state: {} }],
+    getResources: async () => ({ cpu: { total: 4 }, memory: { used: 1, total: 4 } }),
+    listStoragePools: async () => [],
+    listNetworks: async () => [],
+    listProfiles: async () => [],
+    listImages: async () => [],
+    getCluster: async () => ({ enabled: false }),
+    serverInfo: async () => ({ environment: { server_version: '6.0' } }),
+    listSnapshots: async () => { snapshotCalls += 1; return []; },
+  };
+  const { app } = await makeApp({ clientFactory: async () => client });
+  const admin = await loggedInAgent(app);
+  const created = await admin.post('/api/servers').send({ name: 'lab', apiUrl: 'https://10.0.0.8:8443', fingerprint: 'bb' });
+  const response = await admin.get(`/api/servers/${created.body.id}/dashboard-snapshot?scope=instances`);
+  assert.equal(response.status, 200);
+  assert.equal(response.body.instances[0].name, 'web');
+  assert.deepEqual(response.body.recovery, {});
+  assert.equal(snapshotCalls, 0);
+  assert.match(response.headers['server-timing'], /cache;desc="bypass"/);
+});
+
 test('dashboard snapshot requires authentication and returns 404 for an unknown server', async () => {
   const { app, admin } = await seededDashboard();
 

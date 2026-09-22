@@ -96,6 +96,22 @@ test('create_storage_pool delegates and returns 201', async () => {
   assert.ok(calls.length > 0);
 });
 
+test('move_instance calls client.moveInstance and keeps a cold move cold', async () => {
+  const calls = [];
+  const client = { moveInstance: async (...args) => calls.push(args) };
+  const res = await executeApprovedAction({ kind: 'move_instance', instance: 'web', target: 'node-b', live: false }, client);
+  assert.deepEqual(calls, [['web', 'node-b', false]]);
+  assert.deepEqual(res, { status: 200, body: { ok: true, name: 'web' } });
+});
+
+test('evacuate_member and restore_member call updateClusterMemberState with the matching action', async () => {
+  const calls = [];
+  const client = { updateClusterMemberState: async (...args) => calls.push(args) };
+  await executeApprovedAction({ kind: 'evacuate_member', member: 'node-b' }, client);
+  await executeApprovedAction({ kind: 'restore_member', member: 'node-b' }, client);
+  assert.deepEqual(calls, [['node-b', 'evacuate'], ['node-b', 'restore']]);
+});
+
 test('create_profile validates the intent and creates the profile with built devices', async () => {
   const calls = [];
   const client = { createProfile: async (body) => calls.push(body) };

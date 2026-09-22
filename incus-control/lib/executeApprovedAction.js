@@ -61,6 +61,15 @@ export async function executeApprovedAction(data, client) {
     await createStoragePoolWithRollback(client, data.spec.driver, data.spec.name, { description: data.spec.description, ...data.spec.values }, data.perMember || []);
     return { status: 201, body: { ok: true, name: data.spec.name } };
   }
+  if (data.kind === 'move_instance') {
+    await client.moveInstance(data.instance, data.target, data.live === true);
+    return { status: 200, body: { ok: true, name: data.instance } };
+  }
+  if (data.kind === 'evacuate_member' || data.kind === 'restore_member') {
+    const action = data.kind === 'evacuate_member' ? 'evacuate' : 'restore';
+    await client.updateClusterMemberState(data.member, action);
+    return { status: 200, body: { ok: true, name: data.member } };
+  }
   if (data.kind === 'create_profile') {
     const intent = validateConfigEdit({
       description: data.spec.description, cpu: data.spec.cpu, memory: data.spec.memory,

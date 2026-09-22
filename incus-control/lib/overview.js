@@ -43,6 +43,7 @@ async function summarizeCluster(client) {
   const memoryPcts = members.filter((m) => m.memoryTotal > 0).map((m) => (m.memoryUsed / m.memoryTotal) * 100);
   return {
     enabled: true,
+    memberNames: members.map((m) => m.name).filter(Boolean),
     memberCount: members.length,
     availableCount: members.filter((m) => m.available).length,
     worstMemberMemoryPct: memoryPcts.length ? Math.round(Math.max(...memoryPcts)) : null,

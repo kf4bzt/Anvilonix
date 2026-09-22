@@ -41,6 +41,16 @@ test('an unreachable server is isolated and does not break the rest of the snaps
   assert.match(snapshot, /"good-server": reachable/);
 });
 
+test('cluster node names are listed on the server line so they are not mistaken for other servers', async () => {
+  const servers = [{ id: 's1', name: 'Incus-Cluster' }];
+  const summary = fakeSummary({ total: 4, running: 3, score: 74, label: 'Needs attention' });
+  summary.cluster = { enabled: true, memberNames: ['incus-lab01', 'incus-lab02', 'incus-lab03', 'incus-lab04'] };
+  const snapshot = await buildSnapshot(fakeStores({ servers, summariesByServer: { s1: summary } }));
+  assert.match(snapshot, /"Incus-Cluster": reachable/);
+  assert.match(snapshot, /Cluster nodes: "incus-lab01", "incus-lab02", "incus-lab03", "incus-lab04"/);
+  assert.match(snapshot, /members of this one server, not separate servers/);
+});
+
 test('active alerts are summarized by severity and title', async () => {
   const active = [{ key: 'k1', severity: 'critical', title: 'tardis-lab is unreachable', message: 'The Incus API is not responding.' }];
   const snapshot = await buildSnapshot(fakeStores({ servers: [], active }));

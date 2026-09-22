@@ -26,6 +26,9 @@ export const WRITE_TOOLS = [
   { kind: 'create_network', label: 'Create network' },
   { kind: 'create_storage_pool', label: 'Create storage pool' },
   { kind: 'create_profile', label: 'Create profile' },
+  { kind: 'move_instance', label: 'Move instance' },
+  { kind: 'evacuate_member', label: 'Evacuate cluster member' },
+  { kind: 'restore_member', label: 'Restore cluster member' },
 ];
 export const WRITE_TOOL_KINDS = WRITE_TOOLS.map((t) => t.kind);
 
@@ -202,6 +205,15 @@ export function validateToolCall(name, args) {
     if ('values' in spec && (typeof spec.values !== 'object' || spec.values === null || Array.isArray(spec.values))) return null;
     if ('perMember' in spec && !isPerMemberMap(spec.perMember)) return null;
     return { tool: 'create_storage_pool', server: parsed.server, spec: { driver: spec.driver, name: spec.name, description: spec.description || '', values: spec.values || {}, perMember: spec.perMember || {} } };
+  }
+  if (name === 'move_instance') {
+    if (!isNonEmptyString(parsed.server) || !isNonEmptyString(parsed.instance) || !isNonEmptyString(parsed.target)) return null;
+    if ('live' in parsed && typeof parsed.live !== 'boolean') return null;
+    return { tool: 'move_instance', server: parsed.server, instance: parsed.instance, target: parsed.target, live: parsed.live === true };
+  }
+  if (name === 'evacuate_member' || name === 'restore_member') {
+    if (!isNonEmptyString(parsed.server) || !isNonEmptyString(parsed.member)) return null;
+    return { tool: name, server: parsed.server, member: parsed.member };
   }
   if (name === 'create_profile') {
     if (!isNonEmptyString(parsed.server)) return null;

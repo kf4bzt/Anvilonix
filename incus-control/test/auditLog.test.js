@@ -84,6 +84,9 @@ test('classifyJarvisAction maps each pending-action ticket kind to its real audi
   );
   assert.equal(classifyJarvisAction({ kind: 'create_storage_pool', spec: { name: 'pool0' }, serverId: 's1' }).action, 'resource.storage-pools.create.viaJarvis');
   assert.equal(classifyJarvisAction({ kind: 'create_profile', spec: { name: 'prof0' }, serverId: 's1' }).action, 'resource.profiles.create.viaJarvis');
+  assert.equal(classifyJarvisAction({ kind: 'move_instance', instance: 'web', serverId: 's1' }).action, 'instance.move.viaJarvis');
+  assert.equal(classifyJarvisAction({ kind: 'evacuate_member', member: 'node-b', serverId: 's1' }).action, 'cluster.member.evacuate.viaJarvis');
+  assert.equal(classifyJarvisAction({ kind: 'restore_member', member: 'node-b', serverId: 's1' }).action, 'cluster.member.restore.viaJarvis');
   assert.deepEqual(
     classifyJarvisAction({ kind: 'create_instance', spec: { name: 'web2' }, serverId: 's1' }),
     { type: 'instance', action: 'instance.create.viaJarvis', resource: 'web2', serverId: 's1' },

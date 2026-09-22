@@ -76,7 +76,7 @@ test('overview rolls up cluster membership per server and counts clustered serve
   const clustered = res.body.servers.find((s) => s.name === 'clustered');
   assert.deepEqual(standalone.cluster, { enabled: false });
   assert.deepEqual(clustered.cluster, {
-    enabled: true, memberCount: 2, availableCount: 1, worstMemberMemoryPct: 80,
+    enabled: true, memberNames: ['node-a', 'node-b'], memberCount: 2, availableCount: 1, worstMemberMemoryPct: 80,
     cpuThreads: 0, memoryTotal: 100, memoryUsed: 80, storageTotal: 0, storageUsed: 0,
   });
 });

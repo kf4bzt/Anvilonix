@@ -78,6 +78,7 @@ let lastDaemonEntries = []; // [serverId, {version, outdated, mismatched}] pairs
 let lastImageRows = [];
 let lastGuestUpdateRows = [];
 const selectedInstances = new Set();
+let attentionOnly = false;
 function updateBulkBar() {
   const bar = $('#bulk-bar'); if (!bar) return;
   const n = selectedInstances.size;
@@ -95,18 +96,28 @@ function summarizeBulkResults(results) {
 
 async function applyBulk(action, names) {
   const bulkName = `bulk-${new Date().toISOString().replace(/[:.]/g, '-').slice(0, 19)}`;
-  const results = [];
-  for (const name of names) {
-    try {
-      if (action === 'delete') await api('DELETE', `/api/servers/${currentServer}/instances/${encodeURIComponent(name)}`);
-      else if (action === 'snapshot') await api('POST', `/api/servers/${currentServer}/instances/${encodeURIComponent(name)}/snapshots`, { name: bulkName });
-      else await api('POST', `/api/servers/${currentServer}/instances/${encodeURIComponent(name)}/action`, { action });
-      results.push({ name, ok: true });
-    } catch (e) {
-      results.push({ name, ok: false, error: e.message });
-      logEvent(`Bulk ${action} failed for ${name}: ${e.message}`, 'error');
+  const results = new Array(names.length);
+  let cursor = 0;
+  const statusAction = action === 'start' || action === 'stop' || action === 'restart';
+  const runOne = async () => {
+    while (cursor < names.length) {
+      const index = cursor;
+      cursor += 1;
+      const name = names[index];
+      if (statusAction) markInstancePending(name, action);
+      try {
+        if (action === 'delete') await api('DELETE', `/api/servers/${currentServer}/instances/${encodeURIComponent(name)}`);
+        else if (action === 'snapshot') await api('POST', `/api/servers/${currentServer}/instances/${encodeURIComponent(name)}/snapshots`, { name: bulkName });
+        else await api('POST', `/api/servers/${currentServer}/instances/${encodeURIComponent(name)}/action`, { action });
+        results[index] = { name, ok: true };
+      } catch (e) {
+        results[index] = { name, ok: false, error: e.message };
+        logEvent(`Bulk ${action} failed for ${name}: ${e.message}`, 'error');
+        clearInstancePending(name);
+      }
     }
-  }
+  };
+  await Promise.all(Array.from({ length: Math.min(4, names.length) }, () => runOne()));
   const summary = summarizeBulkResults(results);
   toast(summary.message, summary.failed ? 'error' : 'success', 'Bulk action');
   logEvent(`Bulk ${action}: ${summary.message}`, summary.failed ? 'error' : 'success');
@@ -219,6 +230,42 @@ function setInstanceBusy(name, busy = true) {
   row?.classList.toggle('is-busy', busy);
 }
 
+const pendingInstanceActions = new Map();
+function pendingLabel(action) {
+  if (action === 'start') return 'Starting…';
+  if (action === 'stop') return 'Stopping…';
+  if (action === 'restart') return 'Restarting…';
+  return 'Working…';
+}
+function instanceRowByName(name) {
+  return [...document.querySelectorAll('#instances-tbody tr')].find((el) => el.dataset.instanceName === name);
+}
+function markInstancePending(name, action) {
+  pendingInstanceActions.set(name, action);
+  setInstanceBusy(name, true);
+  const inst = currentInstances.find((item) => item.name === name) || { name, status: '' };
+  const pill = instanceRowByName(name)?.children[3]?.firstElementChild;
+  if (pill) applyStatusPill(pill, inst);
+}
+function clearInstancePending(name) {
+  pendingInstanceActions.delete(name);
+  setInstanceBusy(name, false);
+  const inst = currentInstances.find((item) => item.name === name);
+  const pill = instanceRowByName(name)?.children[3]?.firstElementChild;
+  if (inst && pill) applyStatusPill(pill, inst);
+}
+function releaseFinishedPending() {
+  for (const [name, action] of pendingInstanceActions) {
+    if (action !== 'start' && action !== 'stop' && action !== 'restart') continue;
+    const inst = currentInstances.find((item) => item.name === name);
+    if (!inst) continue;
+    const settled = action === 'stop' ? inst.status !== 'Running' : inst.status === 'Running';
+    if (!settled) continue;
+    pendingInstanceActions.delete(name);
+    setInstanceBusy(name, false);
+  }
+}
+
 async function boot() {
   try {
     const me = await api('GET', '/api/me');
@@ -244,6 +291,7 @@ async function loadRecommendationStates() {
 
 async function showApp(me) {
   applyTheme(storageGet('incus-control-theme') || 'standard');
+  applySavedColumns();
   $('#login').classList.add('hidden');
   $('#app').classList.remove('hidden');
   document.body.dataset.role = me.role;
@@ -330,6 +378,8 @@ function finishDashboardRefresh() {
 }
 
 function renderDashboardSnapshot() {
+  releaseFinishedPending();
+  renderOpsStrip();
   renderConfidence();
   renderInstances();
   renderResourceUsage();
@@ -365,6 +415,22 @@ async function loadDashboardSnapshot({ force = false, signal } = {}) {
   let snapshot;
   let failure = null;
   try {
+    // Paint names, status, and addresses before the per-instance recovery reads.
+    const wantFastPaint = force || currentInstances.length === 0;
+    if (wantFastPaint) {
+      try {
+        const liteQuery = force ? '?scope=instances&refresh=1' : '?scope=instances';
+        const lite = await api('GET', `/api/servers/${requestedServer}/dashboard-snapshot${liteQuery}`, undefined, { signal });
+        if (dashboardState.applySnapshot(request, lite)) {
+          applyDashboardState(dashboardState.current());
+          serverOnline = true;
+          recordCpuSample(currentInstances, { render: false });
+          renderDashboardSnapshot();
+        }
+      } catch (error) {
+        if (signal?.aborted) throw error;
+      }
+    }
     const suffix = force ? '?refresh=1' : '';
     snapshot = await api('GET', `/api/servers/${requestedServer}/dashboard-snapshot${suffix}`, undefined, { signal });
     if (!dashboardState.applySnapshot(request, snapshot)) { finishDashboardRefresh(); return snapshot.generatedAt; }
@@ -418,6 +484,7 @@ async function loadAlerts() {
       if (alert) askJarvisAbout(`Suggest a fix for this alert:\n${formatAlertForExplain(alert)}`);
     }));
     $('#alerts-explain-note')?.classList.toggle('hidden', !assistantEnabled);
+    renderOpsStrip();
   } catch { /* feed unavailable; leave badge as-is */ }
 }
 
@@ -494,6 +561,31 @@ async function testAlertWebhook() {
 async function sendDigestNow() {
   try { const { digestState } = await api('POST', '/api/alert-config/digest/send-now'); toast('Digest sent', 'success'); renderDigestStatus(digestState); }
   catch (e) { toast(`Digest failed: ${e.message}`, 'error'); }
+}
+
+function renderOpsStrip() {
+  const env = $('#strip-environment');
+  if (!env) return;
+  const server = servers.find((item) => item.id === currentServer);
+  env.textContent = server?.name || 'No environment';
+  const score = confidenceData?.infrastructure?.score;
+  const scoreEl = $('#strip-confidence');
+  if (scoreEl) {
+    scoreEl.textContent = Number.isFinite(score) ? String(score) : '—';
+    scoreEl.className = !Number.isFinite(score) ? '' : score >= 75 ? 'good' : score >= 55 ? 'warn' : 'risk';
+  }
+  const pools = dashboardHealth?.pools || [];
+  const total = pools.reduce((sum, pool) => sum + (pool.total || 0), 0);
+  const used = pools.reduce((sum, pool) => sum + (pool.used || 0), 0);
+  const storage = $('#strip-storage');
+  if (storage) {
+    const pct = total > 0 ? Math.round((used / total) * 100) : null;
+    storage.textContent = pct == null ? '—' : `${pct}%`;
+    storage.className = pct == null ? '' : pct >= 90 ? 'risk' : pct >= 75 ? 'warn' : 'good';
+  }
+  const alerts = $('#strip-alert-count');
+  const badge = $('#alerts-badge');
+  if (alerts) alerts.textContent = badge && !badge.classList.contains('hidden') ? badge.textContent : '0';
 }
 
 function renderConfidence() {
@@ -590,6 +682,85 @@ function sortInstances(list, mode) {
   return arr;
 }
 
+function formatPorts(inst) {
+  const ports = Array.isArray(inst.ports) ? inst.ports : [];
+  if (!ports.length) return '—';
+  return ports.map((port) => {
+    const proto = port.protocol && port.protocol !== 'tcp' ? `/${port.protocol}` : '';
+    return `${port.host}→${port.container}${proto}`;
+  }).join(', ');
+}
+function columnPreset(view) {
+  if (view === 'container') return ['image'];
+  if (view === 'vm') return ['cpu', 'memory'];
+  if (view === 'oci') return ['image', 'ports'];
+  return [];
+}
+function columnsForView(view) {
+  const saved = storageGet(`incus-control.columns.${view}`);
+  if (saved != null) return saved.split(' ').filter(Boolean);
+  if (view === 'dashboard') {
+    const legacy = storageGet('incus-control.columns');
+    if (legacy != null) return legacy.split(' ').filter(Boolean);
+  }
+  return columnPreset(view);
+}
+function currentColumnView() {
+  const main = document.querySelector('.workspace main');
+  if (main?.classList.contains('workload-mode')) return categoryFilter || 'all';
+  return 'dashboard';
+}
+function applyColumnsForView(view) {
+  const cols = columnsForView(view);
+  document.body.dataset.cols = cols.join(' ');
+  document.body.dataset.workload = view;
+  document.querySelectorAll('#column-picker input[data-col]').forEach((input) => {
+    input.checked = cols.includes(input.dataset.col);
+  });
+}
+function setAttentionFilter(on) {
+  attentionOnly = on;
+  const filter = $('#attention-filter');
+  filter?.classList.toggle('active', on);
+  filter?.setAttribute('aria-pressed', String(on));
+  $('#workload-attention-card')?.classList.toggle('is-active', on);
+  renderInstances();
+  if (document.querySelector('.workspace main')?.classList.contains('workload-mode')) updateWorkloadWorkspace();
+}
+function pinStorageKey() { return `incus-control.pins.${currentServer || 'none'}`; }
+function pinnedNames() {
+  try { return new Set(JSON.parse(storageGet(pinStorageKey()) || '[]')); }
+  catch { return new Set(); }
+}
+function togglePin(name) {
+  const pins = pinnedNames();
+  if (pins.has(name)) pins.delete(name); else pins.add(name);
+  storageSet(pinStorageKey(), JSON.stringify([...pins]));
+  renderInstances();
+}
+function needsAttention(inst) {
+  const recovery = recoveryHealthByInstance.get(inst.name);
+  const confidence = confidenceByInstance.get(inst.name);
+  const unusual = inst.status !== 'Running' && inst.status !== 'Stopped';
+  return unusual || (recovery ? recovery.score < 45 : false) || (confidence ? confidence.score < 55 : false);
+}
+function metricSignature(kind, inst) {
+  if (kind === 'cpu') {
+    const pct = instanceCpuPct.get(inst.name);
+    return pct == null ? '' : pct.toFixed(1);
+  }
+  if (kind === 'memory') return String(inst.memory || 0);
+  return `${inst.diskUsed || 0}/${inst.diskTotal || 0}`;
+}
+function paintMetric(td, kind, inst) {
+  if (!td) return;
+  const signature = metricSignature(kind, inst);
+  if (td.dataset.metricSig === signature && td.firstChild) return;
+  td.dataset.metricSig = signature;
+  const el = kind === 'cpu' ? cpuMetricEl(inst) : kind === 'memory' ? memMetricEl(inst) : diskMetricEl(inst);
+  td.replaceChildren(el);
+}
+
 function renderInstances() {
   updateStatCards(currentInstances);
   // Drop selections whose instance no longer exists (e.g. deleted elsewhere), so the
@@ -611,14 +782,17 @@ function renderInstances() {
   $('#empty').classList.add('hidden');
   const query = ($('#instance-search')?.value || '').trim().toLowerCase();
   const statusFilter = $('#instance-status-filter')?.value || 'all';
+  const pins = pinnedNames();
   const filtered = sortInstances(currentInstances.filter((inst) => {
     const matchesStatus = statusFilter === 'all'
       || (statusFilter === 'running' && inst.status === 'Running')
       || (statusFilter === 'stopped' && inst.status !== 'Running');
     const matchesCat = categoryFilter === 'all' || inst.category === categoryFilter;
+    const matchesAttention = !attentionOnly || needsAttention(inst);
     const haystack = [inst.name, inst.image, inst.ipv4, inst.host, inst.type, inst.category].filter(Boolean).join(' ').toLowerCase();
-    return matchesStatus && matchesCat && (!query || haystack.includes(query));
+    return matchesStatus && matchesCat && matchesAttention && (!query || haystack.includes(query));
   }), $('#instance-sort')?.value || 'name-asc');
+  filtered.sort((a, b) => Number(pins.has(b.name)) - Number(pins.has(a.name)));
   $('#instance-result-count').textContent = `${filtered.length} shown`;
   renderInstanceCards(filtered);
 
@@ -630,7 +804,7 @@ function renderInstances() {
     tbody.replaceChildren();
     const tr = document.createElement('tr');
     const td = document.createElement('td');
-    td.colSpan = 12; td.className = 'muted'; td.style.textAlign = 'center'; td.style.padding = '28px';
+    td.colSpan = 15; td.className = 'muted'; td.style.textAlign = 'center'; td.style.padding = '28px';
     td.textContent = currentInstances.length === 0 ? 'No instances on this server yet.' : 'No matching instances.';
     tr.append(td); tbody.append(tr);
     return;
@@ -657,23 +831,36 @@ function renderInstances() {
   }
 }
 
-// Update the mutable cells of an existing instance row in place (status, recovery,
-// confidence, IP, image, CPU, memory, host). Name/type/created are immutable.
+// Update the mutable cells of an existing instance row in place (node, status, recovery,
+// confidence, IP, image, CPU, memory, disk). Name/type/created are immutable.
 function updateInstanceRow(tr, inst) {
   const tds = tr.children;
   const cb = tds[0].querySelector('input'); if (cb) cb.checked = selectedInstances.has(inst.name);
-  const hostEl = tds[1].querySelector('.inst-host'); if (hostEl) hostEl.textContent = inst.host || '';
-  const pill = tds[3].firstElementChild; if (pill) applyStatusPill(pill, inst);
-  const shield = tds[4].firstElementChild; if (shield) applyRecoveryShield(shield, inst);
-  const confidencePill = tds[5].firstElementChild; if (confidencePill) applyConfidencePill(confidencePill, inst);
-  tds[6].textContent = inst.ipv4 || '—';
-  tds[7].textContent = inst.image || '—'; tds[7].title = inst.image || '';
-  tds[9].replaceChildren(cpuMetricEl(inst));
-  tds[10].replaceChildren(memMetricEl(inst));
-  tds[11].replaceChildren(diskMetricEl(inst));
+  tds[2].textContent = inst.host || '—';
+  const pill = tds[4].firstElementChild; if (pill) applyStatusPill(pill, inst);
+  const shield = tds[5].firstElementChild; if (shield) applyRecoveryShield(shield, inst);
+  const confidencePill = tds[6].firstElementChild; if (confidencePill) applyConfidencePill(confidencePill, inst);
+  tds[7].textContent = inst.ipv4 || '—';
+  tds[8].textContent = formatPorts(inst); tds[8].title = tds[8].textContent;
+  tds[9].textContent = inst.image || '—'; tds[9].title = inst.image || '';
+  paintMetric(tds[11], 'cpu', inst);
+  paintMetric(tds[12], 'memory', inst);
+  paintMetric(tds[13], 'disk', inst);
+  const power = tr.querySelector('.row-power');
+  if (power) power.textContent = inst.status === 'Running' ? 'Stop' : 'Start';
+  const consoleBtn = tr.querySelector('.row-console');
+  if (consoleBtn) consoleBtn.disabled = inst.status !== 'Running';
+  tr.querySelector('.row-pin')?.classList.toggle('is-pinned', pinnedNames().has(inst.name));
+  tr.classList.toggle('is-pinned', pinnedNames().has(inst.name));
 }
 
 function applyStatusPill(pill, inst) {
+  const pending = pendingInstanceActions.get(inst.name);
+  if (pending) {
+    pill.className = 'status-pill pending';
+    pill.textContent = pendingLabel(pending);
+    return;
+  }
   pill.className = `status-pill ${inst.status === 'Running' ? 'running' : ''}`;
   pill.textContent = inst.status;
 }
@@ -681,13 +868,13 @@ function applyRecoveryShield(shield, inst) {
   const recovery = recoveryHealthByInstance.get(inst.name);
   const shieldState = !recovery ? 'unknown' : recovery.score >= 80 ? 'good' : recovery.score >= 45 ? 'warn' : 'risk';
   shield.className = `recovery-shield ${shieldState}`;
-  shield.textContent = recovery ? `🛡 ${recovery.score}` : '🛡 —';
+  shield.textContent = recovery ? String(recovery.score) : '—';
   shield.title = recovery ? `${recovery.state}. Open Recovery Center.` : 'Recovery health has not been checked yet.';
 }
 function applyConfidencePill(pill, inst) {
   const confidence = confidenceByInstance.get(inst.name);
   pill.className = `confidence-pill ${confidence ? confidenceClass(confidence.score) : 'unknown'}`;
-  pill.textContent = confidence ? `${confidence.score}%` : '—';
+  pill.textContent = confidence ? String(confidence.score) : '—';
   pill.title = confidence ? `${confidence.label}. Open the workload to see why.` : 'Confidence has not been evaluated.';
 }
 
@@ -722,8 +909,8 @@ function updateWorkloadWorkspace() {
   const meta = workloadMeta[categoryFilter] || workloadMeta.all;
   const items = workloadItems();
   const running = items.filter((item) => item.status === 'Running').length;
-  const stopped = items.length - running;
-  const attention = items.filter((item) => !['Running', 'Stopped'].includes(item.status)).length;
+  const stopped = items.filter((item) => item.status !== 'Running').length;
+  const attention = items.filter(needsAttention).length;
   $('#workload-title').textContent = meta.title;
   $('#workload-eyebrow').textContent = meta.eyebrow;
   $('#workload-description').textContent = meta.description;
@@ -732,23 +919,30 @@ function updateWorkloadWorkspace() {
   $('#workload-stopped').textContent = String(stopped);
   $('#workload-attention').textContent = String(attention);
   const confidenceScores = items.map((item) => confidenceByInstance.get(item.name)?.score).filter(Number.isFinite);
-  const averageConfidence = confidenceScores.length ? Math.round(confidenceScores.reduce((sum, score) => sum + score, 0) / confidenceScores.length) : null;
-  $('#workload-health-label').textContent = averageConfidence == null ? 'Not evaluated' : averageConfidence >= 90 ? 'Excellent confidence' : averageConfidence >= 75 ? 'Good confidence' : averageConfidence >= 55 ? 'Needs attention' : 'At risk';
-  $('#workload-health-score').textContent = averageConfidence == null ? '—' : `${averageConfidence}%`;
+  const worstConfidence = confidenceScores.length ? Math.min(...confidenceScores) : null;
+  const healthLabel = $('#workload-health-label');
+  const healthScore = $('#workload-health-score');
+  if (healthLabel) healthLabel.textContent = worstConfidence == null ? 'Not evaluated' : 'Lowest confidence';
+  if (healthScore) {
+    healthScore.textContent = worstConfidence == null ? '—' : String(worstConfidence);
+    healthScore.className = worstConfidence == null ? '' : worstConfidence >= 75 ? 'good' : worstConfidence >= 55 ? 'warn' : 'risk';
+  }
+  $('#workload-show-attention')?.classList.toggle('hidden', attention === 0);
+  $('#workload-attention-card')?.classList.toggle('is-active', attentionOnly && attention > 0);
   const title = $('#workload-recommendation-title');
   const text = $('#workload-recommendation-text');
   if (!items.length) {
     title.textContent = `No ${categoryFilter === 'all' ? 'workloads' : meta.title.toLowerCase()} found`;
     text.textContent = `Launch a new ${categoryFilter === 'vm' ? 'virtual machine' : categoryFilter === 'oci' ? 'OCI workload' : 'container'} or choose another workload view.`;
   } else if (attention) {
-    title.textContent = `${attention} workload${attention === 1 ? '' : 's'} need review`;
-    text.textContent = 'One or more workloads are reporting a state outside the normal running or stopped lifecycle.';
+    title.textContent = `${attention} need attention`;
+    text.textContent = 'Recovery, confidence, or an unusual state is below the normal line.';
   } else if (stopped) {
     title.textContent = `${stopped} stopped workload${stopped === 1 ? '' : 's'}`;
     text.textContent = 'Review stopped workloads and start, archive, or remove any that no longer match your intended environment.';
   } else {
     title.textContent = 'Workloads are operating normally';
-    text.textContent = `All ${running} visible workload${running === 1 ? '' : 's'} are running.`;
+    text.textContent = running === 1 ? 'The visible workload is running.' : `All ${running} visible workloads are running.`;
   }
   $('#instance-search').placeholder = meta.search;
   $('#global-search').placeholder = meta.search;
@@ -845,6 +1039,7 @@ function renderWorkloadCenterInsights() {
   const activity = $('#workload-center-activity');
   const relevant = eventsLog.filter((event) => items.some((item) => event.text.toLowerCase().includes(item.name.toLowerCase()))).slice(0, 5);
   if (activity) activity.innerHTML = relevant.map((event) => `<article class="workload-activity-item"><span class="status-dot ${escapeHtml(event.kind)}"></span><div><strong>${escapeHtml(event.text)}</strong><small>${new Date(event.ts).toLocaleString()}</small></div></article>`).join('') || '<p class="muted">No workload activity has been recorded in this session.</p>';
+  $('#workload-activity-panel')?.classList.toggle('hidden', relevant.length === 0);
 }
 
 function showWorkloadCenter(cat = 'all') {
@@ -861,6 +1056,7 @@ function showWorkloadCenter(cat = 'all') {
   $('#workload-hero').classList.remove('hidden');
   $('#workload-center-insights')?.classList.remove('hidden');
   const meta = workloadMeta[cat] || workloadMeta.all;
+  applyColumnsForView(cat);
   $('.topbar .eyebrow').textContent = meta.eyebrow;
   $('.topbar h1').textContent = meta.title;
   setActiveNav('nav-workloads');
@@ -900,11 +1096,15 @@ function instanceRow(inst) {
   icon.textContent = inst.category === 'vm' ? 'VM' : inst.category === 'oci' ? 'OC' : 'CT';
   const nameBox = document.createElement('div');
   const nm = document.createElement('span'); nm.className = 'inst-name'; nm.textContent = inst.name;
-  const host = document.createElement('span'); host.className = 'inst-host'; host.textContent = inst.host || '';
-  nameBox.append(nm, host);
+  nameBox.append(nm);
   wrap.append(icon, nameBox); nameTd.append(wrap);
 
+  const nodeTd = document.createElement('td');
+  nodeTd.className = 'col-node';
+  nodeTd.textContent = inst.host || '—';
+
   const typeTd = document.createElement('td');
+  typeTd.className = 'col-type';
   typeTd.textContent = inst.category === 'vm' ? 'Virtual Machine' : inst.category === 'oci' ? 'Docker OCI' : 'Container';
 
   const statusTd = document.createElement('td');
@@ -924,20 +1124,43 @@ function instanceRow(inst) {
   confidenceTd.append(confidencePill);
 
   const ipTd = document.createElement('td'); ipTd.className = 'mono-cell'; ipTd.textContent = inst.ipv4 || '—';
-  const imgTd = document.createElement('td'); imgTd.textContent = inst.image || '—'; imgTd.title = inst.image || '';
-  const createdTd = document.createElement('td'); createdTd.className = 'mono-cell'; createdTd.textContent = fmtDate(inst.createdAt) || '—';
+  const portsTd = document.createElement('td'); portsTd.className = 'col-ports'; portsTd.textContent = formatPorts(inst); portsTd.title = portsTd.textContent;
+  const imgTd = document.createElement('td'); imgTd.className = 'col-image'; imgTd.textContent = inst.image || '—'; imgTd.title = inst.image || '';
+  const createdTd = document.createElement('td'); createdTd.className = 'mono-cell col-created'; createdTd.textContent = fmtDate(inst.createdAt) || '—';
 
-  const cpuTd = document.createElement('td'); cpuTd.className = 'metric-cell'; cpuTd.append(cpuMetricEl(inst));
-  const memTd = document.createElement('td'); memTd.className = 'metric-cell'; memTd.append(memMetricEl(inst));
-  const diskTd = document.createElement('td'); diskTd.className = 'metric-cell'; diskTd.append(diskMetricEl(inst));
+  const cpuTd = document.createElement('td'); cpuTd.className = 'metric-cell col-cpu'; cpuTd.append(cpuMetricEl(inst));
+  const memTd = document.createElement('td'); memTd.className = 'metric-cell col-memory'; memTd.append(memMetricEl(inst));
+  const diskTd = document.createElement('td'); diskTd.className = 'metric-cell col-disk'; diskTd.append(diskMetricEl(inst));
 
   const actTd = document.createElement('td'); actTd.className = 'actions-cell';
+  const quick = document.createElement('div'); quick.className = 'row-quick';
+  const power = document.createElement('button');
+  power.type = 'button'; power.className = 'ghost row-power op-only';
+  power.textContent = inst.status === 'Running' ? 'Stop' : 'Start';
+  power.addEventListener('click', (event) => {
+    event.stopPropagation();
+    const live = current();
+    if (live.status === 'Running') openProtectedAction(live.name, 'stop');
+    else act(live.name, 'start');
+  });
+  const consoleButton = document.createElement('button');
+  consoleButton.type = 'button'; consoleButton.className = 'ghost row-console op-only';
+  consoleButton.textContent = 'Console';
+  consoleButton.disabled = inst.status !== 'Running';
+  consoleButton.addEventListener('click', (event) => { event.stopPropagation(); openConsole(current().name); });
+  const pin = document.createElement('button');
+  pin.type = 'button'; pin.className = 'ghost row-pin'; pin.title = 'Pin to the top of this environment';
+  pin.textContent = 'Pin';
+  pin.classList.toggle('is-pinned', pinnedNames().has(inst.name));
+  pin.addEventListener('click', (event) => { event.stopPropagation(); togglePin(current().name); });
   const menuBtn = document.createElement('button');
-  menuBtn.type = 'button'; menuBtn.className = 'row-menu-btn op-only'; menuBtn.textContent = '⋮'; menuBtn.title = 'Actions';
+  menuBtn.type = 'button'; menuBtn.className = 'row-menu-btn op-only'; menuBtn.textContent = '⋮'; menuBtn.title = 'More actions';
   menuBtn.addEventListener('click', (e) => { e.stopPropagation(); toggleRowMenu(current(), menuBtn); });
-  actTd.append(menuBtn);
+  quick.append(power, consoleButton, pin, menuBtn);
+  actTd.append(quick);
+  tr.classList.toggle('is-pinned', pinnedNames().has(inst.name));
 
-  tr.append(checkTd, nameTd, typeTd, statusTd, recoveryTd, confidenceTd, ipTd, imgTd, createdTd, cpuTd, memTd, diskTd, actTd);
+  tr.append(checkTd, nameTd, nodeTd, typeTd, statusTd, recoveryTd, confidenceTd, ipTd, portsTd, imgTd, createdTd, cpuTd, memTd, diskTd, actTd);
   tr.tabIndex = 0;
   tr.setAttribute('role', 'button');
   tr.setAttribute('aria-label', `Open details for ${inst.name}`);
@@ -967,8 +1190,7 @@ function instanceCard(inst) {
 
   const nameBox = document.createElement('div'); nameBox.className = 'instance-card-name';
   const nm = document.createElement('span'); nm.className = 'inst-name'; nm.textContent = inst.name;
-  const host = document.createElement('span'); host.className = 'inst-host'; host.textContent = inst.host || '';
-  nameBox.append(nm, host);
+  nameBox.append(nm);
 
   const actionsWrap = document.createElement('div'); actionsWrap.className = 'actions-cell';
   const menuBtn = document.createElement('button');
@@ -977,6 +1199,26 @@ function instanceCard(inst) {
   actionsWrap.append(menuBtn);
 
   head.append(cb, icon, nameBox, actionsWrap);
+
+  const nodeRow = document.createElement('div'); nodeRow.className = 'instance-card-node';
+  const nodeLabel = document.createElement('span'); nodeLabel.textContent = 'Node';
+  const nodeValue = document.createElement('strong'); nodeValue.textContent = inst.host || '—';
+  nodeRow.append(nodeLabel, nodeValue);
+  const extraRows = [nodeRow];
+  if ((inst.category === 'container' || inst.category === 'oci') && inst.image) {
+    const imageRow = document.createElement('div'); imageRow.className = 'instance-card-node';
+    const imageLabel = document.createElement('span'); imageLabel.textContent = 'Image';
+    const imageValue = document.createElement('strong'); imageValue.textContent = inst.image;
+    imageRow.append(imageLabel, imageValue);
+    extraRows.push(imageRow);
+  }
+  if (Array.isArray(inst.ports) && inst.ports.length) {
+    const portsRow = document.createElement('div'); portsRow.className = 'instance-card-node';
+    const portsLabel = document.createElement('span'); portsLabel.textContent = 'Ports';
+    const portsValue = document.createElement('strong'); portsValue.textContent = formatPorts(inst);
+    portsRow.append(portsLabel, portsValue);
+    extraRows.push(portsRow);
+  }
 
   const pillsRow = document.createElement('div'); pillsRow.className = 'instance-card-pills';
   const statusPill = document.createElement('span'); applyStatusPill(statusPill, inst);
@@ -990,7 +1232,7 @@ function instanceCard(inst) {
   const memWrap = document.createElement('div'); memWrap.className = 'metric-cell'; memWrap.append(memMetricEl(inst));
   metricsRow.append(cpuWrap, memWrap);
 
-  card.append(head, pillsRow, metricsRow);
+  card.append(head, ...extraRows, pillsRow, metricsRow);
   card.tabIndex = 0;
   card.setAttribute('role', 'button');
   card.setAttribute('aria-label', `Open details for ${inst.name}`);
@@ -1064,6 +1306,7 @@ function setDrawerTab(tab) {
   if (tab === 'logs') loadDrawerLogWorkspace();
   else stopDrawerLogFollow();
   if (tab === 'snapshots') loadDrawerSnapshots();
+  if (tab !== 'logs' && tab !== 'snapshots') dashboardPoller.poke();
 }
 
 function renderDrawerMetrics() {
@@ -1591,7 +1834,7 @@ async function runProtectedAction(withRecovery) {
 }
 
 async function act(name, action) {
-  setInstanceBusy(name, true);
+  markInstancePending(name, action);
   try {
     await api('POST', `/api/servers/${currentServer}/instances/${name}/action`, { action });
     const verb = action === 'start' ? 'started' : action === 'stop' ? 'stopped' : 'restarted';
@@ -1601,7 +1844,8 @@ async function act(name, action) {
   } catch (e) {
     toast(e.message, 'error');
     logEvent(`Failed to ${action} ${name}: ${e.message}`, 'error');
-    setInstanceBusy(name, false);
+  } finally {
+    clearInstancePending(name);
   }
 }
 
@@ -1742,7 +1986,7 @@ function renderTodaysFocus() {
     else if (pct != null) add('good', '▥', 'Storage capacity is comfortable', `${pct.toFixed(0)}% of available pool capacity is currently used.`, 'View pools', () => openResources('storage'));
 
     const stopped = currentInstances.filter((instance) => instance.status !== 'Running').length;
-    if (stopped) add('neutral', '■', `${stopped} instance${stopped === 1 ? ' is' : 's are'} stopped`, 'Confirm these systems are intentionally offline.', 'Show stopped', () => { $('#instance-status-filter').value = 'stopped'; renderInstances(); window.scrollTo({ top: 420, behavior: 'smooth' }); });
+    if (stopped) add('neutral', '■', `${stopped} instance${stopped === 1 ? ' is' : 's are'} stopped`, 'Confirm these systems are intentionally offline.', 'Show stopped', () => { attentionOnly = false; $('#attention-filter')?.classList.remove('active'); $('#instance-status-filter').value = 'stopped'; renderInstances(); document.querySelector('.instances-table-wrap')?.scrollIntoView({ block: 'nearest' }); });
     else add('good', '●', 'All instances are running', 'No unexpected stopped workloads were detected.');
 
     if (eventsLog.some((event) => event.kind === 'error')) add('warn', '!', 'Recent action needs review', 'At least one operation in this session reported an error. Check Recent Events for details.', 'View events', () => $('#events-list')?.scrollIntoView({ behavior: 'smooth', block: 'center' }));
@@ -1763,6 +2007,32 @@ function renderTodaysFocus() {
   const risk = items.filter((item) => item.tone === 'risk').length;
   const warning = items.filter((item) => item.tone === 'warn').length;
   summary.textContent = risk ? `${risk} urgent item${risk === 1 ? '' : 's'} should be reviewed before significant changes.` : warning ? `${warning} item${warning === 1 ? '' : 's'} worth reviewing today.` : 'Your infrastructure looks healthy. No urgent action is recommended.';
+  renderAttentionLine(items);
+}
+
+function renderAttentionLine(items) {
+  const line = $('#attention-line');
+  if (!line) return;
+  const urgent = items.filter((item) => item.tone === 'risk' || item.tone === 'warn');
+  line.replaceChildren();
+  if (!urgent.length) { line.classList.add('is-clear'); return; }
+  line.classList.remove('is-clear');
+  const text = document.createElement('span');
+  text.textContent = urgent.map((item) => item.title).join(' · ');
+  const button = document.createElement('button');
+  button.type = 'button';
+  button.className = 'ghost';
+  button.textContent = 'Show';
+  button.addEventListener('click', () => {
+    attentionOnly = true;
+    const filter = $('#attention-filter');
+    filter?.classList.add('active');
+    filter?.setAttribute('aria-pressed', 'true');
+    if ($('#instance-status-filter')) $('#instance-status-filter').value = 'all';
+    renderInstances();
+    document.querySelector('.instances-table-wrap')?.scrollIntoView({ block: 'nearest' });
+  });
+  line.append(text, button);
 }
 
 // --- Live dashboard metrics (CPU derived from instance deltas, mem/storage from /health) --
@@ -1825,8 +2095,9 @@ function recordHealthSample(health) {
 function shouldPollDashboard() {
   const main = document.querySelector('.workspace main');
   if (!currentServer || !main) return false;
-  return !['fleet-mode', 'cluster-mode', 'recovery-mode', 'jarvis-mode', 'center-mode']
-    .some((mode) => main.classList.contains(mode));
+  if (['fleet-mode', 'cluster-mode', 'recovery-mode', 'jarvis-mode', 'center-mode'].some((mode) => main.classList.contains(mode))) return false;
+  const readingDetail = document.body.classList.contains('drawer-open') && (selectedDrawerTab === 'logs' || selectedDrawerTab === 'snapshots');
+  return !readingDetail;
 }
 
 const dashboardPoller = createDashboardPoller({
@@ -2936,6 +3207,41 @@ $('#logout').addEventListener('click', async () => { dashboardPoller.stop(); sto
 
 $('#instance-search').addEventListener('input', () => { $('#global-search').value = $('#instance-search').value; renderInstances(); });
 $('#global-search').addEventListener('input', () => { $('#instance-search').value = $('#global-search').value; renderInstances(); });
+$('#global-search').addEventListener('keydown', (event) => {
+  if (event.key !== 'Enter') return;
+  const query = event.target.value.trim().toLowerCase();
+  if (!query) return;
+  const match = currentInstances.find((inst) => inst.name.toLowerCase() === query)
+    || currentInstances.find((inst) => inst.name.toLowerCase().includes(query));
+  if (!match) return;
+  event.preventDefault();
+  openInstanceDrawer(match);
+});
+document.addEventListener('keydown', (event) => {
+  if (event.key !== '/' || event.metaKey || event.ctrlKey || event.altKey) return;
+  const typing = event.target?.closest?.('input, textarea, select, [contenteditable="true"]');
+  if (typing) return;
+  event.preventDefault();
+  $('#global-search')?.focus();
+});
+$('#attention-filter')?.addEventListener('click', () => setAttentionFilter(!attentionOnly));
+$('#workload-attention-card')?.addEventListener('click', () => setAttentionFilter(!attentionOnly));
+$('#workload-show-attention')?.addEventListener('click', () => setAttentionFilter(true));
+document.querySelectorAll('#column-picker input[data-col]').forEach((input) => {
+  input.addEventListener('change', () => {
+    const cols = [...document.querySelectorAll('#column-picker input[data-col]:checked')].map((el) => el.dataset.col);
+    document.body.dataset.cols = cols.join(' ');
+    storageSet(`incus-control.columns.${currentColumnView()}`, cols.join(' '));
+  });
+});
+$('#strip-confidence-btn')?.addEventListener('click', () => $('#infrastructure-confidence')?.classList.toggle('reveal-briefing'));
+$('#strip-storage-btn')?.addEventListener('click', () => openResources('storage'));
+$('#strip-alerts-btn')?.addEventListener('click', openAlerts);
+
+function applySavedColumns() {
+  applyColumnsForView(document.body.dataset.workload || 'dashboard');
+}
+applySavedColumns();
 $('#instance-status-filter').addEventListener('change', renderInstances);
 $('#instance-sort').addEventListener('change', renderInstances);
 $('#select-all-instances')?.addEventListener('change', (e) => {
@@ -3012,6 +3318,8 @@ function showDashboard() {
   $('.topbar .eyebrow').textContent = 'Infrastructure overview';
   $('.topbar h1').textContent = 'Dashboard';
   setActiveNav('nav-dashboard');
+  categoryFilter = 'all';
+  applyColumnsForView('dashboard');
   dashboardPoller.poke();
   window.scrollTo({ top: 0, behavior: 'smooth' });
 }
@@ -3441,6 +3749,9 @@ const JARVIS_ACTION_LABELS = [
   ['create_network', 'Create network'],
   ['create_storage_pool', 'Create storage pool'],
   ['create_profile', 'Create profile'],
+  ['move_instance', 'Move instance'],
+  ['evacuate_member', 'Evacuate cluster member'],
+  ['restore_member', 'Restore cluster member'],
 ];
 function jarvisBaseUrlPlaceholder(provider) {
   return provider === 'openai' ? 'https://api.groq.com/openai/v1' : 'http://ollama.local:11434';

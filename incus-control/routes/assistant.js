@@ -11,7 +11,7 @@ import { isValidInstanceName } from '../lib/validate.js';
 import { isValidSnapshotName, normalizeSnapshot } from '../lib/snapshot.js';
 import { normalizeLocalImage } from '../lib/imageNormalize.js';
 import { incusArchToSimplestreams } from '../lib/archMap.js';
-import { normalizeMember } from '../lib/clusterView.js';
+import { normalizeMember, sumMemberStorage } from '../lib/clusterView.js';
 import { normalizeNetwork, normalizeProfile } from '../lib/health.js';
 import { assembleStoragePools } from '../lib/assembleStoragePools.js';
 import { evaluateServerConfidence } from '../lib/overview.js';
@@ -35,8 +35,8 @@ const MAX_READ_ROUNDTRIPS = 3;
 const JARVIS_PERSONA = 'You are Jarvis, the assistant built into Anvilonix, a web-based management platform for Incus containers and virtual machines. Answer questions about the infrastructure using the snapshot data provided below. You can explain, summarize, answer questions about current state, and propose actions for a human to approve — but you must never claim to have performed an action yourself; only an explicit human approval can make a change happen. Be concise and specific.'
   + ' You can also call a tool to access live, specific data, or to PROPOSE an action for the human to approve. A tool call is NEVER executed automatically — write freely when it would help, and briefly say what you\'re proposing in your own words alongside the call. If the human then says something like "yes" or "go ahead", treat that as confirmation to make the call now, in this reply.'
   + ' A message reading exactly "[Action approved] ...", "[Action rejected] ...", "[Action expired] ...", or "[Action failed] ..." is NOT something the human typed — it\'s the app itself reporting what actually happened to your most recent proposal. Treat it as authoritative and, most importantly, as a signal that the state you read before proposing it may now be stale: if the human then asks about that resource\'s current state, issue a fresh read call and answer from that, never by repeating what you said earlier in the conversation. "[Action expired]"/"[Action failed]" both mean the action was NOT executed — never imply otherwise, and if it still seems needed, offer to propose it again.'
-  + ' When asked to "suggest a fix", "suggest how to improve" a workload\'s confidence, or how to address a specific alert or update-awareness item, prefer PROPOSING a concrete write action over vague prose whenever one genuinely resolves the underlying condition: a stopped/idle workload that should be running → start_instance; a missing or stale recovery point → create_snapshot; CPU or memory resource pressure on a specific instance → update_instance_config with a specific higher limit grounded in what you observe (read the instance\'s current limit and usage first — never guess a round number); attached profiles clearly missing something the human describes → set_instance_profiles. Some conditions have NO corresponding write tool in this app — host-level memory or storage pressure (as opposed to one instance\'s own limit), a down cluster member, an outdated or version-mismatched Incus daemon, and pending guest OS package updates are all real conditions this app cannot act on directly. For those, say so plainly and give specific textual guidance instead — never propose an action this app cannot actually perform, and never fall back to vague generic advice just because no tool exists; be as specific as the data available to you allows.'
-  + ' Only call a tool when you actually need it — most questions can be answered from the fleet snapshot above without one. The "server" argument must be one of the exact, quoted server names already listed in the fleet snapshot above (e.g. if the snapshot shows - "Incus Cluster": reachable, use exactly "Incus Cluster") — the human almost never needs to state the server name themselves when there is only one, or when it is otherwise unambiguous from context; look it up yourself from the snapshot rather than asking. If a tool result reports an unknown server, immediately retry in the SAME turn with the correct name copied from the snapshot instead of telling the human you lack it.'
+  + ' When asked to "suggest a fix", "suggest how to improve" a workload\'s confidence, or how to address a specific alert or update-awareness item, prefer PROPOSING a concrete write action over vague prose whenever one genuinely resolves the underlying condition: a stopped/idle workload that should be running → start_instance; a missing or stale recovery point → create_snapshot; CPU or memory resource pressure on a specific instance → update_instance_config with a specific higher limit grounded in what you observe (read the instance\'s current limit and usage first — never guess a round number); attached profiles clearly missing something the human describes → set_instance_profiles. Some conditions have NO corresponding write tool in this app — host-level memory or storage pressure (as opposed to one instance\'s own limit), a member that is already offline, an outdated or version-mismatched Incus daemon, and pending guest OS package updates are all real conditions this app cannot act on directly. Before recommending where a workload should run, call list_cluster_members and use each member\'s CPU model, memory, and storage. To move one existing instance, propose move_instance, and set live only when the human explicitly asks for a live migration. To empty a member before maintenance, propose evacuate_member; to let it accept workloads again, propose restore_member. Restore does not move workloads back. Both member actions are administrator-only. For the conditions with no tool, say so plainly and give specific textual guidance instead — never propose an action this app cannot actually perform, and never fall back to vague generic advice just because no tool exists; be as specific as the data available to you allows.'
+  + ' Only call a tool when you actually need it — most questions can be answered from the fleet snapshot above without one. The "server" argument must be one of the exact, quoted server names already listed in the fleet snapshot above (e.g. if the snapshot shows - "Incus Cluster": reachable, use exactly "Incus Cluster") — the human almost never needs to state the server name themselves when there is only one, or when it is otherwise unambiguous from context; look it up yourself from the snapshot rather than asking. Names listed as that server\'s cluster nodes are members of it, never servers of their own. "Migrate", "move", or "relocate" an instance from one of those nodes to another means move_instance: server is the fleet server, target is the destination node. The source node is where the instance lives now (its host field from list_instances or get_instance); confirm it matches what the human said, and do not put either node name in the server argument. If a tool result reports an unknown server, immediately retry in the SAME turn with the correct fleet-server name copied from the snapshot instead of telling the human you lack it.'
   + ' Once you receive a tool result, respond to the human in plain written language (short prose, a bullet list, or a simple markdown table with headers when there are several items with the same fields) — never paste raw JSON, and never show them the tool result verbatim.';
 
 // projectInstance()'s raw memory (bytes) and cpu (cumulative ns) fields exist
@@ -90,11 +90,26 @@ async function executeReadTool(directive, { getServerStore, clientFactory, fetch
       const cluster = await client.getCluster().catch(() => ({ enabled: false }));
       if (!cluster || !cluster.enabled) return { enabled: false };
       const raw = await client.listClusterMembers().catch(() => []);
+      const updates = getUpdatesStore ? await getUpdatesStore().snapshot().catch(() => null) : null;
+      const memberVersions = updates?.daemon?.[server.id]?.members || {};
+      const pools = typeof client.listStoragePools === 'function' ? await client.listStoragePools().catch(() => []) : [];
       const members = await Promise.all((Array.isArray(raw) ? raw : []).map(async (m) => {
         const name = m.server_name || m.name;
-        const state = await client.getClusterMemberState(name).catch(() => null);
-        const normalized = normalizeMember(m, state);
-        return { ...normalized, memoryTotal: formatBytes(normalized.memoryTotal), memoryUsed: formatBytes(normalized.memoryUsed) };
+        const [state, resources, poolSpaces] = await Promise.all([
+          client.getClusterMemberState(name).catch(() => null),
+          typeof client.getResources === 'function' ? client.getResources(name).catch(() => null) : null,
+          Promise.all((Array.isArray(pools) ? pools : []).map((pool) => (
+            typeof client.storagePoolResources === 'function' ? client.storagePoolResources(pool.name, name).catch(() => null) : null
+          ))),
+        ]);
+        const normalized = normalizeMember(m, state, memberVersions[name], resources, sumMemberStorage(poolSpaces));
+        return {
+          ...normalized,
+          memoryTotal: formatBytes(normalized.memoryTotal),
+          memoryUsed: formatBytes(normalized.memoryUsed),
+          storageTotal: formatBytes(normalized.storageTotal),
+          storageUsed: formatBytes(normalized.storageUsed),
+        };
       }));
       return { enabled: true, members };
     }
@@ -454,6 +469,55 @@ async function runChatLoop(initialMessages, system, {
         const id = getPendingActionTickets().issue({ kind: 'create_storage_pool', userId: req.session.userId, serverId: server.id, spec: directive.spec, perMember, description });
         return { reply: visibleText, trimmed, pendingAction: { id, description, rollback } };
       }
+      if (directive.tool === 'move_instance') {
+        const client = await clientFactory(server);
+        const resolvedTarget = await resolveTarget(client, directive.target);
+        if (!resolvedTarget.ok) {
+          loopMessages = appendToolResult(loopMessages, assistantMessage, toolUse, { error: resolvedTarget.error });
+          continue;
+        }
+        let inst;
+        try { inst = await client.getInstance(directive.instance); }
+        catch {
+          loopMessages = appendToolResult(loopMessages, assistantMessage, toolUse, { error: `unknown instance "${directive.instance}" on "${server.name}"` });
+          continue;
+        }
+        const running = inst.status === 'Running';
+        if (running && !directive.live) {
+          loopMessages = appendToolResult(loopMessages, assistantMessage, toolUse, { error: `instance "${directive.instance}" is running. A cold move would stop it. Set live to true only if the human explicitly asked for a live migration; otherwise propose stop_instance first.` });
+          continue;
+        }
+        const from = inst.location && inst.location !== 'none' ? inst.location : '';
+        const description = directive.live
+          ? `Live-migrate instance "${directive.instance}" on ${server.name} to member ${resolvedTarget.target}`
+          : `Move instance "${directive.instance}" on ${server.name} to member ${resolvedTarget.target}`;
+        const rollback = from
+          ? `To undo: move instance "${directive.instance}" on ${server.name} back to member ${from}.`
+          : `To undo: move instance "${directive.instance}" on ${server.name} back to its previous member.`;
+        const id = getPendingActionTickets().issue({ kind: 'move_instance', userId: req.session.userId, serverId: server.id, instance: directive.instance, target: resolvedTarget.target, live: directive.live === true, description });
+        return { reply: visibleText, trimmed, pendingAction: { id, description, rollback } };
+      }
+      if (directive.tool === 'evacuate_member' || directive.tool === 'restore_member') {
+        if (req.session.role !== 'admin') {
+          loopMessages = appendToolResult(loopMessages, assistantMessage, toolUse, { error: 'evacuating or restoring a cluster member is an administrator action' });
+          continue;
+        }
+        const client = await clientFactory(server);
+        const resolvedMember = await resolveTarget(client, directive.member);
+        if (!resolvedMember.ok) {
+          loopMessages = appendToolResult(loopMessages, assistantMessage, toolUse, { error: resolvedMember.error });
+          continue;
+        }
+        const evacuating = directive.tool === 'evacuate_member';
+        const description = evacuating
+          ? `Evacuate member "${resolvedMember.target}" on ${server.name} — every workload on that member is moved to other members`
+          : `Restore member "${resolvedMember.target}" on ${server.name} — the member can accept workloads again`;
+        const rollback = evacuating
+          ? `To undo: restore member "${resolvedMember.target}" on ${server.name} after maintenance. Workloads that moved are not moved back.`
+          : `To undo: evacuate member "${resolvedMember.target}" on ${server.name} if it should stay empty.`;
+        const id = getPendingActionTickets().issue({ kind: directive.tool, userId: req.session.userId, serverId: server.id, member: resolvedMember.target, description });
+        return { reply: visibleText, trimmed, pendingAction: { id, description, rollback } };
+      }
       if (directive.tool === 'create_profile') {
         const pv = validateProfile({ name: directive.spec.name, devices: directive.spec.devices });
         if (!pv.ok) {
@@ -704,6 +768,9 @@ export function assistantRoutes({ resolveAssistant, buildSnapshot, getServerStor
     const { disabledActions } = await getAssistantConfigStore().getConfig();
     if (Array.isArray(disabledActions) && disabledActions.includes(data.kind)) {
       return res.status(403).json({ error: `the "${data.kind}" action is disabled by administrator policy` });
+    }
+    if ((data.kind === 'evacuate_member' || data.kind === 'restore_member') && req.session.role !== 'admin') {
+      return res.status(403).json({ error: 'evacuating or restoring a cluster member is an administrator action' });
     }
     const server = await getServerStore().get(data.serverId);
     if (!server) return res.status(404).json({ error: 'unknown server' });

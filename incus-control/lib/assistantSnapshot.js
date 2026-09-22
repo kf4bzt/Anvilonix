@@ -14,7 +14,10 @@ export async function buildSnapshot({ getServerStore, getSnapshotCache, getAlert
     try {
       const { value: summary } = await snapshotCache.get(s.id);
       const pool = summary.worstPoolPct == null ? 'n/a' : `${summary.worstPoolPct}%`;
-      return `- "${s.name}": reachable, ${summary.instances.running}/${summary.instances.total} instances running, confidence ${summary.confidence.score}% (${summary.confidence.label}), worst storage pool ${pool}`;
+      const members = summary.cluster?.enabled && Array.isArray(summary.cluster.memberNames) && summary.cluster.memberNames.length
+        ? ` Cluster nodes: ${summary.cluster.memberNames.map((name) => `"${name}"`).join(', ')} (members of this one server, not separate servers).`
+        : '';
+      return `- "${s.name}": reachable, ${summary.instances.running}/${summary.instances.total} instances running, confidence ${summary.confidence.score}% (${summary.confidence.label}), worst storage pool ${pool}.${members}`;
     } catch {
       return `- "${s.name}": unreachable`;
     }
