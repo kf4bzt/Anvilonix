@@ -35,7 +35,10 @@ export function makeIncusClient({ call }) {
     // Incus API: POST /1.0/instances, octet-stream body, X-Incus-name header
     // overrides whatever name is embedded in the backup's own index.yaml —
     // Anvilonix always names the target explicitly rather than trusting that.
-    restoreFromBackup: (name, stream) => call('POST', '/1.0/instances', undefined, undefined, { stream, contentType: 'application/octet-stream', headers: { 'X-Incus-name': name } }),
+    restoreFromBackup: (name, stream, { target } = {}) => {
+      const query = target ? `?target=${enc(target)}` : '';
+      return call('POST', `/1.0/instances${query}`, undefined, undefined, { stream, contentType: 'application/octet-stream', headers: { 'X-Incus-name': name } });
+    },
   };
 }
 

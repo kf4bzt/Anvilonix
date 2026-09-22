@@ -51,6 +51,19 @@ test('a delete failure propagates — must never proceed to import over a still-
   await assert.rejects(() => restoreBackup({ source: { id: 'src-1' }, instance: 'web-01', backupName: 'b', client, storageTarget: {} }), /delete failed/);
 });
 
+test('restoring under a new name keeps the live instance and lands on the requested node', async () => {
+  const calls = [];
+  const client = {
+    getInstance: async (name) => { const e = new Error('not found'); e.statusCode = 404; throw e; void name; },
+    stopInstance: async () => { calls.push('stop'); },
+    deleteInstance: async () => { calls.push('delete'); },
+    restoreFromBackup: async (name, _stream, opts) => { calls.push(`restore ${name} ${opts && opts.target}`); },
+  };
+  const storageTarget = { download: async () => 'a-stream' };
+  await restoreBackup({ source: { id: 'src-1' }, instance: 'forgejo', backupName: 'backup-1', client, storageTarget, restoreAs: 'forgejo-restore', target: 'incus-lab02', replace: false });
+  assert.deepEqual(calls, ['restore forgejo-restore incus-lab02']);
+});
+
 test('a restoreFromBackup failure propagates', async () => {
   const client = {
     getInstance: async () => { const e = new Error('not found'); e.statusCode = 404; throw e; },

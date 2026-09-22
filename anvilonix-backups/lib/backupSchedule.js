@@ -18,6 +18,9 @@ export function parseSchedule(body = {}) {
     // null = local only. A remote copy is additive (Phase 3) — local always
     // remains the canonical copy list/download/delete read from.
     targetId: body.targetId ? String(body.targetId).slice(0, 64) : null,
+    // A portable export can be imported onto a rebuilt cluster. The fast
+    // export (optimized storage) only restores onto the same storage driver.
+    portable: !!body.portable,
   };
 }
 

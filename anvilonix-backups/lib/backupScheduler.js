@@ -4,7 +4,7 @@ import { nextDue, dueSchedules } from './backupSchedule.js';
 // records each outcome, and advances nextDueAt — even on failure, so one bad
 // run doesn't wedge the schedule. Missed runs (pod was down) fire once on the
 // next tick.
-export function createBackupScheduler({ store, runBackup, notifyFailure, clock = () => Date.now(), intervalMs = 60000 }) {
+export function createBackupScheduler({ store, runBackup, notifyFailure, beforeTick, clock = () => Date.now(), intervalMs = 60000 }) {
   let timer = null;
   let ticking = false;
 
@@ -12,6 +12,7 @@ export function createBackupScheduler({ store, runBackup, notifyFailure, clock =
     if (ticking) return; // never overlap ticks
     ticking = true;
     try {
+      if (beforeTick) await beforeTick().catch(() => {});
       const due = dueSchedules(await store.listSchedules(), clock());
       for (const { sourceId, instance, schedule } of due) {
         const startedAt = new Date(clock()).toISOString();

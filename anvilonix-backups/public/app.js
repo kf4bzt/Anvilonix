@@ -1,6 +1,6 @@
 'use strict';
 
-const state = { me: null, sources: [], selectedSource: null, selectedInstance: null, targets: [] };
+const state = { me: null, sources: [], selectedSource: null, selectedInstance: null, selectedMember: '', targets: [] };
 
 const $ = (sel) => document.querySelector(sel);
 const show = (el, on = true) => { el.hidden = !on; };
@@ -62,6 +62,7 @@ async function showApp() {
   show($('#targets-section'), isAdmin());
   show($('#notifications-section'), isAdmin());
   show($('#instances-section'), true);
+  show($('#cluster-policy-form'), canOperate());
   await loadSources();
   await loadInstances();
   await loadRuns();
@@ -84,6 +85,33 @@ function renderSources() {
     `;
     tbody.appendChild(tr);
   }
+  fillPolicySources();
+}
+
+function fillPolicySources() {
+  const sel = $('#policy-source-select');
+  if (!sel) return;
+  const current = sel.value;
+  const incus = state.sources.filter((src) => src.type === 'incus');
+  sel.innerHTML = incus.map((src) => `<option value="${escapeHtml(src.id)}">${escapeHtml(src.name)}</option>`).join('');
+  if (current && [...sel.options].some((opt) => opt.value === current)) sel.value = current;
+  if (sel.value) loadPolicy(sel.value);
+}
+
+async function loadPolicy(sourceId) {
+  const form = $('#cluster-policy-form');
+  if (!form || !sourceId) return;
+  try {
+    const { policy } = await api('GET', `/api/sources/${sourceId}/backup-policy`);
+    const entry = policy || { enabled: false, kind: 'daily', hour: 3, minute: 0, retention: { keepLast: 7 }, portable: true };
+    form.elements.enabled.checked = !!entry.enabled;
+    form.elements.kind.value = entry.kind || 'daily';
+    form.elements.hour.value = entry.hour ?? 3;
+    form.elements.minute.value = entry.minute ?? 0;
+    form.elements.keepLast.value = (entry.retention && entry.retention.keepLast) || 7;
+    form.elements.portable.checked = entry.portable !== false;
+    form.elements.targetId.value = entry.targetId || '';
+  } catch { /* leave the form as the operator last set it */ }
 }
 
 async function loadSources() {
@@ -97,14 +125,18 @@ function renderInstances(sourceEntries) {
   for (const entry of sourceEntries) {
     if (!entry.reachable) {
       const tr = document.createElement('tr');
-      tr.innerHTML = `<td>${escapeHtml(entry.sourceName)}</td><td class="muted" colspan="4">Unreachable${entry.error ? `: ${escapeHtml(entry.error)}` : ''}</td>`;
+      tr.innerHTML = `<td>${escapeHtml(entry.sourceName)}</td><td class="muted" colspan="7">Unreachable${entry.error ? `: ${escapeHtml(entry.error)}` : ''}</td>`;
       tbody.appendChild(tr);
       continue;
     }
     for (const inst of entry.instances) {
       const tr = document.createElement('tr');
       const statusClass = inst.status === 'Running' ? 'running' : '';
-      tr.innerHTML = `<td>${escapeHtml(entry.sourceName)}</td><td>${escapeHtml(inst.member || '—')}</td><td><a href="#" data-select-instance="${escapeHtml(entry.sourceId)}" data-instance-name="${escapeHtml(inst.name)}">${escapeHtml(inst.name)}</a></td><td>${escapeHtml(inst.type)}</td><td><span class="status-pill ${statusClass}">${escapeHtml(inst.status)}</span></td>`;
+      const protection = inst.protection || {};
+      const scheduleText = protection.scheduleLabel ? `${protection.scheduleLabel}${protection.portable ? ' · portable' : ''}` : '—';
+      const offsiteText = protection.offsite === 'success' ? 'copied' : protection.offsite === 'failed' ? 'failed' : '—';
+      if (protection.attention) tr.className = 'needs-attention';
+      tr.innerHTML = `<td>${escapeHtml(entry.sourceName)}</td><td>${escapeHtml(inst.member || '—')}</td><td><a href="#" data-select-instance="${escapeHtml(entry.sourceId)}" data-instance-name="${escapeHtml(inst.name)}" data-member="${escapeHtml(inst.member || '')}">${escapeHtml(inst.name)}</a></td><td>${escapeHtml(inst.type)}</td><td><span class="status-pill ${statusClass}">${escapeHtml(inst.status)}</span></td><td class="protection">${escapeHtml(shortTime(protection.lastSuccessAt))}</td><td class="protection">${escapeHtml(scheduleText)}</td><td class="protection">${escapeHtml(offsiteText)}</td>`;
       tbody.appendChild(tr);
     }
   }
@@ -119,6 +151,12 @@ async function loadInstances() {
     $('#instances-error').textContent = err.message;
     show($('#instances-error'), true);
   }
+}
+
+function shortTime(iso) {
+  if (!iso) return '—';
+  const d = new Date(iso);
+  return Number.isNaN(d.getTime()) ? '—' : d.toLocaleString();
 }
 
 function whereText(target) {
@@ -136,7 +174,7 @@ function renderTargets() {
       <td><button type="button" data-test-target="${t.id}">Test</button> <button type="button" class="danger" data-delete-target="${t.id}">Delete</button></td>`;
     tbody.appendChild(tr);
   }
-  for (const sel of [$('#schedule-target-select'), $('#manual-target-select')]) {
+  for (const sel of [$('#schedule-target-select'), $('#manual-target-select'), $('#policy-target-select')]) {
     const current = sel.value;
     sel.innerHTML = '<option value="">Local only</option>' + state.targets.map((t) => `<option value="${t.id}">${escapeHtml(t.name)} (${escapeHtml(t.type)})</option>`).join('');
     sel.value = current; // keep the current selection if it still exists, else falls back to "Local only"
@@ -182,6 +220,7 @@ function populateScheduleForm(schedule) {
   form.elements.keepLast.value = (s.retention && s.retention.keepLast) ?? 0;
   form.elements.keepDays.value = (s.retention && s.retention.keepDays) ?? 0;
   form.elements.targetId.value = s.targetId || '';
+  if (form.elements.portable) form.elements.portable.checked = !!s.portable;
 }
 
 function populateSnapshotScheduleForm(schedule) {
@@ -210,7 +249,7 @@ function renderRuns(runs) {
   for (const r of runs) {
     const tr = document.createElement('tr');
     tr.innerHTML = `<td class="muted">${escapeHtml(r.sourceId)}</td><td>${escapeHtml(r.instance)}</td>
-      <td><span class="status-pill ${r.status === 'success' ? 'success' : r.status === 'failed' ? 'failed' : ''}">${escapeHtml(r.status || '')}</span></td><td class="muted">${escapeHtml(r.startedAt || r.timestamp || '')}</td>
+      <td><span class="status-pill ${r.status === 'success' ? 'success' : r.status === 'failed' ? 'failed' : ''}">${escapeHtml(r.status || '')}</span></td><td class="protection">${escapeHtml(r.remoteStatus === 'success' ? 'copied' : r.remoteStatus === 'failed' ? 'failed' : '—')}</td><td class="muted">${escapeHtml(r.startedAt || r.timestamp || '')}</td>
       <td>${r.file ? escapeHtml(r.file) : `<span class="error">${escapeHtml(r.error || '')}</span>`}</td>
       <td class="muted">${escapeHtml(formatBytes(r.bytes))}</td>`;
     tbody.appendChild(tr);
@@ -335,6 +374,7 @@ $('#instances-table').addEventListener('click', (e) => {
   selectSource(sourceId);
   const form = $('#load-instance-form');
   form.elements.instance.value = e.target.getAttribute('data-instance-name');
+  state.selectedMember = e.target.getAttribute('data-member') || '';
   form.querySelector('button[type="submit"]:not([name="create"])').click();
 });
 
@@ -345,10 +385,11 @@ $('#load-instance-form').addEventListener('submit', async (e) => {
   const form = new FormData(e.target);
   const instance = form.get('instance');
   const targetId = form.get('targetId') || null;
+  const portable = form.get('portable') === 'on';
   const isCreate = e.submitter && e.submitter.name === 'create';
   try {
     await withBusy(e.submitter, isCreate ? 'Backing up… (large instances can take a while)' : 'Loading…', async () => {
-      if (isCreate) await api('POST', `/api/sources/${state.selectedSource.id}/instances/${encodeURIComponent(instance)}/backups`, targetId ? { targetId } : undefined);
+      if (isCreate) await api('POST', `/api/sources/${state.selectedSource.id}/instances/${encodeURIComponent(instance)}/backups`, { targetId, portable });
       const { backups } = await api('GET', `/api/sources/${state.selectedSource.id}/instances/${encodeURIComponent(instance)}/backups`);
       renderBackups(backups, instance);
       state.selectedInstance = instance;
@@ -378,10 +419,37 @@ $('#schedule-form').addEventListener('submit', async (e) => {
       keepLast: Number(form.get('keepLast')),
       keepDays: Number(form.get('keepDays')),
       targetId: form.get('targetId') || null,
+      portable: form.get('portable') === 'on',
     }));
   } catch (err) {
     $('#schedule-error').textContent = err.message;
     show($('#schedule-error'), true);
+  }
+});
+
+$('#policy-source-select')?.addEventListener('change', (e) => loadPolicy(e.target.value));
+$('#cluster-policy-form')?.addEventListener('submit', async (e) => {
+  e.preventDefault();
+  show($('#policy-error'), false);
+  const form = new FormData(e.target);
+  const sourceId = form.get('sourceId');
+  if (!sourceId) return;
+  try {
+    await withBusy(e.submitter, 'Saving…', () => api('PUT', `/api/sources/${sourceId}/backup-policy`, {
+      enabled: form.get('enabled') === 'on',
+      kind: form.get('kind'),
+      hour: Number(form.get('hour')),
+      minute: Number(form.get('minute')),
+      keepLast: Number(form.get('keepLast')),
+      keepDays: 0,
+      weekday: 0,
+      targetId: form.get('targetId') || null,
+      portable: form.get('portable') === 'on',
+    }));
+    await loadInstances();
+  } catch (err) {
+    $('#policy-error').textContent = err.message;
+    show($('#policy-error'), true);
   }
 });
 
@@ -530,15 +598,21 @@ $('#backups-table').addEventListener('click', async (e) => {
 
   const restoreName = e.target.getAttribute?.('data-restore-backup');
   if (restoreName && state.selectedSource) {
-    // Incus refuses to import a backup over an existing instance name, so
-    // restoring "in place" means deleting the current instance first — the
-    // confirmation names exactly that, not a generic "are you sure?".
-    const sure = confirm(`Restore "${restoreName}"?\n\nThis will DELETE the current "${instance}" on ${state.selectedSource.name} (if it exists) and replace it with this backup's contents. This cannot be undone.`);
-    if (!sure) return;
+    const restoreAs = prompt(`Restore "${restoreName}" as which instance?\n\nLeave "${instance}" to replace the live copy. A different name keeps it.`, instance);
+    if (restoreAs === null || !restoreAs.trim()) return;
+    const target = state.selectedSource.type === 'incus'
+      ? prompt('Cluster node to restore onto. Leave blank and Incus chooses.', state.selectedMember || '')
+      : '';
+    if (target === null) return;
+    const replacing = restoreAs.trim() === instance;
+    if (replacing) {
+      const sure = confirm(`Restore "${restoreName}"?\n\nThis will DELETE the current "${instance}" on ${state.selectedSource.name}${target ? ` and import it onto ${target}` : ''}. This cannot be undone.`);
+      if (!sure) return;
+    }
     try {
       await withBusy(e.target, 'Restoring… (large instances can take a while)', () =>
-        api('POST', `/api/sources/${state.selectedSource.id}/instances/${encodeURIComponent(instance)}/backups/${encodeURIComponent(restoreName)}/restore`));
-      alert(`Restored "${instance}" from "${restoreName}".`);
+        api('POST', `/api/sources/${state.selectedSource.id}/instances/${encodeURIComponent(instance)}/backups/${encodeURIComponent(restoreName)}/restore`, { restoreAs: restoreAs.trim(), target: (target || '').trim(), replace: replacing }));
+      alert(`Restored "${restoreAs.trim()}" from "${restoreName}".`);
     } catch (err) {
       alert(`Restore failed: ${err.message}`);
     }

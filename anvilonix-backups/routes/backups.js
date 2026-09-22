@@ -10,6 +10,7 @@ import { parseSchedule, nextDue } from '../lib/backupSchedule.js';
 import { decryptSecret } from '../lib/secretBox.js';
 import { remoteDir, remoteKey } from '../lib/remoteKey.js';
 import { makeUploader as realMakeUploader } from '../lib/backupTargets/index.js';
+import { ensurePolicySchedules } from '../lib/policySync.js';
 
 export function backupRoutes({ getSourceStore, incusClientFactory, dockerClientFactory, openBackupStream, storageTarget, getAnvilonixSecret, getBackupStore, makeUploader = realMakeUploader, tmpDir }) {
   const router = Router();
@@ -50,7 +51,7 @@ export function backupRoutes({ getSourceStore, incusClientFactory, dockerClientF
     const ctx = await clientFor(req, res); if (!ctx) return;
     const result = ctx.source.type === 'docker'
       ? await dockerBackup({ source: ctx.sourceWithCred, instance: req.params.name, backupName: generateBackupName(), client: ctx.client, storageTarget, tmpDir })
-      : await performBackup({ source: ctx.sourceWithCred, instance: req.params.name, client: ctx.client, storageTarget, openBackupStream });
+      : await performBackup({ source: ctx.sourceWithCred, instance: req.params.name, client: ctx.client, storageTarget, openBackupStream, portable: !!(req.body && req.body.portable) });
 
     // Retention is a property of the instance's own schedule, not of how this
     // particular run was triggered — a manual "Back up now" is pruned exactly
@@ -98,10 +99,16 @@ export function backupRoutes({ getSourceStore, incusClientFactory, dockerClientF
   router.post('/api/sources/:sourceId/instances/:name/backups/:backup/restore', operator, asyncHandler(async (req, res) => {
     if (!isValidBackupName(req.params.backup)) return res.status(400).json({ error: 'invalid backup name' });
     const ctx = await clientFor(req, res); if (!ctx) return;
+    const body = req.body || {};
+    const restoreAs = body.restoreAs ? String(body.restoreAs) : req.params.name;
+    const target = body.target ? String(body.target) : '';
     if (ctx.source.type === 'docker') {
+      if (restoreAs !== req.params.name) return res.status(400).json({ error: 'a docker restore replaces the same container' });
       await dockerRestore({ source: ctx.source, instance: req.params.name, backupName: req.params.backup, client: ctx.client, storageTarget, tmpDir });
     } else {
-      await restoreBackup({ source: ctx.source, instance: req.params.name, backupName: req.params.backup, client: ctx.client, storageTarget });
+      const replacing = body.replace === false ? false : restoreAs === req.params.name;
+      const result = await restoreBackup({ source: ctx.source, instance: req.params.name, backupName: req.params.backup, client: ctx.client, storageTarget, restoreAs, target, replace: replacing });
+      return res.json({ ok: true, instance: result.instance });
     }
     res.json({ ok: true });
   }));
@@ -113,8 +120,24 @@ export function backupRoutes({ getSourceStore, incusClientFactory, dockerClientF
   router.put('/api/sources/:sourceId/instances/:name/backup-schedule', operator, asyncHandler(async (req, res) => {
     const parsed = parseSchedule(req.body || {});
     const nextDueAt = parsed.enabled ? nextDue(parsed, Date.now()) : null;
-    const saved = await getBackupStore().setSchedule(req.params.sourceId, req.params.name, { ...parsed, nextDueAt });
+    const saved = await getBackupStore().setSchedule(req.params.sourceId, req.params.name, { ...parsed, origin: 'instance', nextDueAt });
     res.json({ ok: true, schedule: saved });
+  }));
+
+  router.get('/api/sources/:sourceId/backup-policy', asyncHandler(async (req, res) => {
+    const source = await getSourceStore().get(req.params.sourceId);
+    if (!source) return res.status(404).json({ error: 'unknown source' });
+    res.json({ policy: await getBackupStore().getPolicy(req.params.sourceId) });
+  }));
+
+  router.put('/api/sources/:sourceId/backup-policy', operator, asyncHandler(async (req, res) => {
+    const ctx = await clientFor(req, res); if (!ctx) return;
+    if (ctx.source.type !== 'incus') return res.status(400).json({ error: 'a cluster policy applies to an Incus source' });
+    const parsed = parseSchedule(req.body || {});
+    const policy = await getBackupStore().setPolicy(req.params.sourceId, parsed);
+    const names = (await ctx.client.listInstances()).map((inst) => inst.name).filter(Boolean);
+    await ensurePolicySchedules(getBackupStore(), req.params.sourceId, policy, names, Date.now());
+    res.json({ ok: true, policy, instances: names.length });
   }));
 
   router.get('/api/backup-runs', asyncHandler(async (req, res) => {

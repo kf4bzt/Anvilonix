@@ -29,8 +29,8 @@ export function normalizeBackup(b = {}) {
   };
 }
 
-export function buildBackupSpec({ name, expiresAt = '', instanceOnly = false } = {}) {
-  const spec = { name, instance_only: !!instanceOnly, optimized_storage: true, compression_algorithm: 'gzip' };
+export function buildBackupSpec({ name, expiresAt = '', instanceOnly = false, optimizedStorage = true } = {}) {
+  const spec = { name, instance_only: !!instanceOnly, optimized_storage: optimizedStorage !== false, compression_algorithm: 'gzip' };
   if (expiresAt) spec.expires_at = expiresAt;
   return spec;
 }

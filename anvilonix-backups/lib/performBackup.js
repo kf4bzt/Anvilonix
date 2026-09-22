@@ -5,8 +5,8 @@ import { backupCreatedAtFromName } from './backupName.js';
 
 // Create → export → store → clean up the on-source copy. The one implementation
 // both the HTTP "Back up now" route and the scheduler call, so they can't drift.
-export async function performBackup({ source, instance, client, storageTarget, openBackupStream }) {
-  const spec = buildBackupSpec({ name: backupName() });
+export async function performBackup({ source, instance, client, storageTarget, openBackupStream, portable = false }) {
+  const spec = buildBackupSpec({ name: backupName(), optimizedStorage: !portable });
   await client.createBackup(instance, spec);
   const stream = await openBackupStream({ source, instance, backup: spec.name });
   const key = remoteKey(source.id, instance, spec.name);

@@ -42,11 +42,15 @@ test('GET /api/instances aggregates instances across all registered sources, tag
   assert.equal(incusEntry.sourceType, 'incus');
   assert.equal(incusEntry.reachable, true);
   assert.equal(incusEntry.instances.length, 2);
-  assert.deepEqual(incusEntry.instances[0], { name: 'web-01', type: 'container', status: 'Running', member: '' });
+  assert.equal(incusEntry.instances[0].name, 'web-01');
+  assert.equal(incusEntry.instances[0].member, '');
+  assert.equal(incusEntry.instances[0].protection.attention, true);
+  assert.equal(incusEntry.instances[0].protection.lastSuccessAt, '');
 
   const dockerEntry = res.body.sources.find((s) => s.sourceId === dockerSrc.id);
   assert.equal(dockerEntry.reachable, true);
-  assert.deepEqual(dockerEntry.instances[0], { name: 'app-01', type: 'docker', status: 'running', image: 'nginx:latest' });
+  assert.equal(dockerEntry.instances[0].name, 'app-01');
+  assert.equal(dockerEntry.instances[0].protection.scheduleLabel, '');
 });
 
 test('GET /api/instances: one unreachable source never drops the others', async (t) => {

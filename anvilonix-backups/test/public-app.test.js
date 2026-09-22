@@ -80,6 +80,10 @@ test('a live Instances section lists every registered source\'s instances and le
   assert.match(html, /id="instances-section"/);
   assert.match(html, /id="instances-table"/);
   assert.match(html, /<th>Node<\/th>/);
+  assert.match(html, /<th>Last backup<\/th>/);
+  assert.match(html, /id="cluster-policy-form"/);
+  assert.match(js, /backup-policy/);
+  assert.match(js, /portable/);
   assert.match(html, /id="instances-refresh"/);
   assert.match(js, /function loadInstances/);
   assert.match(js, /'\/api\/instances'/);

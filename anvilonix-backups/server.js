@@ -11,6 +11,7 @@ import { createBackupStore } from './lib/backupStore.js';
 import { createSnapshotStore } from './lib/snapshotStore.js';
 import { createBackupScheduler } from './lib/backupScheduler.js';
 import { performBackup, copyToRemote, pruneLocalRetention, pruneRemoteRetention } from './lib/performBackup.js';
+import { ensurePolicySchedules } from './lib/policySync.js';
 import { dockerBackup } from './lib/dockerBackup.js';
 import { backupName as generateBackupName } from './lib/backup.js';
 import { performSnapshot as incusPerformSnapshot, pruneSnapshotRetention as pruneIncusSnapshotRetention } from './lib/incusSnapshot.js';
@@ -102,7 +103,7 @@ export function createApp({
     const client = source.type === 'docker' ? dockerClientFactory(sourceWithCred) : incusClientFactory(sourceWithCred);
     const result = source.type === 'docker'
       ? await dockerBackup({ source: sourceWithCred, instance, backupName: generateBackupName(), client, storageTarget, tmpDir })
-      : await performBackup({ source: sourceWithCred, instance, client, storageTarget, openBackupStream: resolvedOpenBackupStream });
+      : await performBackup({ source: sourceWithCred, instance, client, storageTarget, openBackupStream: resolvedOpenBackupStream, portable: !!schedule.portable });
     await pruneLocalRetention({ sourceId, instance, storageTarget, retention: schedule.retention });
 
     // Additional off-site copy, best-effort: an unreachable/misconfigured
@@ -139,7 +140,19 @@ export function createApp({
     const authValue = cfg.secretEnc && anvilonixSecret ? decryptSecret(cfg.secretEnc, anvilonixSecret).token : undefined;
     await postWebhook({ url: cfg.url, flavor: cfg.flavor, authHeader: cfg.authHeader, authValue }, { status: 'failed', sourceId, sourceName: (source && source.name) || sourceId, instance, name: '', error });
   };
-  const backupScheduler = createBackupScheduler({ store: backupStore, runBackup: runScheduledBackup, notifyFailure });
+  const syncClusterPolicies = async () => {
+    const policies = await backupStore.listPolicies();
+    for (const [sourceId, policy] of Object.entries(policies)) {
+      const source = await sourceStore.get(sourceId);
+      if (!source || source.type !== 'incus') continue;
+      const raw = await sourceStore.getRaw(sourceId);
+      const cred = decryptSecret(raw.credEnc, anvilonixSecret);
+      const client = incusClientFactory({ ...source, ...cred });
+      const names = (await client.listInstances()).map((inst) => inst.name).filter(Boolean);
+      await ensurePolicySchedules(backupStore, sourceId, policy, names, Date.now());
+    }
+  };
+  const backupScheduler = createBackupScheduler({ store: backupStore, runBackup: runScheduledBackup, notifyFailure, beforeTick: syncClusterPolicies });
   app.locals.backupScheduler = backupScheduler;
   if (process.env.NODE_ENV !== 'test') backupScheduler.start();
 
@@ -200,7 +213,7 @@ export function createApp({
   app.use('/api', requireAuth({ getUserStore }));
   app.use(meRoutes({ appVersion }));
   app.use(sourceRoutes({ getSourceStore, getAnvilonixSecret }));
-  app.use(instanceRoutes({ getSourceStore, incusClientFactory, dockerClientFactory, getAnvilonixSecret }));
+  app.use(instanceRoutes({ getSourceStore, incusClientFactory, dockerClientFactory, getAnvilonixSecret, getBackupStore }));
   app.use(notificationRoutes({ getBackupStore, getAnvilonixSecret, postWebhook }));
   app.use(backupRoutes({ getSourceStore, incusClientFactory, dockerClientFactory, openBackupStream: resolvedOpenBackupStream, storageTarget, getAnvilonixSecret, getBackupStore, makeUploader, tmpDir }));
   app.use(snapshotRoutes({ getSourceStore, incusClientFactory, dockerClientFactory, getAnvilonixSecret, getSnapshotStore }));

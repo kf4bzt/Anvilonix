@@ -89,6 +89,15 @@ export function createBackupStore(path) {
       return updated ? stripTarget(updated) : null;
     },
     async deleteTarget(id) { return mutate((data) => { if (data.targets) delete data.targets[id]; return true; }); },
+    async getPolicy(sourceId) { const d = await read(); return (d.policies || {})[sourceId] || null; },
+    async listPolicies() { const d = await read(); return d.policies || {}; },
+    async setPolicy(sourceId, policy) {
+      return mutate((data) => {
+        data.policies ||= {};
+        data.policies[sourceId] = { ...policy, updatedAt: new Date().toISOString() };
+        return data.policies[sourceId];
+      });
+    },
     async getWebhookConfig() { const d = await read(); return d.webhook ? stripSecretEnc(d.webhook) : null; },
     // Internal-only: returns secretEnc too. Never call from a route handler
     // directly — only from code building the auth header for a real POST.

@@ -83,6 +83,7 @@ button.danger:hover { background: color-mix(in srgb, var(--danger) 12%, transpar
 .status-pill.running, .status-pill.success { color: var(--success); }
 .status-pill.failed::before { background: var(--danger); }
 .status-pill.failed { color: var(--danger); }
+tr.needs-attention td.protection { color: var(--warning); font-weight: 650; }
 
 #login-view {
   max-width: 380px; margin: 12vh auto; padding: 2rem;

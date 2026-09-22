@@ -60,10 +60,28 @@
       <p class="muted">Live from each registered source — click one to load its backups below.</p>
       <button type="button" id="instances-refresh" class="ghost">Refresh</button>
       <table id="instances-table">
-        <thead><tr><th>Host</th><th>Node</th><th>Name</th><th>Type</th><th>Status</th></tr></thead>
+        <thead><tr><th>Host</th><th>Node</th><th>Name</th><th>Type</th><th>Status</th><th>Last backup</th><th>Schedule</th><th>Off-site</th></tr></thead>
         <tbody></tbody>
       </table>
       <p id="instances-error" class="error" hidden></p>
+      <h3>Cluster policy</h3>
+      <p class="muted">Covers every instance on an Incus source, including ones created later. A schedule saved on one instance is left as an exception.</p>
+      <form id="cluster-policy-form" class="inline" hidden>
+        <select name="sourceId" id="policy-source-select"></select>
+        <label><input type="checkbox" name="enabled"> Enabled</label>
+        <select name="kind">
+          <option value="daily" selected>Daily</option>
+          <option value="hourly">Hourly</option>
+          <option value="weekly">Weekly</option>
+        </select>
+        <label class="muted">at hour <input type="number" name="hour" min="0" max="23" value="3" style="width:4em"></label>
+        <label class="muted">min <input type="number" name="minute" min="0" max="59" value="0" style="width:4em"></label>
+        <label class="muted">keep last <input type="number" name="keepLast" min="0" value="7" style="width:4em"></label>
+        <label><input type="checkbox" name="portable" checked> Portable copy</label>
+        <select name="targetId" id="policy-target-select"><option value="">Local only</option></select>
+        <button type="submit" class="primary">Save cluster policy</button>
+        <p id="policy-error" class="error" hidden></p>
+      </form>
     </section>
 
     <section id="targets-section" hidden>
@@ -124,6 +142,7 @@
       <form id="load-instance-form" class="inline">
         <input name="instance" placeholder="Instance name" required>
         <button type="submit" class="ghost">Load backups</button>
+        <label class="muted"><input type="checkbox" name="portable"> Portable</label>
         <button type="submit" name="create" value="1" class="primary">Back up now</button>
         <select name="targetId" id="manual-target-select" title="Also copy this backup to a remote target">
           <option value="">Local only</option>
@@ -148,6 +167,7 @@
         <label class="muted">weekday <input type="number" name="weekday" min="0" max="6" value="0" style="width:4em"></label>
         <label class="muted">keep last <input type="number" name="keepLast" min="0" value="0" style="width:4em"></label>
         <label class="muted">keep days <input type="number" name="keepDays" min="0" value="0" style="width:4em"></label>
+        <label><input type="checkbox" name="portable"> Portable copy</label>
         <select name="targetId" id="schedule-target-select">
           <option value="">Local only</option>
         </select>
@@ -190,7 +210,7 @@
       <h2>Recent runs</h2>
       <button type="button" id="refresh-runs-btn" class="ghost">Refresh</button>
       <table id="runs-table">
-        <thead><tr><th>Source</th><th>Instance</th><th>Status</th><th>Started</th><th>Archive file</th><th>Size</th></tr></thead>
+        <thead><tr><th>Source</th><th>Instance</th><th>Status</th><th>Off-site</th><th>Started</th><th>Archive file</th><th>Size</th></tr></thead>
         <tbody></tbody>
       </table>
     </section>
