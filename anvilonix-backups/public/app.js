@@ -97,14 +97,14 @@ function renderInstances(sourceEntries) {
   for (const entry of sourceEntries) {
     if (!entry.reachable) {
       const tr = document.createElement('tr');
-      tr.innerHTML = `<td>${escapeHtml(entry.sourceName)}</td><td class="muted" colspan="3">Unreachable${entry.error ? `: ${escapeHtml(entry.error)}` : ''}</td>`;
+      tr.innerHTML = `<td>${escapeHtml(entry.sourceName)}</td><td class="muted" colspan="4">Unreachable${entry.error ? `: ${escapeHtml(entry.error)}` : ''}</td>`;
       tbody.appendChild(tr);
       continue;
     }
     for (const inst of entry.instances) {
       const tr = document.createElement('tr');
-      const host = entry.sourceName + (inst.member ? ` / ${inst.member}` : '');
-      tr.innerHTML = `<td>${escapeHtml(host)}</td><td><a href="#" data-select-instance="${escapeHtml(entry.sourceId)}" data-instance-name="${escapeHtml(inst.name)}">${escapeHtml(inst.name)}</a></td><td>${escapeHtml(inst.type)}</td><td>${escapeHtml(inst.status)}</td>`;
+      const statusClass = inst.status === 'Running' ? 'running' : '';
+      tr.innerHTML = `<td>${escapeHtml(entry.sourceName)}</td><td>${escapeHtml(inst.member || '—')}</td><td><a href="#" data-select-instance="${escapeHtml(entry.sourceId)}" data-instance-name="${escapeHtml(inst.name)}">${escapeHtml(inst.name)}</a></td><td>${escapeHtml(inst.type)}</td><td><span class="status-pill ${statusClass}">${escapeHtml(inst.status)}</span></td>`;
       tbody.appendChild(tr);
     }
   }
@@ -210,7 +210,7 @@ function renderRuns(runs) {
   for (const r of runs) {
     const tr = document.createElement('tr');
     tr.innerHTML = `<td class="muted">${escapeHtml(r.sourceId)}</td><td>${escapeHtml(r.instance)}</td>
-      <td>${escapeHtml(r.status)}</td><td class="muted">${escapeHtml(r.startedAt || r.timestamp || '')}</td>
+      <td><span class="status-pill ${r.status === 'success' ? 'success' : r.status === 'failed' ? 'failed' : ''}">${escapeHtml(r.status || '')}</span></td><td class="muted">${escapeHtml(r.startedAt || r.timestamp || '')}</td>
       <td>${r.file ? escapeHtml(r.file) : `<span class="error">${escapeHtml(r.error || '')}</span>`}</td>
       <td class="muted">${escapeHtml(formatBytes(r.bytes))}</td>`;
     tbody.appendChild(tr);

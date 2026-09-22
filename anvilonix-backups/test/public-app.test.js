@@ -79,6 +79,7 @@ test('add-source-form offers an Incus/Docker type toggle with Docker\'s own fiel
 test('a live Instances section lists every registered source\'s instances and lets you select one to load its backups', () => {
   assert.match(html, /id="instances-section"/);
   assert.match(html, /id="instances-table"/);
+  assert.match(html, /<th>Node<\/th>/);
   assert.match(html, /id="instances-refresh"/);
   assert.match(js, /function loadInstances/);
   assert.match(js, /'\/api\/instances'/);
@@ -91,17 +92,18 @@ test('index.html links a real stylesheet, not an inline <style> block', () => {
   assert.doesNotMatch(html, /<style>/);
 });
 
-test('the stylesheet matches incus-control\'s Neon theme tokens', () => {
-  assert.match(css, /--bg:\s*#080d1a/);
-  assert.match(css, /--panel:\s*#0f172a/);
-  assert.match(css, /--edge:\s*#1e293b/);
-  assert.match(css, /--primary:\s*#f97316/);
-  assert.match(css, /--danger:\s*#fb7185/);
+test('the stylesheet matches incus-control\'s daily Standard theme tokens', () => {
+  assert.match(css, /--bg:\s*#101418/);
+  assert.match(css, /--panel:\s*#171d22/);
+  assert.match(css, /--edge:\s*#2c3840/);
+  assert.match(css, /--primary:\s*#2ec4b6/);
+  assert.match(css, /--danger:\s*#e36b7a/);
   assert.match(css, /Inter,\s*ui-sans-serif,\s*system-ui/);
 });
 
-test('the login card gets the same gradient heading treatment as incus-control\'s', () => {
-  assert.match(css, /#login-view h1\s*\{[^}]*linear-gradient\(90deg,\s*#fb923c,\s*#fde68a,\s*#22d3ee\)/);
+test('the login heading is plain text on the charcoal field', () => {
+  assert.match(css, /#login-view h1\s*\{[^}]*background:\s*none/);
+  assert.doesNotMatch(css, /#login-view h1\s*\{[^}]*linear-gradient/);
 });
 
 test('primary call-to-action buttons are visually distinguished from secondary/ghost ones', () => {
