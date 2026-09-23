@@ -15,6 +15,7 @@ services:
       # Shared secretBox key for webhook/gitops/assistant-config secrets. Optional:
       # until set, routes that need it return 501 rather than failing to boot.
       BACKUP_SECRET: ${BACKUP_SECRET:-}
+      MONITORING_TOKEN: ${MONITORING_TOKEN:-}
       # anvilonix-backups reachable by Docker's own DNS on the shared network
       # (see anvilonix-net below) rather than k8s-internal Service DNS.
       ANVILONIX_URL: http://anvilonix-backups:8080

@@ -1,0 +1,95 @@
+import http from 'node:http';
+import { readFile } from 'node:fs/promises';
+import { fileURLToPath } from 'node:url';
+import { equalSecret, fetchJson, createSampler, createHostSampler, validateSnapshot, validateUrl } from './lib.js';
+import { demoSnapshot } from './demo.js';
+
+export function createHandler({ getState, username, password, demo = false }) {
+  const assets = new Map([['/',['index.html','text/html']],['/app.js',['app.js','text/javascript']],['/style.css',['style.css','text/css']]]);
+  return async (req,res) => {
+    res.setHeader('Cache-Control','no-store');
+    res.setHeader('X-Content-Type-Options','nosniff');
+    res.setHeader('Referrer-Policy','no-referrer');
+    res.setHeader('Content-Security-Policy', "default-src 'self'; script-src 'self'; style-src 'self'; object-src 'none'; base-uri 'none'; frame-ancestors 'none'");
+    const path = new URL(req.url,'http://localhost').pathname;
+    const json = (status,data) => { res.writeHead(status,{'content-type':'application/json'});res.end(JSON.stringify(data)); };
+    if (req.method !== 'GET') { res.setHeader('Allow','GET'); return json(405,{error:'Method not allowed'}); }
+    if (path === '/healthz') return json(200,{ok:true});
+    if (!demo) {
+      const auth = req.headers.authorization || '';
+      const decoded = auth.startsWith('Basic ') ? Buffer.from(auth.slice(6),'base64').toString() : '';
+      if (!equalSecret(decoded,`${username}:${password}`)) {
+        res.setHeader('WWW-Authenticate','Basic realm="Anvilonix Monitoring", charset="UTF-8"');
+        return json(401,{error:'Authentication required'});
+      }
+    }
+    if (path === '/api/snapshot') return json(200,getState());
+    const asset = assets.get(path);
+    if (!asset) return json(404,{error:'Not found'});
+    try { res.writeHead(200,{'content-type':`${asset[1]}; charset=utf-8`}); res.end(await readFile(new URL(`public/${asset[0]}`,import.meta.url))); }
+    catch { res.end(); }
+  };
+}
+
+export async function start(env = process.env) {
+  const demo = process.argv.includes('--demo');
+  const username = env.MONITOR_USERNAME || 'admin';
+  const password = env.MONITOR_PASSWORD || '';
+  const token = env.MONITORING_TOKEN || '';
+  const interval = Number(env.POLL_SECONDS || 15) * 1000;
+  if (!Number.isFinite(interval) || interval < 10000 || interval > 300000) throw new Error('POLL_SECONDS must be between 10 and 300');
+  if (!demo && (password.length < 16 || token.length < 32 || !env.INCUS_CONTROL_URL)) throw new Error('Set INCUS_CONTROL_URL, MONITORING_TOKEN (32+ characters), and MONITOR_PASSWORD (16+ characters)');
+  const panel = demo ? null : validateUrl(env.INCUS_CONTROL_URL);
+  if (panel && panel.pathname !== '/') throw new Error('INCUS_CONTROL_URL must be the panel origin, without a path');
+  let agents = [];
+  if (!demo && env.HOST_AGENTS_FILE) {
+    agents = JSON.parse(await readFile(env.HOST_AGENTS_FILE,'utf8'));
+    if (!Array.isArray(agents) || agents.length > 100) throw new Error('Host agents must be an array of at most 100 entries');
+    for (const agent of agents) {
+      validateUrl(agent.url);
+      if (!agent.nodeId || !agent.tokenEnv || (env[agent.tokenEnv] || '').length < 32) throw new Error('Each host agent requires nodeId, URL, and tokenEnv naming a 32+ character secret');
+    }
+  }
+  const sample = createSampler(), hostSample = createHostSampler();
+  const state = {demo, snapshot:null, lastSuccess:null, error:null, collecting:false, pollSeconds:interval/1000};
+  let stopped = false, timer;
+  async function poll() {
+    state.collecting = true;
+    try {
+      const data = validateSnapshot(demo ? demoSnapshot() : await fetchJson(new URL('/api/integrations/monitoring/v1/snapshot',panel),token));
+      const fresh = sample(data);
+      if (fresh) {
+        // A bounded worker pool avoids overwhelming larger installations.
+        let cursor = 0;
+        await Promise.all(Array.from({length:Math.min(4,agents.length)},async () => {
+          while (cursor < agents.length) {
+            const agent = agents[cursor++];
+            const node = fresh.nodes.find(n => n.id === agent.nodeId);
+            if (!node) continue;
+            try {
+              const host = await fetchJson(agent.url,env[agent.tokenEnv]);
+              if (host.schemaVersion !== 1 || !Number.isFinite(host.cpuTotal) || !Number.isFinite(host.cpuIdle) || host.cpuTotal < 0 || host.cpuIdle < 0 || host.cpuIdle > host.cpuTotal || typeof host.bootId !== 'string') throw new Error('Invalid host sample');
+              node.cpuPercent = hostSample(node.id,host);
+              node.hostCollector = 'connected';
+              node.filesystems = Array.isArray(host.filesystems) ? host.filesystems : [];
+            } catch { node.hostCollector = 'unavailable'; node.cpuPercent = null; }
+          }
+        }));
+        state.snapshot = fresh;
+      }
+      state.lastSuccess = new Date().toISOString(); state.error = null;
+    } catch (error) { state.error = error.message.startsWith('Upstream returned HTTP') ? error.message : 'Cannot collect monitoring data. Check the panel connection and configuration.'; }
+    finally { state.collecting = false; if (!stopped) timer = setTimeout(poll,interval); }
+  }
+  const server = http.createServer(createHandler({getState:()=>state,username,password,demo}));
+  const port = Number(env.PORT || 8090);
+  // Demo never listens on the LAN, regardless of HOST.
+  await new Promise((resolve,reject) => { server.once('error',reject); server.listen(port,demo ? '127.0.0.1' : env.HOST || '127.0.0.1',resolve); });
+  console.log(`Anvilonix Monitoring listening on port ${server.address().port}${demo ? ' (DEMO DATA, loopback only)' : ''}`);
+  void poll();
+  const stop = () => { stopped = true; clearTimeout(timer); server.close(); };
+  process.once('SIGTERM',stop); process.once('SIGINT',stop);
+  return {server,state,stop};
+}
+
+if (process.argv[1] && fileURLToPath(import.meta.url) === process.argv[1]) start().catch(error => { console.error(error.message);process.exitCode=1; });

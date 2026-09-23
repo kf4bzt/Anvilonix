@@ -1,4 +1,5 @@
 import http from 'node:http';
+import { liveMonitoringRoutes } from './routes/liveMonitoring.js';
 import { readFileSync } from 'node:fs';
 import express from 'express';
 import cookieSession from 'cookie-session';
@@ -293,6 +294,8 @@ export function createApp({ configPath, usersPath, serversPath, templatesPath, r
   });
 
   app.use(authRoutes({ getUserStore }));
+  // Only this read-only route accepts the dedicated integration token.
+  app.use(liveMonitoringRoutes({ getServerStore, clientFactory: resolvedClientFactory }));
   app.use('/api', requireAuth({ getUserStore }));
   app.use(dashboardSnapshotRoutes({
     getServerStore,

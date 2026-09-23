@@ -50,6 +50,7 @@ export function createIncusClient({ request }) {
   return {
     serverInfo: (target) => call('GET', target ? `/1.0?target=${enc(target)}` : '/1.0'),
     listInstances: () => call('GET', '/1.0/instances?recursion=2'),
+    listMonitoringInstances: () => call('GET', '/1.0/instances?recursion=2&all-projects=true'),
     listImages: () => call('GET', '/1.0/images?recursion=1'),
     deleteImage: (fingerprint) => call('DELETE', `/1.0/images/${enc(fingerprint)}`),
     getInstance: (name) => call('GET', `/1.0/instances/${enc(name)}`),

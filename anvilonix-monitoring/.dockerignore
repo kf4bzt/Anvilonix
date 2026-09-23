@@ -1,0 +1,5 @@
+.env
+host-agents.json
+.git
+test
+__pycache__

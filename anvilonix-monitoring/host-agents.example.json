@@ -1,0 +1,7 @@
+[
+  {
+    "nodeId": "COPY THE EXACT NODE ID FROM THE DASHBOARD NODE DETAILS",
+    "url": "http://incus-node.example:9108/v1/resources",
+    "tokenEnv": "HOST_AGENT_TOKEN"
+  }
+]

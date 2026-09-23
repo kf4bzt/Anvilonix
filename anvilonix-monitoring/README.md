@@ -1,0 +1,112 @@
+# Anvilonix Monitoring
+
+A standalone, read-only live dashboard for Incus Control. Displays nodes, all projects,
+system containers, virtual machines, and OCI containers managed directly by Incus.
+No time-series database, historical charts, notifications, or nested Docker discovery.
+Node.js 20.6+ and no npm dependencies are required. Python 3 is needed only for the optional host collector.
+
+## Local preview
+
+```sh
+npm run demo
+```
+
+Open http://127.0.0.1:8090. Demo data is synthetic and prominently labeled. Demo mode
+always binds to loopback and never connects to the control panel.
+
+## Connect to Incus Control
+
+1. The companion integration in Incus Control adds a single endpoint:
+   `GET /api/integrations/monitoring/v1/snapshot`. It uses its own bearer token,
+   accepts no mutations, and exposes no Incus addresses, certificates, or secrets.
+2. Generate a token with `openssl rand -hex 32`. Set `MONITORING_TOKEN` to the same
+   value in both applications' `.env` files. The panel integration is disabled until
+   a token of at least 32 characters is supplied. Rebuild/recreate the panel to load
+   the integration code and environment. Existing panel session authentication is unchanged.
+3. Copy `.env.example` to `.env`. Set `INCUS_CONTROL_URL` to the panel's origin,
+   `MONITOR_USERNAME`, and a separate `MONITOR_PASSWORD` of at least 16 characters.
+   For native development use `http://127.0.0.1:8080` if the panel runs locally.
+4. Native: `npm start`. Compose: `docker compose up -d --build`. Compose joins the
+   existing external `anvilonix-net` network and connects to `http://incus-control:8080`.
+5. Open http://127.0.0.1:8090 and use the configured dashboard login. To serve remotely,
+   put it behind an HTTPS reverse proxy. The supplied Compose mapping is loopback-only;
+   do not send Basic Auth credentials over untrusted HTTP networks. For a self-signed
+   panel CA, mount the CA and use `NODE_EXTRA_CA_CERTS`; TLS verification stays enabled.
+
+The dashboard login is independent of the panel. Tokens stay on the monitoring backend,
+never in browser JavaScript. `/healthz` is an unauthenticated process-liveness check;
+authenticated `/api/snapshot` includes collection health and last successful timestamps.
+Polling defaults to 15 seconds (10–300 configurable); the panel caches for 10 seconds
+and coalesces concurrent reads. No fleet collection runs unless monitoring requests it.
+
+## Whole-node CPU and host filesystems
+
+Incus hardware resources report CPU capacity, not whole-host utilization. The included
+Linux host collector reads `/proc/stat` and explicitly configured filesystem paths.
+It needs no root privileges, Docker socket, Incus credentials, or command execution.
+Without it, the dashboard still shows node RAM, storage pools, workload usage, and
+allocations, with host CPU correctly labeled "Host collector not configured".
+
+For each node:
+
+1. Install `agent/host_agent.py` at `/opt/anvilonix-monitoring/host_agent.py` and
+   `agent/anvilonix-host-agent.service` in `/etc/systemd/system/`.
+2. Create `/etc/anvilonix-host-agent.env` with mode 0600 containing:
+
+   ```ini
+   HOST_AGENT_TOKEN=<a separately generated token of at least 32 characters>
+   HOST_AGENT_BIND=<the node's private management IP>
+   HOST_AGENT_PORT=9108
+   HOST_FILESYSTEMS='["/", "/var/lib/incus"]'
+   ```
+
+   Use actual mountpoints of interest. Overlapping paths can describe the same filesystem
+   and are intentionally never summed. Restrict port 9108 to the monitoring service on
+   the management network, or use a TLS proxy for transport across untrusted networks.
+3. Run `systemctl daemon-reload` and `systemctl enable --now anvilonix-host-agent`.
+4. Open the dashboard's **View node** details and copy its node ID. Copy
+   `host-agents.example.json` to `host-agents.json` and configure one entry per node.
+   Each entry's `tokenEnv` names an environment variable in the monitoring service.
+   A separate variable/token can be used per node.
+5. Set `HOST_AGENTS_FILE` and token variables in the monitor's `.env`; for Docker,
+   enable the commented volume mount in Compose. Restart the monitoring service.
+
+Host CPU appears after two successful samples. The agent has no installation or
+deployment side effects until you explicitly install/start it on a node.
+
+## Measurement semantics
+
+- CPU consumption is the delta of Incus cumulative CPU nanoseconds divided by elapsed
+  seconds. One fully occupied thread equals 1 CPU core consumed. First samples, resets,
+  migrations, and gaps over two minutes show unavailable until a valid pair exists.
+- CPU limits may be a CPU count or a pin set. The UI preserves raw limits and CPU allowance
+  in workload details. Percentage compares usage to assigned CPUs; it is not a hard-quota
+  calculation for `limits.cpu.allowance`.
+- Memory and CPU allocations include inherited profiles and stopped workloads. They are
+  configured limits, not reserved resources. Missing limits are shared/unset, never zero.
+  Percentage memory limits resolve against their assigned node's RAM.
+- Root disk usage is the Incus backend footprint, not necessarily guest filesystem
+  occupancy (especially for sparse VM disks). It can be unavailable for some drivers.
+  The root disk device is identified by `path=/`, regardless of device name. Custom
+  volumes, images, snapshots, and other data are reflected in pool use, not attributed
+  incorrectly to a workload. Host filesystem availability is in **View node** details.
+- Shared Ceph/CephFS/LINSTOR/TrueNAS pools are collected once per cluster. Pool capacities
+  are never summed into a misleading fleet disk total because pools can share backing
+  storage. Duplicate cluster registry entries are consolidated by membership URLs.
+- All projects are requested explicitly; no default-project-only fallback is used.
+  Failed discovery and partial reads are visible. Unavailable measurements use `null`.
+  An inaccessible VM agent or missing state never becomes fabricated zero utilization.
+- On connection failure the last successful snapshot remains visible with a stale-data
+  banner. All samples are in memory; restarting clears the CPU baseline.
+
+## Validation
+
+```sh
+npm test
+python3 -m unittest discover -s agent -p 'test_*.py'
+```
+
+The panel integration tests are in `incus-control/test/live-monitoring.test.js`.
+Sources: [Incus resources API](https://linuxcontainers.org/incus/docs/main/rest-api-spec/),
+[instance options](https://linuxcontainers.org/incus/docs/main/reference/instance_options/),
+and [metrics](https://linuxcontainers.org/incus/docs/main/metrics/).

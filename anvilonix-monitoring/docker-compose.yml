@@ -1,0 +1,27 @@
+services:
+  anvilonix-monitoring:
+    build: .
+    container_name: anvilonix-monitoring
+    restart: unless-stopped
+    env_file: .env
+    environment:
+      HOST: 0.0.0.0
+      PORT: 8090
+    ports:
+      - "127.0.0.1:8090:8090"
+    read_only: true
+    cap_drop: [ALL]
+    security_opt: ["no-new-privileges:true"]
+    healthcheck:
+      test: ["CMD", "node", "-e", "fetch('http://127.0.0.1:8090/healthz').then(r=>{if(!r.ok)process.exit(1)}).catch(()=>process.exit(1))"]
+      interval: 30s
+      timeout: 5s
+      retries: 3
+    networks: [anvilonix-net]
+    # Enable for host collectors; set HOST_AGENTS_FILE=/app/host-agents.json in .env.
+    # volumes:
+    #   - ./host-agents.json:/app/host-agents.json:ro
+
+networks:
+  anvilonix-net:
+    external: true
