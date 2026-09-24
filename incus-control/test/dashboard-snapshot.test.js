@@ -85,7 +85,7 @@ test('buildDashboardSnapshot fetches shared inputs once', async () => {
     cpuThreads: 8,
     memoryUsed: 100,
     memoryTotal: 1000,
-    pools: [{ name: 'default', driver: 'zfs', used: 50, total: 100 }],
+    pools: [{ name: 'default', driver: 'zfs', status: 'Unknown', used: 50, total: 100 }],
     version: '',
   });
   assert.deepEqual(result.resources, { networks: 1, pools: 1, profiles: 2, localImages: 2 });

@@ -27,7 +27,7 @@ test('GET health returns cpu/memory + assembled pools', async () => {
   assert.equal(res.status, 200);
   assert.equal(res.body.cpuThreads, 12);
   assert.equal(res.body.memoryUsed, 1000);
-  assert.deepEqual(res.body.pools, [{ name: 'default', driver: 'btrfs', used: 500, total: 2000 }]);
+  assert.deepEqual(res.body.pools, [{ name: 'default', driver: 'btrfs', status: 'Unknown', used: 500, total: 2000 }]);
 });
 
 test('GET resources returns networks + pools + profiles', async () => {
@@ -36,7 +36,7 @@ test('GET resources returns networks + pools + profiles', async () => {
   const res = await ad.get(`/api/servers/${serverId}/resources`);
   assert.equal(res.status, 200);
   assert.deepEqual(res.body.networks, [{ name: 'br0', type: 'bridge', managed: true, description: '' }]);
-  assert.deepEqual(res.body.pools, [{ name: 'default', driver: 'btrfs', used: 500, total: 2000 }]);
+  assert.deepEqual(res.body.pools, [{ name: 'default', driver: 'btrfs', status: 'Unknown', used: 500, total: 2000 }]);
   assert.deepEqual(res.body.profiles, [{ name: 'default', description: '', usedBy: 1 }]);
 });
 

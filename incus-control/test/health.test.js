@@ -18,6 +18,6 @@ test('normalizeProfile: usedBy count', () => {
 });
 
 test('normalizePool: name/driver + space defaults to 0', () => {
-  assert.deepEqual(normalizePool({ name: 'default', driver: 'btrfs' }, { used: 5, total: 20 }), { name: 'default', driver: 'btrfs', used: 5, total: 20 });
-  assert.deepEqual(normalizePool({ name: 'p' }, undefined), { name: 'p', driver: '', used: 0, total: 0 });
+  assert.deepEqual(normalizePool({ name: 'default', driver: 'btrfs' }, { used: 5, total: 20 }), { name: 'default', driver: 'btrfs', status: 'Unknown', used: 5, total: 20 });
+  assert.deepEqual(normalizePool({ name: 'p' }, undefined), { name: 'p', driver: '', status: 'Unknown', used: 0, total: 0 });
 });

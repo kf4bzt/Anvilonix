@@ -259,7 +259,7 @@ test('ordinary request preserves certificate pinning and clears deadlines on mis
   );
   assert.equal(response.destroyed, true);
   assert.equal(requestOptions.rejectUnauthorized, false);
-  assert.equal(requestOptions.agent, false);
+  assert.equal(requestOptions.agent.keepAlive, false);
   assert.deepEqual(timers.map(({ cleared }) => cleared), [true, true]);
 });
 

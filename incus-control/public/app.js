@@ -10,7 +10,7 @@ const api = async (method, path, body, { signal } = {}) => {
     signal,
   });
   const json = await res.json().catch(() => ({}));
-  if (!res.ok) throw new Error(json.error || `${res.status}`);
+  if (!res.ok) throw new Error(json.error || `Request failed (HTTP ${res.status}). The server or proxy returned no JSON error details. Check the request in browser Network tools.`);
   return json;
 };
 
@@ -4732,6 +4732,7 @@ $('#ceph-config-form').addEventListener('submit', async (e) => {
 });
 
 $('#new-instance').addEventListener('click', async () => {
+  $('#create-error').textContent = '';
   selectedImage = null;
   $('#create-form').reset();
   createNameWasEdited = false;
@@ -4783,6 +4784,7 @@ async function applyTemplate(spec) {
   $('#c-cpu').value = spec.cpu || '';
   $('#c-mem').value = spec.memory || '';
   $('#c-disk').value = spec.disk || '';
+  $('#c-pool').value = spec.pool || '';
   $('#c-ci-userdata').value = spec.cloudInitUserData || '';
   $('#c-ci-vendordata').value = spec.cloudInitVendorData || '';
   $('#c-ci-networkconfig').value = spec.cloudInitNetworkConfig || '';
@@ -4824,8 +4826,17 @@ async function populateCreateOptions() {
   const profBox = $('#c-profiles'); const netSel = $('#c-network');
   profBox.replaceChildren(); netSel.replaceChildren();
   const blank = document.createElement('option'); blank.value = ''; blank.textContent = '(from profile)'; netSel.append(blank);
+  const poolSel = $('#c-pool');
+  poolSel.innerHTML = '<option value="">Loading storage pools…</option>';
   let res;
-  try { res = await api('GET', `/api/servers/${currentServer}/resources`); } catch { return; }
+  try { res = await api('GET', `/api/servers/${currentServer}/resources`); }
+  catch (error) { poolSel.innerHTML = '<option value="">Storage pools unavailable</option>'; $('#create-error').textContent = error.message; return; }
+  poolSel.innerHTML = '<option value="">Choose a storage pool</option>';
+  for (const p of res.pools || []) {
+    const option = document.createElement('option'); option.value = p.name;
+    option.textContent = `${p.name} (${p.driver})${p.status === 'Created' ? '' : ' — '+p.status}`;
+    option.disabled = p.status !== 'Created'; poolSel.append(option);
+  }
   for (const p of (res.profiles || [])) {
     const label = document.createElement('label'); label.className = 'c-prof';
     const cb = document.createElement('input'); cb.type = 'checkbox'; cb.value = p.name; if (p.name === 'default') cb.checked = true;
@@ -4902,6 +4913,7 @@ function collectCreateFields() {
     type: $('#c-type').value,
     cpu: $('#c-cpu').value.trim() || undefined,
     memory: $('#c-mem').value.trim() || undefined,
+    pool: $('#c-pool').value || undefined,
     disk: $('#c-disk').value.trim() || undefined,
     target: ($('#c-target-row').classList.contains('hidden') ? undefined : $('#c-target').value),
     cloudInitUserData: $('#c-ci-userdata').value.trim() || undefined,
@@ -4930,11 +4942,16 @@ function collectCreateFields() {
   if ($('#c-network').value) body.network = $('#c-network').value;
   return body;
 }
+let createPending = false;
 $('#create-form').addEventListener('submit', async (e) => {
   if (e.submitter && e.submitter.value === 'cancel') { selectedImage = null; return; }
   e.preventDefault();
-  const body = { name: $('#c-name').value.trim(), ...collectCreateFields() };
+  if (createPending) return;
+  createPending = true;
+  $('#create-error').textContent = '';
+  const submit = e.submitter; if (submit) submit.disabled = true;
   try {
+    const body = { name: $('#c-name').value.trim(), ...collectCreateFields() };
     await api('POST', `/api/servers/${currentServer}/instances`, { ...body, start: $('#c-start').checked });
     $('#create-dialog').close();
     logEvent(`${body.type === 'virtual-machine' ? 'Virtual machine' : 'Container'} ${body.name} ${$('#c-start').checked ? 'launched' : 'created'}`, 'success');
@@ -4942,6 +4959,7 @@ $('#create-form').addEventListener('submit', async (e) => {
     selectedImage = null;
     await dashboardPoller.poke({ force: true });
   } catch (err) { $('#create-error').textContent = err.message; }
+  finally { createPending = false; if (submit) submit.disabled = false; }
 });
 
 async function saveAsTemplate(spec) {

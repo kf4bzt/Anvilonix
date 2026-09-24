@@ -8,7 +8,7 @@ test('assembleStoragePools normalizes each pool with its space usage', async () 
     storagePoolResources: async () => ({ space: { used: 1073741824, total: 10737418240 } }),
   };
   const result = await assembleStoragePools(client);
-  assert.deepEqual(result, [{ name: 'default', driver: 'dir', used: 1073741824, total: 10737418240 }]);
+  assert.deepEqual(result, [{ name: 'default', driver: 'dir', status: 'Unknown', used: 1073741824, total: 10737418240 }]);
 });
 
 test('assembleStoragePools tolerates a storagePoolResources failure for one pool (empty space, not a thrown error)', async () => {
@@ -17,5 +17,5 @@ test('assembleStoragePools tolerates a storagePoolResources failure for one pool
     storagePoolResources: async () => { throw new Error('unreachable'); },
   };
   const result = await assembleStoragePools(client);
-  assert.deepEqual(result, [{ name: 'broken', driver: 'zfs', used: 0, total: 0 }]);
+  assert.deepEqual(result, [{ name: 'broken', driver: 'zfs', status: 'Unknown', used: 0, total: 0 }]);
 });

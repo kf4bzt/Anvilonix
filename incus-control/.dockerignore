@@ -4,3 +4,15 @@ config.json
 *.log
 .superpowers
 test
+
+.env
+.env.*
+!.env.example
+*.pem
+*.key
+*.p12
+*.pfx
+.git
+.electra*
+*.bak
+tests

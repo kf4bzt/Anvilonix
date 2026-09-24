@@ -9,6 +9,7 @@ import { nicDeviceFor, instanceNics } from '../lib/nic.js';
 import { validateConfigEdit, mergeConfig, changedKeys, restartRequired, validateDiskSize } from '../lib/instanceConfig.js';
 import { detectPackageManagerCommand, packageManagerFromDetectOutput, updateCountCommand, parseUpdateCount } from '../lib/guestUpdateProbe.js';
 import { instanceToTemplateSpec } from '../lib/instanceToTemplateSpec.js';
+import { resolveCreateStorage } from '../lib/createStorageSelection.js';
 import { buildCreateSpec } from '../lib/createInstanceSpec.js';
 import { deleteInstanceWithStop } from '../lib/deleteInstance.js';
 import { matchSourceForServer } from '../lib/anvilonixStatus.js';
@@ -115,6 +116,15 @@ export function instanceRoutes({ getServerStore, clientFactory, getUpdatesStore,
     try { spec = buildCreateSpec(body); }
     catch (e) { return res.status(400).json({ error: e.message }); }
     const c = await clientFor(req, res); if (!c) return;
+    const storageTarget = typeof body.target === 'string' && body.target !== 'auto' ? body.target : undefined;
+    if (storageTarget && !isValidMemberName(storageTarget)) return res.status(400).json({ error: 'invalid target member' });
+    try {
+      const { poolName, rootDeviceName } = await resolveCreateStorage(c, body, storageTarget);
+      spec = buildCreateSpec(body.disk || body.pool ? { ...body, pool: poolName } : body, { rootDeviceName });
+    } catch (e) {
+      if (e.statusCode && e.statusCode !== 404) throw e;
+      return res.status(400).json({ error: e.statusCode === 404 ? 'Selected profile or storage pool does not exist.' : e.message });
+    }
     if (body.network) {
       let net;
       try { net = await c.getNetwork(body.network); } catch { return res.status(400).json({ error: 'unknown network' }); }

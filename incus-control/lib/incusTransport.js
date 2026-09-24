@@ -1,8 +1,39 @@
 import https from 'node:https';
+import tls from 'node:tls';
 import { URL } from 'node:url';
 
 export function normalizeFingerprint(fp) {
   return String(fp || '').replace(/[\s:]/g, '').toLowerCase();
+}
+
+// Do not hand a socket to HTTP until its TLS identity is verified.
+export function createPinnedAgent(fingerprint) {
+  const want = normalizeFingerprint(fingerprint);
+  const agent = new https.Agent({ keepAlive: false });
+  agent.createConnection = (options, callback) => {
+    let completed = false;
+    const socket = tls.connect({ ...options, rejectUnauthorized: false });
+    const finish = (error) => {
+      if (completed) return;
+      completed = true;
+      clearTimeout(handshakeTimer);
+      if (error) {
+        error.statusCode = 502; error.expose = true;
+        socket.destroy();
+        callback(error);
+      } else callback(null, socket);
+    };
+    const handshakeTimer = setTimeout(() => finish(new Error('TLS handshake timed out')), 15000);
+    handshakeTimer.unref?.();
+    socket.once('error', finish);
+    socket.once('secureConnect', () => {
+      const got = normalizeFingerprint(socket.getPeerCertificate()?.fingerprint256);
+      finish(!want || got !== want ? new Error('server certificate fingerprint mismatch — check the pinned fingerprint for this server') : null);
+    });
+    // Returning a socket here would let HTTP send before verification completes.
+    return undefined;
+  };
+  return agent;
 }
 
 // Read a server's current TLS certificate fingerprint WITHOUT pinning — used to re-learn
@@ -40,7 +71,7 @@ export function openPinnedStream({ apiUrl, fingerprint, clientCert, clientKey, p
     const req = https.request({
       protocol: base.protocol, hostname: base.hostname, port: base.port || 8443,
       path, method: 'GET', cert: clientCert, key: clientKey,
-      rejectUnauthorized: false, agent: false,
+      rejectUnauthorized: false, agent: createPinnedAgent(want),
     }, (res) => {
       const peer = res.socket.getPeerCertificate();
       const got = normalizeFingerprint(peer && peer.fingerprint256);
@@ -142,10 +173,8 @@ export function createHttpsTransport({
           cert: clientCert,
           key: clientKey,
           rejectUnauthorized: false, // self-signed; pinned below
-          // Fresh connection per request: on a reused keep-alive socket Node's
-          // getPeerCertificate() returns an empty object, which would break the
-          // fingerprint pin below. Low request volume makes no-pooling a non-issue.
-          agent: false,
+          // Verify the pin before handing the connection to HTTP; no pooling.
+          agent: createPinnedAgent(want),
           headers: {
             'content-type': 'application/json',
             ...(data ? { 'content-length': Buffer.byteLength(data) } : {}),

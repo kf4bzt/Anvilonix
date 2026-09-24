@@ -14,5 +14,5 @@ export function normalizeProfile(p) {
 
 export function normalizePool(p, space) {
   const s = space || {};
-  return { name: p.name || '', driver: p.driver || '', used: s.used || 0, total: s.total || 0 };
+  return { name: p.name || '', driver: p.driver || '', status: p.status || 'Unknown', used: s.used || 0, total: s.total || 0 };
 }

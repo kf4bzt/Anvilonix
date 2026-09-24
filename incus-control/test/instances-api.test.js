@@ -2,10 +2,17 @@ import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { makeApp, loggedInAgent } from './_agent.js';
 
+const storageClient = {
+  getProfile: async () => ({ devices: { root: { type: 'disk', path: '/', pool: 'local' } } }),
+  getStoragePool: async () => ({ status: 'Created' }),
+};
+
 // Fake client factory: records calls and returns canned data. Server registry is seeded via the API.
 function fakeFactory() {
   const calls = [];
   const client = {
+    getProfile: async () => ({ devices: { root: { type: 'disk', path: '/', pool: 'local' } } }),
+    getStoragePool: async () => ({ status: 'Created' }),
     listInstances: async () => [{ name: 'web', status: 'Running', type: 'container' }],
     getInstance: async (n) => ({ name: n, status: 'Running' }),
     instanceAction: async (n, a) => { calls.push(['action', n, a]); return { status: 'Success' }; },
@@ -268,7 +275,7 @@ test('genuine internal 5xx errors stay generic (no message leak)', async () => {
 
 test('create from a LOCAL image uses a fingerprint source (no remote server)', async () => {
   let captured = null;
-  const factory = async () => ({ createInstance: async (spec) => { captured = spec; return { status: 'Success' }; } });
+  const factory = async () => ({ ...storageClient, createInstance: async (spec) => { captured = spec; return { status: 'Success' }; } });
   const { app } = await makeApp({ clientFactory: factory });
   const ad = await loggedInAgent(app);
   const srv = await ad.post('/api/servers').send({ name: 'p', apiUrl: 'https://x:8443', fingerprint: 'aa' });
@@ -279,7 +286,7 @@ test('create from a LOCAL image uses a fingerprint source (no remote server)', a
 
 test('VM create adds the agent:config disk (required for VMs to start)', async () => {
   let captured = null;
-  const factory = async () => ({ createInstance: async (spec) => { captured = spec; return { status: 'Success' }; } });
+  const factory = async () => ({ ...storageClient, createInstance: async (spec) => { captured = spec; return { status: 'Success' }; } });
   const { app } = await makeApp({ clientFactory: factory });
   const ad = await loggedInAgent(app);
   const srv = await ad.post('/api/servers').send({ name: 'p', apiUrl: 'https://x:8443', fingerprint: 'aa' });
@@ -290,7 +297,7 @@ test('VM create adds the agent:config disk (required for VMs to start)', async (
 
 test('container create does NOT get an agent:config disk', async () => {
   let captured = null;
-  const factory = async () => ({ createInstance: async (spec) => { captured = spec; return { status: 'Success' }; } });
+  const factory = async () => ({ ...storageClient, createInstance: async (spec) => { captured = spec; return { status: 'Success' }; } });
   const { app } = await makeApp({ clientFactory: factory });
   const ad = await loggedInAgent(app);
   const srv = await ad.post('/api/servers').send({ name: 'p', apiUrl: 'https://x:8443', fingerprint: 'aa' });
@@ -300,7 +307,7 @@ test('container create does NOT get an agent:config disk', async () => {
 
 test('VM create keeps a user-defined config device instead of overwriting it', async () => {
   let captured = null;
-  const factory = async () => ({ createInstance: async (spec) => { captured = spec; return { status: 'Success' }; } });
+  const factory = async () => ({ ...storageClient, createInstance: async (spec) => { captured = spec; return { status: 'Success' }; } });
   const { app } = await makeApp({ clientFactory: factory });
   const ad = await loggedInAgent(app);
   const srv = await ad.post('/api/servers').send({ name: 'p', apiUrl: 'https://x:8443', fingerprint: 'aa' });
@@ -312,7 +319,7 @@ test('VM create keeps a user-defined config device instead of overwriting it', a
 
 test('create from a REMOTE alias still uses a simplestreams source', async () => {
   let captured = null;
-  const factory = async () => ({ createInstance: async (spec) => { captured = spec; return { status: 'Success' }; } });
+  const factory = async () => ({ ...storageClient, createInstance: async (spec) => { captured = spec; return { status: 'Success' }; } });
   const { app } = await makeApp({ clientFactory: factory });
   const ad = await loggedInAgent(app);
   const srv = await ad.post('/api/servers').send({ name: 'p', apiUrl: 'https://x:8443', fingerprint: 'aa' });
@@ -384,7 +391,7 @@ test('delete still surfaces a stop failure that is NOT already-stopped', async (
 });
 
 test('create requires an image alias or a fingerprint', async () => {
-  const factory = async () => ({ createInstance: async () => ({ status: 'Success' }) });
+  const factory = async () => ({ ...storageClient, createInstance: async () => ({ status: 'Success' }) });
   const { app } = await makeApp({ clientFactory: factory });
   const ad = await loggedInAgent(app);
   const srv = await ad.post('/api/servers').send({ name: 'p', apiUrl: 'https://x:8443', fingerprint: 'aa' });
@@ -393,7 +400,7 @@ test('create requires an image alias or a fingerprint', async () => {
 
 test('create an OCI container uses an oci source (default docker.io) and forces type container', async () => {
   let captured = null;
-  const factory = async () => ({ createInstance: async (spec) => { captured = spec; return { status: 'Success' }; } });
+  const factory = async () => ({ ...storageClient, createInstance: async (spec) => { captured = spec; return { status: 'Success' }; } });
   const { app } = await makeApp({ clientFactory: factory });
   const ad = await loggedInAgent(app);
   const srv = await ad.post('/api/servers').send({ name: 'p', apiUrl: 'https://x:8443', fingerprint: 'aa' });
@@ -405,7 +412,7 @@ test('create an OCI container uses an oci source (default docker.io) and forces 
 
 test('OCI create honors a custom registry', async () => {
   let captured = null;
-  const factory = async () => ({ createInstance: async (spec) => { captured = spec; return { status: 'Success' }; } });
+  const factory = async () => ({ ...storageClient, createInstance: async (spec) => { captured = spec; return { status: 'Success' }; } });
   const { app } = await makeApp({ clientFactory: factory });
   const ad = await loggedInAgent(app);
   const srv = await ad.post('/api/servers').send({ name: 'p', apiUrl: 'https://x:8443', fingerprint: 'aa' });
@@ -442,7 +449,7 @@ test('instances list returns the projected shape (ipv4/host/created/image/catego
 
 test('create with ports adds proxy devices merged with the root disk', async () => {
   let captured = null;
-  const factory = async () => ({ createInstance: async (spec) => { captured = spec; return { status: 'Success' }; } });
+  const factory = async () => ({ ...storageClient, createInstance: async (spec) => { captured = spec; return { status: 'Success' }; } });
   const { app } = await makeApp({ clientFactory: factory });
   const ad = await loggedInAgent(app);
   const srv = await ad.post('/api/servers').send({ name: 'p', apiUrl: 'https://x:8443', fingerprint: 'aa' });
@@ -458,7 +465,7 @@ test('create with ports adds proxy devices merged with the root disk', async () 
 
 test('create with an invalid port returns 400 and never calls Incus', async () => {
   let called = false;
-  const factory = async () => ({ createInstance: async () => { called = true; return { status: 'Success' }; } });
+  const factory = async () => ({ ...storageClient, createInstance: async () => { called = true; return { status: 'Success' }; } });
   const { app } = await makeApp({ clientFactory: factory });
   const ad = await loggedInAgent(app);
   const srv = await ad.post('/api/servers').send({ name: 'p', apiUrl: 'https://x:8443', fingerprint: 'aa' });
@@ -687,6 +694,7 @@ test('DELETE nics removes via full-config PUT; unknown 404', async () => {
 test('create honors profiles + network (adds eth0 nic)', async () => {
   let captured = null;
   const factory = async () => ({
+    ...storageClient,
     getNetwork: async () => ({ name: 'br0', type: 'bridge', managed: false }),
     createInstance: async (spec) => { captured = spec; return { status: 'Success' }; },
   });

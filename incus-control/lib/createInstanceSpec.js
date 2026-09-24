@@ -6,7 +6,7 @@
 import { proxyDevicesFromPorts } from './ports.js';
 import { buildDevices } from './profileForm.js';
 
-export function buildCreateSpec(body) {
+export function buildCreateSpec(body, { rootDeviceName = 'root' } = {}) {
   const isOci = body.protocol === 'oci';
   const spec = {
     name: body.name,
@@ -40,7 +40,9 @@ export function buildCreateSpec(body) {
   // UI-form-specific root-disk/VM-agent-disk logic below still wins on a key collision —
   // same last-write-wins precedence already used between those two blocks.
   if (Array.isArray(body.devices) && body.devices.length) Object.assign(devices, buildDevices(body.devices));
-  if (body.disk) devices.root = { type: 'disk', pool: body.pool || 'default', path: '/', size: String(body.disk) };
+  if (body.disk || body.pool) {
+    devices[rootDeviceName] = { type: 'disk', path: '/', ...(body.pool ? { pool: body.pool } : {}), ...(body.disk ? { size: String(body.disk) } : {}) };
+  }
   Object.assign(devices, proxyDevicesFromPorts(body.ports));
   // VMs require the agent config drive or they refuse to start ("requires an
   // agent:config disk be added"). The incus CLI adds this automatically; the API
