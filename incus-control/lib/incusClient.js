@@ -92,6 +92,7 @@ export function createIncusClient({ request }) {
     listNetworks: () => call('GET', '/1.0/networks?recursion=1'),
     listStoragePools: () => call('GET', '/1.0/storage-pools?recursion=1'),
     storagePoolResources: (pool, target) => call('GET', `/1.0/storage-pools/${enc(pool)}/resources${target ? `?target=${enc(target)}` : ''}`),
+    listMonitoringVolumes: (pool, target, recursion = 2) => call('GET', `/1.0/storage-pools/${enc(pool)}/volumes?recursion=${recursion}&all-projects=true${target ? `&target=${enc(target)}` : ''}`),
     listProfiles: () => call('GET', '/1.0/profiles?recursion=1'),
     createProfile: (body) => call('POST', '/1.0/profiles', body),
     getProfile: (name) => call('GET', `/1.0/profiles/${enc(name)}`),

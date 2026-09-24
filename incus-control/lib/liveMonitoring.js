@@ -50,6 +50,25 @@ export function workload(instance, node, scope, sampledAt = new Date().toISOStri
   };
 }
 
+export function poolVolumes(items, pool, instances = []) {
+  return items.flatMap(v => {
+    const project = v.project || 'default';
+    const instance = ['container', 'virtual-machine'].includes(v.type)
+      ? instances.find(i => i.name === v.name && (i.project || 'default') === project && (!v.location || i.location === v.location)) : null;
+    const root = Object.entries(instance?.expanded_devices || instance?.devices || {}).find(([, d]) => d.type === 'disk' && d.path === '/');
+    const row = {
+      name: v.name, project, type: v.type, node: v.location || 'Shared across cluster',
+      workload: instance?.name || null,
+      used: numberOrNull(v.state?.usage?.used) ?? (root ? numberOrNull(instance?.state?.disk?.[root[0]]?.usage) : null),
+      capacity: (v.state?.usage?.total > 0 ? numberOrNull(v.state.usage.total) : null) ?? bytes(v.config?.size) ?? bytes(root?.[1]?.size),
+    };
+    return [row, ...(v.snapshots || []).map(s => ({
+      name: `${v.name}/${s.name}`, project, type: 'snapshot', node: row.node,
+      workload: row.workload, used: null, capacity: null,
+    }))];
+  });
+}
+
 export async function collectFleet({ servers, clientFactory }) {
   const groups = await mapLimit(servers, 3, async server => {
     const errors = [];
@@ -77,12 +96,22 @@ export async function collectFleet({ servers, clientFactory }) {
       const storage = [];
       // Remote pools describe shared capacity. Collect once, never once per member.
       for (const pool of pools || []) {
-        const shared = ['ceph','cephfs','linstor','truenas'].includes(pool.driver);
+        const shared = ['ceph','cephfs','linstor','truenas','lvmcluster'].includes(pool.driver);
         const targets = shared ? [nodes.find(n => n.status === 'Online') || nodes[0]] : nodes;
         for (const node of targets.filter(Boolean)) {
-          const r = await read(`${node.name}/${pool.name}: storage usage unavailable`, () => c.storagePoolResources(pool.name, cluster.enabled ? node.name : undefined));
+          const pending = pool.status && pool.status !== 'Created';
+          let inventory = null, volumeStatus = pending ? 'Pool is ' + pool.status : 'complete';
+          if (!pending) {
+            try { inventory = await c.listMonitoringVolumes(pool.name, cluster.enabled ? node.name : undefined); }
+            catch {
+              try { inventory = await c.listMonitoringVolumes(pool.name, cluster.enabled ? node.name : undefined, 1); volumeStatus = 'Partial inventory: detailed usage and snapshots unavailable'; }
+              catch { volumeStatus = 'Volume inventory unavailable'; }
+            }
+          }
+          const r = pending ? null : await read(`${node.name}/${pool.name}: storage usage unavailable`, () => c.storagePoolResources(pool.name, cluster.enabled ? node.name : undefined));
           storage.push({ id: JSON.stringify([scope,shared ? 'shared' : node.name,pool.name]),
-            name: pool.name, driver: pool.driver, shared, nodeId: shared ? null : node.id,
+            name: pool.name, driver: pool.driver, shared, status: pool.status || 'Created',
+            volumeStatus, volumes: poolVolumes((inventory || []).filter(v => shared || !cluster.enabled || v.location === node.name), pool, instances?.items || []), nodeId: shared ? null : node.id,
             node: shared ? 'Shared across cluster' : node.name, serverName: server.name,
             total: numberOrNull(r?.space?.total), used: numberOrNull(r?.space?.used) });
         }
