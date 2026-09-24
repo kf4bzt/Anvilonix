@@ -997,11 +997,18 @@
       </label>
       <label>Source
         <select id="c-source">
-          <option value="linux">Linux image (LXC)</option>
+          <option value="linux">Linux image</option>
           <option value="oci">Docker / OCI</option>
         </select>
       </label>
-      <label>Image <input id="c-image" value="debian/12" required /></label>
+      <div id="c-image-picker">
+        <label>Operating system <select id="c-image-os" required><option value="">Choose an operating system</option></select></label>
+        <label>Version <select id="c-image-version" required><option value="">Choose a version</option></select></label>
+        <p id="c-image-status" class="muted" role="status"></p>
+        <button id="c-image-retry" class="ghost hidden" type="button">Retry image catalog</button>
+      </div>
+      <label id="c-image-manual-row"><span><input type="checkbox" id="c-image-manual" /> Enter an image alias manually (advanced)</span></label>
+      <label id="c-image-alias-row" class="hidden">Image <input id="c-image" value="debian/12" /></label>
       <div id="create-source-card" class="create-source-card hidden" aria-live="polite"></div>
       <label id="c-registry-row" class="hidden">Registry <input id="c-registry" value="https://docker.io" /></label>
       <div id="c-ports-section" class="hidden">

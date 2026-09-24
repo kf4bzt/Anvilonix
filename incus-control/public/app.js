@@ -1,3 +1,4 @@
+import { createImagePicker } from './createImagePicker.js';
 import { cephMigrationBlock } from './cephMigrationBlock.js';
 import { createDashboardPoller } from '/dashboardPoller.js';
 import { createDashboardState } from '/dashboardState.js';
@@ -2606,6 +2607,18 @@ function collectPorts() {
   return rows;
 }
 
+const createImageSelector = createImagePicker({
+  document,
+  load: server => api('GET', `/api/servers/${server}/images/remote`),
+  context: () => ({ server: currentServer, type: $('#c-type').value, oci: $('#c-source').value === 'oci', local: selectedImage?.kind === 'local', alias: $('#c-image').value }),
+  onSelect: () => {
+    if (selectedImage?.kind === 'remote') selectedImage = null;
+    $('#create-source-card').classList.add('hidden');
+    updateCreateReview();
+    applySuggestedCreateName();
+  },
+});
+
 function applySourceMode() {
   const oci = $('#c-source').value === 'oci';
   $('#c-registry-row').classList.toggle('hidden', !oci);
@@ -2613,7 +2626,8 @@ function applySourceMode() {
   if (!oci) $('#c-ports').replaceChildren(); // don't submit hidden rows
   $('#c-image').placeholder = oci ? 'e.g. nginx or nginx:alpine' : 'e.g. debian/12';
   const type = $('#c-type');
-  if (oci) { type.value = 'container'; type.disabled = true; } else { type.disabled = false; }
+  if (oci) { type.value = 'container'; type.disabled = true; } else { type.disabled = selectedImage?.kind === 'local'; }
+  createImageSelector.refresh();
 }
 
 // --- Users management (admin only) ---------------------------------------
@@ -4819,7 +4833,7 @@ $('#c-source').addEventListener('change', () => {
 $('#c-name').addEventListener('input', () => { createNameWasEdited = true; $('#c-name-hint').textContent = 'Custom name selected. It will still be validated when launched.'; updateCreateReview(); });
 $('#c-name-regenerate').addEventListener('click', () => applySuggestedCreateName({ force: true, next: true }));
 $('#c-image').addEventListener('input', updateCreateReview);
-$('#c-type').addEventListener('change', updateCreateReview);
+$('#c-type').addEventListener('change', () => { createImageSelector.refresh(); updateCreateReview(); });
 $('#c-add-port').addEventListener('click', () => $('#c-ports').append(portRow()));
 $('#c-cancel').addEventListener('click', () => { selectedImage = null; $('#create-dialog').close(); });
 async function populateCreateOptions() {
@@ -4947,6 +4961,7 @@ $('#create-form').addEventListener('submit', async (e) => {
   if (e.submitter && e.submitter.value === 'cancel') { selectedImage = null; return; }
   e.preventDefault();
   if (createPending) return;
+  if (!createImageSelector.valid()) { $('#create-error').textContent = 'Choose an operating system and version before creating the instance.'; return; }
   createPending = true;
   $('#create-error').textContent = '';
   const submit = e.submitter; if (submit) submit.disabled = true;
