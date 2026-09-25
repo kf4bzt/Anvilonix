@@ -1037,6 +1037,14 @@
           <button type="button" class="ghost compact" data-ci-target="c-ci-userdata" data-ci-snippet="runcmd">+ Run a command</button>
           <button type="button" class="ghost compact" data-ci-target="c-ci-userdata" data-ci-snippet="hostname">+ Set hostname</button>
         </div>
+        <label>Account template <select id="c-ci-preset"><option value="">Choose a template</option><option value="debian">Ubuntu / Debian — user account</option><option value="rhel">Rocky / AlmaLinux / Fedora — user account</option></select></label>
+        <p class="muted">Select a (cloud) image version first. These templates work for Linux containers and VMs on their first boot. They do not install cloud-init in a default image.</p>
+        <label>Guest username <input id="c-ci-username" autocomplete="off" /></label>
+        <label>Console password <input id="c-ci-password" type="password" autocomplete="new-password" /></label>
+        <label>SSH public key (optional) <textarea id="c-ci-key" spellcheck="false"></textarea></label>
+        <p class="muted">A password enables console login and sudo with that password. SSH password login stays disabled. Generated YAML contains the password; do not share it or save it in a reusable deployment template. Key-only accounts have password login locked and passwordless sudo.</p>
+        <button type="button" id="c-ci-generate" class="ghost">Generate cloud-init</button>
+        <p id="c-ci-preset-status" class="muted" role="status"></p>
         <label>User-data (cloud-config YAML) <textarea id="c-ci-userdata" spellcheck="false" placeholder="#cloud-config&#10;packages:&#10;  - htop"></textarea></label>
         <label>Vendor-data (rarely needed) <textarea id="c-ci-vendordata" spellcheck="false"></textarea></label>
         <label>Network-config (rarely needed — DHCP is the default) <textarea id="c-ci-networkconfig" spellcheck="false"></textarea></label>

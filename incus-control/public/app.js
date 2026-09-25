@@ -1,3 +1,4 @@
+import { cloudInitPreset } from './cloudInitPresets.js';
 import { createImagePicker } from './createImagePicker.js';
 import { cephMigrationBlock } from './cephMigrationBlock.js';
 import { createDashboardPoller } from '/dashboardPoller.js';
@@ -4830,6 +4831,17 @@ $('#c-source').addEventListener('change', () => {
   if ($('#c-source').value === 'oci') selectedImage = null;
   applySourceMode();
 });
+$('#c-ci-generate').addEventListener('click', () => {
+  const status = $('#c-ci-preset-status');
+  try {
+    if ($('#c-source').value === 'oci') throw Error('Account templates are for Linux images, not Docker/OCI images.');
+    if (selectedImage?.kind === 'local' || !$('#c-image').value.split('/').includes('cloud')) throw Error('Choose a (cloud) image version before generating this template.');
+    if ($('#c-ci-userdata').value.trim()) throw Error('User-data already contains YAML. Clear that field first if you want to replace it with a template.');
+    $('#c-ci-userdata').value = cloudInitPreset({ family: $('#c-ci-preset').value, username: $('#c-ci-username').value.trim(), password: $('#c-ci-password').value, sshKey: $('#c-ci-key').value.trim() });
+    $('#c-ci-password').value = '';
+    status.textContent = 'Cloud-init generated below. Review it before creating the instance.';
+  } catch (error) { status.textContent = error.message; }
+});
 $('#c-name').addEventListener('input', () => { createNameWasEdited = true; $('#c-name-hint').textContent = 'Custom name selected. It will still be validated when launched.'; updateCreateReview(); });
 $('#c-name-regenerate').addEventListener('click', () => applySuggestedCreateName({ force: true, next: true }));
 $('#c-image').addEventListener('input', updateCreateReview);
@@ -4961,6 +4973,10 @@ $('#create-form').addEventListener('submit', async (e) => {
   if (e.submitter && e.submitter.value === 'cancel') { selectedImage = null; return; }
   e.preventDefault();
   if (createPending) return;
+  if ($('#c-ci-userdata').value.trim() && $('#c-source').value === 'linux' && !$('#c-image-manual').checked && selectedImage?.kind !== 'local' && !$('#c-image').value.split('/').includes('cloud')) {
+    $('#create-error').textContent = 'Cloud-init user-data requires a (cloud) image version. Choose one from the Version dropdown.';
+    return;
+  }
   if (!createImageSelector.valid()) { $('#create-error').textContent = 'Choose an operating system and version before creating the instance.'; return; }
   createPending = true;
   $('#create-error').textContent = '';

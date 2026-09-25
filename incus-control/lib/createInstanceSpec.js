@@ -48,6 +48,13 @@ export function buildCreateSpec(body, { rootDeviceName = 'root' } = {}) {
   // agent:config disk be added"). The incus CLI adds this automatically; the API
   // does not, so add it ourselves for VMs unless the caller already defined one.
   if (spec.type === 'virtual-machine' && !devices.config) devices.config = { source: 'agent:config', type: 'disk' };
+  // Deliver cloud-init independently of the guest agent on first boot.
+  if (spec.type === 'virtual-machine' && (body.cloudInitUserData || body.cloudInitVendorData || body.cloudInitNetworkConfig)
+      && !Object.values(devices).some(device => device.type === 'disk' && device.source === 'cloud-init:config')) {
+    let name = 'cloud-init';
+    for (let suffix = 1; devices[name]; suffix++) name = `cloud-init-${suffix}`;
+    devices[name] = { type: 'disk', source: 'cloud-init:config' };
+  }
   if (Object.keys(devices).length) spec.devices = devices;
   return spec;
 }
