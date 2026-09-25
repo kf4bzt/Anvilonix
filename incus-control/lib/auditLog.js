@@ -48,6 +48,7 @@ const RULES = [
 // create_storage_pool) — any other kind always uses the Jarvis label regardless of `data.via`,
 // since GitOps never issues those kinds.
 const JARVIS_KIND_MAP = {
+  create_backup: { type: 'backup', action: 'backup.create.viaJarvis', resource: (d) => d.instance },
   create_snapshot: { type: 'snapshot', action: 'snapshot.create.viaJarvis', resource: (d) => d.instance },
   delete_snapshot: { type: 'snapshot', action: 'snapshot.delete.viaJarvis', resource: (d) => d.instance },
   restore_snapshot: { type: 'snapshot', action: 'snapshot.restore.viaJarvis', resource: (d) => d.instance },

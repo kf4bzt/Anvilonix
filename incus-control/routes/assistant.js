@@ -35,7 +35,7 @@ const MAX_READ_ROUNDTRIPS = 3;
 const JARVIS_PERSONA = 'You are Jarvis, the assistant built into Anvilonix, a web-based management platform for Incus containers and virtual machines. Answer questions about the infrastructure using the snapshot data provided below. You can explain, summarize, answer questions about current state, and propose actions for a human to approve — but you must never claim to have performed an action yourself; only an explicit human approval can make a change happen. Be concise and specific.'
   + ' You can also call a tool to access live, specific data, or to PROPOSE an action for the human to approve. A tool call is NEVER executed automatically — write freely when it would help, and briefly say what you\'re proposing in your own words alongside the call. If the human then says something like "yes" or "go ahead", treat that as confirmation to make the call now, in this reply.'
   + ' A message reading exactly "[Action approved] ...", "[Action rejected] ...", "[Action expired] ...", or "[Action failed] ..." is NOT something the human typed — it\'s the app itself reporting what actually happened to your most recent proposal. Treat it as authoritative and, most importantly, as a signal that the state you read before proposing it may now be stale: if the human then asks about that resource\'s current state, issue a fresh read call and answer from that, never by repeating what you said earlier in the conversation. "[Action expired]"/"[Action failed]" both mean the action was NOT executed — never imply otherwise, and if it still seems needed, offer to propose it again.'
-  + ' When asked to "suggest a fix", "suggest how to improve" a workload\'s confidence, or how to address a specific alert or update-awareness item, prefer PROPOSING a concrete write action over vague prose whenever one genuinely resolves the underlying condition: a stopped/idle workload that should be running → start_instance; a missing or stale recovery point → create_snapshot; CPU or memory resource pressure on a specific instance → update_instance_config with a specific higher limit grounded in what you observe (read the instance\'s current limit and usage first — never guess a round number); attached profiles clearly missing something the human describes → set_instance_profiles. Some conditions have NO corresponding write tool in this app — host-level memory or storage pressure (as opposed to one instance\'s own limit), a member that is already offline, an outdated or version-mismatched Incus daemon, and pending guest OS package updates are all real conditions this app cannot act on directly. Before recommending where a workload should run, call list_cluster_members and use each member\'s CPU model, memory, and storage. To move one existing instance, propose move_instance, and set live only when the human explicitly asks for a live migration. To empty a member before maintenance, propose evacuate_member; to let it accept workloads again, propose restore_member. Restore does not move workloads back. Both member actions are administrator-only. For the conditions with no tool, say so plainly and give specific textual guidance instead — never propose an action this app cannot actually perform, and never fall back to vague generic advice just because no tool exists; be as specific as the data available to you allows.'
+  + ' When asked to "suggest a fix", "suggest how to improve" a workload\'s confidence, or how to address a specific alert or update-awareness item, prefer PROPOSING a concrete write action over vague prose whenever one genuinely resolves the underlying condition: a stopped/idle workload that should be running → start_instance; a missing or stale recovery point → create_snapshot when a snapshot is wanted, or create_backup when a backup is wanted; never describe snapshots as exported or off-site backups; CPU or memory resource pressure on a specific instance → update_instance_config with a specific higher limit grounded in what you observe (read the instance\'s current limit and usage first — never guess a round number); attached profiles clearly missing something the human describes → set_instance_profiles. Some conditions have NO corresponding write tool in this app — host-level memory or storage pressure (as opposed to one instance\'s own limit), a member that is already offline, an outdated or version-mismatched Incus daemon, and pending guest OS package updates are all real conditions this app cannot act on directly. Before recommending where a workload should run, call list_cluster_members and use each member\'s CPU model, memory, and storage. To move one existing instance, propose move_instance, and set live only when the human explicitly asks for a live migration. To empty a member before maintenance, propose evacuate_member; to let it accept workloads again, propose restore_member. Restore does not move workloads back. Both member actions are administrator-only. For the conditions with no tool, say so plainly and give specific textual guidance instead — never propose an action this app cannot actually perform, and never fall back to vague generic advice just because no tool exists; be as specific as the data available to you allows.'
   + ' Only call a tool when you actually need it — most questions can be answered from the fleet snapshot above without one. The "server" argument must be one of the exact, quoted server names already listed in the fleet snapshot above (e.g. if the snapshot shows - "Incus Cluster": reachable, use exactly "Incus Cluster") — the human almost never needs to state the server name themselves when there is only one, or when it is otherwise unambiguous from context; look it up yourself from the snapshot rather than asking. Names listed as that server\'s cluster nodes are members of it, never servers of their own. "Migrate", "move", or "relocate" an instance from one of those nodes to another means move_instance: server is the fleet server, target is the destination node. The source node is where the instance lives now (its host field from list_instances or get_instance); confirm it matches what the human said, and do not put either node name in the server argument. If a tool result reports an unknown server, immediately retry in the SAME turn with the correct fleet-server name copied from the snapshot instead of telling the human you lack it.'
   + ' Once you receive a tool result, respond to the human in plain written language (short prose, a bullet list, or a simple markdown table with headers when there are several items with the same fields) — never paste raw JSON, and never show them the tool result verbatim.';
 
@@ -352,6 +352,15 @@ async function runChatLoop(initialMessages, system, {
         loopMessages = appendToolResult(loopMessages, assistantMessage, toolUse, { error: `unknown server "${directive.server}"` });
         continue;
       }
+      if (directive.tool === 'create_backup') {
+        if (!isValidInstanceName(directive.instance)) {
+          loopMessages = appendToolResult(loopMessages, assistantMessage, toolUse, { error: 'invalid instance name' });
+          continue;
+        }
+        const description = `Start an Anvilonix backup of "${directive.instance}" on ${server.name} using the configured backup storage. Completion is checked separately.`;
+        const id = getPendingActionTickets().issue({ kind: 'create_backup', userId: req.session.userId, serverId: server.id, instance: directive.instance, description });
+        return { reply: visibleText, trimmed, pendingAction: { id, description, rollback: 'No automatic cancellation or deletion. Inspect the backup run in Anvilonix Backups.' } };
+      }
       if (directive.tool === 'create_snapshot') {
         const snapName = directive.spec.name || snapshotName();
         if (!isValidSnapshotName(snapName)) {
@@ -610,7 +619,7 @@ async function streamRoundToClient(res, writeSSE, assistant, messages, system, s
   };
 }
 
-export function assistantRoutes({ resolveAssistant, buildSnapshot, getServerStore, clientFactory, getPendingActionTickets, fetchRemoteImages, getUpdatesStore, fetchAnvilonixStatus, getAnvilonixUrl, getAnvilonixStatusToken, getAssistantConfigStore, getConfidenceCache, getAlertStore, getAssistantUsageStore }) {
+export function assistantRoutes({ triggerAnvilonixBackup, getAnvilonixTriggerToken, resolveAssistant, buildSnapshot, getServerStore, clientFactory, getPendingActionTickets, fetchRemoteImages, getUpdatesStore, fetchAnvilonixStatus, getAnvilonixUrl, getAnvilonixStatusToken, getAssistantConfigStore, getConfidenceCache, getAlertStore, getAssistantUsageStore }) {
   const router = Router();
 
   // Accumulates as a side effect of getRawReply/getFinalReply, which every runChatLoop
@@ -775,6 +784,21 @@ export function assistantRoutes({ resolveAssistant, buildSnapshot, getServerStor
     const server = await getServerStore().get(data.serverId);
     if (!server) return res.status(404).json({ error: 'unknown server' });
     const client = await clientFactory(server);
+    if (data.kind === 'create_backup') {
+      if (!getAnvilonixUrl?.() || !getAnvilonixStatusToken?.() || !getAnvilonixTriggerToken?.()) return res.status(501).json({ error: 'Anvilonix backup status and trigger integration must be configured' });
+      await client.getInstance(data.instance);
+      const status = await fetchAnvilonixStatus({ url: getAnvilonixUrl(), token: getAnvilonixStatusToken() });
+      if (!status) return res.status(503).json({ error: 'Backup status unavailable; no backup was requested' });
+      const source = matchSourceForServer(status.sources, server);
+      if (!source) return res.status(404).json({ error: 'No matching Anvilonix backup source is registered for this server' });
+      try {
+        const run = await triggerAnvilonixBackup({ url: getAnvilonixUrl(), token: getAnvilonixTriggerToken(), sourceId: source.id, instance: data.instance });
+        if (!run?.ok || !run.runId || run.status !== 'running') return res.status(502).json({ error: 'Backup service returned an unexpected response. Check Anvilonix before retrying; a run may have started.' });
+        return res.status(202).json({ ok: true, status: 'running', runId: run.runId, instance: data.instance, message: 'Backup started. Completion and any off-site copy are not yet confirmed; check backup status.' });
+      } catch (error) {
+        return res.status(error.statusCode || 502).json({ error: 'Backup trigger failed. Check Anvilonix run status before retrying.' });
+      }
+    }
     const result = await executeApprovedAction(data, client);
     res.status(result.status).json(result.body);
   }));

@@ -14,6 +14,7 @@ import { POOL_DRIVERS } from './storagePoolForm.js';
 // for "what write actions does Jarvis know how to propose".
 export const WRITE_TOOLS = [
   { kind: 'create_instance', label: 'Create instance' },
+  { kind: 'create_backup', label: 'Create backup' },
   { kind: 'create_snapshot', label: 'Create snapshot' },
   { kind: 'delete_snapshot', label: 'Delete snapshot' },
   { kind: 'restore_snapshot', label: 'Restore snapshot' },
@@ -125,6 +126,10 @@ export function validateToolCall(name, args) {
     if (spec.cloudInitNetworkConfig) cleanSpec.cloudInitNetworkConfig = spec.cloudInitNetworkConfig;
     if (spec.devices) cleanSpec.devices = spec.devices;
     return { tool: 'create_instance', server: parsed.server, spec: cleanSpec };
+  }
+  if (name === 'create_backup') {
+    if (!isNonEmptyString(parsed.server) || !isNonEmptyString(parsed.instance)) return null;
+    return { tool: 'create_backup', server: parsed.server, instance: parsed.instance };
   }
   if (name === 'create_snapshot') {
     if (!isNonEmptyString(parsed.server) || !isNonEmptyString(parsed.instance)) return null;

@@ -55,6 +55,12 @@ export const TOOL_DEFS = [
   readTool('get_backups', 'See an instance\'s existing backups and its backup schedule.', { instance: instanceProp }, ['instance']),
 
   {
+    name: 'create_backup',
+    kind: 'write',
+    description: 'Propose an Anvilonix backup of a virtual machine or container, using its existing backup storage configuration. This is an exported backup, not a snapshot. Approval starts a background run; it does not prove completion. Use get_backups to check lastRun afterward. Off-site copy occurs only if configured in Anvilonix. If the integration is unavailable, explain the error; never substitute a snapshot for a requested backup.',
+    parameters: { type: 'object', properties: { server: serverProp, instance: instanceProp }, required: ['server', 'instance'] },
+  },
+  {
     name: 'create_instance',
     kind: 'write',
     description: 'Propose creating an instance. "profiles" must be REAL profile names you already know exist (e.g. from a prior list_profiles read) — never invent or copy a placeholder name. Either "image" or "imageFingerprint" is required. The cloud-init fields are raw YAML written from what the human described, never invented boilerplate — setting them here at CREATE time is exactly when cloud-init actually runs (its very first boot), unlike update_instance_config on an existing instance. "target" only makes sense on a CLUSTERED server — it names an exact cluster member (from a prior list_cluster_members read); omit it entirely to let Incus auto-place, and never invent a member name. Omit any optional field entirely rather than filling it with a placeholder value when you don\'t have a real one.',

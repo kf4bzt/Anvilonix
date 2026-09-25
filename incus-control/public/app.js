@@ -3752,6 +3752,7 @@ function cephHealthCardHtml(h) {
 }
 const JARVIS_ACTION_LABELS = [
   ['create_instance', 'Create instance'],
+  ['create_backup', 'Create backup'],
   ['create_snapshot', 'Create snapshot'],
   ['delete_snapshot', 'Delete snapshot'],
   ['restore_snapshot', 'Restore snapshot'],
@@ -5461,14 +5462,14 @@ $('#jarvis-messages')?.addEventListener('click', async (e) => {
   if (!msg) return;
   try {
     if (approveId) {
-      await api('POST', `/api/assistant/actions/${id}/approve`);
+      const actionResult = await api('POST', `/api/assistant/actions/${id}/approve`);
       msg.pendingAction.resolved = 'approved';
       // Sent as role:'user' so it actually reaches the model on the next turn (role:'system'
       // is stripped server-side) — without this, the model's context never learns the action
       // executed, and a later "what's it set to now?" gets answered from its stale prior read
       // instead of a fresh one. displayRole keeps it looking like a system notice, not a fake
       // human message, in the transcript.
-      jarvisMessages.push({ role: 'user', displayRole: 'system', content: `[Action approved] "${msg.pendingAction.description}" was approved and has now been executed.` });
+      jarvisMessages.push({ role: 'user', displayRole: 'system', content: actionResult.status === 'running' ? `[Action approved] Backup run ${actionResult.runId} started. Completion is not yet confirmed. Use get_backups to check its status.` : `[Action approved] "${msg.pendingAction.description}" was approved and has now been executed.` });
     } else {
       await api('POST', `/api/assistant/actions/${id}/reject`);
       msg.pendingAction.resolved = 'rejected';
