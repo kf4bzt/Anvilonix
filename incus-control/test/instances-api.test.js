@@ -292,7 +292,7 @@ test('VM create adds the agent:config disk (required for VMs to start)', async (
   const srv = await ad.post('/api/servers').send({ name: 'p', apiUrl: 'https://x:8443', fingerprint: 'aa' });
   const res = await ad.post(`/api/servers/${srv.body.id}/instances`).send({ name: 'vm1', imageFingerprint: 'deadbeef', type: 'virtual-machine' });
   assert.equal(res.status, 201);
-  assert.deepEqual(captured.devices.config, { source: 'agent:config', type: 'disk' });
+  assert.deepEqual(captured.devices.agent, { source: 'agent:config', type: 'disk' });
 });
 
 test('container create does NOT get an agent:config disk', async () => {
@@ -313,7 +313,7 @@ test('VM create keeps a user-defined config device instead of overwriting it', a
   const srv = await ad.post('/api/servers').send({ name: 'p', apiUrl: 'https://x:8443', fingerprint: 'aa' });
   // a VM with an explicit root disk on a pool still gets the agent:config drive too
   await ad.post(`/api/servers/${srv.body.id}/instances`).send({ name: 'vm2', imageFingerprint: 'deadbeef', type: 'virtual-machine', pool: 'incus', disk: '10GiB' });
-  assert.deepEqual(captured.devices.config, { source: 'agent:config', type: 'disk' });
+  assert.deepEqual(captured.devices.agent, { source: 'agent:config', type: 'disk' });
   assert.equal(captured.devices.root.pool, 'incus');
 });
 

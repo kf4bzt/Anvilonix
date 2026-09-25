@@ -47,7 +47,13 @@ export function buildCreateSpec(body, { rootDeviceName = 'root' } = {}) {
   // VMs require the agent config drive or they refuse to start ("requires an
   // agent:config disk be added"). The incus CLI adds this automatically; the API
   // does not, so add it ourselves for VMs unless the caller already defined one.
-  if (spec.type === 'virtual-machine' && !devices.config) devices.config = { source: 'agent:config', type: 'disk' };
+  if (spec.type === 'virtual-machine') {
+    // The guest setup script looks for the CD-ROM serial derived from this name.
+    const existing = Object.entries(devices).find(([, device]) => device.type === 'disk' && device.source === 'agent:config');
+    if (devices.agent && existing?.[0] !== 'agent') throw new Error('The device name "agent" is reserved for the VM agent disk.');
+    if (existing && existing[0] !== 'agent') delete devices[existing[0]];
+    devices.agent = existing ? existing[1] : { source: 'agent:config', type: 'disk' };
+  }
   // Deliver cloud-init independently of the guest agent on first boot.
   if (spec.type === 'virtual-machine' && (body.cloudInitUserData || body.cloudInitVendorData || body.cloudInitNetworkConfig)
       && !Object.values(devices).some(device => device.type === 'disk' && device.source === 'cloud-init:config')) {
