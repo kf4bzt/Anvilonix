@@ -49,6 +49,10 @@ systemctl --user enable --now homelab-gitops-poll.timer
 adjust `%h` in the `.service` file to an absolute path, and use `systemctl`
 without `--user`.)
 
+On `docker-host` the timer is installed **system-wide** (as root), so check it
+with `systemctl list-timers | grep gitops` and
+`journalctl -u homelab-gitops-poll` — not the `--user` variants.
+
 Runs every 2 minutes by default (`homelab-gitops-poll.timer`). Unlike
 ArgoCD's `selfHeal`, this only reacts to git commits — it won't revert
 manual `docker compose` changes made directly on the host outside of git.
