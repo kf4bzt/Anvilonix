@@ -11,6 +11,10 @@ RUN apt-get update && apt-get install -y --no-install-recommends git \
     && rm -rf /var/lib/apt/lists/*
 
 COPY . .
+# COPY keeps the build context's file modes; a checkout made under a restrictive
+# umask (e.g. root's 077 on the deploy host) would leave the app unreadable by
+# the non-root user below. Normalize to world-readable, still root-owned.
+RUN find /app -path /app/node_modules -prune -o -exec chmod a+rX {} +
 ENV CONFIG_PATH=/app/config.json
 EXPOSE 8080
 
