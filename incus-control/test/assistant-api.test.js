@@ -1301,7 +1301,7 @@ test('POST /api/assistant/actions/:id/approve executes the exact spec Jarvis pro
   assert.equal(approveRes.status, 201);
   assert.equal(createCalls.length, 1);
   assert.equal(createCalls[0].name, 'myapp');
-  assert.equal(createCalls[0].source.alias, 'images:debian/12');
+  assert.equal(createCalls[0].source.alias, 'debian/12');
   const secondApprove = await agent.post(`/api/assistant/actions/${id}/approve`);
   assert.equal(secondApprove.status, 404);
 });

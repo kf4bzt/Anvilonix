@@ -73,7 +73,7 @@ export const TOOL_DEFS = [
           properties: {
             name: { type: 'string' },
             type: { type: 'string', enum: ['container', 'virtual-machine'] },
-            image: { type: 'string', description: 'A remote image alias, e.g. "images:debian/12".' },
+            image: { type: 'string', description: 'A remote catalog alias, e.g. "ubuntu/noble/cloud" or "debian/12". Use the exact alias returned by search_remote_images. Do not include the CLI remote prefix "images:".' },
             imageFingerprint: { type: 'string', description: 'A local image fingerprint.' },
             profiles: { type: 'array', items: { type: 'string' } },
             cpu: { type: 'string', description: 'A whole core count or Incus CPU set, e.g. "2" or "0-3".' },

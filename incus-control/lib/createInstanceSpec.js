@@ -17,9 +17,12 @@ export function buildCreateSpec(body, { rootDeviceName = 'root' } = {}) {
   } else if (isOci) {
     spec.source = { type: 'image', alias: body.image, server: body.imageServer || 'https://docker.io', protocol: 'oci' };
   } else {
+    // `images:` is an Incus CLI remote name, not part of a simplestreams alias.
+    const alias = typeof body.image === 'string' ? body.image.trim().replace(/^images:/, '') : body.image;
+    if (typeof alias === 'string' && (!alias || alias.includes(':'))) throw new Error('Use a Linux image alias such as ubuntu/noble/cloud; custom CLI remote prefixes are not supported.');
     spec.source = {
       type: 'image',
-      alias: body.image,
+      alias,
       server: body.imageServer || 'https://images.linuxcontainers.org',
       protocol: 'simplestreams',
     };
