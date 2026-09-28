@@ -78,6 +78,9 @@ export const TOOL_DEFS = [
             profiles: { type: 'array', items: { type: 'string' } },
             cpu: { type: 'string', description: 'A whole core count or Incus CPU set, e.g. "2" or "0-3".' },
             memory: { type: 'string', description: 'A size like "512MiB" or "2GiB".' },
+            pool: { type: 'string', description: 'Exact storage pool name requested by the user, e.g. unraid-test. Use this field rather than constructing a root device.' },
+            disk: { type: 'string', description: 'Root disk size, e.g. 30GiB. Use with pool; do not omit a user-requested disk size.' },
+            network: { type: 'string', description: 'Exact network or bridge name, e.g. br0. Look it up with list_networks. A DHCP reservation is configured outside this tool.' },
             target: { type: 'string', description: 'Exact cluster member name to place the instance on.' },
             ...CLOUD_INIT_PROPS,
             devices: {

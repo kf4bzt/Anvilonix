@@ -1,3 +1,4 @@
+import { prepareJarvisCreate } from '../lib/prepareJarvisCreate.js';
 import { Router } from 'express';
 import { asyncHandler } from '../lib/asyncHandler.js';
 import { validateToolCall } from '../lib/assistantDirective.js';
@@ -558,8 +559,15 @@ async function runChatLoop(initialMessages, system, {
         loopMessages = appendToolResult(loopMessages, assistantMessage, toolUse, { error: resolvedTarget.error });
         continue;
       }
-      const incusSpec = buildCreateSpec(directive.spec);
-      const description = describeCreateAction(directive.spec, server.name, resolvedTarget.target);
+      let incusSpec;
+      try { incusSpec = await prepareJarvisCreate(client, directive.spec, resolvedTarget.target); }
+      catch (error) {
+        loopMessages = appendToolResult(loopMessages, assistantMessage, toolUse, { error: error.expose || !error.statusCode ? error.message : 'Could not validate instance storage or network' });
+        continue;
+      }
+      const root = Object.values(incusSpec.devices || {}).find(device => device.type === 'disk' && device.path === '/');
+      const details = [root?.pool && `storage pool ${root.pool}`, root?.size && `disk ${root.size}`, directive.spec.network && `network ${directive.spec.network}`, directive.spec.cpu && `CPU ${directive.spec.cpu}`, directive.spec.memory && `memory ${directive.spec.memory}`].filter(Boolean);
+      const description = describeCreateAction(directive.spec, server.name, resolvedTarget.target) + (details.length ? `; ${details.join(', ')}` : '');
       const rollback = rollbackForCreateInstance(directive.spec.name, server.name);
       const id = getPendingActionTickets().issue({ kind: 'create_instance', userId: req.session.userId, serverId: server.id, spec: incusSpec, target: resolvedTarget.target, description });
       return { reply: visibleText, trimmed, pendingAction: { id, description, rollback } };

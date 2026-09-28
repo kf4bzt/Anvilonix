@@ -114,6 +114,7 @@ export function validateToolCall(name, args) {
     if ('cloudInitVendorData' in spec && typeof spec.cloudInitVendorData !== 'string') return null;
     if ('cloudInitNetworkConfig' in spec && typeof spec.cloudInitNetworkConfig !== 'string') return null;
     if ('devices' in spec && !Array.isArray(spec.devices)) return null;
+    for (const field of ['pool', 'disk', 'network']) if (field in spec && !isNonEmptyString(spec[field])) return null;
     const cleanSpec = { name: spec.name, type: spec.type };
     if (isNonEmptyString(spec.image)) cleanSpec.image = spec.image;
     if (isNonEmptyString(spec.imageFingerprint)) cleanSpec.imageFingerprint = spec.imageFingerprint;
@@ -125,6 +126,7 @@ export function validateToolCall(name, args) {
     if (spec.cloudInitVendorData) cleanSpec.cloudInitVendorData = spec.cloudInitVendorData;
     if (spec.cloudInitNetworkConfig) cleanSpec.cloudInitNetworkConfig = spec.cloudInitNetworkConfig;
     if (spec.devices) cleanSpec.devices = spec.devices;
+    for (const field of ['pool', 'disk', 'network']) if (spec[field]) cleanSpec[field] = spec[field];
     return { tool: 'create_instance', server: parsed.server, spec: cleanSpec };
   }
   if (name === 'create_backup') {
