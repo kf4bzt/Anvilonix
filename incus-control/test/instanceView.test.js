@@ -88,3 +88,9 @@ test('no proxy devices yields an empty ports array; malformed proxy is skipped',
   assert.deepEqual(projectInstance(base({ devices: { root: { type: 'disk' } } }), 's').ports, []);
   assert.deepEqual(projectInstance(base({ devices: { bad: { type: 'proxy', listen: 'tcp:0.0.0.0:8080' } } }), 's').ports, []); // no connect
 });
+
+test('falls back to os/release/variant when the image has no description', () => {
+  const out = projectInstance(base({ config: { 'image.os': 'Ubuntu', 'image.release': 'noble', 'image.variant': 'cloud' } }), 's');
+  assert.equal(out.image, 'Ubuntu noble cloud');
+  assert.equal(projectInstance(base({ config: {} }), 's').image, '');
+});

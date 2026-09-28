@@ -697,9 +697,9 @@ function formatPorts(inst) {
 }
 function columnPreset(view) {
   if (view === 'container') return ['image'];
-  if (view === 'vm') return ['cpu', 'memory'];
+  if (view === 'vm') return ['image', 'cpu', 'memory'];
   if (view === 'oci') return ['image', 'ports'];
-  return [];
+  return ['image'];
 }
 function columnsForView(view) {
   const saved = storageGet(`incus-control.columns.${view}`);

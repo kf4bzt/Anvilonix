@@ -36,6 +36,14 @@ export function instanceDiskUsage(inst) {
   return { used, total };
 }
 
+// Human-readable image name. Prefer the image's own description; fall back to the
+// os/release/variant keys (OCI and some custom images carry no description).
+export function instanceImageName(config) {
+  if (config['image.description']) return config['image.description'];
+  const parts = [config['image.os'], config['image.release'], config['image.variant']].filter(Boolean);
+  return parts.join(' ');
+}
+
 // Project a (recursion=2) Incus instance into the tile view model.
 export function projectInstance(inst, serverName) {
   const config = (inst && inst.config) || {};
@@ -49,7 +57,7 @@ export function projectInstance(inst, serverName) {
     ipv4: instanceIPv4(inst),
     host: loc && loc !== 'none' ? loc : (serverName || ''),
     createdAt: inst.created_at || '',
-    image: config['image.description'] || '',
+    image: instanceImageName(config),
     category,
     memory: (inst.state && inst.state.memory && inst.state.memory.usage) || 0,
     cpu: (inst.state && inst.state.cpu && inst.state.cpu.usage) || 0,
