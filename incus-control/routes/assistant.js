@@ -1,3 +1,4 @@
+import { applyJarvisAccountSetup } from '../lib/jarvisAccountSetup.js';
 import { prepareJarvisCreate } from '../lib/prepareJarvisCreate.js';
 import { Router } from 'express';
 import { asyncHandler } from '../lib/asyncHandler.js';
@@ -570,7 +571,7 @@ async function runChatLoop(initialMessages, system, {
       const description = describeCreateAction(directive.spec, server.name, resolvedTarget.target) + (details.length ? `; ${details.join(', ')}` : '');
       const rollback = rollbackForCreateInstance(directive.spec.name, server.name);
       const id = getPendingActionTickets().issue({ kind: 'create_instance', userId: req.session.userId, serverId: server.id, spec: incusSpec, target: resolvedTarget.target, description });
-      return { reply: visibleText, trimmed, pendingAction: { id, description, rollback } };
+      return { reply: visibleText, trimmed, pendingAction: { id, description, rollback, accountSetup: true } };
     }
     if (kind !== 'read') { finalVisibleText = visibleText; break; }
     const toolResult = await executeReadTool(directive, { getServerStore, clientFactory, fetchRemoteImages, getUpdatesStore, fetchAnvilonixStatus, getAnvilonixUrl, getAnvilonixStatusToken, getConfidenceCache, getAlertStore });
@@ -776,6 +777,11 @@ export function assistantRoutes({ triggerAnvilonixBackup, getAnvilonixTriggerTok
     const peeked = getPendingActionTickets().peek(req.params.id);
     if (!peeked) return res.status(404).json({ error: 'this proposal has expired or was already resolved' });
     if (peeked.userId !== req.session.userId) { req.jarvisAudit = classifyJarvisAction(peeked); return res.status(403).json({ error: 'forbidden' }); }
+    let accountSpec;
+    if (req.body?.accountSetup !== undefined) {
+      try { accountSpec = applyJarvisAccountSetup(peeked, req.body.accountSetup); }
+      catch (error) { return res.status(400).json({ error: error.message, proposalRetained: true }); }
+    }
     const data = getPendingActionTickets().consume(req.params.id);
     if (!data) return res.status(404).json({ error: 'this proposal has expired or was already resolved' });
     req.jarvisAudit = classifyJarvisAction(data);
@@ -807,7 +813,12 @@ export function assistantRoutes({ triggerAnvilonixBackup, getAnvilonixTriggerTok
         return res.status(error.statusCode || 502).json({ error: 'Backup trigger failed. Check Anvilonix run status before retrying.' });
       }
     }
-    const result = await executeApprovedAction(data, client);
+    let result;
+    try { result = await executeApprovedAction(accountSpec ? { ...data, spec: accountSpec } : data, client); }
+    catch (error) {
+      if (accountSpec) return res.status(502).json({ error: 'Instance creation failed. Check instance state before retrying; account data has been omitted from this error.' });
+      throw error;
+    }
     res.status(result.status).json(result.body);
   }));
 

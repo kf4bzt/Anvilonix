@@ -16,7 +16,7 @@ test('approve/reject clicks are wired via delegation on #jarvis-messages, not pe
 });
 
 test('approving calls POST /api/assistant/actions/:id/approve and rejecting calls the reject route', () => {
-  assert.match(js, /api\('POST', `\/api\/assistant\/actions\/\$\{id\}\/approve`\)/);
+  assert.match(js, /api\('POST', `\/api\/assistant\/actions\/\$\{id\}\/approve`, approvalBody\)/);
   assert.match(js, /api\('POST', `\/api\/assistant\/actions\/\$\{id\}\/reject`\)/);
 });
 
@@ -27,7 +27,10 @@ test('the action card CSS exists and reuses established custom properties, not i
 
 test('a failed approve/reject (expired ticket or other error) pushes an [Action expired]/[Action failed] notice into the conversation, not just a local UI state change', () => {
   const start = js.indexOf("$('#jarvis-messages')?.addEventListener('click'");
-  const fnBody = js.slice(start, start + 2700);
+  assert.ok(start >= 0, 'expected the Jarvis action click handler');
+  const end = js.indexOf('\n});', start);
+  assert.ok(end > start, 'expected the end of the Jarvis action click handler');
+  const fnBody = js.slice(start, end);
   assert.match(fnBody, /catch \(err\)/);
   assert.match(fnBody, /\[Action expired\]/);
   assert.match(fnBody, /\[Action failed\]/);

@@ -1,3 +1,4 @@
+import { requestJarvisAccountSetup } from './jarvisAccountSetup.js';
 import { cloudInitPreset } from './cloudInitPresets.js';
 import { createImagePicker } from './createImagePicker.js';
 import { cephMigrationBlock } from './cephMigrationBlock.js';
@@ -12,6 +13,7 @@ const api = async (method, path, body, { signal } = {}) => {
     signal,
   });
   const json = await res.json().catch(() => ({}));
+  if (!res.ok && json.proposalRetained) { const error = new Error(json.error); error.proposalRetained = true; throw error; }
   if (!res.ok) throw new Error(json.error || `Request failed (HTTP ${res.status}). The server or proxy returned no JSON error details. Check the request in browser Network tools.`);
   return json;
 };
@@ -5459,10 +5461,17 @@ $('#jarvis-messages')?.addEventListener('click', async (e) => {
   const id = approveId || rejectId;
   if (!id) return;
   const msg = jarvisMessages.find((m) => m.pendingAction && m.pendingAction.id === id);
-  if (!msg) return;
+  if (!msg || msg.pendingAction.busy) return;
+  msg.pendingAction.busy = true;
   try {
     if (approveId) {
-      const actionResult = await api('POST', `/api/assistant/actions/${id}/approve`);
+      let approvalBody;
+      if (msg.pendingAction.accountSetup) {
+        const account = await requestJarvisAccountSetup();
+        if (account === null) return;
+        if (account.family) approvalBody = { accountSetup: account };
+      }
+      const actionResult = await api('POST', `/api/assistant/actions/${id}/approve`, approvalBody);
       msg.pendingAction.resolved = 'approved';
       // Sent as role:'user' so it actually reaches the model on the next turn (role:'system'
       // is stripped server-side) — without this, the model's context never learns the action
@@ -5480,6 +5489,7 @@ $('#jarvis-messages')?.addEventListener('click', async (e) => {
     // expired (5-minute TTL) or failed to resolve for some other reason leaves the model's
     // context saying nothing either way, so a later "did that go through?" gets answered
     // from the original proposal text as if it were still pending or had succeeded.
+    if (err.proposalRetained) { toast(err.message, 'error'); return; }
     const expired = /expired|already resolved/i.test(err.message);
     msg.pendingAction.resolved = expired ? 'expired' : `error:${err.message}`;
     const verb = approveId ? 'approved' : 'rejected';
@@ -5487,7 +5497,7 @@ $('#jarvis-messages')?.addEventListener('click', async (e) => {
       ? `[Action expired] "${msg.pendingAction.description}" could not be ${verb} — it expired or was already resolved before a human acted on it. It was NOT executed. Propose it again if it's still needed.`
       : `[Action failed] "${msg.pendingAction.description}" could not be ${verb}: ${err.message}. It was NOT executed.`;
     jarvisMessages.push({ role: 'user', displayRole: 'system', content });
-  }
+  } finally { msg.pendingAction.busy = false; }
   renderJarvisMessages();
 });
 $('#alerts-close')?.addEventListener('click', () => $('#alerts-dialog').close());
