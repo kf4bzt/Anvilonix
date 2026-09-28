@@ -62,6 +62,7 @@ const JARVIS_KIND_MAP = {
   create_storage_pool: { type: 'resource', action: 'resource.storage-pools.create.viaJarvis', actionGitOps: 'resource.storage-pools.create.viaGitOps', resource: (d) => d.spec.name },
   create_profile: { type: 'resource', action: 'resource.profiles.create.viaJarvis', actionGitOps: 'resource.profiles.create.viaGitOps', resource: (d) => d.spec.name },
   create_instance: { type: 'instance', action: 'instance.create.viaJarvis', actionGitOps: 'instance.create.viaGitOps', resource: (d) => d.spec.name },
+  recreate_instance: { type: 'instance', action: 'instance.recreate.viaJarvis', resource: (d) => d.spec?.name },
   move_instance: { type: 'instance', action: 'instance.move.viaJarvis', resource: (d) => d.instance },
   evacuate_member: { type: 'cluster', action: 'cluster.member.evacuate.viaJarvis', resource: (d) => d.member },
   restore_member: { type: 'cluster', action: 'cluster.member.restore.viaJarvis', resource: (d) => d.member },

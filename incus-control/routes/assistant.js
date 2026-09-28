@@ -344,7 +344,7 @@ async function runChatLoop(initialMessages, system, {
       // Hard server-side gate — the policy note above is a courtesy to keep the model
       // from proposing a disabled action at all, but a write call is never trusted
       // just because the model omitted or ignored the note.
-      if (disabledSet.has(directive.tool)) {
+      if ((disabledSet.has(directive.tool) || (directive.tool === 'recreate_instance' && ['create_instance', 'delete_instance', 'stop_instance'].some(kind => disabledSet.has(kind))))) {
         loopMessages = appendToolResult(loopMessages, assistantMessage, toolUse, { error: `the "${directive.tool}" action is disabled by administrator policy` });
         continue;
       }
@@ -566,12 +566,25 @@ async function runChatLoop(initialMessages, system, {
         loopMessages = appendToolResult(loopMessages, assistantMessage, toolUse, { error: error.expose || !error.statusCode ? error.message : 'Could not validate instance storage or network' });
         continue;
       }
+      let existingUuid;
+      if (directive.tool === 'recreate_instance') {
+        try {
+          const existing = await client.getInstance(incusSpec.name);
+          existingUuid = existing.config?.['volatile.uuid'];
+          if (!existingUuid) throw Error('Cannot identify the existing instance safely.');
+        } catch {
+          loopMessages = appendToolResult(loopMessages, assistantMessage, toolUse, { error: 'Cannot identify the existing instance for recreation. Read its current state before proposing again.' });
+          continue;
+        }
+      }
       const root = Object.values(incusSpec.devices || {}).find(device => device.type === 'disk' && device.path === '/');
       const details = [root?.pool && `storage pool ${root.pool}`, root?.size && `disk ${root.size}`, directive.spec.network && `network ${directive.spec.network}`, directive.spec.cpu && `CPU ${directive.spec.cpu}`, directive.spec.memory && `memory ${directive.spec.memory}`].filter(Boolean);
-      const description = describeCreateAction(directive.spec, server.name, resolvedTarget.target) + (details.length ? `; ${details.join(', ')}` : '');
-      const rollback = rollbackForCreateInstance(directive.spec.name, server.name);
-      const id = getPendingActionTickets().issue({ kind: 'create_instance', userId: req.session.userId, serverId: server.id, spec: incusSpec, target: resolvedTarget.target, description });
-      return { reply: visibleText, trimmed, pendingAction: { id, description, rollback, accountSetup: true } };
+      let description = describeCreateAction(directive.spec, server.name, resolvedTarget.target) + (details.length ? `; ${details.join(', ')}` : '');
+      const recreate = directive.tool === 'recreate_instance';
+      if (recreate) description = 'Recreate: stop if running, permanently delete the existing instance and ALL snapshots, then ' + description + '. Replacement will be stopped; existing data and settings are not retained unless included above.';
+      const rollback = recreate ? 'No automatic rollback. Deleted disk data and snapshots require an independent backup to restore. Creation can fail after deletion.' : rollbackForCreateInstance(directive.spec.name, server.name);
+      const id = getPendingActionTickets().issue({ kind: recreate ? 'recreate_instance' : 'create_instance', existingUuid, userId: req.session.userId, serverId: server.id, spec: incusSpec, target: resolvedTarget.target, description });
+      return { reply: visibleText, trimmed, pendingAction: { id, description, rollback, accountSetup: true, recreate } };
     }
     if (kind !== 'read') { finalVisibleText = visibleText; break; }
     const toolResult = await executeReadTool(directive, { getServerStore, clientFactory, fetchRemoteImages, getUpdatesStore, fetchAnvilonixStatus, getAnvilonixUrl, getAnvilonixStatusToken, getConfidenceCache, getAlertStore });
@@ -711,7 +724,7 @@ export function assistantRoutes({ triggerAnvilonixBackup, getAnvilonixTriggerTok
     // the prompt note above, the hard loop gate, and the approval-time recheck below):
     // a disabled write tool is omitted from the tools array sent to the provider
     // entirely, not just discouraged in prose.
-    const tools = TOOL_DEFS.filter((t) => t.kind !== 'write' || !disabledSet.has(t.name));
+    const tools = TOOL_DEFS.filter((t) => t.kind !== 'write' || !(disabledSet.has(t.name) || (t.name === 'recreate_instance' && ['create_instance', 'delete_instance', 'stop_instance'].some(kind => disabledSet.has(kind)))));
     const { bounded, trimmed } = boundMessages(messages);
     // The seam between the client-facing flat {role, content:string}[] shape and the
     // canonical Message[] shape runChatLoop operates on internally for this request's
@@ -777,6 +790,7 @@ export function assistantRoutes({ triggerAnvilonixBackup, getAnvilonixTriggerTok
     const peeked = getPendingActionTickets().peek(req.params.id);
     if (!peeked) return res.status(404).json({ error: 'this proposal has expired or was already resolved' });
     if (peeked.userId !== req.session.userId) { req.jarvisAudit = classifyJarvisAction(peeked); return res.status(403).json({ error: 'forbidden' }); }
+    if (peeked.kind === 'recreate_instance' && req.body?.confirmRecreate !== true) return res.status(400).json({ error: 'Confirm permanent deletion before recreating this instance.', proposalRetained: true });
     let accountSpec;
     if (req.body?.accountSetup !== undefined) {
       try { accountSpec = applyJarvisAccountSetup(peeked, req.body.accountSetup); }
@@ -789,7 +803,7 @@ export function assistantRoutes({ triggerAnvilonixBackup, getAnvilonixTriggerTok
     // up to 5 minutes (see lib/wsTickets.js), and an admin may have disabled this exact
     // action in the meantime. The ticket is already consumed either way (never reissued).
     const { disabledActions } = await getAssistantConfigStore().getConfig();
-    if (Array.isArray(disabledActions) && disabledActions.includes(data.kind)) {
+    if (Array.isArray(disabledActions) && (disabledActions.includes(data.kind) || (data.kind === 'recreate_instance' && ['create_instance', 'delete_instance', 'stop_instance'].some(kind => disabledActions.includes(kind))))) {
       return res.status(403).json({ error: `the "${data.kind}" action is disabled by administrator policy` });
     }
     if ((data.kind === 'evacuate_member' || data.kind === 'restore_member') && req.session.role !== 'admin') {
@@ -816,6 +830,7 @@ export function assistantRoutes({ triggerAnvilonixBackup, getAnvilonixTriggerTok
     let result;
     try { result = await executeApprovedAction(accountSpec ? { ...data, spec: accountSpec } : data, client); }
     catch (error) {
+      if (data.kind === 'recreate_instance') return res.status(502).json({ error: error.message, actionPartial: true });
       if (accountSpec) return res.status(502).json({ error: 'Instance creation failed. Check instance state before retrying; account data has been omitted from this error.' });
       throw error;
     }

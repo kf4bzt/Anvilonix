@@ -1,7 +1,7 @@
 import { cloudInitPreset } from '../public/cloudInitPresets.js';
 
 export function applyJarvisAccountSetup(ticket, account) {
-  if (ticket.kind !== 'create_instance') throw Error('Account setup is only supported for instance creation.');
+  if (!['create_instance', 'recreate_instance'].includes(ticket.kind)) throw Error('Account setup is only supported for instance creation.');
   const spec = structuredClone(ticket.spec);
   if (spec.source?.protocol !== 'simplestreams' || !String(spec.source.alias || '').split('/').includes('cloud')) throw Error('Choose a remote cloud image before adding an account preset.');
   if (!account || typeof account !== 'object' || Array.isArray(account)) throw Error('Invalid account setup.');

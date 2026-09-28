@@ -13,6 +13,7 @@ const api = async (method, path, body, { signal } = {}) => {
     signal,
   });
   const json = await res.json().catch(() => ({}));
+  if (!res.ok && json.actionPartial) { const error = new Error(json.error); error.actionPartial = true; throw error; }
   if (!res.ok && json.proposalRetained) { const error = new Error(json.error); error.proposalRetained = true; throw error; }
   if (!res.ok) throw new Error(json.error || `Request failed (HTTP ${res.status}). The server or proxy returned no JSON error details. Check the request in browser Network tools.`);
   return json;
@@ -3754,6 +3755,7 @@ function cephHealthCardHtml(h) {
 }
 const JARVIS_ACTION_LABELS = [
   ['create_instance', 'Create instance'],
+  ['recreate_instance', 'Recreate instance (destructive)'],
   ['create_backup', 'Create backup'],
   ['create_snapshot', 'Create snapshot'],
   ['delete_snapshot', 'Delete snapshot'],
@@ -4225,7 +4227,7 @@ async function loadGitopsCenter() {
 
   const kindCounts = {};
   for (const d of drift) kindCounts[d.kind] = (kindCounts[d.kind] || 0) + 1;
-  const kindLabels = { create_instance: 'Create instance', create_profile: 'Create profile', update_instance_config: 'Update instance config', delete_instance: 'Delete instance', create_network: 'Create network', create_storage_pool: 'Create storage pool' };
+  const kindLabels = { recreate_instance: 'Recreate instance', create_instance: 'Create instance', create_profile: 'Create profile', update_instance_config: 'Update instance config', delete_instance: 'Delete instance', create_network: 'Create network', create_storage_pool: 'Create storage pool' };
   $('#center-health').innerHTML = `<div class="center-grid">${Object.entries(kindCounts).map(([kind, count]) => centerMetric(kindLabels[kind] || kind, String(count), 'Detected on last sync')).join('') || '<div class="center-empty center-wide">No drift detected — nothing to break down.</div>'}</div>`;
 
   const manualHtml = informational.map((d) => {
@@ -5467,10 +5469,11 @@ $('#jarvis-messages')?.addEventListener('click', async (e) => {
     if (approveId) {
       let approvalBody;
       if (msg.pendingAction.accountSetup) {
-        const account = await requestJarvisAccountSetup();
+        const account = await requestJarvisAccountSetup({ recreate: msg.pendingAction.recreate === true });
         if (account === null) return;
         if (account.family) approvalBody = { accountSetup: account };
       }
+      if (msg.pendingAction.recreate) approvalBody = { ...approvalBody, confirmRecreate: true };
       const actionResult = await api('POST', `/api/assistant/actions/${id}/approve`, approvalBody);
       msg.pendingAction.resolved = 'approved';
       // Sent as role:'user' so it actually reaches the model on the next turn (role:'system'
@@ -5493,7 +5496,9 @@ $('#jarvis-messages')?.addEventListener('click', async (e) => {
     const expired = /expired|already resolved/i.test(err.message);
     msg.pendingAction.resolved = expired ? 'expired' : `error:${err.message}`;
     const verb = approveId ? 'approved' : 'rejected';
-    const content = expired
+    const content = err.actionPartial
+      ? `[Action incomplete] ${err.message}`
+      : expired
       ? `[Action expired] "${msg.pendingAction.description}" could not be ${verb} — it expired or was already resolved before a human acted on it. It was NOT executed. Propose it again if it's still needed.`
       : `[Action failed] "${msg.pendingAction.description}" could not be ${verb}: ${err.message}. It was NOT executed.`;
     jarvisMessages.push({ role: 'user', displayRole: 'system', content });

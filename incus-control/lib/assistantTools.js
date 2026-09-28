@@ -279,6 +279,12 @@ export const TOOL_DEFS = [
   },
 ];
 
+TOOL_DEFS.push({
+  ...TOOL_DEFS.find(tool => tool.name === 'create_instance'),
+  name: 'recreate_instance',
+  description: 'Propose permanently deleting an existing instance and ALL its snapshots, then creating a fresh replacement with the SAME name in ONE approval. Use only when the human explicitly requests delete-and-recreate or a destructive rebuild. Read the existing instance first. Provide complete replacement settings; old settings/data are not automatically retained. The replacement is created stopped. Approval includes private account setup. No automatic rollback or backup; do not claim the old data can be recovered. Never substitute create_instance for a requested recreate.',
+});
+
 export const TOOL_DEFS_BY_NAME = new Map(TOOL_DEFS.map((t) => [t.name, t]));
 
 export function jsonSchemaForTool(name) {

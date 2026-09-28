@@ -14,6 +14,7 @@ import { POOL_DRIVERS } from './storagePoolForm.js';
 // for "what write actions does Jarvis know how to propose".
 export const WRITE_TOOLS = [
   { kind: 'create_instance', label: 'Create instance' },
+  { kind: 'recreate_instance', label: 'Recreate instance (destructive)' },
   { kind: 'create_backup', label: 'Create backup' },
   { kind: 'create_snapshot', label: 'Create snapshot' },
   { kind: 'delete_snapshot', label: 'Delete snapshot' },
@@ -99,7 +100,7 @@ export function validateToolCall(name, args) {
     if (!isNonEmptyString(parsed.server) || !isNonEmptyString(parsed.instance)) return null;
     return { tool: 'get_backups', server: parsed.server, instance: parsed.instance };
   }
-  if (name === 'create_instance') {
+  if (name === 'create_instance' || name === 'recreate_instance') {
     if (!isNonEmptyString(parsed.server)) return null;
     const spec = parsed.spec;
     if (!spec || typeof spec !== 'object') return null;
@@ -127,7 +128,7 @@ export function validateToolCall(name, args) {
     if (spec.cloudInitNetworkConfig) cleanSpec.cloudInitNetworkConfig = spec.cloudInitNetworkConfig;
     if (spec.devices) cleanSpec.devices = spec.devices;
     for (const field of ['pool', 'disk', 'network']) if (spec[field]) cleanSpec[field] = spec[field];
-    return { tool: 'create_instance', server: parsed.server, spec: cleanSpec };
+    return { tool: name, server: parsed.server, spec: cleanSpec };
   }
   if (name === 'create_backup') {
     if (!isNonEmptyString(parsed.server) || !isNonEmptyString(parsed.instance)) return null;

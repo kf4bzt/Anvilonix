@@ -4,6 +4,7 @@
 // drift item's `kind` and its associated fields are exactly what was proposed at issue time,
 // never re-derived here beyond the narrow re-fetches (e.g. update_instance_config) the
 // original route already did for freshness.
+import { recreateInstance } from './recreateInstance.js';
 import { deleteInstanceWithStop } from './deleteInstance.js';
 import { createNetworkWithRollback } from './createNetworkAction.js';
 import { createStoragePoolWithRollback } from './createStoragePoolAction.js';
@@ -11,6 +12,7 @@ import { buildDevices } from './profileForm.js';
 import { validateConfigEdit, mergeConfig } from './instanceConfig.js';
 
 export async function executeApprovedAction(data, client) {
+  if (data.kind === 'recreate_instance') return recreateInstance(data, client);
   if (data.kind === 'create_snapshot') {
     await client.createSnapshot(data.instance, data.snapshotName, false);
     return { status: 201, body: { ok: true, name: data.snapshotName, instance: data.instance } };
