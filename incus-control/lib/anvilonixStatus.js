@@ -21,11 +21,12 @@ export async function fetchAnvilonixStatus({ url, token }) {
 // reach the caller as a real error, not be swallowed into a null/false
 // return, or a click would silently do nothing. `token` here is the separate
 // write-capable trigger token, never the read-only status token.
-export async function triggerAnvilonixBackup({ url, token, sourceId, instance }) {
+export async function triggerAnvilonixBackup({ url, token, sourceId, instance, destination }) {
   if (!url || !token) { const e = new Error('Anvilonix trigger API is not configured'); e.statusCode = 501; throw e; }
   const res = await fetch(`${url}/api/trigger/sources/${encodeURIComponent(sourceId)}/instances/${encodeURIComponent(instance)}/backup`, {
     method: 'POST',
-    headers: { Authorization: `Bearer ${token}` },
+    headers: { Authorization: `Bearer ${token}`, ...(destination ? { 'Content-Type': 'application/json' } : {}) },
+    ...(destination ? { body: JSON.stringify({ destination }) } : {}),
   });
   const body = await res.json().catch(() => ({}));
   if (!res.ok) { const e = new Error(body.error || `Anvilonix trigger request failed (${res.status})`); e.statusCode = res.status; throw e; }

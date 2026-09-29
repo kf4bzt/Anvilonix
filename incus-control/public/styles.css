@@ -703,3 +703,7 @@ body[data-theme="standard"] #login h1{
 #jarvis-account-dialog label{display:grid;gap:5px}
 #jarvis-account-dialog input,#jarvis-account-dialog textarea,#jarvis-account-dialog select{width:100%;box-sizing:border-box}
 #jarvis-account-dialog [data-error]{color:var(--danger,#ef4444)}
+
+.backup-destination-dialog{width:min(540px,calc(100vw - 32px));max-height:85vh;overflow:auto}
+.backup-destination-dialog form{display:grid;gap:12px}
+.backup-destination-dialog select{width:100%}

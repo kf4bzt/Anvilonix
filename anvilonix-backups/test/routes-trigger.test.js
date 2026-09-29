@@ -118,3 +118,29 @@ test('POST /api/trigger/.../backup records a failed run when the local backup it
   assert.equal(runs[0].status, 'failed');
   assert.match(runs[0].error, /incus unreachable/);
 });
+
+test('one-time destination overrides policy without changing the schedule; invalid targets never start', async t => {
+  let copies = 0;
+  const app = await withApp(t, { anvilonixStatusToken: 'read-token', makeUploader: () => ({ upload: async stream => { copies++; for await (const _ of stream); } }) });
+  const admin = await loggedInAgent(app);
+  const source = (await admin.post('/api/sources').send({ name:'lab', type:'incus', apiUrl:'https://x:8443', fingerprint:'AA', clientCert:'c',clientKey:'k' })).body.source;
+  const target = (await admin.post('/api/backup-targets').send({ name:'Vault',type:'s3',config:{endpoint:'x',bucket:'b'},secret:{accessKey:'private-access',secretKey:'private-secret'} })).body.target;
+  const schedulePath = `/api/sources/${source.id}/instances/web-01/backup-schedule`;
+  await admin.put(schedulePath).send({enabled:true,kind:'daily',hour:3,minute:0,targetId:target.id});
+  const before=(await admin.get(schedulePath)).body;
+  const request=(await import('supertest')).default;
+  const status=await request(app).get('/api/status').set('Authorization','Bearer read-token');
+  assert.equal(status.body.capabilities.backupDestinationSelection,true);
+  assert.deepEqual(status.body.backupDestinations.targets,[{id:target.id,name:'Vault',type:'s3'}]);
+  assert.ok(!JSON.stringify(status.body).includes('private-secret'));
+  const path=`/api/trigger/sources/${source.id}/instances/web-01/backup`;
+  const trigger=destination=>request(app).post(path).set('Authorization','Bearer test-trigger-token').send({destination});
+  assert.equal((await trigger({mode:'target',targetId:'missing'})).status,400);
+  assert.equal((await admin.get('/api/backup-runs')).body.runs.length,0);
+  assert.equal((await trigger({mode:'local'})).status,200);
+  await waitForRunDone(admin);assert.equal(copies,0);
+  assert.equal((await trigger({mode:'target',targetId:target.id})).status,200);
+  const runs=await waitForRunDone(admin);assert.equal(copies,1);assert.equal(runs[0].remoteStatus,'success');
+  assert.equal(runs[0].destination.targetId,target.id);
+  assert.deepEqual((await admin.get(schedulePath)).body,before);
+});

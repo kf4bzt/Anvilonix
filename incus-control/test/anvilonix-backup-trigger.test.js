@@ -77,3 +77,18 @@ test('anvilonix-backup route 404s for an unknown server before touching Anviloni
   const res = await op.post('/api/servers/does-not-exist/instances/web/anvilonix-backup');
   assert.equal(res.status, 404);
 });
+
+test('destination chooser lists configured targets, validates selection and fails closed with an older service', async () => {
+  const calls=[];
+  const status={sources:[{id:'source',type:'incus',apiUrl:'https://x:8443',fingerprint:'AA'}],capabilities:{backupDestinationSelection:true},backupDestinations:{local:'/app/storage',targets:[{id:'vault',name:'Vault',type:'s3'}]},schedules:[{sourceId:'source',instance:'web',schedule:{targetId:'vault'}}]};
+  const {app,serverId}=await seededApp({fetchAnvilonixStatus:async()=>status,triggerAnvilonixBackup:async args=>{calls.push(args);return {ok:true,status:'running'};}});
+  const op=await loggedInAgent(app);
+  const path=`/api/servers/${serverId}/instances/web/anvilonix-backup`;
+  const options=await op.get(path);assert.equal(options.status,200);assert.equal(options.body.policyTargetId,'vault');
+  assert.equal((await op.post(path).send({destination:{mode:'target',targetId:'missing'}})).status,400);assert.equal(calls.length,0);
+  assert.equal((await op.post(path).send({destination:{mode:'local'}})).status,200);assert.deepEqual(calls[0].destination,{mode:'local'});
+  assert.equal((await op.post(path).send({destination:{mode:'target',targetId:'vault'}})).status,200);assert.deepEqual(calls[1].destination,{mode:'target',targetId:'vault'});
+  status.capabilities={};
+  assert.equal((await op.get(path)).status,409);
+  assert.equal((await op.post(path).send({destination:{mode:'local'}})).status,409);assert.equal(calls.length,2);
+});

@@ -64,6 +64,21 @@ export function instanceRoutes({ getServerStore, clientFactory, getUpdatesStore,
   // session/operator auth like every other action here; the separate
   // trigger token only guards the outbound call to Anvilonix and is never
   // sent to the browser.
+  router.get('/api/servers/:serverId/instances/:name/anvilonix-backup', operator, asyncHandler(async (req, res) => {
+    const server = await getServerStore().get(req.params.serverId);
+    if (!server) return res.status(404).json({ error: 'unknown server' });
+    if (!getAnvilonixUrl?.() || !getAnvilonixTriggerToken?.()) return res.status(501).json({ error: 'Anvilonix Backups trigger integration is not configured' });
+    // Reads sources via the read-only status token, purely to correlate this
+    // server to its Anvilonix source id — the actual backup call below uses
+    // the separate write-capable trigger token.
+    const status = await fetchAnvilonixStatus({ url: getAnvilonixUrl?.(), token: getAnvilonixStatusToken?.() });
+    const anvilonixSource = matchSourceForServer(status?.sources, server);
+    if (!anvilonixSource) return res.status(404).json({ error: 'no matching Anvilonix source is registered for this server' });
+    if (!status?.capabilities?.backupDestinationSelection) return res.status(409).json({ error: 'Update Anvilonix Backups before choosing a backup destination.' });
+    const schedule = status.schedules?.find(s => s.sourceId === anvilonixSource.id && s.instance === req.params.name)?.schedule;
+    res.json({ ...status.backupDestinations, policyTargetId: schedule?.targetId || null });
+  }));
+
   router.post('/api/servers/:serverId/instances/:name/anvilonix-backup', operator, asyncHandler(async (req, res) => {
     const server = await getServerStore().get(req.params.serverId);
     if (!server) return res.status(404).json({ error: 'unknown server' });
@@ -74,8 +89,13 @@ export function instanceRoutes({ getServerStore, clientFactory, getUpdatesStore,
     const status = await fetchAnvilonixStatus({ url: getAnvilonixUrl?.(), token: getAnvilonixStatusToken?.() });
     const anvilonixSource = matchSourceForServer(status?.sources, server);
     if (!anvilonixSource) return res.status(404).json({ error: 'no matching Anvilonix source is registered for this server' });
+    const destination = req.body?.destination;
+    if (destination !== undefined) {
+      if (!status?.capabilities?.backupDestinationSelection) return res.status(409).json({ error: 'Update Anvilonix Backups before choosing a backup destination.' });
+      if (!destination || !['policy', 'local', 'target'].includes(destination.mode) || (destination.mode === 'target' && !status.backupDestinations?.targets?.some(t => t.id === destination.targetId)) || (destination.mode !== 'target' && destination.targetId !== undefined)) return res.status(400).json({ error: 'Invalid or unavailable backup destination' });
+    }
     try {
-      const result = await triggerAnvilonixBackup({ url: getAnvilonixUrl?.(), token: getAnvilonixTriggerToken?.(), sourceId: anvilonixSource.id, instance: req.params.name });
+      const result = await triggerAnvilonixBackup({ url: getAnvilonixUrl?.(), token: getAnvilonixTriggerToken?.(), sourceId: anvilonixSource.id, instance: req.params.name, ...(destination ? { destination } : {}) });
       res.json(result);
     } catch (err) {
       res.status(err.statusCode || 502).json({ error: err.message });

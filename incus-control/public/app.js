@@ -1,3 +1,4 @@
+import { chooseBackupDestination } from './backupDestination.js';
 import { requestJarvisAccountSetup } from './jarvisAccountSetup.js';
 import { cloudInitPreset } from './cloudInitPresets.js';
 import { createImagePicker } from './createImagePicker.js';
@@ -1861,14 +1862,19 @@ async function act(name, action) {
 // instance (same reasoning as Anvilonix's own "Back up now" button), so this
 // just marks the row busy and reports via toast/log rather than blocking the UI.
 async function createAnvilonixBackup(name) {
+  const serverId = currentServer;
   setInstanceBusy(name, true);
   try {
+    const endpoint = `/api/servers/${serverId}/instances/${encodeURIComponent(name)}/anvilonix-backup`;
+    const options = await api('GET', endpoint);
+    const destination = await chooseBackupDestination(name, options);
+    if (!destination) return;
     // Anvilonix's trigger endpoint responds as soon as the backup starts
     // (not once it finishes) — a large instance's export can run well past
     // any reverse proxy's timeout, so waiting for completion here would
     // just trade one false "failed" for another. The real outcome shows up
     // in Anvilonix's own run history / status feed shortly after.
-    await api('POST', `/api/servers/${currentServer}/instances/${name}/anvilonix-backup`);
+    await api('POST', endpoint, { destination });
     toast(`Backup of ${name} started — check Anvilonix's run history for the result.`, 'success', 'Backup started');
     logEvent(`Backup started for ${name}`, 'success');
   } catch (e) {

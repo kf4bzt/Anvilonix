@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { fetchAnvilonixStatus, matchSourceForServer } from '../lib/anvilonixStatus.js';
+import { fetchAnvilonixStatus, matchSourceForServer, triggerAnvilonixBackup } from '../lib/anvilonixStatus.js';
 
 test('fetchAnvilonixStatus GETs {url}/api/status with a bearer token and returns the parsed body', async (t) => {
   const originalFetch = globalThis.fetch;
@@ -47,4 +47,15 @@ test('matchSourceForServer returns null when no source matches', () => {
   const sources = [{ id: 's1', type: 'incus', apiUrl: 'https://x:8443', fingerprint: 'AA' }];
   assert.equal(matchSourceForServer(sources, { apiUrl: 'https://y:8443', fingerprint: 'BB' }), null);
   assert.equal(matchSourceForServer([], { apiUrl: 'https://y:8443', fingerprint: 'BB' }), null);
+});
+
+
+test('backup trigger sends the selected destination as JSON using only the trigger token', async t => {
+ const original = globalThis.fetch; t.after(() => { globalThis.fetch = original; });
+ let sent;
+ globalThis.fetch = async (url, options) => { sent = {url,options}; return {ok:true,json:async()=>({status:'running'})}; };
+ await triggerAnvilonixBackup({url:'http://backups',token:'trigger',sourceId:'source',instance:'vm',destination:{mode:'target',targetId:'vault'}});
+ assert.equal(sent.options.headers['Content-Type'],'application/json');
+ assert.equal(sent.options.headers.Authorization,'Bearer trigger');
+ assert.deepEqual(JSON.parse(sent.options.body),{destination:{mode:'target',targetId:'vault'}});
 });

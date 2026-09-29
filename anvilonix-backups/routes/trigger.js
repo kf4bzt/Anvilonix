@@ -37,6 +37,13 @@ export function triggerRoutes({ getSourceStore, incusClientFactory, dockerClient
     const source = await getSourceStore().get(req.params.sourceId);
     if (!source) return res.status(404).json({ error: 'unknown source' });
     const instance = req.params.name;
+    const destination = req.body?.destination === undefined ? { mode: 'policy' } : req.body.destination;
+    if (!destination || typeof destination !== 'object' || !['policy', 'local', 'target'].includes(destination.mode) || (destination.mode === 'target' && (typeof destination.targetId !== 'string' || !destination.targetId)) || (destination.mode !== 'target' && destination.targetId !== undefined)) return res.status(400).json({ error: 'Invalid backup destination' });
+    const schedule = await getBackupStore().getSchedule(source.id, instance);
+    const targetId = destination.mode === 'target' ? destination.targetId : destination.mode === 'policy' ? schedule?.targetId : null;
+    const selectedTarget = targetId ? await getBackupStore().getRawTarget(targetId) : null;
+    if (targetId && (!selectedTarget || !['s3', 'sftp'].includes(selectedTarget.type))) return res.status(400).json({ error: 'Selected backup target is unavailable; refresh the destinations' });
+
 
     // Large instances can take well over a minute to export — long enough that
     // an intervening proxy (Cloudflare's edge included) times out the request
@@ -46,7 +53,7 @@ export function triggerRoutes({ getSourceStore, incusClientFactory, dockerClient
     // Control's "Create Backup" button, or a poll of /api/status) see the real
     // outcome without holding the connection open for it.
     const startedAt = new Date().toISOString();
-    const run = await getBackupStore().recordRun({ sourceId: source.id, instance, startedAt, status: 'running', bytes: 0, name: '', error: '', remoteStatus: '', remoteError: '' });
+    const run = await getBackupStore().recordRun({ sourceId: source.id, instance, startedAt, status: 'running', destination: { mode: destination.mode, ...(targetId ? { targetId } : {}) }, bytes: 0, name: '', error: '', remoteStatus: '', remoteError: '' });
     res.json({ ok: true, runId: run.id, status: 'running' });
 
     let localLocation;
@@ -68,22 +75,21 @@ export function triggerRoutes({ getSourceStore, incusClientFactory, dockerClient
       // configured, an on-demand trigger does the same off-site copy a
       // scheduled run would — the caller (Incus Control) shouldn't need to
       // know about target ids just to get the backup it already asked for.
-      const schedule = await getBackupStore().getSchedule(source.id, instance);
-      if (schedule && schedule.targetId) {
+      if (selectedTarget) {
         try {
-          const target = await getBackupStore().getRawTarget(schedule.targetId);
+          const target = selectedTarget;
           if (target) {
             remoteDestination = remoteLocation(target, source.id, instance, name);
             const secret = decryptSecret(target.secretEnc, getAnvilonixSecret());
             const remoteUploader = makeUploader(target, secret);
             await copyToRemote({ sourceId: source.id, instance, backupName: name, storageTarget, remoteUploader });
-            await pruneRemoteRetention({ sourceId: source.id, instance, remoteUploader, retention: schedule.retention });
+            if (destination.mode === 'policy' && schedule) await pruneRemoteRetention({ sourceId: source.id, instance, remoteUploader, retention: schedule.retention });
             remoteStatus = 'success';
           }
         } catch (err) {
           remoteStatus = 'failed';
           remoteError = err.message || String(err);
-          console.error(`[anvilonix-backups] triggered backup: remote copy to target ${schedule.targetId} failed for ${source.id}/${instance}: ${remoteError}`);
+          console.error(`[anvilonix-backups] triggered backup: remote copy to target ${targetId} failed for ${source.id}/${instance}: ${remoteError}`);
         }
       }
       if (schedule) await pruneLocalRetention({ sourceId: source.id, instance, storageTarget, retention: schedule.retention });

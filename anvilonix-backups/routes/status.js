@@ -69,6 +69,11 @@ export function statusRoutes({ getSourceStore, getBackupStore, storageTarget, ge
 
     res.json({
       sources,
+      capabilities: { backupDestinationSelection: true },
+      backupDestinations: {
+        local: storageTarget.location?.('') || 'Configured local storage',
+        targets: (await getBackupStore().listTargets()).filter(t => ['s3', 'sftp'].includes(t.type)).map(t => ({ id: t.id, name: t.name, type: t.type })),
+      },
       resources,
       schedules,
       storage: { bytesUsed, backupCount: entries.length },
