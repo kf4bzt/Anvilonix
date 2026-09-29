@@ -1,3 +1,4 @@
+import { remoteLocation } from './lib/runLocations.js';
 import express from 'express';
 import cookieSession from 'cookie-session';
 import { readFile } from 'node:fs/promises';
@@ -111,11 +112,12 @@ export function createApp({
     // Its outcome is still reported back (remoteStatus/remoteError) rather than
     // swallowed — the caller (the scheduler) records it on the run and can
     // alert on it, even though the run itself still counts as a success.
-    let remoteStatus = ''; let remoteError = '';
+    let remoteStatus = ''; let remoteError = ''; let remoteDestination = '';
     if (schedule.targetId) {
       try {
         const target = await backupStore.getRawTarget(schedule.targetId);
         if (target) {
+            remoteDestination = remoteLocation(target, source.id, instance, result.name);
           const secret = decryptSecret(target.secretEnc, anvilonixSecret);
           const remoteUploader = makeUploader(target, secret);
           await copyToRemote({ sourceId, instance, backupName: result.name, storageTarget, remoteUploader });
@@ -129,7 +131,7 @@ export function createApp({
       }
     }
 
-    return { ...result, remoteStatus, remoteError };
+    return { ...result, remoteStatus, remoteError, remoteDestination };
   };
   // Independent of incus-control — Anvilonix must be able to tell you a
   // scheduled backup failed whether or not that app is even installed.

@@ -78,6 +78,8 @@ test('POST /api/trigger/.../backup responds immediately (before the backup finis
   assert.ok(runs[0].name);
   assert.ok(runs[0].bytes > 0);
   assert.equal(runs[0].remoteStatus, '');
+  assert.ok(runs[0].localLocation.endsWith(`/${source.id}/web-01/${runs[0].name}.tar.gz`));
+  assert.equal(runs[0].location.availability, 'Archive present');
 });
 
 test('POST /api/trigger/.../backup also copies off-site when the instance has a schedule with a target, without the caller needing to know the target id', async (t) => {
@@ -96,6 +98,7 @@ test('POST /api/trigger/.../backup also copies off-site when the instance has a 
   const runs = await waitForRunDone(admin);
   assert.equal(runs[0].status, 'success');
   assert.equal(runs[0].remoteStatus, 'success');
+  assert.equal(runs[0].remoteDestination, `S3 x / b/${source.id}/web-01/${runs[0].name}.tar.gz`);
 });
 
 test('POST /api/trigger/.../backup records a failed run when the local backup itself fails', async (t) => {

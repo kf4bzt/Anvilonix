@@ -19,6 +19,7 @@ function safeJoin(root, key) {
 // targets in Phase 3 don't need one, since a browser download re-fetches from Incus).
 export function localTarget({ root }) {
   return {
+    location(key) { return safeJoin(root, key); },
     async upload(stream, key) {
       const dest = safeJoin(root, key);
       await mkdir(dirname(dest), { recursive: true });

@@ -251,6 +251,9 @@ function renderRuns(runs) {
     tr.innerHTML = `<td class="muted">${escapeHtml(r.sourceId)}</td><td>${escapeHtml(r.instance)}</td>
       <td><span class="status-pill ${r.status === 'success' ? 'success' : r.status === 'failed' ? 'failed' : ''}">${escapeHtml(r.status || '')}</span></td><td class="protection">${escapeHtml(r.remoteStatus === 'success' ? 'copied' : r.remoteStatus === 'failed' ? 'failed' : '—')}</td><td class="muted">${escapeHtml(r.startedAt || r.timestamp || '')}</td>
       <td>${r.file ? escapeHtml(r.file) : `<span class="error">${escapeHtml(r.error || '')}</span>`}</td>
+      <td class="run-location"><div><strong>Local:</strong> ${escapeHtml(r.location?.local || 'Not recorded')}</div>
+      <div class="muted">${escapeHtml(r.location?.availability || '')}</div>
+      <div><strong>Off-site:</strong> ${escapeHtml(r.remoteDestination || (r.remoteStatus ? 'Destination not recorded for this run' : 'No off-site copy recorded'))}</div></td>
       <td class="muted">${escapeHtml(formatBytes(r.bytes))}</td>`;
     tbody.appendChild(tr);
   }

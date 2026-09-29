@@ -1,3 +1,4 @@
+import { describeRunLocation } from '../lib/runLocations.js';
 import { Router } from 'express';
 import { asyncHandler } from '../lib/asyncHandler.js';
 import { requireRole } from '../auth/auth.js';
@@ -143,7 +144,7 @@ export function backupRoutes({ getSourceStore, incusClientFactory, dockerClientF
   router.get('/api/backup-runs', asyncHandler(async (req, res) => {
     const runs = await getBackupStore().listRuns({ limit: Number(req.query.limit) || 100, sourceId: req.query.sourceId, instance: req.query.instance });
     // A failed run never produced an archive — nothing to build a filename from.
-    res.json({ runs: runs.map((r) => ({ ...r, file: r.name ? backupFileName(r.instance, r.name) : '' })) });
+    res.json({ runs: await Promise.all(runs.map(async (r) => ({ ...r, file: r.name ? backupFileName(r.instance, r.name) : '', location: await describeRunLocation(r, storageTarget) }))) });
   }));
 
   return router;

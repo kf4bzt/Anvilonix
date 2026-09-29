@@ -56,7 +56,7 @@ export async function dockerBackup({ source, instance, backupName, client, stora
     pack.finalize();
     await uploadPromise;
     const { size: bytes } = await storageTarget.stat(key);
-    return { name: backupName, bytes };
+    return { name: backupName, bytes, localLocation: storageTarget.location?.(remoteKey(source.id, instance, backupName)) };
   } finally {
     for (const f of staged) await unlink(f.path).catch(() => {});
   }

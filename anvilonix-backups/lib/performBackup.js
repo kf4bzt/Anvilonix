@@ -16,7 +16,7 @@ export async function performBackup({ source, instance, client, storageTarget, o
   // effort: a failure here must never fail a backup that already succeeded.
   await client.deleteBackup(instance, spec.name).catch(() => {});
   const { size } = await storageTarget.stat(key);
-  return { name: spec.name, bytes: size };
+  return { name: spec.name, bytes: size, localLocation: storageTarget.location?.(key) };
 }
 
 // Additional off-site copy (Phase 3): local storage is already the durable,

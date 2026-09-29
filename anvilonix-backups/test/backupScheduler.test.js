@@ -19,7 +19,7 @@ test('tick runs due schedules, advances nextDueAt, records a success run', async
   const calls = [];
   const scheduler = createBackupScheduler({
     store, clock: () => clock,
-    runBackup: async ({ sourceId, instance }) => { calls.push(`${sourceId} ${instance}`); return { name: 'backup-x', bytes: 42 }; },
+    runBackup: async ({ sourceId, instance }) => { calls.push(`${sourceId} ${instance}`); return { name: 'backup-x', bytes: 42, localLocation: '/storage/archive', remoteDestination: 'S3 nas / bucket/archive' }; },
   });
   await scheduler.tick();
   assert.deepEqual(calls, ['src-1 web-01']);
@@ -29,6 +29,8 @@ test('tick runs due schedules, advances nextDueAt, records a success run', async
   assert.equal(runs[0].status, 'success');
   assert.equal(runs[0].name, 'backup-x');
   assert.equal(runs[0].bytes, 42);
+  assert.equal(runs[0].localLocation, '/storage/archive');
+  assert.equal(runs[0].remoteDestination, 'S3 nas / bucket/archive');
 });
 
 test('a failing run still advances nextDueAt and records a failed run — never wedges the schedule', async (t) => {

@@ -16,15 +16,17 @@ export function createBackupScheduler({ store, runBackup, notifyFailure, beforeT
       const due = dueSchedules(await store.listSchedules(), clock());
       for (const { sourceId, instance, schedule } of due) {
         const startedAt = new Date(clock()).toISOString();
+        let localLocation; let remoteDestination;
         let status = 'success'; let bytes = 0; let name = ''; let error = ''; let remoteStatus = ''; let remoteError = '';
         try {
           const r = await runBackup({ sourceId, instance, schedule });
+          localLocation = r?.localLocation; remoteDestination = r?.remoteDestination;
           name = (r && r.name) || ''; bytes = (r && r.bytes) || 0;
           remoteStatus = (r && r.remoteStatus) || ''; remoteError = (r && r.remoteError) || '';
         }
         catch (e) { status = 'failed'; error = e.message || String(e); }
         await store.markRun(sourceId, instance, { nextDueAt: nextDue(schedule, clock()), lastRunAt: startedAt });
-        await store.recordRun({ sourceId, instance, startedAt, finishedAt: new Date(clock()).toISOString(), status, bytes, name, error, remoteStatus, remoteError });
+        await store.recordRun({ sourceId, instance, startedAt, finishedAt: new Date(clock()).toISOString(), status, bytes, name, error, remoteStatus, remoteError, ...(localLocation ? { localLocation } : {}), ...(remoteDestination ? { remoteDestination } : {}) });
         // Best-effort, same as remote copy/retention elsewhere in this codebase — a
         // broken/unreachable webhook must never break the tick or block other due
         // schedules from running. A failed remote copy is reported too, even though

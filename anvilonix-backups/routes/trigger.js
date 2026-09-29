@@ -1,3 +1,4 @@
+import { remoteLocation } from '../lib/runLocations.js';
 import { Router } from 'express';
 import { timingSafeEqual } from 'node:crypto';
 import { asyncHandler } from '../lib/asyncHandler.js';
@@ -48,7 +49,8 @@ export function triggerRoutes({ getSourceStore, incusClientFactory, dockerClient
     const run = await getBackupStore().recordRun({ sourceId: source.id, instance, startedAt, status: 'running', bytes: 0, name: '', error: '', remoteStatus: '', remoteError: '' });
     res.json({ ok: true, runId: run.id, status: 'running' });
 
-    let status = 'success'; let bytes = 0; let name = ''; let error = ''; let remoteStatus = ''; let remoteError = '';
+    let localLocation;
+    let status = 'success'; let bytes = 0; let name = ''; let error = ''; let remoteStatus = ''; let remoteError = ''; let remoteDestination = '';
     try {
       const raw = await getSourceStore().getRaw(source.id);
       const cred = decryptSecret(raw.credEnc, getAnvilonixSecret());
@@ -59,7 +61,7 @@ export function triggerRoutes({ getSourceStore, incusClientFactory, dockerClient
       const result = source.type === 'docker'
         ? await dockerBackup({ source: sourceWithCred, instance, backupName: generateBackupName(), client, storageTarget, tmpDir })
         : await performBackup({ source: sourceWithCred, instance, client, storageTarget, openBackupStream });
-      name = result.name; bytes = result.bytes;
+      name = result.name; bytes = result.bytes; localLocation = result.localLocation;
 
       // Mirrors the scheduler's own behavior (server.js#runScheduledBackup):
       // if this instance already has a schedule with an off-site target
@@ -71,6 +73,7 @@ export function triggerRoutes({ getSourceStore, incusClientFactory, dockerClient
         try {
           const target = await getBackupStore().getRawTarget(schedule.targetId);
           if (target) {
+            remoteDestination = remoteLocation(target, source.id, instance, name);
             const secret = decryptSecret(target.secretEnc, getAnvilonixSecret());
             const remoteUploader = makeUploader(target, secret);
             await copyToRemote({ sourceId: source.id, instance, backupName: name, storageTarget, remoteUploader });
@@ -97,7 +100,7 @@ export function triggerRoutes({ getSourceStore, incusClientFactory, dockerClient
     // sent above, so a failure here must not reach asyncHandler's next() —
     // there'd be no way to report it to a client that's already moved on.
     try {
-      await getBackupStore().updateRun(run.id, { finishedAt: new Date().toISOString(), status, bytes, name, error, remoteStatus, remoteError });
+      await getBackupStore().updateRun(run.id, { finishedAt: new Date().toISOString(), status, bytes, name, error, remoteStatus, remoteError, localLocation, remoteDestination });
     } catch (err) {
       console.error(`[anvilonix-backups] triggered backup: failed to record final status for run ${run.id} (${source.id}/${instance}): ${err.message || err}`);
     }
