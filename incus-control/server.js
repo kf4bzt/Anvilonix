@@ -39,6 +39,7 @@ import { createGitopsStore } from './lib/gitopsStore.js';
 import { createGitopsReconciler } from './lib/gitopsReconciler.js';
 import { decryptSecret } from './lib/secretBox.js';
 import { alertRoutes } from './routes/alerts.js';
+import { monitoringRoutes } from './routes/monitoring.js';
 import { createAlertStore } from './lib/alertStore.js';
 import { createAlertEvaluator } from './lib/alertEvaluator.js';
 import { gatherSignals } from './lib/alertSignals.js';
@@ -314,6 +315,7 @@ export function createApp({ configPath, usersPath, serversPath, templatesPath, r
   app.use(snapshotRoutes({ getServerStore, getRecoveryMetadataStore: () => recoveryMetadataStore, clientFactory: resolvedClientFactory, invalidateDashboard }));
   app.use(gitopsRoutes({ getServerStore, clientFactory: resolvedClientFactory, getGitopsStore: () => gitopsStore, getGitopsReconciler: () => gitopsReconciler, getBackupSecret: () => backupSecret }));
   app.use(alertRoutes({ getAlertStore: () => alertStore, getBackupSecret: () => backupSecret, postWebhook, getDigestScheduler: () => digestScheduler }));
+  app.use(monitoringRoutes({ getServerStore, clientFactory: resolvedClientFactory }));
   app.use(updateRoutes({ getUpdatesStore: () => updatesStore, getUpdateScanner: () => updateScanner }));
   app.use(healthRoutes({ getServerStore, clientFactory: resolvedClientFactory }));
   app.use(cephRoutes({ getServerStore, cephClientFactory: resolvedCephClientFactory }));
