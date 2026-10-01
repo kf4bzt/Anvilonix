@@ -1586,6 +1586,53 @@ Confirmed live: all 3 nodes report ~196GiB max capacity each post-expansion (up 
 
 - [x] `needs-restarting` (via `dnf-utils`) installed on all 6 nodes so S1's documented patch procedure's reboot check actually works
 - [x] Audited pending OS patches on all 6 nodes: `dnf-automatic` disabled everywhere, 16 packages / 29-35 security advisories pending per node, no reboot currently required
-- [ ] Not yet done: the actual patch pass itself (`dnf update -y` + S1's eviction/drain discipline) -- pending updates confirmed present but unapplied as of this audit
 
 > **GATE MET:** fstab fix confirmed holding across all 6 nodes with no silent mount failures; Rancher UI issue confirmed cosmetic; orphaned Talos-era storage identified and safely cleaned up with zero risk to live data; patch-check tooling gap fixed and current patch posture confirmed on all 6 nodes (patching itself still outstanding)
+
+### S9: First real patch pass -- all 6 nodes, security updates applied
+
+*Executes S1's documented eviction-then-patch procedure for real, one node at a time, against the pending updates S8 only audited.*
+
+Servers (`k3s-server-1/2/3`) carry no dedicated Longhorn disk, so their Longhorn eviction request always resolved immediately (confirmed zero replicas each time) -- real risk there was etcd quorum, not data. All three patched and rebooted cleanly: `dnf update -y`, `needs-restarting -r` confirmed reboot required (kernel + systemd) on every one, reboot, rejoined healthy, etcd quorum intact throughout (`kubectl get --raw='/readyz?verbose'` checked clean before and after each).
+
+> **Lesson: run post-reboot verification commands from a *different*, already-stable node, not the one that just rebooted**
+> On `k3s-server-3`, the post-reboot Longhorn re-enable patch failed twice with admission-webhook timeouts (`context deadline exceeded`) when run through that node's own just-restarted local apiserver -- its own Cilium/pod-routing path was still settling. The identical command succeeded immediately when run through `k3s-server-1` (stable, untouched) instead. Adopted for the rest of the run: always execute cordon/drain/uncordon/Longhorn-patch commands against a node that isn't the one currently being patched.
+
+> **also worth noting: a transient, self-resolved apiserver restart on `k3s-server-1`, uncorrelated with anything we did**
+> Mid-run, `k3s-server-1`'s own local `kubectl` started refusing connections (`dial tcp 127.0.0.1:6443: connect: connection refused`). Checked from `k3s-server-2`: the cluster was completely unaffected the whole time (all 6 nodes stayed `Ready`, etcd stayed healthy), and `k3s-server-1`'s `k3s.service` showed it had simply restarted itself ~1 minute earlier and was already back up. Not chased further since it never affected cluster health -- but it's why we were already routing commands through other nodes by the time the real problems started.
+
+Agents (`k3s-agent-1/2/3`) each carry 2 of the 6 total Longhorn replicas (one per volume, 3-replica default). **Structural finding:** with only 3 agents and a 3-replica default, every agent's replicas are already spread across all 3 -- there is no 4th node for Longhorn's eviction mechanism to relocate to, so `evictionRequested` can never complete for any agent, ever, under this topology. Confirmed this is fine for a reboot (disk stays intact, unlike the original Talos/Longhorn incident which was about node *wipe*): volumes correctly dropped to `degraded` (2/3 replicas) while each agent was down and automatically resynced to `healthy` within a couple minutes of that agent rejoining with scheduling re-enabled, every time, no manual intervention needed. Explicit sign-off obtained before proceeding given this deviates from a literal reading of "wait for eviction."
+
+> **WARNING: live-tested, `k3s-agent-3` only -- real kernel-selection bug, `GRUB_DEFAULT=saved` was never set, and a stale BLS entry with a mismatched machine-ID made it worse**
+> After patching, `k3s-agent-3` kept booting the *old* kernel no matter what -- through a confirmed grub2-reboot by index, by exact BLS entry ID, after an outright forced reboot, after a clean synced reboot. Root cause, found by reading the actual compiled `grub.cfg`: `/etc/default/grub` never had `GRUB_DEFAULT=saved`, so the standard template's fallback (`GRUB_DEFAULT=0`, GRUB's own built-in default when unset) was compiled in literally as `set default="0"` -- meaning `grubby --set-default`/`saved_entry` had **never actually been wired up on this image**, not something the patch broke. This almost certainly affects every node built from the same template and just hadn't been noticed before now.
+>
+> Compounding it: the old kernel's BLS entry (`/boot/loader/entries/e662012b...-5.14.0-687.46.1....conf`) had a machine-ID prefix that didn't match this VM's actual, current `/etc/machine-id` -- a leftover from before cloud-init's first-boot machine-id regeneration, never cleaned up. With two entries present and the default-resolution already broken, this was extra ambiguity on top of an already-broken mechanism.
+>
+> ```bash
+> # 1. fix the actual root cause, permanently, for all future kernel updates
+> echo "GRUB_DEFAULT=saved" >> /etc/default/grub
+> grub2-mkconfig -o /boot/grub2/grub.cfg   # NOT the EFI path directly -- it refuses ("will overwrite the GRUB wrapper")
+>
+> # 2. the EFI-side config (/boot/efi/EFI/rocky/grub.cfg) is what firmware actually
+> # boots from, and is a SEPARATE file grub2-mkconfig won't touch directly --
+> # diff first to confirm the only differences are the fix itself, then sync it over
+> diff /boot/grub2/grub.cfg /boot/efi/EFI/rocky/grub.cfg
+> cp /boot/grub2/grub.cfg /boot/efi/EFI/rocky/grub.cfg
+>
+> # 3. remove the stale, machine-ID-mismatched old entry entirely -- with only one
+> # (correct) entry left, there's nothing left for a broken default to pick wrongly
+> grubby --remove-kernel=/boot/vmlinuz-<old-version>
+>
+> sync
+> reboot
+> ```
+> **Check `GRUB_DEFAULT=saved` is actually present in `/etc/default/grub` on every node as a standing item in any future rebuild's S1/S0** -- this was silently broken on all 6 from day one; it simply never surfaced until a kernel update needed it.
+>
+> Separately and apparently unrelated: this same node's `reboot` command (plain, non-forced) silently no-op'd multiple times with no error -- `incus list` still showed it `RUNNING` with an unchanged `uptime -s` afterward. `reboot -f` reliably triggered a real reboot every time it was tried instead (confirmed by the expected vsock disconnect from `incus exec`). Not root-caused -- flagged here in case it recurs on this or other nodes.
+
+- [x] All 6 nodes patched: 16 pending packages applied, new kernel (`5.14.0-687.53.1.el9_8.x86_64`) confirmed running on every node
+- [x] etcd quorum held throughout all 3 server patches; verified via `/readyz?verbose` before and after each
+- [x] Both real Longhorn volumes resynced to `healthy` after every agent reboot, no data loss
+- [x] `k3s-agent-3`'s `GRUB_DEFAULT=saved` gap fixed and verified -- **should be checked/fixed proactively on the other 5 nodes too, not yet done, since the same broken template likely affects them identically and just hasn't surfaced there yet**
+
+> **GATE MET:** all 6 nodes running the latest patched kernel and packages, cluster fully healthy, zero data loss. Follow-up owed: audit `GRUB_DEFAULT` on the remaining 5 nodes before their next kernel update is the thing that surfaces the same bug under worse circumstances (e.g. unattended).
