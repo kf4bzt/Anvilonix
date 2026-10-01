@@ -1574,4 +1574,18 @@ Confirmed live: all 3 nodes report ~196GiB max capacity each post-expansion (up 
 - [x] Deleted the two orphaned, zero-usage Talos-era custom volumes on `incus-lab02`'s broken pool member
 - [ ] Optional follow-up, not required: give `incus-lab02` a real disk to rebuild `tank`, or remove it as a `longhorn` pool member, if full fleet-wide storage consistency is ever wanted
 
-> **GATE MET:** fstab fix confirmed holding across all 6 nodes with no silent mount failures; Rancher UI issue confirmed cosmetic; orphaned Talos-era storage identified and safely cleaned up with zero risk to live data
+> **Gap found: the documented patch procedure's own reboot check doesn't work out of the box**
+> S1's ongoing patching policy (line 345) calls `needs-restarting -r || reboot`, but `needs-restarting` ships in `dnf-utils` (the Rocky/RHEL successor to `yum-utils`), which isn't part of this image and wasn't installed anywhere during provisioning. Running the documented patch procedure as written would have failed at that step on all 6 nodes.
+>
+> ```bash
+> # installed on all 6 nodes -- tooling only, no packages updated, no reboot
+> dnf install -y dnf-utils
+> ```
+>
+> All 6 nodes audited for pending OS patches: `dnf-automatic` confirmed still disabled everywhere (policy holding); 16 packages pending on every node; 29 security advisories on 5 nodes, 35 on `k3s-server-1` -- diffed and confirmed the extra 6 are just one additional kernel point release plus two unrelated packages (`expat`, `gawk`) not yet showing as available on the other nodes, ordinary repo-metadata timing rather than real drift. Running kernel matches the latest *installed* kernel on every node, and `needs-restarting -r` (now that it's installed) confirms no reboot is currently needed anywhere -- none of the pending updates have actually been applied yet, so a patch pass (per S1's eviction-then-patch procedure) is still outstanding whenever it's next scheduled.
+
+- [x] `needs-restarting` (via `dnf-utils`) installed on all 6 nodes so S1's documented patch procedure's reboot check actually works
+- [x] Audited pending OS patches on all 6 nodes: `dnf-automatic` disabled everywhere, 16 packages / 29-35 security advisories pending per node, no reboot currently required
+- [ ] Not yet done: the actual patch pass itself (`dnf update -y` + S1's eviction/drain discipline) -- pending updates confirmed present but unapplied as of this audit
+
+> **GATE MET:** fstab fix confirmed holding across all 6 nodes with no silent mount failures; Rancher UI issue confirmed cosmetic; orphaned Talos-era storage identified and safely cleaned up with zero risk to live data; patch-check tooling gap fixed and current patch posture confirmed on all 6 nodes (patching itself still outstanding)
