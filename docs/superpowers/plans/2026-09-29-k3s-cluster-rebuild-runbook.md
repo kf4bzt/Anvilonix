@@ -1537,3 +1537,41 @@ Confirmed live: all 3 nodes report ~196GiB max capacity each post-expansion (up 
 - [x] Audited all 6 nodes' `/etc/fstab`: root/boot already used `LABEL=` (stable); found `k3s-agent-1` and `k3s-agent-2`'s Longhorn mounts still on raw `/dev/sdX` (`k3s-agent-3` was already fixed), converted both to `UUID=`, remounted and confirmed working
 
 > **GATE MET:** ~586GiB schedulable Longhorn capacity confirmed across all 3 agents, cluster fully healthy
+
+### S8: Post-rebuild fleet audit (fstab UUID re-check, Rancher UI, Incus-level storage)
+
+*A follow-up pass after S7 closed, re-verifying the fstab fix held and chasing down an unrelated storage warning surfaced by a new fleet monitoring feature -- no cluster changes required by this section, confirmation and one piece of orphaned-data cleanup only.*
+
+- [x] Re-audited all 6 nodes' `/etc/fstab` end-to-end: `k3s-server-1/2/3` carry no dedicated Longhorn disk (expected, no fstab entry needed -- their only Longhorn-related mounts are runtime CSI volume mounts under `/var/lib/kubelet`, managed by Kubernetes itself); `k3s-agent-1/2/3` each confirmed `UUID=`-based, *and* confirmed actually mounted (`/dev/sda` or `/dev/sdb`, ext4, ~197GiB, low usage) -- S7's fix held, no silent mount failures on any node
+
+> **Rancher UI "Fleet Agent Disconnected" -- confirmed cosmetic, not a real backend problem**
+> Surfaced after a round of pod restarts correlating with a host reboot. Checked both of Rancher's separate status objects directly: the `fleet.cattle.io` `Cluster` (namespace `fleet-local`) reported `readyBundles: "1/1"` with every condition `True`; the `management.cattle.io` `Cluster` reported `Ready: True`, `Connected: True`. Rancher's own pod logs showed no fleet-related errors, just routine informer startup. A UI refresh cleared the stale badge. **Lesson:** this specific badge is known to lag a real reconnect after Rancher pod restarts -- check both Cluster CRDs' actual conditions before treating it as an incident.
+
+> **WARNING: `incus-lab02`'s `longhorn` Incus storage pool member silently lost its backing zpool -- caught only because a new per-server monitoring feature started surfacing it**
+> `incus-control`'s fleet monitoring snapshot (`lib/liveMonitoring.js`) began reporting `incus-lab02/longhorn: storage usage unavailable`. Investigation found `incusd` had been retrying `zpool import tank` every minute and failing (`cannot import 'tank': no such pool available`) -- the zpool backing this host's member of the clustered `longhorn` storage pool was simply gone, not just unmounted. `zpool import` (no args) found nothing importable anywhere on the host; the only ZFS-labeled device present (`sda1`) belonged to the already-imported `local` pool, unrelated.
+>
+> Per-member inspection (`incus storage show longhorn --target <host>`) revealed each of the 4 Incus hosts independently configures its own backing location for the same cluster-facing `longhorn` pool name -- this is normal for a non-shared storage driver (ZFS is not in Incus's shared-backend list, unlike Ceph/LINSTOR/TrueNAS), so a broken `tank` on one host does not imply the others are affected:
+>
+> | Host | ZFS source | Status |
+> | --- | --- | --- |
+> | `incus-lab01` | `local/incus-longhorn` (nested in the `local` pool) | `Created` -- healthy |
+> | `incus-lab02` | `tank/incus-longhorn` | `Unavailable` -- `tank` missing, no spare disk on this host to rebuild it |
+> | `incus-lab03` | `tank/incus-longhorn` | `Created` -- healthy, its own separate `tank` is intact |
+> | `incus-lab04` | `longhorn/incus-longhorn` | `Created` -- healthy, hosts the real `anvilonix-storage` custom volume |
+>
+> The only volumes ever registered against `incus-lab02`'s copy were `talos-worker-2-new-longhorn` and `talos-worker-3-new-longhorn` (both `USED BY: 0`) -- orphaned leftovers from the Talos/Omni cluster decommissioned 2026-09-21, never cleaned up when that cluster's storage was torn down. Confirmed via `incus list --all-projects -c n,s,b` that no instance on this host (or anywhere) currently uses the `longhorn` pool there. **Before touching anything**, confirmed `anvilonix-storage` (the one live, in-use volume anywhere in this pool, `USED BY: 1`) lives entirely on `incus-lab04` and is mounted into the real `docker-host` instance -- completely unaffected by `incus-lab02`'s broken member.
+>
+> ```bash
+> # safe: only removes metadata for two already-dead (USED BY: 0) volumes
+> # whose underlying zfs dataset no longer exists -- no real data at risk
+> incus storage volume delete longhorn talos-worker-2-new-longhorn --target incus-lab02
+> incus storage volume delete longhorn talos-worker-3-new-longhorn --target incus-lab02
+> ```
+>
+> **Deliberately left as-is:** `incus-lab02` has no spare physical disk to rebuild `tank` on (both real drives are already claimed by its `local` pool), and nothing on that host needs `longhorn` storage. The monitoring warning will persist -- intentionally, now accurately reflecting a known, inert condition rather than masking stale orphaned data. Full remediation would mean either adding a disk to `incus-lab02`, or removing it as a pool member entirely; the latter was not attempted this session, pending confirmation of safe member-removal syntax that cannot cascade to the live `longhorn` pool data on `incus-lab04`.
+
+- [x] Confirmed `anvilonix-storage` (the one live volume in the `longhorn` pool anywhere in the cluster) is unaffected, mounted into `docker-host` on `incus-lab04`
+- [x] Deleted the two orphaned, zero-usage Talos-era custom volumes on `incus-lab02`'s broken pool member
+- [ ] Optional follow-up, not required: give `incus-lab02` a real disk to rebuild `tank`, or remove it as a `longhorn` pool member, if full fleet-wide storage consistency is ever wanted
+
+> **GATE MET:** fstab fix confirmed holding across all 6 nodes with no silent mount failures; Rancher UI issue confirmed cosmetic; orphaned Talos-era storage identified and safely cleaned up with zero risk to live data
