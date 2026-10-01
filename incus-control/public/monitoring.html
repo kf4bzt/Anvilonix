@@ -1,0 +1,272 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<title>Monitoring</title>
+<link rel="stylesheet" href="styles.css">
+<style>
+  main h1 { margin: 0 0 8px; font-size: 22px; }
+  .server-bar { display: flex; align-items: center; gap: 10px; margin-bottom: 20px; }
+  .server-bar label { font-size: 13px; color: var(--muted); }
+  .server-bar select { padding: 6px 10px; border-radius: 6px; border: 1px solid var(--edge); background: var(--panel2); color: var(--text); font-size: 13px; min-width: 220px; }
+  .server-bar .refreshed-at { font-size: 12px; color: var(--muted); margin-left: auto; }
+  .metric-row { display: grid; grid-template-columns: repeat(auto-fill, minmax(280px, 1fr)); gap: 16px; margin-bottom: 24px; }
+  .metric-card { background: var(--panel); border: 1px solid var(--edge); border-radius: 10px; padding: 16px; }
+  .metric-card h3 { margin: 0 0 10px; font-size: 14px; color: var(--muted); font-weight: 500; }
+  .metric-card .value { font-size: 32px; font-weight: 700; color: var(--success); }
+  .metric-card .sub { font-size: 13px; color: var(--muted); margin-top: 4px; }
+  .chart-wrap { background: var(--panel); border: 1px solid var(--edge); border-radius: 10px; padding: 16px; margin-bottom: 16px; }
+  .chart-wrap h3 { margin: 0 0 12px; font-size: 14px; color: var(--muted); }
+  .tab-bar { display: flex; gap: 0; margin-bottom: 20px; border-bottom: 1px solid var(--edge); }
+  .tab-btn { padding: 10px 20px; cursor: pointer; border: none; background: transparent; color: var(--muted); font-size: 14px; border-bottom: 2px solid transparent; transition: all 0.15s; }
+  .tab-btn:hover { color: var(--text); }
+  .tab-btn.active { color: var(--primary); border-bottom-color: var(--primary); }
+  .table-wrap { background: var(--panel); border: 1px solid var(--edge); border-radius: 10px; overflow: hidden; margin-bottom: 16px; }
+  .table-wrap table { width: 100%; border-collapse: collapse; }
+  .table-wrap th, .table-wrap td { text-align: left; padding: 10px 16px; font-size: 13px; }
+  .table-wrap th { background: var(--panel2); color: var(--muted); font-weight: 600; }
+  .table-wrap td { border-top: 1px solid var(--edge); }
+  .badge { display: inline-block; padding: 2px 8px; border-radius: 10px; font-size: 11px; font-weight: 600; }
+  .badge-running { background: rgba(53,201,137,.15); color: var(--success); }
+  .badge-stopped { background: rgba(255,102,125,.15); color: var(--danger); }
+  .progress-bar { height: 6px; background: var(--edge); border-radius: 3px; overflow: hidden; }
+  .progress-bar .fill { height: 100%; border-radius: 3px; transition: width .4s ease; }
+  .overview-grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(220px, 1fr)); gap: 12px; margin-bottom: 20px; }
+  .stat-box { background: var(--panel); border: 1px solid var(--edge); border-radius: 8px; padding: 14px; text-align: center; }
+  .stat-box .num { font-size: 28px; font-weight: 700; }
+  .stat-box .label { font-size: 12px; color: var(--muted); margin-top: 2px; }
+  .usage-card { background: var(--panel); border: 1px solid var(--edge); border-radius: 10px; padding: 16px; margin-bottom: 16px; }
+  .usage-row { display: flex; align-items: center; gap: 10px; margin-bottom: 10px; }
+  .usage-row:last-child { margin-bottom: 0; }
+  .usage-row .progress-bar { flex: 1; height: 10px; }
+  .usage-row span { font-size: 13px; color: var(--muted); white-space: nowrap; }
+  .empty-state { padding: 32px; text-align: center; color: var(--muted); font-size: 13px; }
+  @media(max-width:768px){
+    .app-shell{grid-template-columns:1fr}
+    .sidebar{position:relative;height:auto}
+    .metric-row,.overview-grid{grid-template-columns:1fr}
+  }
+</style>
+</head>
+<body>
+<div class="app-shell">
+  <aside class="sidebar">
+    <div class="brand-block">
+      <div class="brand-mark"></div>
+      <strong>Anvilonix Monitoring</strong>
+    </div>
+    <nav class="side-nav">
+      <button class="nav-item active" type="button" data-tab="cluster"><span>Overview</span></button>
+      <button class="nav-item" type="button" data-tab="containers"><span>Containers</span></button>
+      <button class="nav-item" type="button" data-tab="vms"><span>Virtual Machines</span></button>
+    </nav>
+    <div class="sidebar-footer">
+      <div class="user-chip"><span>kf4bzt</span></div>
+      <div class="app-version">v1.0.0</div>
+    </div>
+  </aside>
+  <div class="workspace">
+  <main>
+    <div class="server-bar">
+      <label for="serverSelect">Server</label>
+      <select id="serverSelect"></select>
+      <span class="refreshed-at" id="refreshedAt"></span>
+    </div>
+
+    <!-- TAB: Overview -->
+    <section id="tab-cluster" class="tab-panel">
+      <h1>Server Overview</h1>
+      <div class="overview-grid">
+        <div class="stat-box"><div class="num" style="color:var(--primary)" id="st-total">&ndash;</div><div class="label">Instances</div></div>
+        <div class="stat-box"><div class="num" style="color:var(--success)" id="st-running">&ndash;</div><div class="label">Running</div></div>
+        <div class="stat-box"><div class="num" style="color:var(--vm-accent)" id="st-vms">&ndash;</div><div class="label">VMs</div></div>
+        <div class="stat-box"><div class="num" style="color:var(--oci-accent)" id="st-containers">&ndash;</div><div class="label">Containers</div></div>
+        <div class="stat-box"><div class="num" style="color:var(--muted)" id="st-networks">&ndash;</div><div class="label">Networks</div></div>
+      </div>
+      <div class="usage-card">
+        <h3 style="margin:0 0 12px;font-size:14px;color:var(--muted)">Resource usage</h3>
+        <div class="usage-row">
+          <span style="width:70px">CPU</span>
+          <div class="progress-bar"><div class="fill" id="fill-cpu" style="width:0%;background:var(--primary)"></div></div>
+          <span id="label-cpu">&ndash;</span>
+        </div>
+        <div class="usage-row">
+          <span style="width:70px">Memory</span>
+          <div class="progress-bar"><div class="fill" id="fill-mem" style="width:0%;background:var(--success)"></div></div>
+          <span id="label-mem">&ndash;</span>
+        </div>
+        <div class="usage-row">
+          <span style="width:70px">Storage</span>
+          <div class="progress-bar"><div class="fill" id="fill-disk" style="width:0%;background:var(--warning)"></div></div>
+          <span id="label-disk">&ndash;</span>
+        </div>
+      </div>
+      <div class="table-wrap"><table id="all-table"><thead><tr><th>Name</th><th>Type</th><th>Status</th><th>CPU</th><th>Memory</th><th>Disk</th></tr></thead><tbody></tbody></table></div>
+    </section>
+
+    <!-- TAB: Containers -->
+    <section id="tab-containers" class="tab-panel" style="display:none">
+      <h1>Container Monitoring</h1>
+      <div class="overview-grid">
+        <div class="stat-box"><div class="num" style="color:var(--success)" id="ctr-running">&ndash;</div><div class="label">Running</div></div>
+        <div class="stat-box"><div class="num" style="color:var(--danger)" id="ctr-stopped">&ndash;</div><div class="label">Stopped</div></div>
+        <div class="stat-box"><div class="num" style="color:var(--muted)" id="ctr-total">&ndash;</div><div class="label">Total</div></div>
+      </div>
+      <div class="table-wrap"><table id="ctr-table"><thead><tr><th>Name</th><th>Status</th><th>CPU</th><th>Memory</th><th>Disk</th></tr></thead><tbody></tbody></table></div>
+    </section>
+
+    <!-- TAB: VMs -->
+    <section id="tab-vms" class="tab-panel" style="display:none">
+      <h1>Virtual Machine Monitoring</h1>
+      <div class="overview-grid">
+        <div class="stat-box"><div class="num" style="color:var(--success)" id="vm-running">&ndash;</div><div class="label">Running</div></div>
+        <div class="stat-box"><div class="num" style="color:var(--danger)" id="vm-stopped">&ndash;</div><div class="label">Stopped</div></div>
+        <div class="stat-box"><div class="num" style="color:var(--vm-accent)" id="vm-total">&ndash;</div><div class="label">Total VMs</div></div>
+      </div>
+      <div class="table-wrap"><table id="vm-table"><thead><tr><th>Name</th><th>Status</th><th>CPU</th><th>Memory</th><th>Disk</th></tr></thead><tbody></tbody></table></div>
+    </section>
+  </main>
+  </div>
+</div>
+
+<script>
+/* ── helpers ─────────────────────────────────────── */
+const $ = s => document.querySelector(s);
+const $$ = s => [...document.querySelectorAll(s)];
+
+async function api(method, path) {
+  const res = await fetch(path, { method });
+  if (!res.ok) {
+    const body = await res.json().catch(() => ({}));
+    throw new Error(body.error || `${method} ${path} failed (${res.status})`);
+  }
+  return res.json();
+}
+
+function swapTab(name) {
+  $$('.tab-panel').forEach(p => p.style.display = 'none');
+  $('#tab-' + name).style.display = '';
+  $$('.nav-item[data-tab]').forEach(btn => btn.classList.toggle('active', btn.dataset.tab === name));
+}
+$$('.nav-item[data-tab]').forEach(btn => btn.addEventListener('click', () => swapTab(btn.dataset.tab)));
+
+function fmtBytes(bytes) {
+  if (!bytes || bytes <= 0) return '0 B';
+  const k = 1024;
+  const sizes = ['B', 'KB', 'MB', 'GB', 'TB'];
+  const i = Math.floor(Math.log(bytes) / Math.log(k));
+  return parseFloat((bytes / Math.pow(k, i)).toFixed(1)) + ' ' + sizes[i];
+}
+
+function statusBadge(status) {
+  const cls = status === 'Running' ? 'badge-running' : 'badge-stopped';
+  return `<span class="badge ${cls}">${status}</span>`;
+}
+
+function instanceRow(inst, columns) {
+  const cells = columns === 'all'
+    ? [inst.name, inst.type, statusBadge(inst.status), fmtBytes(inst.cpu), fmtBytes(inst.memory), fmtBytes(inst.disk)]
+    : [inst.name, statusBadge(inst.status), fmtBytes(inst.cpu), fmtBytes(inst.memory), fmtBytes(inst.disk)];
+  return `<tr>${cells.map(c => `<td>${c}</td>`).join('')}</tr>`;
+}
+
+function renderTable(tbodyId, instances, columns) {
+  $(tbodyId).innerHTML = instances.length
+    ? instances.map(i => instanceRow(i, columns)).join('')
+    : '';
+  if (!instances.length) {
+    const cols = columns === 'all' ? 6 : 5;
+    $(tbodyId).innerHTML = `<tr><td colspan="${cols}" class="empty-state">No instances</td></tr>`;
+  }
+}
+
+function pct(used, total) {
+  if (!total) return 0;
+  return Math.min(100, Math.round((used / total) * 100));
+}
+
+function fillBar(fillId, labelId, used, total, unit) {
+  const p = pct(used, total);
+  $(fillId).style.width = p + '%';
+  $(labelId).textContent = unit === 'bytes'
+    ? `${fmtBytes(used)} / ${fmtBytes(total)}`
+    : `${used} / ${total} (${p}%)`;
+}
+
+/* ── data loading ────────────────────────────────── */
+let currentServerId = null;
+
+async function loadServers() {
+  const select = $('#serverSelect');
+  try {
+    const servers = await api('GET', '/api/servers');
+    if (!servers.length) {
+      select.innerHTML = '<option value="">No servers configured</option>';
+      return;
+    }
+    select.innerHTML = servers.map(s => `<option value="${s.id}">${s.name}</option>`).join('');
+    currentServerId = servers[0].id;
+    select.value = currentServerId;
+    await loadMonitoringData();
+  } catch (err) {
+    select.innerHTML = '<option value="">Failed to load servers</option>';
+    console.error('Failed to load servers:', err);
+  }
+}
+
+$('#serverSelect').addEventListener('change', async (e) => {
+  currentServerId = e.target.value;
+  if (currentServerId) await loadMonitoringData();
+});
+
+async function loadMonitoringData() {
+  if (!currentServerId) return;
+  try {
+    const data = await api('GET', `/api/servers/${currentServerId}/monitoring`);
+    renderOverview(data);
+    renderContainers(data.instances);
+    renderVMs(data.instances);
+    $('#refreshedAt').textContent = 'Updated ' + new Date(data.timestamp).toLocaleTimeString();
+  } catch (err) {
+    console.error('Failed to load monitoring data:', err);
+    $('#refreshedAt').textContent = 'Failed to load monitoring data';
+  }
+}
+
+function renderOverview(data) {
+  const s = data.stats;
+  $('#st-total').textContent = s.totalInstances;
+  $('#st-running').textContent = s.runningInstances;
+  $('#st-vms').textContent = s.virtualMachines;
+  $('#st-containers').textContent = s.containers;
+  $('#st-networks').textContent = s.totalNetworks;
+
+  fillBar('#fill-cpu', '#label-cpu', s.usedCpu, s.totalCpu, 'cores');
+  fillBar('#fill-mem', '#label-mem', s.usedMemory, s.totalMemory, 'bytes');
+  fillBar('#fill-disk', '#label-disk', s.usedDisk, s.totalDisk, 'bytes');
+
+  renderTable('#all-table tbody', data.instances, 'all');
+}
+
+function renderContainers(instances) {
+  const containers = instances.filter(i => i.type === 'container');
+  $('#ctr-running').textContent = containers.filter(i => i.status === 'Running').length;
+  $('#ctr-stopped').textContent = containers.filter(i => i.status !== 'Running').length;
+  $('#ctr-total').textContent = containers.length;
+  renderTable('#ctr-table tbody', containers, 'typed');
+}
+
+function renderVMs(instances) {
+  const vms = instances.filter(i => i.type === 'virtual-machine');
+  $('#vm-running').textContent = vms.filter(i => i.status === 'Running').length;
+  $('#vm-stopped').textContent = vms.filter(i => i.status !== 'Running').length;
+  $('#vm-total').textContent = vms.length;
+  renderTable('#vm-table tbody', vms, 'typed');
+}
+
+/* ── init ────────────────────────────────────────── */
+loadServers();
+setInterval(() => { if (currentServerId) loadMonitoringData(); }, 30_000);
+</script>
+</body>
+</html>
