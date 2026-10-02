@@ -30,7 +30,24 @@ spec:
       selfHeal: true
     syncOptions:
       - CreateNamespace=true
-# incus-control's Application is added in a follow-up commit, once
-# k8s/incus-control/ itself is committed -- see the migration plan's staged
-# cutover (anvilonix-backups first, validated standalone, before
-# incus-control is even written to the repo).
+---
+apiVersion: argoproj.io/v1alpha1
+kind: Application
+metadata:
+  name: incus-control
+  namespace: argocd
+spec:
+  project: default
+  source:
+    repoURL: http://gitlab.timsseclab.com/kf4bzt/homelab.git
+    targetRevision: main
+    path: k8s/incus-control
+  destination:
+    server: https://kubernetes.default.svc
+    namespace: incus-control
+  syncPolicy:
+    automated:
+      prune: true
+      selfHeal: true
+    syncOptions:
+      - CreateNamespace=true
