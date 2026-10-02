@@ -1,0 +1,19 @@
+apiVersion: v1
+kind: PersistentVolumeClaim
+metadata:
+  name: anvilonix-backups-storage
+  namespace: anvilonix-backups
+spec:
+  accessModes:
+    - ReadWriteOnce
+  storageClassName: longhorn
+  resources:
+    requests:
+      # STORAGE_ROOT has no global cap -- per-instance retention (keepLast/
+      # keepDays) is opt-in and off by default (see lib/backupRetention.js),
+      # so sources without a schedule accumulate indefinitely. Sized against
+      # this cluster's current ~196GiB/agent Longhorn capacity (post capacity
+      # expansion), not the prior cluster's ~45GiB/node ceiling that forced
+      # the old deployment down to 40Gi. allowVolumeExpansion is true on the
+      # longhorn class, so this can grow again non-disruptively if needed.
+      storage: 100Gi

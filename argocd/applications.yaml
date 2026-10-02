@@ -1,0 +1,36 @@
+# ArgoCD Application objects for every app currently migrated to this K3s
+# cluster. Committed deliberately (unlike the prior cluster, where these were
+# only ever applied ad hoc and never committed -- when that cluster's etcd
+# was lost to an unrecoverable quorum failure, the Application definitions
+# went with it, same as the k8s/ manifests they point at). Keeping this file
+# in git means a future cluster rebuild can restore the whole GitOps wiring
+# from the repo alone, not just the manifests it syncs.
+#
+# homepage-bookmarks and registry's Application objects already exist live in
+# the cluster (applied ad hoc during the S5 migration) but were never
+# committed either -- add them here too next time either is touched, so this
+# file becomes the actual source of truth rather than a partial one.
+apiVersion: argoproj.io/v1alpha1
+kind: Application
+metadata:
+  name: anvilonix-backups
+  namespace: argocd
+spec:
+  project: default
+  source:
+    repoURL: http://gitlab.timsseclab.com/kf4bzt/homelab.git
+    targetRevision: main
+    path: k8s/anvilonix-backups
+  destination:
+    server: https://kubernetes.default.svc
+    namespace: anvilonix-backups
+  syncPolicy:
+    automated:
+      prune: true
+      selfHeal: true
+    syncOptions:
+      - CreateNamespace=true
+# incus-control's Application is added in a follow-up commit, once
+# k8s/incus-control/ itself is committed -- see the migration plan's staged
+# cutover (anvilonix-backups first, validated standalone, before
+# incus-control is even written to the repo).
