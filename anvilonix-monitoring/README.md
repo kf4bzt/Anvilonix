@@ -58,7 +58,16 @@ For each node:
    HOST_AGENT_BIND=<the node's private management IP>
    HOST_AGENT_PORT=9108
    HOST_FILESYSTEMS='["/", "/var/lib/incus"]'
+   HOST_AGENT_ALLOWED_IPS=<optional: comma-separated single IPs and/or CIDR networks>
    ```
+
+   `HOST_AGENT_ALLOWED_IPS` is optional defense-in-depth on top of the bearer token --
+   e.g. `192.168.1.136,192.168.1.0/24` accepts a mix of exact addresses and subnets.
+   Leave it unset for no network-level restriction (the token remains the only gate).
+   If the monitoring service itself runs in Kubernetes, its outbound traffic is
+   typically SNAT'd to whichever cluster node the pod happens to be scheduled on, not a
+   single fixed address -- a CIDR covering all cluster node IPs (or the token alone) is
+   usually the right choice rather than listing one specific node IP.
 
    Use actual mountpoints of interest. Overlapping paths can describe the same filesystem
    and are intentionally never summed. Restrict port 9108 to the monitoring service on

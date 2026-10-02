@@ -1,6 +1,7 @@
 #!/usr/bin/env python3
 """Read-only Linux host measurements. No Incus access, shell execution, or writes."""
 import hmac
+import ipaddress
 import json
 import os
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
@@ -23,6 +24,24 @@ def collect(proc=Path('/proc'), paths=('/',)):
             'cpuTotal': sum(cpu), 'cpuIdle': cpu[3] + cpu[4], 'filesystems': filesystems}
 
 
+def parse_allowed_networks(raw):
+    """Comma-separated single IPs and/or CIDR networks -> a list of
+    ip_network objects. Empty/unset means "no restriction" (caller treats an
+    empty list as allow-all), matching this option's absence in every
+    deployment before it existed."""
+    return [ipaddress.ip_network(entry.strip(), strict=False) for entry in raw.split(',') if entry.strip()]
+
+
+def ip_allowed(client_ip, allowed_networks):
+    if not allowed_networks:
+        return True
+    try:
+        addr = ipaddress.ip_address(client_ip)
+    except ValueError:
+        return False
+    return any(addr in net for net in allowed_networks)
+
+
 def serve():
     token = os.environ.get('HOST_AGENT_TOKEN', '')
     if len(token) < 32:
@@ -30,6 +49,10 @@ def serve():
     paths = json.loads(os.environ.get('HOST_FILESYSTEMS', '["/"]'))
     if not isinstance(paths, list) or any(not isinstance(p, str) or not p.startswith('/') for p in paths):
         raise SystemExit('HOST_FILESYSTEMS must be a JSON array of absolute mount paths')
+
+    # Optional defense-in-depth on top of the bearer token. Unset/empty means
+    # no network-level restriction -- the token is the only gate.
+    allowed_networks = parse_allowed_networks(os.environ.get('HOST_AGENT_ALLOWED_IPS', ''))
 
     class Handler(BaseHTTPRequestHandler):
         def do_GET(self):
@@ -61,6 +84,9 @@ def serve():
             connection, address = super().get_request()
             connection.settimeout(5)
             return connection, address
+
+        def verify_request(self, request, client_address):
+            return ip_allowed(client_address[0], allowed_networks)
 
     Server((os.environ.get('HOST_AGENT_BIND', '127.0.0.1'),
             int(os.environ.get('HOST_AGENT_PORT', '9108'))), Handler).serve_forever()
