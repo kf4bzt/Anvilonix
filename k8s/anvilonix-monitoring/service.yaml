@@ -1,0 +1,18 @@
+apiVersion: v1
+kind: Service
+metadata:
+  name: anvilonix-monitoring
+  namespace: anvilonix-monitoring
+  labels:
+    app: anvilonix-monitoring
+spec:
+  # LoadBalancer, same as the other two apps -- Cilium L2 announcement
+  # assigns a LAN IP from the .170-.185 pool (expected: 192.168.1.178).
+  type: LoadBalancer
+  ports:
+  - port: 8090
+    targetPort: 8090
+    protocol: TCP
+    name: http
+  selector:
+    app: anvilonix-monitoring

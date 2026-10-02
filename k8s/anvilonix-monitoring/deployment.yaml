@@ -1,0 +1,124 @@
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: anvilonix-monitoring
+  namespace: anvilonix-monitoring
+  labels:
+    app: anvilonix-monitoring
+spec:
+  replicas: 1
+  # No PVC, fully stateless (in-memory CPU-rate sampling baseline resets on
+  # any restart today anyway -- a pod restart changes nothing a container
+  # restart didn't already do) -- plain RollingUpdate is fine, unlike
+  # anvilonix-backups/incus-control which need Recreate for their RWO PVCs.
+  selector:
+    matchLabels:
+      app: anvilonix-monitoring
+  template:
+    metadata:
+      labels:
+        app: anvilonix-monitoring
+    spec:
+      # Dockerfile uses Alpine's built-in `node` user (uid/gid 1000), not the
+      # 10001 appuser convention the other two apps use -- that convention
+      # exists specifically so a PVC's fsGroup/fix-data-perms initContainer
+      # has a known uid to chown to. No PVC here, so there's no reason to
+      # introduce 10001; pinned explicitly anyway (not relying on image
+      # default) for the same auditability reason the other two apps pin
+      # theirs.
+      securityContext:
+        runAsNonRoot: true
+        runAsUser: 1000
+        runAsGroup: 1000
+        seccompProfile:
+          type: RuntimeDefault
+      containers:
+      - name: app
+        image: 192.168.1.174:5000/anvilonix-monitoring:v1
+        imagePullPolicy: Always
+        workingDir: /app
+        command: ["node", "server.js"]
+        securityContext:
+          allowPrivilegeEscalation: false
+          # Carries forward the Compose file's read_only/cap_drop:[ALL]/
+          # no-new-privileges posture, one step further than either other
+          # app's current manifest -- verified safe: no writeFile/mkdir/fs.*
+          # write calls anywhere in server.js/lib.js.
+          readOnlyRootFilesystem: true
+          capabilities:
+            drop: ["ALL"]
+        ports:
+        - containerPort: 8090
+          name: http
+        env:
+        - name: NODE_ENV
+          value: "production"
+        - name: APP_VERSION
+          value: "v1"
+        - name: INCUS_CONTROL_URL
+          value: "http://incus-control.incus-control.svc.cluster.local:8080"
+        # Same shared value as incus-control's own MONITORING_TOKEN -- see
+        # k8s/incus-control/deployment.yaml for the migration gap this closed.
+        - name: MONITORING_TOKEN
+          valueFrom:
+            secretKeyRef:
+              name: anvilonix-monitoring-monitoringtoken
+              key: monitoringToken
+        - name: MONITOR_USERNAME
+          valueFrom:
+            secretKeyRef:
+              name: anvilonix-monitoring-credentials
+              key: username
+        - name: MONITOR_PASSWORD
+          valueFrom:
+            secretKeyRef:
+              name: anvilonix-monitoring-credentials
+              key: password
+        - name: POLL_SECONDS
+          value: "15"
+        - name: HOST_AGENTS_FILE
+          value: "/app/host-agents.json"
+        - name: HOST_AGENT_TOKEN_INCUS_LAB01
+          valueFrom:
+            secretKeyRef:
+              name: anvilonix-monitoring-hostagent-lab01
+              key: token
+        - name: HOST_AGENT_TOKEN_INCUS_LAB02
+          valueFrom:
+            secretKeyRef:
+              name: anvilonix-monitoring-hostagent-lab02
+              key: token
+        - name: HOST_AGENT_TOKEN_INCUS_LAB03
+          valueFrom:
+            secretKeyRef:
+              name: anvilonix-monitoring-hostagent-lab03
+              key: token
+        - name: HOST_AGENT_TOKEN_INCUS_LAB04
+          valueFrom:
+            secretKeyRef:
+              name: anvilonix-monitoring-hostagent-lab04
+              key: token
+        volumeMounts:
+        - name: host-agents
+          mountPath: /app/host-agents.json
+          subPath: host-agents.json
+          readOnly: true
+        resources:
+          requests:
+            memory: "64Mi"
+            cpu: "50m"
+          limits:
+            memory: "256Mi"
+            cpu: "250m"
+        livenessProbe:
+          httpGet: { path: /healthz, port: 8090 }
+          initialDelaySeconds: 10
+          periodSeconds: 10
+        readinessProbe:
+          httpGet: { path: /healthz, port: 8090 }
+          initialDelaySeconds: 5
+          periodSeconds: 5
+      volumes:
+      - name: host-agents
+        configMap:
+          name: anvilonix-monitoring-host-agents
