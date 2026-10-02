@@ -102,8 +102,11 @@ spec:
               key: triggerToken
         # The LAN address a person's browser opens -- never the same as
         # ANVILONIX_URL above, which is only resolvable from inside the cluster.
+        # Hostname is a UniFi Local DNS Record -> the LoadBalancer IP; confirmed
+        # live (not .internal as first assumed -- actual DNS setup uses the
+        # .com domain for local-only overrides too).
         - name: ANVILONIX_PUBLIC_URL
-          value: "http://anvilonix-backups.timsseclab.internal:8080"
+          value: "http://incus-backups.timsseclab.com:8080"
         volumeMounts:
         - name: data
           mountPath: /app/data
