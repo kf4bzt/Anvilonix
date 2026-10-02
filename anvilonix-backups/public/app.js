@@ -262,6 +262,26 @@ function renderRuns(runs) {
 async function loadRuns() {
   const { runs } = await api('GET', '/api/backup-runs');
   renderRuns(runs);
+  return runs;
+}
+
+// The create route now responds as soon as the run is recorded (fire-and-poll,
+// same reason as Incus Control's own "Create Backup" button: a large backup's
+// export + off-site upload can run well past any proxy's timeout, and blocking
+// the response on it reports a false failure even when the backup goes on to
+// succeed). Poll /api/backup-runs for this run's id until it's no longer
+// 'running', then refresh the backups list so the finished backup appears.
+async function pollRunUntilDone(runId, { sourceId, instance }) {
+  for (;;) {
+    await new Promise((r) => setTimeout(r, 3000));
+    const runs = await loadRuns();
+    const run = runs.find((r) => r.id === runId);
+    if (!run || run.status !== 'running') break;
+  }
+  if (state.selectedSource?.id === sourceId && state.selectedInstance === instance) {
+    const { backups } = await api('GET', `/api/sources/${sourceId}/instances/${encodeURIComponent(instance)}/backups`);
+    renderBackups(backups, instance);
+  }
 }
 
 function renderBackups(backups, instance) {
@@ -390,17 +410,29 @@ $('#load-instance-form').addEventListener('submit', async (e) => {
   const targetId = form.get('targetId') || null;
   const portable = form.get('portable') === 'on';
   const isCreate = e.submitter && e.submitter.name === 'create';
+  const sourceId = state.selectedSource.id;
   try {
-    await withBusy(e.submitter, isCreate ? 'Backing up… (large instances can take a while)' : 'Loading…', async () => {
-      if (isCreate) await api('POST', `/api/sources/${state.selectedSource.id}/instances/${encodeURIComponent(instance)}/backups`, { targetId, portable });
-      const { backups } = await api('GET', `/api/sources/${state.selectedSource.id}/instances/${encodeURIComponent(instance)}/backups`);
+    let startedRunId = null;
+    await withBusy(e.submitter, isCreate ? 'Starting backup…' : 'Loading…', async () => {
+      if (isCreate) {
+        const started = await api('POST', `/api/sources/${sourceId}/instances/${encodeURIComponent(instance)}/backups`, { targetId, portable });
+        startedRunId = started.runId;
+      }
+      const { backups } = await api('GET', `/api/sources/${sourceId}/instances/${encodeURIComponent(instance)}/backups`);
       renderBackups(backups, instance);
       state.selectedInstance = instance;
-      const { schedule } = await api('GET', `/api/sources/${state.selectedSource.id}/instances/${encodeURIComponent(instance)}/backup-schedule`);
+      const { schedule } = await api('GET', `/api/sources/${sourceId}/instances/${encodeURIComponent(instance)}/backup-schedule`);
       populateScheduleForm(schedule);
       await loadSnapshots(instance);
     });
-    if (isCreate) await loadRuns();
+    if (isCreate) {
+      await loadRuns();
+      // Deliberately not awaited: the backup itself (export + optional
+      // off-site upload) can run long past this handler's own return —
+      // polling continues in the background and refreshes the backups
+      // list on completion, same reasoning as the backend fix above.
+      pollRunUntilDone(startedRunId, { sourceId, instance }).catch(() => {});
+    }
   } catch (err) {
     $('#backups-error').textContent = err.message;
     show($('#backups-error'), true);

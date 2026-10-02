@@ -128,9 +128,14 @@ test('an admin-only Notifications section can save a webhook config and send a t
 });
 
 test('app.js gives visible feedback while a request is in flight', () => {
-  // Live-observed bug: "Back up now" streams a multi-hundred-MB export with no
-  // other sign of progress, so a slow (but working) request looked identical to
-  // a broken one. withBusy disables the button and swaps its label meanwhile.
+  // withBusy disables the button and swaps its label while a request is in
+  // flight. The "Back up now" POST itself now responds as soon as the run is
+  // recorded (fire-and-poll, see routes/backups.js — a multi-hundred-MB
+  // export plus an off-site upload can run well past a proxy's timeout if the
+  // response blocks on it), so withBusy only covers that brief POST; ongoing
+  // progress is then visible via the runs table's 'running' status pill,
+  // polled until the run finishes.
   assert.match(js, /function withBusy/);
-  assert.match(js, /withBusy\(e\.submitter,.*Backing up/);
+  assert.match(js, /withBusy\(e\.submitter,.*Starting backup/);
+  assert.match(js, /function pollRunUntilDone/);
 });

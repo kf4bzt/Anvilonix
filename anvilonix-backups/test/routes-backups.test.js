@@ -6,6 +6,21 @@ import { join } from 'node:path';
 import { Readable } from 'node:stream';
 import { makeApp, loggedInAgent } from './_agent.js';
 
+// The manual "Back up now" route responds as soon as the run is recorded
+// (fire-and-poll, see routes/backups.js), not once it finishes — tests that
+// care about the outcome have to poll for the run to leave 'running' rather
+// than assume it's done by the time the HTTP response arrives. Mirrors the
+// identical helper in test/routes-trigger.test.js.
+async function waitForRunDone(agent, { timeoutMs = 2000 } = {}) {
+  const deadline = Date.now() + timeoutMs;
+  for (;;) {
+    const runs = (await agent.get('/api/backup-runs')).body.runs;
+    if (runs[0] && runs[0].status !== 'running') return runs;
+    if (Date.now() > deadline) throw new Error('timed out waiting for manual backup run to finish');
+    await new Promise((r) => setTimeout(r, 10));
+  }
+}
+
 test('create -> list -> download -> delete a backup, persisted to the local target', async (t) => {
   const dir = await mkdtemp(join(tmpdir(), 'anv-bk-route-'));
   t.after(() => rm(dir, { recursive: true, force: true }));
@@ -19,6 +34,7 @@ test('create -> list -> download -> delete a backup, persisted to the local targ
   const { app } = await makeApp({
     sourcesPath: join(dir, 'sources.json'),
     storageRoot: join(dir, 'storage'),
+    backupStorePath: join(dir, 'backups.json'),
     anvilonixSecret: 'test-anvilonix-secret',
     incusClientFactory: fakeIncusClientFactory,
     openBackupStream: async () => Readable.from(['fake tarball bytes']),
@@ -29,20 +45,26 @@ test('create -> list -> download -> delete a backup, persisted to the local targ
 
   const created = await agent.post(`/api/sources/${src.id}/instances/web-01/backups`);
   assert.equal(created.status, 200);
-  assert.ok(created.body.name.startsWith('backup-'));
+  assert.equal(created.body.status, 'running');
+  assert.ok(created.body.runId);
+
+  const runs = await waitForRunDone(agent);
+  assert.equal(runs[0].status, 'success');
+  const name = runs[0].name;
+  assert.ok(name.startsWith('backup-'));
 
   const listed = await agent.get(`/api/sources/${src.id}/instances/web-01/backups`);
   assert.equal(listed.status, 200);
   assert.equal(listed.body.backups.length, 1);
   // Reflects what's actually in storage (the real created name), not the fake
   // Incus client's listBackups — the route never calls that for listing.
-  assert.equal(listed.body.backups[0].name, created.body.name);
+  assert.equal(listed.body.backups[0].name, name);
   assert.ok(!Number.isNaN(Date.parse(listed.body.backups[0].createdAt)));
-  assert.equal(listed.body.backups[0].file, `web-01-${created.body.name}.tar.gz`);
+  assert.equal(listed.body.backups[0].file, `web-01-${name}.tar.gz`);
   assert.equal(listed.body.backups[0].bytes, Buffer.byteLength('fake tarball bytes'));
 
   // application/octet-stream isn't auto-parsed by supertest — read the raw bytes ourselves.
-  const dl = await agent.get(`/api/sources/${src.id}/instances/web-01/backups/${created.body.name}/download`)
+  const dl = await agent.get(`/api/sources/${src.id}/instances/web-01/backups/${name}/download`)
     .buffer(true).parse((res, cb) => {
       const chunks = [];
       res.on('data', (chunk) => chunks.push(chunk));
@@ -52,10 +74,10 @@ test('create -> list -> download -> delete a backup, persisted to the local targ
   assert.equal(dl.body.toString('utf8'), 'fake tarball bytes');
   assert.match(dl.headers['content-disposition'], /web-01-.*\.tar\.gz/);
 
-  const del = await agent.delete(`/api/sources/${src.id}/instances/web-01/backups/${created.body.name}`);
+  const del = await agent.delete(`/api/sources/${src.id}/instances/web-01/backups/${name}`);
   assert.equal(del.status, 200);
 
-  const dlAfterDelete = await agent.get(`/api/sources/${src.id}/instances/web-01/backups/${created.body.name}/download`);
+  const dlAfterDelete = await agent.get(`/api/sources/${src.id}/instances/web-01/backups/${name}/download`);
   assert.equal(dlAfterDelete.status, 404);
 });
 
@@ -70,6 +92,7 @@ test('listing reads Anvilonix\'s own storage, never the source — regression fo
   const { app } = await makeApp({
     sourcesPath: join(dir, 'sources.json'),
     storageRoot: join(dir, 'storage'),
+    backupStorePath: join(dir, 'backups.json'),
     anvilonixSecret: 'x',
     incusClientFactory: () => ({
       createBackup: async (name, spec) => ({ status: 'Success', name: spec.name }),
@@ -82,9 +105,11 @@ test('listing reads Anvilonix\'s own storage, never the source — regression fo
   const src = (await agent.post('/api/sources').send({ name: 'lab-01', type: 'incus', apiUrl: 'https://x:8443', fingerprint: 'AA', clientCert: 'c', clientKey: 'k' })).body.source;
   const created = await agent.post(`/api/sources/${src.id}/instances/web-01/backups`);
   assert.equal(created.status, 200);
+  const runs = await waitForRunDone(agent);
+  assert.equal(runs[0].status, 'success');
   const listed = await agent.get(`/api/sources/${src.id}/instances/web-01/backups`);
   assert.equal(listed.status, 200);
-  assert.deepEqual(listed.body.backups.map((b) => b.name), [created.body.name]);
+  assert.deepEqual(listed.body.backups.map((b) => b.name), [runs[0].name]);
 });
 
 test('a viewer can list and download but not create or delete', async (t) => {
@@ -208,7 +233,10 @@ test('POST .../backups with a targetId also copies local -> remote', async (t) =
 
   const created = await agent.post(`/api/sources/${src.id}/instances/web-01/backups`).send({ targetId: target.id });
   assert.equal(created.status, 200);
-  assert.deepEqual(uploaded, [`${src.id}/web-01/${created.body.name}.tar.gz`]);
+  const runs = await waitForRunDone(agent);
+  assert.equal(runs[0].status, 'success');
+  assert.equal(runs[0].remoteStatus, 'success');
+  assert.deepEqual(uploaded, [`${src.id}/web-01/${runs[0].name}.tar.gz`]);
 });
 
 test('POST .../backups without a targetId never touches a remote uploader', async (t) => {
@@ -224,6 +252,9 @@ test('POST .../backups without a targetId never touches a remote uploader', asyn
   const src = (await agent.post('/api/sources').send({ name: 'lab-01', type: 'incus', apiUrl: 'https://x:8443', fingerprint: 'AA', clientCert: 'c', clientKey: 'k' })).body.source;
   const created = await agent.post(`/api/sources/${src.id}/instances/web-01/backups`);
   assert.equal(created.status, 200);
+  const runs = await waitForRunDone(agent);
+  assert.equal(runs[0].status, 'success');
+  assert.equal(runs[0].remoteStatus, '');
 });
 
 test('POST .../backups with an unknown targetId still succeeds locally (best-effort remote)', async (t) => {
@@ -238,6 +269,8 @@ test('POST .../backups with an unknown targetId still succeeds locally (best-eff
   const src = (await agent.post('/api/sources').send({ name: 'lab-01', type: 'incus', apiUrl: 'https://x:8443', fingerprint: 'AA', clientCert: 'c', clientKey: 'k' })).body.source;
   const created = await agent.post(`/api/sources/${src.id}/instances/web-01/backups`).send({ targetId: 'nope' });
   assert.equal(created.status, 200);
+  const runs = await waitForRunDone(agent);
+  assert.equal(runs[0].status, 'success');
 });
 
 test('a scheduled run with a targetId copies local -> remote and prunes remote by retention', async (t) => {
@@ -301,8 +334,10 @@ test('POST .../backups/:backup/restore deletes the existing instance and imports
   const agent = await loggedInAgent(app);
   const src = (await agent.post('/api/sources').send({ name: 'lab-01', type: 'incus', apiUrl: 'https://x:8443', fingerprint: 'AA', clientCert: 'c', clientKey: 'k' })).body.source;
   const created = await agent.post(`/api/sources/${src.id}/instances/web-01/backups`);
+  const runs = await waitForRunDone(agent);
+  assert.equal(runs[0].status, 'success');
 
-  const restored = await agent.post(`/api/sources/${src.id}/instances/web-01/backups/${created.body.name}/restore`);
+  const restored = await agent.post(`/api/sources/${src.id}/instances/web-01/backups/${runs[0].name}/restore`);
   assert.equal(restored.status, 200);
   assert.deepEqual(calls, ['restore web-01']);
 });
@@ -340,6 +375,7 @@ test('POST .../backups on a docker source uses the docker collector, not perform
   const { app } = await makeApp({
     sourcesPath: join(dir, 'sources.json'),
     storageRoot: join(dir, 'storage'),
+    backupStorePath: join(dir, 'backups.json'),
     anvilonixSecret: 'x',
     incusClientFactory: () => ({ createBackup: async () => { throw new Error('must not use the incus collector for a docker source'); } }),
     dockerClientFactory: fakeDockerClientFactory,
@@ -349,7 +385,9 @@ test('POST .../backups on a docker source uses the docker collector, not perform
   const src = (await agent.post('/api/sources').send({ name: 'docker-01', type: 'docker', host: '192.168.1.50', port: 2376, ca: 'ca', clientCert: 'c', clientKey: 'k' })).body.source;
   const created = await agent.post(`/api/sources/${src.id}/instances/web-01/backups`);
   assert.equal(created.status, 200);
-  assert.ok(created.body.name.startsWith('backup-'));
+  const runs = await waitForRunDone(agent);
+  assert.equal(runs[0].status, 'success');
+  assert.ok(runs[0].name.startsWith('backup-'));
   assert.deepEqual(calls, ['inspectContainer', 'getArchive']);
 });
 
@@ -399,6 +437,7 @@ test('a manual "Back up now" is pruned by the instance\'s own schedule retention
   const { app } = await makeApp({
     sourcesPath: join(dir, 'sources.json'),
     storageRoot: join(dir, 'storage'),
+    backupStorePath: join(dir, 'backups.json'),
     anvilonixSecret: 'x',
     incusClientFactory: () => ({ createBackup: async (name, spec) => ({ status: 'Success', name: spec.name }), deleteBackup: async () => ({}) }),
     openBackupStream: async () => Readable.from(['bytes']),
@@ -409,14 +448,18 @@ test('a manual "Back up now" is pruned by the instance\'s own schedule retention
 
   const first = await agent.post(`/api/sources/${src.id}/instances/web-01/backups`);
   assert.equal(first.status, 200);
+  const firstRuns = await waitForRunDone(agent);
+  assert.equal(firstRuns[0].status, 'success');
   await new Promise((r) => setTimeout(r, 1100)); // distinct second-resolution backup name
   const second = await agent.post(`/api/sources/${src.id}/instances/web-01/backups`);
   assert.equal(second.status, 200);
-  assert.notEqual(first.body.name, second.body.name);
+  const secondRuns = await waitForRunDone(agent);
+  assert.equal(secondRuns[0].status, 'success');
+  assert.notEqual(firstRuns[0].name, secondRuns[0].name);
 
   const listed = await agent.get(`/api/sources/${src.id}/instances/web-01/backups`);
   assert.equal(listed.body.backups.length, 1);
-  assert.equal(listed.body.backups[0].name, second.body.name);
+  assert.equal(listed.body.backups[0].name, secondRuns[0].name);
 });
 
 test('a manual "Back up now" with no schedule set accumulates normally (no regression)', async (t) => {
@@ -425,6 +468,7 @@ test('a manual "Back up now" with no schedule set accumulates normally (no regre
   const { app } = await makeApp({
     sourcesPath: join(dir, 'sources.json'),
     storageRoot: join(dir, 'storage'),
+    backupStorePath: join(dir, 'backups.json'),
     anvilonixSecret: 'x',
     incusClientFactory: () => ({ createBackup: async (name, spec) => ({ status: 'Success', name: spec.name }), deleteBackup: async () => ({}) }),
     openBackupStream: async () => Readable.from(['bytes']),
@@ -433,8 +477,10 @@ test('a manual "Back up now" with no schedule set accumulates normally (no regre
   const src = (await agent.post('/api/sources').send({ name: 'lab-01', type: 'incus', apiUrl: 'https://x:8443', fingerprint: 'AA', clientCert: 'c', clientKey: 'k' })).body.source;
 
   await agent.post(`/api/sources/${src.id}/instances/web-01/backups`);
+  await waitForRunDone(agent);
   await new Promise((r) => setTimeout(r, 1100));
   await agent.post(`/api/sources/${src.id}/instances/web-01/backups`);
+  await waitForRunDone(agent);
 
   const listed = await agent.get(`/api/sources/${src.id}/instances/web-01/backups`);
   assert.equal(listed.body.backups.length, 2);

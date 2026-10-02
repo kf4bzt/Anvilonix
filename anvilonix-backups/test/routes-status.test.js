@@ -6,6 +6,18 @@ import { join } from 'node:path';
 import { Readable } from 'node:stream';
 import { makeApp, loggedInAgent } from './_agent.js';
 
+// The manual "Back up now" route responds as soon as the run is recorded
+// (fire-and-poll, see routes/backups.js), not once it finishes.
+async function waitForRunDone(agent, { timeoutMs = 2000 } = {}) {
+  const deadline = Date.now() + timeoutMs;
+  for (;;) {
+    const runs = (await agent.get('/api/backup-runs')).body.runs;
+    if (runs[0] && runs[0].status !== 'running') return runs;
+    if (Date.now() > deadline) throw new Error('timed out waiting for manual backup run to finish');
+    await new Promise((r) => setTimeout(r, 10));
+  }
+}
+
 async function withApp(t, extra = {}) {
   const dir = await mkdtemp(join(tmpdir(), 'anv-status-route-'));
   t.after(() => rm(dir, { recursive: true, force: true }));
@@ -56,13 +68,16 @@ test('GET /api/status with the right token returns sources, resources, and stora
   // Two backups on the same incus-source instance (no schedule — an on-demand
   // resource must still show up, per the plan's design decision).
   await admin.post(`/api/sources/${incusSrc.id}/instances/web-01/backups`);
+  await waitForRunDone(admin);
   // second backup a beat later so the two get distinct timestamp-based names
   await new Promise((r) => setTimeout(r, 1100));
-  const second = await admin.post(`/api/sources/${incusSrc.id}/instances/web-01/backups`);
+  await admin.post(`/api/sources/${incusSrc.id}/instances/web-01/backups`);
+  const second = (await waitForRunDone(admin))[0];
 
   // One scheduled instance on the docker source.
   await admin.put(`/api/sources/${dockerSrc.id}/instances/app-01/backup-schedule`).send({ enabled: true, kind: 'daily', hour: 3, minute: 0 });
   await admin.post(`/api/sources/${dockerSrc.id}/instances/app-01/backups`);
+  await waitForRunDone(admin);
 
   // A schedule with no backup taken yet — must still appear in `schedules`
   // even though it has no entry in `resources` (grouped from storage, which
@@ -79,7 +94,7 @@ test('GET /api/status with the right token returns sources, resources, and stora
   const web01 = res.body.resources.find((r) => r.sourceId === incusSrc.id && r.instance === 'web-01');
   assert.ok(web01, 'on-demand resource with no schedule must still appear');
   assert.equal(web01.backupCount, 2);
-  assert.equal(web01.latestBackup.name, second.body.name);
+  assert.equal(web01.latestBackup.name, second.name);
   assert.equal(web01.schedule, null);
 
   const app01 = res.body.resources.find((r) => r.sourceId === dockerSrc.id && r.instance === 'app-01');

@@ -1,4 +1,4 @@
-import { describeRunLocation } from '../lib/runLocations.js';
+import { describeRunLocation, remoteLocation } from '../lib/runLocations.js';
 import { Router } from 'express';
 import { asyncHandler } from '../lib/asyncHandler.js';
 import { requireRole } from '../auth/auth.js';
@@ -48,33 +48,69 @@ export function backupRoutes({ getSourceStore, incusClientFactory, dockerClientF
     res.json({ backups });
   }));
 
+  // Fire-and-poll, same pattern and same reason as routes/trigger.js: a large
+  // instance's export plus an off-site upload can run well past any proxy's
+  // request timeout (Cloudflare's edge included, but any reverse proxy or
+  // even the browser's own fetch timeout can trip on this too) — holding the
+  // response open for the whole pipeline reports a false failure to the
+  // caller while the backup goes on to succeed (or, worse, silently hangs
+  // against a slow/unresponsive remote target with no way to observe it, since
+  // nothing gets logged until the promise actually settles). Record a
+  // 'running' row and respond immediately; /api/backup-runs (already polled
+  // by loadRuns() in the frontend) reflects the real outcome once it's done.
   router.post('/api/sources/:sourceId/instances/:name/backups', operator, asyncHandler(async (req, res) => {
     const ctx = await clientFor(req, res); if (!ctx) return;
-    const result = ctx.source.type === 'docker'
-      ? await dockerBackup({ source: ctx.sourceWithCred, instance: req.params.name, backupName: generateBackupName(), client: ctx.client, storageTarget, tmpDir })
-      : await performBackup({ source: ctx.sourceWithCred, instance: req.params.name, client: ctx.client, storageTarget, openBackupStream, portable: !!(req.body && req.body.portable) });
+    const instance = req.params.name;
+    const targetId = req.body && req.body.targetId;
+    const portable = !!(req.body && req.body.portable);
+    const schedule = await getBackupStore().getSchedule(ctx.source.id, instance);
 
-    // Retention is a property of the instance's own schedule, not of how this
-    // particular run was triggered — a manual "Back up now" is pruned exactly
-    // like a scheduled run (Phase 10). No schedule means no retention rule to
-    // apply, same as before this phase — manual backups still just accumulate.
-    const schedule = await getBackupStore().getSchedule(ctx.source.id, req.params.name);
+    const startedAt = new Date().toISOString();
+    const run = await getBackupStore().recordRun({ sourceId: ctx.source.id, instance, startedAt, status: 'running', destination: { mode: targetId ? 'target' : 'local', ...(targetId ? { targetId } : {}) }, bytes: 0, name: '', error: '', remoteStatus: '', remoteError: '' });
+    res.json({ ok: true, runId: run.id, status: 'running' });
 
-    // Additional off-site copy, best-effort: never fails a backup that
-    // already succeeded locally, and an unknown/deleted target is a no-op
-    // rather than an error (the local copy is still the one that matters).
-    if (req.body && req.body.targetId) {
-      const target = await getBackupStore().getRawTarget(req.body.targetId);
-      if (target) {
-        const secret = decryptSecret(target.secretEnc, getAnvilonixSecret());
-        const remoteUploader = makeUploader(target, secret);
-        await copyToRemote({ sourceId: ctx.source.id, instance: req.params.name, backupName: result.name, storageTarget, remoteUploader })
-          .catch((err) => console.error(`[anvilonix-backups] remote copy to target ${req.body.targetId} failed for ${ctx.source.id}/${req.params.name}: ${err.message || err}`));
-        if (schedule) await pruneRemoteRetention({ sourceId: ctx.source.id, instance: req.params.name, remoteUploader, retention: schedule.retention }).catch(() => {});
+    let localLocation;
+    let status = 'success'; let bytes = 0; let name = ''; let error = ''; let remoteStatus = ''; let remoteError = ''; let remoteDestination = '';
+    try {
+      const result = ctx.source.type === 'docker'
+        ? await dockerBackup({ source: ctx.sourceWithCred, instance, backupName: generateBackupName(), client: ctx.client, storageTarget, tmpDir })
+        : await performBackup({ source: ctx.sourceWithCred, instance, client: ctx.client, storageTarget, openBackupStream, portable });
+      name = result.name; bytes = result.bytes; localLocation = result.localLocation;
+
+      // Additional off-site copy, best-effort: never fails a backup that
+      // already succeeded locally, and an unknown/deleted target is a no-op
+      // rather than an error (the local copy is still the one that matters).
+      if (targetId) {
+        try {
+          const target = await getBackupStore().getRawTarget(targetId);
+          if (target) {
+            remoteDestination = remoteLocation(target, ctx.source.id, instance, name);
+            const secret = decryptSecret(target.secretEnc, getAnvilonixSecret());
+            const remoteUploader = makeUploader(target, secret);
+            await copyToRemote({ sourceId: ctx.source.id, instance, backupName: name, storageTarget, remoteUploader });
+            if (schedule) await pruneRemoteRetention({ sourceId: ctx.source.id, instance, remoteUploader, retention: schedule.retention });
+            remoteStatus = 'success';
+          }
+        } catch (err) {
+          remoteStatus = 'failed';
+          remoteError = err.message || String(err);
+          console.error(`[anvilonix-backups] remote copy to target ${targetId} failed for ${ctx.source.id}/${instance}: ${remoteError}`);
+        }
       }
+      if (schedule) await pruneLocalRetention({ sourceId: ctx.source.id, instance, storageTarget, retention: schedule.retention });
+    } catch (err) {
+      status = 'failed';
+      error = err.message || String(err);
+      console.error(`[anvilonix-backups] manual backup failed for ${ctx.source.id}/${instance}: ${error}`);
     }
-    if (schedule) await pruneLocalRetention({ sourceId: ctx.source.id, instance: req.params.name, storageTarget, retention: schedule.retention }).catch(() => {});
-    res.json({ ok: true, name: result.name });
+
+    // Response was already sent above — a failure here must not reach
+    // asyncHandler's next(), there'd be no client left to report it to.
+    try {
+      await getBackupStore().updateRun(run.id, { finishedAt: new Date().toISOString(), status, bytes, name, error, remoteStatus, remoteError, localLocation, remoteDestination });
+    } catch (err) {
+      console.error(`[anvilonix-backups] manual backup: failed to record final status for run ${run.id} (${ctx.source.id}/${instance}): ${err.message || err}`);
+    }
   }));
 
   router.get('/api/sources/:sourceId/instances/:name/backups/:backup/download', operator, asyncHandler(async (req, res) => {
