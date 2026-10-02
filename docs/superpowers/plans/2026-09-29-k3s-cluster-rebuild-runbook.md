@@ -1633,6 +1633,13 @@ Agents (`k3s-agent-1/2/3`) each carry 2 of the 6 total Longhorn replicas (one pe
 - [x] All 6 nodes patched: 16 pending packages applied, new kernel (`5.14.0-687.53.1.el9_8.x86_64`) confirmed running on every node
 - [x] etcd quorum held throughout all 3 server patches; verified via `/readyz?verbose` before and after each
 - [x] Both real Longhorn volumes resynced to `healthy` after every agent reboot, no data loss
-- [x] `k3s-agent-3`'s `GRUB_DEFAULT=saved` gap fixed and verified -- **should be checked/fixed proactively on the other 5 nodes too, not yet done, since the same broken template likely affects them identically and just hasn't surfaced there yet**
+- [x] `k3s-agent-3`'s `GRUB_DEFAULT=saved` gap fixed and verified
 
-> **GATE MET:** all 6 nodes running the latest patched kernel and packages, cluster fully healthy, zero data loss. Follow-up owed: audit `GRUB_DEFAULT` on the remaining 5 nodes before their next kernel update is the thing that surfaces the same bug under worse circumstances (e.g. unattended).
+> **GATE MET:** all 6 nodes running the latest patched kernel and packages, cluster fully healthy, zero data loss.
+
+**Follow-up (2026-10-02): audited and fixed the same gap on the other 5 nodes proactively, before it could surface there too.** Confirmed identically missing `GRUB_DEFAULT` and the exact same stale, shared, machine-ID-mismatched old-kernel BLS entry (`e662012bb43841fb9f7cbac77126c350-...`) on all 5 -- conclusively a template-wide artifact baked in before cloud-init gave each clone its own machine-id, not something specific to `k3s-agent-3`. Applied the identical fix to `k3s-server-1/2/3` and `k3s-agent-1/2`: added `GRUB_DEFAULT=saved`, regenerated `/boot/grub2/grub.cfg`, synced it over the separate EFI-side `/boot/efi/EFI/rocky/grub.cfg` (which `grub2-mkconfig` refuses to write directly), and removed the stale old-kernel entry so only each node's correct, current-machine-id-matching entry remains. No reboot required -- all 6 nodes were already running the correct kernel from S9's patch pass; this only secures that the *next* kernel update actually takes effect everywhere, instead of silently repeating `k3s-agent-3`'s failure mode.
+
+- [x] `GRUB_DEFAULT=saved` fixed and verified on all remaining 5 nodes, same method as `k3s-agent-3`
+- [x] Stale shared old-kernel BLS entry removed from all 5, confirmed only the correct entry remains on each
+
+> **GATE MET (full fleet):** all 6 nodes now have a working `saved_entry`/default-kernel mechanism going into their next patch cycle -- this class of silent kernel-pinning failure should not recur on any of them.
