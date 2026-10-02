@@ -102,11 +102,22 @@ spec:
               key: triggerToken
         # The LAN address a person's browser opens -- never the same as
         # ANVILONIX_URL above, which is only resolvable from inside the cluster.
-        # Hostname is a UniFi Local DNS Record -> the LoadBalancer IP; confirmed
-        # live (not .internal as first assumed -- actual DNS setup uses the
-        # .com domain for local-only overrides too).
+        # Hostname is an Nginx Proxy Manager proxy_host entry (npm-proxy01) ->
+        # this Service's LoadBalancer IP, not a Cloudflare Tunnel or a UniFi
+        # DNS record as first assumed -- confirmed live against npm-proxy01's
+        # own proxy_host config.
         - name: ANVILONIX_PUBLIC_URL
           value: "http://incus-backups.timsseclab.com:8080"
+        # Powers /api/integrations/monitoring/v1/snapshot (routes/liveMonitoring.js),
+        # polled by anvilonix-monitoring. Same shared value as that app's own
+        # MONITORING_TOKEN -- was missing entirely until this fix, which left
+        # the route 503ing ("Monitoring integration is not configured") since
+        # its migration.
+        - name: MONITORING_TOKEN
+          valueFrom:
+            secretKeyRef:
+              name: incus-control-monitoringtoken
+              key: monitoringToken
         volumeMounts:
         - name: data
           mountPath: /app/data
