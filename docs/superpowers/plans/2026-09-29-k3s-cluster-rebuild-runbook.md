@@ -1643,3 +1643,124 @@ Agents (`k3s-agent-1/2/3`) each carry 2 of the 6 total Longhorn replicas (one pe
 - [x] Stale shared old-kernel BLS entry removed from all 5, confirmed only the correct entry remains on each
 
 > **GATE MET (full fleet):** all 6 nodes now have a working `saved_entry`/default-kernel mechanism going into their next patch cycle -- this class of silent kernel-pinning failure should not recur on any of them.
+
+### S10: incus-lab01 hardware failure -- LAN API access lost cluster-wide, plus a stray registry-trust gap
+
+*Incident response, 2026-10-05. The Incus host-cluster failure itself (incus-lab01, hardware) and the resulting migration/recovery -- removing it from the cluster, confirming `k3s-server-1` and other workloads survived -- were handled in a separate session. This section covers what was found and fixed afterward, from this session, once normal work resumed and `incus-control` started reporting `ECONNREFUSED`.*
+
+> **WARNING: removing the cluster's leader/primary host silently took LAN API
+> access down for every remaining member, not just the one that failed**
+> `incus-lab01` (`192.168.1.136:8443`) had been this cluster's de facto
+> primary client-facing address the entire time this runbook's work was
+> done -- every `incus` CLI command, every registered Incus source
+> (`anvilonix-backups`'/`incus-control`'s own `sources.json`), all of it
+> pointed there. Once it failed and was cleanly removed from the cluster
+> (`incus cluster list` no longer showed it at all, not even as an offline
+> member), **none of the three remaining members (`incus-lab02/03/04`) had a
+> LAN-reachable `core.https_address` configured** -- `incus cluster list`
+> showed all three only at their internal cluster-network addresses
+> (`10.10.10.2/3/6:8443`), and `ss -tlnp` on `incus-lab02` confirmed `incusd`
+> was listening *only* there, nothing on its own LAN IP
+> (`192.168.1.214:8443`). This wasn't a per-host misconfiguration -- it's
+> that the LAN-facing address had only ever lived on the one host that just
+> died, and nothing had been set up to take over that role.
+>
+> Symptom: `incus-control`'s UI reported `Error: cannot reach Incus server:
+> connect ECONNREFUSED 192.168.1.214:8443` -- note this is `incus-lab02`'s
+> *own* LAN address, which `incus-control`'s registered source had
+> apparently already been repointed at (by the other session's recovery
+> work) in anticipation of `incus-lab02` taking over, but nothing had
+> actually configured `incus-lab02` to listen there yet.
+>
+> ```bash
+> # diagnose: does this member listen on its own LAN address at all?
+> incus config get core.https_address   # was: 10.10.10.2:8443 (internal only)
+> ss -tlnp | grep 8443                  # confirmed: only the internal address
+>
+> # fix: add the LAN address as a second listen address (doesn't replace
+> # the internal one -- incusd ends up listening on both)
+> incus config set core.https_address 192.168.1.214:8443
+>
+> # verify: now listening on both, and actually answering over the LAN
+> ss -tlnp | grep 8443
+> curl -sk https://192.168.1.214:8443/1.0
+> ```
+> The server's own TLS certificate never changed (same underlying cluster
+> identity, just a newly-added listen address), so no re-trust step was
+> needed anywhere once this was set -- `incus-control` reconnected
+> immediately using its already-stored fingerprint.
+>
+> **Also found, unrelated but discovered while chasing this:** hostname
+> resolution for `incus-lab03`/`incus-lab04` from `incus-lab02` was broken
+> (`ssh: Could not resolve hostname`) -- likely DNS/hosts fallout from
+> `incus-lab01`'s removal (it may have been the DNS source for those
+> short names). Not yet root-caused or fixed -- flagged here as an open
+> item, worked around this session by running checks locally on whichever
+> host was reachable rather than hopping via short hostnames.
+
+> **WARNING: live-tested -- a K3s node can silently lose its registry-trust
+> config independent of any of the above, caught only because a pod happened
+> to reschedule onto it**
+> While redeploying `anvilonix-monitoring` (routine cleanup, separate from
+> the incident above), a new pod scheduled onto `k3s-agent-3` failed with
+> `ImagePullBackOff`: `http: server gave HTTP response to HTTPS client`.
+> `k3s-agent-3`'s `/etc/rancher/k3s/registries.yaml` -- the insecure-registry
+> trust config every node needs for the in-cluster registry, first
+> documented as a gotcha back in S5 -- **didn't exist on this node at all**,
+> while the other 5 nodes all had it correctly. Not connected to the
+> incus-lab01 incident as far as could be determined; possibly just never
+> applied to this specific node, or lost at some point without anyone
+> noticing until a pod happened to land there.
+>
+> ```bash
+> # diagnose: compare against a known-good node
+> incus exec k3s-agent-3 -- cat /etc/rancher/k3s/registries.yaml   # missing entirely
+> incus exec k3s-agent-2 -- cat /etc/rancher/k3s/registries.yaml   # present, correct
+>
+> # fix: same procedure as S5 originally documented
+> incus exec k3s-agent-3 -- mkdir -p /etc/rancher/k3s
+> incus exec k3s-agent-3 -- bash -c 'cat > /etc/rancher/k3s/registries.yaml <<YAML
+> mirrors:
+>   "192.168.1.174:5000":
+>     endpoint:
+>       - "http://192.168.1.174:5000"
+> configs:
+>   "192.168.1.174:5000":
+>     tls:
+>       insecure_skip_verify: true
+> YAML'
+> incus exec k3s-agent-3 -- systemctl restart k3s-agent
+> ```
+> **Worth a periodic fleet-wide check** (`for n in k3s-server-1 ... ; do incus
+> exec $n -- cat /etc/rancher/k3s/registries.yaml; done`) rather than only
+> discovering this reactively when a pod happens to reschedule onto the
+> affected node -- a silent, node-specific gap like this can sit unnoticed
+> indefinitely if nothing ever gets rescheduled there.
+
+Also cleaned up as part of this incident: `anvilonix-monitoring`'s
+`host-agents.json`/`HOST_AGENT_TOKEN_INCUS_LAB01` entry, which pointed at
+the now-removed `incus-lab01` (`192.168.1.136:9108`) -- removed via a
+committed manifest change (`k8s/anvilonix-monitoring/configmap.yaml` +
+`deployment.yaml`) rather than left to quietly report `hostCollector:
+unavailable` for a host that no longer exists.
+
+- [x] `incus-lab02`'s `core.https_address` set to its own LAN IP, confirmed
+      listening and reachable over the LAN
+- [x] `incus-control` confirmed reconnected using its existing stored
+      fingerprint, no re-trust needed
+- [x] `k3s-agent-3`'s missing registry-trust config found and fixed, matching
+      the other 5 nodes
+- [x] `anvilonix-monitoring`'s dead `incus-lab01` host-agent entry removed
+- [ ] Not yet done: `incus-lab03`/`incus-lab04` broken hostname resolution
+      from `incus-lab02` -- open, not yet root-caused
+- [ ] Not yet done: `incus-lab03`/`incus-lab04` not independently confirmed
+      to have (or need) their own LAN-facing `core.https_address` -- only
+      `incus-lab02`'s was fixed, since that's what `incus-control` was
+      already pointed at; worth deciding whether a single LAN-reachable
+      member is sufficient long-term or whether all three should have one
+      for redundancy
+
+> **GATE MET:** LAN API access to the Incus cluster restored, `incus-control`
+> confirmed reconnected without a re-trust step, the independently-discovered
+> `k3s-agent-3` registry-trust gap fixed and the whole fleet re-verified
+> clean. Two items deliberately left open above, not silently dropped.
