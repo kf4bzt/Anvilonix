@@ -1751,8 +1751,42 @@ unavailable` for a host that no longer exists.
 - [x] `k3s-agent-3`'s missing registry-trust config found and fixed, matching
       the other 5 nodes
 - [x] `anvilonix-monitoring`'s dead `incus-lab01` host-agent entry removed
-- [ ] Not yet done: `incus-lab03`/`incus-lab04` broken hostname resolution
-      from `incus-lab02` -- open, not yet root-caused
+
+**Follow-up (2026-10-05, same day): root-caused and fixed the hostname
+resolution gap.** Not DNS at all, and nothing was actually "lost" -- `/etc/hosts`
+on `incus-lab03`/`incus-lab04` already had correct, complete static entries
+for all 4 original cluster hosts (including each other and `incus-lab02`,
+confirmed identical on both). **Only `incus-lab02` itself was missing
+them** -- its own `/etc/hosts` had nothing beyond its own self-referencing
+line, which was true independent of anything to do with `incus-lab01`'s
+failure (`incus-lab02`'s own systemd-resolved stub has no search domain
+configured either -- `search .` -- so an unqualified hostname query always
+had nowhere else to resolve from). Likely explanation: `incus-lab02` was
+provisioned or joined to the cluster through a different path than
+`incus-lab03`/`04`, which look like they were set up together by whatever
+originally wrote their matching static `/etc/hosts` blocks.
+
+```bash
+# on incus-lab02 only -- lab03/04 already had the right entries
+cat >> /etc/hosts <<HOSTS
+192.168.1.214   incus-lab02
+192.168.1.140   incus-lab03
+192.168.1.16    incus-lab04
+HOSTS
+```
+Deliberately left `incus-lab01` out rather than copying it forward -- that
+host no longer exists, and the still-dangling entries for it on
+`incus-lab03`/`04` are themselves a small, harmless cleanup item for
+later, not reproduced here.
+
+- [x] Root-caused: `incus-lab02` alone was missing static `/etc/hosts`
+      entries for its siblings; `incus-lab03`/`incus-lab04` already had them
+- [x] Fixed on `incus-lab02`; `getent hosts` and `ssh root@incus-lab03`/
+      `incus-lab04` by plain hostname both confirmed working afterward
+- [ ] Optional, not urgent: `incus-lab03`/`incus-lab04` still have a stale
+      `incus-lab01` line in their own `/etc/hosts` -- harmless (nothing
+      tries to reach it), worth removing opportunistically rather than as
+      its own task
 
 **Follow-up (2026-10-05, same day): decided and fixed the redundancy
 question above.** A single LAN-reachable member is a single point of
@@ -1785,9 +1819,10 @@ three no longer takes down LAN API access for the rest.
       setup is what turned this incident into a full outage rather than a
       graceful failover
 
-> **GATE MET:** LAN API access to the Incus cluster restored and now
-> redundant across all 3 remaining members (not just one), `incus-control`
+> **GATE MET (full fleet):** LAN API access to the Incus cluster restored and
+> now redundant across all 3 remaining members (not just one), `incus-control`
 > confirmed reconnected without a re-trust step, the independently-discovered
-> `k3s-agent-3` registry-trust gap fixed and the whole fleet re-verified
-> clean. One item deliberately left open above, not silently dropped: the
-> broken hostname resolution for `incus-lab03`/`incus-lab04`.
+> `k3s-agent-3` registry-trust gap fixed, hostname resolution between all 3
+> remaining hosts confirmed working both ways, and the whole fleet
+> re-verified clean. Nothing left open from this incident beyond one
+> optional, harmless cosmetic cleanup item noted above.
