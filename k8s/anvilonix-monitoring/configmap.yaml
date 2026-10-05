@@ -6,15 +6,15 @@ metadata:
 data:
   # Names per-node bearer tokens by env var name (tokenEnv), never raw secret
   # values -- safe as a ConfigMap. The actual token values come from separate
-  # Secrets in this namespace (anvilonix-monitoring-hostagent-lab0{1,2,3,4}),
+  # Secrets in this namespace (anvilonix-monitoring-hostagent-lab0{2,3,4}),
   # referenced by name via each entry's own tokenEnv field.
+  #
+  # incus-lab01 removed from the cluster (2026-10-05, hardware failure --
+  # handled in a separate session) -- its entry here, and the corresponding
+  # HOST_AGENT_TOKEN_INCUS_LAB01 env var/Secret in deployment.yaml, were
+  # removed to match. Re-add both if a replacement host ever takes its place.
   host-agents.json: |
     [
-      {
-        "nodeId": "[\"f2245cfd9dabb5416e4eed79\",\"incus-lab01\"]",
-        "url": "http://192.168.1.136:9108/v1/resources",
-        "tokenEnv": "HOST_AGENT_TOKEN_INCUS_LAB01"
-      },
       {
         "nodeId": "[\"f2245cfd9dabb5416e4eed79\",\"incus-lab02\"]",
         "url": "http://192.168.1.214:9108/v1/resources",

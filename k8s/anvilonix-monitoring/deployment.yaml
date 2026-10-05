@@ -78,11 +78,9 @@ spec:
           value: "15"
         - name: HOST_AGENTS_FILE
           value: "/app/host-agents.json"
-        - name: HOST_AGENT_TOKEN_INCUS_LAB01
-          valueFrom:
-            secretKeyRef:
-              name: anvilonix-monitoring-hostagent-lab01
-              key: token
+        # incus-lab01 removed from the cluster (2026-10-05, hardware
+        # failure) -- no HOST_AGENT_TOKEN_INCUS_LAB01 entry here anymore;
+        # see configmap.yaml for the matching host-agents.json removal.
         - name: HOST_AGENT_TOKEN_INCUS_LAB02
           valueFrom:
             secretKeyRef:
