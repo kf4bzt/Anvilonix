@@ -1823,5 +1823,58 @@ three no longer takes down LAN API access for the rest.
 > confirmed reconnected without a re-trust step, the independently-discovered
 > `k3s-agent-3` registry-trust gap fixed, hostname resolution between all 3
 > remaining hosts confirmed working both ways with every stale `incus-lab01`
-> reference cleaned up, and the whole fleet re-verified clean. Nothing left
-> open from this incident.
+> reference cleaned up, and the whole fleet re-verified clean.
+
+**Follow-up (2026-10-05, same day): `anvilonix-backups` lost its registered
+Incus source too, separately from everything above.** Its own `sources.json`
+was found holding `{"sources":{}}` -- `users.json` and `backups.json` in the
+same PVC were both intact with their original/expected timestamps, which
+ruled out a Longhorn/volume-level data-loss event (that would have hit all
+three files, not one). Read `lib/sourceStore.js` directly to understand the
+real mechanism rather than guessing: its `read()` only catches `ENOENT` and
+falls back to an empty default (`{schemaVersion:1, sources:{}}`); any
+subsequent `add()`/`update()`/`remove()` call then writes that merged state
+straight back to disk. **This is a real, latent risk worth knowing about**
+-- if the PVC/file genuinely goes briefly missing (not corrupted, just
+transiently absent, plausible during any future cluster disruption) at the
+exact moment any mutating call lands, it silently wins over whatever was
+really on disk. This session's actual case was simpler and not a bug,
+though: the old source (still pointing at the now-dead `incus-lab01`,
+`192.168.1.136:8443`) had already been deleted via the app's own normal
+`DELETE /api/sources/:id` -- confirmed by checking what calls
+`sourceStore.remove()` (only that one route) versus `.update()` (nothing in
+the codebase calls it at all) -- and deleting the *only* existing source
+naturally leaves `{}` behind. Not a bug surfacing; a half-finished manual
+fix.
+
+Re-registered via `POST /api/sources` (same client cert/key already sitting
+unencrypted in the pod's own `/app/data/anvilonix-client.crt`/`.key` --
+reused rather than regenerated, run entirely as a local script so neither
+the admin password nor the key material ever left the user's own terminal),
+pointed at `incus-lab02`'s new LAN address
+(`https://192.168.1.214:8443`). **Confirmed the re-registered source's
+pinned fingerprint is byte-identical to the original one pinned against the
+now-dead `incus-lab01`** -- this cluster presents one shared server
+certificate identity across every member, not a separate one per host,
+which is also the reason `incus-control` reconnected to `incus-lab02`
+earlier in this same incident without needing any new trust step either.
+
+- [x] Root-caused: not data loss, a normal (if incomplete) manual fix --
+      the old dead-host source was deleted and never re-added
+- [x] Re-registered against `incus-lab02`'s LAN address, confirmed live via
+      a real authenticated `/api/status` call showing the new source
+- [x] Confirmed the server certificate identity is shared cluster-wide, not
+      per-member -- explains why no re-trust step was needed here or for
+      `incus-control` earlier
+- [ ] Not fixed, flagged only: `sourceStore.js`'s (and likely every sibling
+      store's) `read()`-returns-empty-on-`ENOENT` fallback is a latent
+      silent-data-loss risk under the right kind of transient storage
+      hiccup -- worth hardening (e.g. refuse to write back a freshly-empty
+      store unless the caller is specifically adding the very first record)
+      in a future pass, not attempted as part of incident response
+
+> **GATE MET:** `anvilonix-backups` fully reconnected to the surviving
+> cluster, confirmed via real authenticated API traffic, not just a saved
+> record. One latent risk (the empty-on-`ENOENT` fallback pattern) flagged
+> for a future hardening pass rather than fixed under incident-response
+> pressure. Nothing else left open from this incident.
