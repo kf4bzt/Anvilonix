@@ -1783,10 +1783,9 @@ later, not reproduced here.
       entries for its siblings; `incus-lab03`/`incus-lab04` already had them
 - [x] Fixed on `incus-lab02`; `getent hosts` and `ssh root@incus-lab03`/
       `incus-lab04` by plain hostname both confirmed working afterward
-- [ ] Optional, not urgent: `incus-lab03`/`incus-lab04` still have a stale
-      `incus-lab01` line in their own `/etc/hosts` -- harmless (nothing
-      tries to reach it), worth removing opportunistically rather than as
-      its own task
+- [x] Stale `incus-lab01` entry removed from `incus-lab03`/`incus-lab04`'s
+      own `/etc/hosts` too -- all 3 remaining hosts now have identical,
+      fully-cleaned-up entries for each other
 
 **Follow-up (2026-10-05, same day): decided and fixed the redundancy
 question above.** A single LAN-reachable member is a single point of
@@ -1823,6 +1822,6 @@ three no longer takes down LAN API access for the rest.
 > now redundant across all 3 remaining members (not just one), `incus-control`
 > confirmed reconnected without a re-trust step, the independently-discovered
 > `k3s-agent-3` registry-trust gap fixed, hostname resolution between all 3
-> remaining hosts confirmed working both ways, and the whole fleet
-> re-verified clean. Nothing left open from this incident beyond one
-> optional, harmless cosmetic cleanup item noted above.
+> remaining hosts confirmed working both ways with every stale `incus-lab01`
+> reference cleaned up, and the whole fleet re-verified clean. Nothing left
+> open from this incident.
