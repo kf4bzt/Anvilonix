@@ -1753,14 +1753,41 @@ unavailable` for a host that no longer exists.
 - [x] `anvilonix-monitoring`'s dead `incus-lab01` host-agent entry removed
 - [ ] Not yet done: `incus-lab03`/`incus-lab04` broken hostname resolution
       from `incus-lab02` -- open, not yet root-caused
-- [ ] Not yet done: `incus-lab03`/`incus-lab04` not independently confirmed
-      to have (or need) their own LAN-facing `core.https_address` -- only
-      `incus-lab02`'s was fixed, since that's what `incus-control` was
-      already pointed at; worth deciding whether a single LAN-reachable
-      member is sufficient long-term or whether all three should have one
-      for redundancy
 
-> **GATE MET:** LAN API access to the Incus cluster restored, `incus-control`
+**Follow-up (2026-10-05, same day): decided and fixed the redundancy
+question above.** A single LAN-reachable member is a single point of
+failure by construction -- Incus forwards most cluster operations
+internally so one address suffices for normal use, but if that one host
+dies (exactly what just happened with `incus-lab01`), LAN API access goes
+down cluster-wide even though the rest of the cluster stays healthy. Given
+the fix costs nothing (the API is already running; this just adds a second
+listen address) and directly prevents a repeat of this same incident,
+`core.https_address` was set on both remaining members too, via SSH by IP
+(hostname resolution to these two still broken, see above):
+
+```bash
+ssh root@192.168.1.140 "incus config set core.https_address 192.168.1.140:8443"   # incus-lab03
+ssh root@192.168.1.16  "incus config set core.https_address 192.168.1.16:8443"    # incus-lab04
+```
+
+All three remaining members (`incus-lab02` `.214`, `incus-lab03` `.140`,
+`incus-lab04` `.16`) now listen on both their internal cluster address and
+their own LAN address, each independently verified reachable
+(`curl -sk https://<ip>:8443/1.0` -> `200`). Losing any single one of the
+three no longer takes down LAN API access for the rest.
+
+- [x] `incus-lab03`'s `core.https_address` set to its own LAN IP, confirmed
+      listening and reachable over the LAN
+- [x] `incus-lab04`'s `core.https_address` set to its own LAN IP, confirmed
+      listening and reachable over the LAN
+- [x] Decided: all LAN-reachable members, not just one -- redundancy chosen
+      over "it works today," specifically because the single-LAN-address
+      setup is what turned this incident into a full outage rather than a
+      graceful failover
+
+> **GATE MET:** LAN API access to the Incus cluster restored and now
+> redundant across all 3 remaining members (not just one), `incus-control`
 > confirmed reconnected without a re-trust step, the independently-discovered
 > `k3s-agent-3` registry-trust gap fixed and the whole fleet re-verified
-> clean. Two items deliberately left open above, not silently dropped.
+> clean. One item deliberately left open above, not silently dropped: the
+> broken hostname resolution for `incus-lab03`/`incus-lab04`.
