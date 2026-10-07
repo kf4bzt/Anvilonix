@@ -1,5 +1,5 @@
 import { WebSocket } from 'ws';
-import { normalizeFingerprint } from './incusTransport.js';
+import { normalizeFingerprint, createPinnedAgent } from './incusTransport.js';
 
 export function buildExecRequest({ command, width = 80, height = 24 }) {
   return {
@@ -31,8 +31,12 @@ export async function bridgeConsole({ request, wsUrl, creds, fingerprint, name, 
   if (!operation || !fds || !fds['0']) { failed('exec did not return a websocket'); return; }
 
   const want = normalizeFingerprint(fingerprint);
+  // The pinned agent verifies the server certificate during the TLS handshake, before the
+  // upgrade request (which carries the operation secret in its URL) is ever written.
   const openIncusWs = (secret) => {
-    const ws = new WebSocket(wsUrl(operation, secret), { cert: creds.cert, key: creds.key, rejectUnauthorized: false });
+    const ws = new WebSocket(wsUrl(operation, secret), {
+      cert: creds.cert, key: creds.key, rejectUnauthorized: false, agent: createPinnedAgent(want),
+    });
     ws.on('upgrade', (res) => {
       const got = normalizeFingerprint(res.socket.getPeerCertificate && res.socket.getPeerCertificate().fingerprint256);
       if (!want || got !== want) ws.terminate();
