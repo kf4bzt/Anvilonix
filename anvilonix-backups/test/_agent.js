@@ -8,9 +8,11 @@ import { createUserStore } from '../lib/userStore.js';
 import { createApp } from '../server.js';
 
 // Foundation helper for route tests: a throwaway temp dir, a seeded 'admin'/'pw'
-// user (plus any extra `users`), and a real createApp() wired to it. Later tasks
-// extend the `extra` passthrough with sourcesPath/storageRoot/collector factories
-// as those pieces land, same shape as incus-control's test/_agent.js.
+// user (plus any extra `users`), and a real createApp() wired to it. Every store and the
+// storage root default to that temp dir too — createApp() otherwise falls back to the real
+// ./data and ./storage, which parallel test files would then share and corrupt. Tests can still
+// override any path (or inject collector factories) through `extra`, same shape as
+// incus-control's test/_agent.js.
 export async function makeApp({ users = [], appVersion, ...extra } = {}) {
   const dir = await mkdtemp(join(tmpdir(), 'anv-'));
   const configPath = join(dir, 'config.json');
@@ -19,7 +21,16 @@ export async function makeApp({ users = [], appVersion, ...extra } = {}) {
   const store = createUserStore(usersPath);
   await store.add({ username: 'admin', passwordHash: await hashPassword('pw'), role: 'admin' });
   for (const u of users) await store.add({ username: u.username, passwordHash: await hashPassword('pw'), role: u.role });
-  const app = createApp({ configPath, usersPath, appVersion, ...extra });
+  const app = createApp({
+    configPath,
+    usersPath,
+    sourcesPath: join(dir, 'sources.json'),
+    backupStorePath: join(dir, 'backups.json'),
+    snapshotStorePath: join(dir, 'snapshots.json'),
+    storageRoot: join(dir, 'storage'),
+    appVersion,
+    ...extra,
+  });
   return { app, appLocals: app.locals, configPath, usersPath, dir };
 }
 
