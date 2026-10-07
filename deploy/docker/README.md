@@ -8,7 +8,16 @@ auto-sync. Both apps ship their own `docker-compose.yml`
 just the auto-deploy piece that ties them together. `homepage-bookmarks` and
 `ansible-incus` followed the same pattern later and also run here.
 
-The k8s/ArgoCD/Omni-Talos setup this replaced has been fully decommissioned.
+> **Status: fallback path, not production.** Production runs on the K3s cluster, deployed by
+> ArgoCD from [`k8s/`](../../k8s) (see
+> [the K3s runbook](../../docs/superpowers/plans/2026-09-29-k3s-cluster-rebuild-runbook.md)).
+> The Talos/Omni cluster that preceded it was decommissioned on 2026-09-21; this Compose setup
+> bridged the gap, and the K3s rebuild followed. Use this directory for a standalone host or as
+> a stopgap.
+>
+> **Don't run both for the same app.** If an app is served from K3s, stop its Compose copy on
+> `docker-host` and make sure the poller below no longer redeploys it — two live copies of
+> anvilonix-backups would both run scheduled backups against the same sources.
 
 ## Host requirements
 

@@ -58,10 +58,13 @@ openssl s_client -connect <host>:8443 </dev/null 2>/dev/null \
 
 ## Client credential and session secret
 
-Runs as a Docker Compose service — `client.crt`/`client.key` and
-`SESSION_SECRET` are supplied via the bind-mounted `data/tls` directory and
-`.env` (see [docker-compose.yml](docker-compose.yml)) rather than a
-Kubernetes Secret. The app refuses to start if `SESSION_SECRET` is unset.
+Production runs on the K3s cluster, deployed by ArgoCD from
+[`k8s/incus-control`](../k8s/incus-control) — `client.crt`/`client.key` and
+`SESSION_SECRET` come from Kubernetes Secrets (`incus-control-tls`,
+`incus-control-session`). See [deploy/DEPLOYMENT.md](deploy/DEPLOYMENT.md) for the
+deploy and rollback procedure. [docker-compose.yml](docker-compose.yml) remains for
+standalone and local use, where the same values come from the bind-mounted `data/tls`
+directory and `.env`. The app refuses to start if `SESSION_SECRET` is unset.
 
 ## Architecture
 

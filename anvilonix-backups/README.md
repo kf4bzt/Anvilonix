@@ -2,17 +2,31 @@
 
 Backup, snapshot, and restore tool for Incus VMs/containers and Docker
 containers — a small self-hosted Node/Express app (see [server.js](server.js)),
-deployed as a Docker Compose service on `docker-host`.
+deployed on the K3s cluster by ArgoCD.
 
 ## Deploying
 
-Runs via `docker compose` directly from this checked-out directory — no
-registry, no image tags to bump. A [systemd timer](../deploy/docker/README.md)
-on `docker-host` polls `origin/main` and rebuilds/restarts this app whenever
-this directory changes, standing in for ArgoCD's auto-sync from the old
-Kubernetes setup.
+Production runs on K3s, synced by ArgoCD from [`k8s/anvilonix-backups`](../k8s/anvilonix-backups).
+ArgoCD syncs manifests only; the image is built and pushed by hand to the cluster's registry:
 
-To deploy manually instead of waiting for the poller:
+```bash
+cd anvilonix-backups
+docker build -t 192.168.1.174:5000/anvilonix-backups:vN .
+docker push 192.168.1.174:5000/anvilonix-backups:vN
+```
+
+Then set the new tag (on both the initContainer and the `app` container) and `APP_VERSION` in
+`k8s/anvilonix-backups/deployment.yaml`, commit, and push to `main`. To roll back, revert that
+commit — old tags stay in the registry.
+
+### Standalone with Docker Compose
+
+The Compose setup remains for standalone hosts and local testing, but it is not the production
+path — don't run it alongside the K3s deployment, or two copies will run scheduled backups. If
+used, a [systemd timer](../deploy/docker/README.md) on the host can poll `origin/main` and
+rebuild this app whenever this directory changes.
+
+To deploy manually:
 
 ```bash
 cd anvilonix-backups
@@ -26,7 +40,7 @@ Verify with:
 curl http://localhost:8081/healthz
 ```
 
-### Rolling back
+### Rolling back (Compose)
 
 `git revert`/`git reset` to the last-known-good commit on `main`, push, then
 either wait for the poller or run `docker compose up -d --build` again.

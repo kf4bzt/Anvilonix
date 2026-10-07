@@ -2,7 +2,49 @@
 
 This release keeps the tested application behavior intact and adds a repeatable deployment workflow.
 
-## Recommended first deployment: Docker Compose
+## Production: K3s via ArgoCD
+
+Production runs on the K3s cluster. ArgoCD (`argocd/applications.yaml`) auto-syncs
+[`k8s/incus-control`](../../k8s/incus-control) from `main` with `prune` and `selfHeal`, so the
+manifests in git are the source of truth — don't edit live objects.
+
+The image is built and pushed by hand to the cluster's private registry; ArgoCD only syncs
+manifests, it does not build images.
+
+### Deploying a change
+
+1. From a checkout on `docker-host` (its Docker daemon trusts the registry), build and push a new
+   tag, e.g. `v184`:
+
+   ```bash
+   cd incus-control
+   docker build -t 192.168.1.174:5000/incus-control:v184 .
+   docker push 192.168.1.174:5000/incus-control:v184
+   ```
+
+2. In `k8s/incus-control/deployment.yaml`, set the new tag on **both** the `fix-data-perms`
+   initContainer and the `app` container, and set `APP_VERSION` to match.
+3. Commit and push to `main`. ArgoCD syncs; the Deployment uses `Recreate` (the data volume is
+   ReadWriteOnce), so expect a brief outage while the pod restarts.
+4. Verify: `kubectl -n incus-control rollout status deploy/incus-control`, then sign in and confirm `/api/me` reports the new version.
+
+### Rolling back
+
+Revert the tag/`APP_VERSION` commit and push. Old tags stay in the registry, so the previous image
+is still there — keep every deployed `vN` rather than pruning.
+
+### Configuration specific to K3s
+
+- `SESSION_SECRET`, `BACKUP_SECRET`, the Anvilonix tokens, `MONITORING_TOKEN` and the Incus client
+  certificate are Kubernetes Secrets, created by hand and never committed.
+- `TRUST_PROXY=1` is set because traffic arrives through Nginx Proxy Manager. The login rate
+  limiter keys on the client IP; without this it would see only the proxy's address.
+- Registry data lives on a Longhorn volume — see the K3s runbook
+  (`docs/superpowers/plans/2026-09-29-k3s-cluster-rebuild-runbook.md`) before touching nodes.
+
+## Alternative: Docker Compose
+
+Use this for a standalone host or local testing; it is not the production path.
 
 ### 1. Prepare the host
 
@@ -127,6 +169,8 @@ docker compose up -d
 ## Reverse proxy and TLS
 
 Do not expose plain HTTP directly to the internet. Put the application behind an HTTPS reverse proxy such as Caddy, Nginx, or Traefik. Forward WebSocket upgrade headers because console and live-log features use WebSockets.
+
+When a proxy sits in front, set `TRUST_PROXY` (`1` for one proxy hop, or the proxy's CIDR) so the login rate limiter sees real client addresses; leave it unset when browsers connect directly.
 
 Suggested controls:
 

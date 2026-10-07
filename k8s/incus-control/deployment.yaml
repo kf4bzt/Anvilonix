@@ -118,6 +118,12 @@ spec:
             secretKeyRef:
               name: incus-control-monitoringtoken
               key: monitoringToken
+        # Traffic reaches this pod through Nginx Proxy Manager, so without this every
+        # client appears to come from the proxy's address -- and the login rate limiter
+        # (keyed on req.ip) would lock everyone out together after 20 failed logins from
+        # anyone. "1" = trust exactly one proxy hop's X-Forwarded-For.
+        - name: TRUST_PROXY
+          value: "1"
         volumeMounts:
         - name: data
           mountPath: /app/data
