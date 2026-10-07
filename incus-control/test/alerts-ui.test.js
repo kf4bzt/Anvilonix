@@ -1,9 +1,10 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import fs from 'node:fs';
+import { readAppSourceSync } from './_appSource.js';
 
 const html = fs.readFileSync(new URL('../public/index.html', import.meta.url), 'utf8');
-const js = fs.readFileSync(new URL('../public/app.js', import.meta.url), 'utf8');
+const js = readAppSourceSync();
 
 test('topbar has an alerts bell with a badge and a feed dialog', () => {
   assert.match(html, /id="alerts-bell"/);

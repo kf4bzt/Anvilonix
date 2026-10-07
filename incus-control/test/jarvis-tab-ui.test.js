@@ -1,9 +1,10 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
+import { readAppSourceSync } from './_appSource.js';
 
 const html = readFileSync(new URL('../public/index.html', import.meta.url), 'utf8');
-const js = readFileSync(new URL('../public/app.js', import.meta.url), 'utf8');
+const js = readAppSourceSync();
 
 test('the Jarvis AI tab button and panel exist in the Operations Center markup', () => {
   assert.match(html, /data-center-tab="jarvis"/);

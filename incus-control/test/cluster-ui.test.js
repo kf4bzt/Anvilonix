@@ -1,10 +1,11 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { readFile } from 'node:fs/promises';
+import { readAppSource } from './_appSource.js';
 
 test('cluster view + target + move are wired', async () => {
   const html = await readFile(new URL('../public/index.html', import.meta.url), 'utf8');
-  const js = await readFile(new URL('../public/app.js', import.meta.url), 'utf8');
+  const js = await readAppSource();
   assert.match(html, /id="nav-cluster"/);
   assert.match(html, /id="cluster-view"/);
   assert.match(html, /id="move-dialog"/);
@@ -18,8 +19,8 @@ test('cluster view + target + move are wired', async () => {
 });
 
 test('cluster member cards show the real CPU model when available, not just thread count', async () => {
-  const js = await readFile(new URL('../public/app.js', import.meta.url), 'utf8');
-  const start = js.indexOf("const cards = clusterMembers.map((m) => {");
+  const js = await readAppSource();
+  const start = js.indexOf("const cards = appState.clusterMembers.map((m) => {");
   const end = js.indexOf('}).join', start);
   const fn = js.slice(start, end);
   assert.match(fn, /m\.cpuModel/);
@@ -27,8 +28,8 @@ test('cluster member cards show the real CPU model when available, not just thre
 });
 
 test('cluster member cards show storage % when a member reports usage, and omit the row when it does not', async () => {
-  const js = await readFile(new URL('../public/app.js', import.meta.url), 'utf8');
-  const start = js.indexOf("const cards = clusterMembers.map((m) => {");
+  const js = await readAppSource();
+  const start = js.indexOf("const cards = appState.clusterMembers.map((m) => {");
   const end = js.indexOf('}).join', start);
   const fn = js.slice(start, end);
   assert.match(fn, /m\.storageTotal/);
@@ -38,9 +39,9 @@ test('cluster member cards show storage % when a member reports usage, and omit 
 });
 
 test('cluster member cards color-code Memory and Storage % using the same 85\\/95 bands as the member pressure alert rules\' defaults', async () => {
-  const js = await readFile(new URL('../public/app.js', import.meta.url), 'utf8');
+  const js = await readAppSource();
   const helperStart = js.indexOf('const pctSeverity = (pct)');
-  const start = js.indexOf("const cards = clusterMembers.map((m) => {");
+  const start = js.indexOf("const cards = appState.clusterMembers.map((m) => {");
   const end = js.indexOf('}).join', start);
   const fn = js.slice(helperStart, end);
   assert.match(fn, /const pctSeverity = \(pct\) => \(pct >= 95 \? 'risk' : pct >= 85 \? 'warn' : 'good'\);/);

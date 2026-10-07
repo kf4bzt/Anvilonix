@@ -1,8 +1,8 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { readFile } from 'node:fs/promises';
+import { readAppSource } from './_appSource.js';
 
-const appJs = await readFile(new URL('../public/app.js', import.meta.url), 'utf8');
+const appJs = await readAppSource();
 
 test('Image Center keeps container and VM catalogs separate', () => {
   assert.match(appJs, /data-image-workload="container"/);

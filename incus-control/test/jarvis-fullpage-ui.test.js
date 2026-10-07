@@ -1,9 +1,10 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
+import { readAppSourceSync } from './_appSource.js';
 
 const html = readFileSync(new URL('../public/index.html', import.meta.url), 'utf8');
-const js = readFileSync(new URL('../public/app.js', import.meta.url), 'utf8');
+const js = readAppSourceSync();
 const css = readFileSync(new URL('../public/styles.css', import.meta.url), 'utf8');
 
 test('the Jarvis nav button and full-page view section exist in the markup', () => {
@@ -13,7 +14,7 @@ test('the Jarvis nav button and full-page view section exist in the markup', () 
 
 test('the nav button starts hidden, gated the same way the launcher already is', () => {
   assert.match(html, /id="nav-jarvis" class="nav-item hidden"/);
-  assert.match(js, /nav-jarvis['"]\)\?\.classList\.toggle\('hidden', !assistantEnabled\)/);
+  assert.match(js, /nav-jarvis['"]\)\?\.classList\.toggle\('hidden', !appState\.assistantEnabled\)/);
 });
 
 test('showJarvisView relocates the existing #jarvis-panel into #jarvis-view rather than creating a second chat UI', () => {

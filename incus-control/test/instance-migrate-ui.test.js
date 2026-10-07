@@ -1,9 +1,10 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { readFile } from 'node:fs/promises';
+import { readAppSource } from './_appSource.js';
 
 const html = await readFile(new URL('../public/index.html', import.meta.url), 'utf8');
-const js = await readFile(new URL('../public/app.js', import.meta.url), 'utf8');
+const js = await readAppSource();
 
 test('the bulk-action bar has a Migrate button, appearing on Containers/Virtual Machines/Docker OCI since they share the one instance-list template', () => {
   assert.match(html, /id="bulk-bar"/);
@@ -37,8 +38,8 @@ test('the target-member picker is fetched fresh from the live cluster (not the s
   const start = js.indexOf('async function openMove(names)');
   const end = js.indexOf('\n}', start);
   const fn = js.slice(start, end);
-  assert.match(fn, /api\('GET', `\/api\/servers\/\$\{currentServer\}\/cluster`\)/);
-  assert.doesNotMatch(fn, /for \(const m of clusterMembers\)/);
+  assert.match(fn, /api\('GET', `\/api\/servers\/\$\{appState\.currentServer\}\/cluster`\)/);
+  assert.doesNotMatch(fn, /for \(const m of appState\.clusterMembers\)/);
   assert.match(fn, /m\.cpuModel/);
 });
 

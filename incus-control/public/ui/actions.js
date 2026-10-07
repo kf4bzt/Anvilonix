@@ -1,0 +1,176 @@
+import { chooseBackupDestination } from '../backupDestination.js';
+import { appState } from './state.js';
+import { $, alertDialog, api, confirmDialog } from './core.js';
+import { clearInstancePending, logEvent, markInstancePending, setInstanceBusy, toast } from './feedback.js';
+import { createRecoveryPoint, openInstanceDrawer, setDrawerTab } from './drawer.js';
+import { dashboardPoller } from './widgets.js';
+import { openPorts } from './workloadPorts.js';
+import { openLogs } from './logs.js';
+import { openConfig } from './instanceConfig.js';
+import { openMove } from './cluster.js';
+
+export function closeRowMenu() {
+  if (appState.openMenuEl) appState.openMenuEl.remove();
+  appState.openMenuEl = null; appState.openMenuFor = null;
+}
+export function toggleRowMenu(inst, anchorBtn) {
+  if (appState.openMenuFor === inst.name) { closeRowMenu(); return; }
+  closeRowMenu();
+  const running = inst.status === 'Running';
+  const menu = document.createElement('div'); menu.className = 'row-menu';
+  const item = (label, fn, cls) => {
+    const b = document.createElement('button'); b.type = 'button'; if (cls) b.className = cls;
+    b.textContent = label; b.addEventListener('click', () => { closeRowMenu(); fn(); });
+    menu.append(b);
+  };
+  item(running ? '■ Stop' : '▶ Start', () => running ? openProtectedAction(inst.name, 'stop') : act(inst.name, 'start'));
+  if (running) item('⌘ Console', () => openConsole(inst.name));
+  item('↻ Restart', () => openProtectedAction(inst.name, 'restart'));
+  item('Recovery Center', () => openInstanceDrawer(inst) || setDrawerTab('snapshots'));
+  item('⤓ Create Backup', () => createAnvilonixBackup(inst.name));
+  if (inst.category === 'oci') item('Ports', () => openPorts(inst.name));
+  item('Logs', () => openLogs(inst));
+  item('Configure', () => openConfig(inst.name));
+  if (appState.clusterMembers.length) item('Migrate…', () => openMove([inst.name]));
+  item('Delete', () => openProtectedAction(inst.name, 'delete'), 'danger');
+  anchorBtn.parentElement.append(menu);
+  appState.openMenuFor = inst.name; appState.openMenuEl = menu;
+}
+function protectedActionLabel(action) {
+  return action === 'delete' ? 'Before deleting instance' : action === 'restart' ? 'Before restart' : action === 'stop' ? 'Before stopping instance' : 'Before change';
+}
+export function openProtectedAction(name, action) {
+  appState.pendingProtectedAction = { name, action };
+  $('#protected-action-title').textContent = `${action[0].toUpperCase()}${action.slice(1)} ${name}`;
+  $('#protected-action-copy').textContent = `A recovery point gives you a known place to return to before this ${action} operation.`;
+  $('#protected-action-label').value = protectedActionLabel(action);
+  $('#protected-action-dialog').showModal();
+}
+export async function runProtectedAction(withRecovery) {
+  const pending = appState.pendingProtectedAction;
+  if (!pending) return;
+  const primary = $('#protected-action-confirm');
+  const anyway = $('#protected-action-anyway');
+  primary.disabled = anyway.disabled = true;
+  try {
+    if (withRecovery) {
+      await createRecoveryPoint(pending.name, { purpose: 'maintenance', label: $('#protected-action-label').value.trim() || protectedActionLabel(pending.action) });
+      toast('Recovery point created. Continuing operation…', 'success');
+    }
+    $('#protected-action-dialog').close();
+    appState.pendingProtectedAction = null;
+    if (pending.action === 'delete') await del(pending.name, { confirmed: true });
+    else await act(pending.name, pending.action);
+  } catch (e) { toast(e.message, 'error'); }
+  finally { primary.disabled = anyway.disabled = false; }
+}
+
+export async function act(name, action) {
+  markInstancePending(name, action);
+  try {
+    await api('POST', `/api/servers/${appState.currentServer}/instances/${name}/action`, { action });
+    const verb = action === 'start' ? 'started' : action === 'stop' ? 'stopped' : 'restarted';
+    toast(`${name} ${action} request completed.`, 'success', 'Instance updated');
+    logEvent(`Instance ${name} ${verb}`, 'success');
+    await dashboardPoller.poke({ force: true });
+  } catch (e) {
+    toast(e.message, 'error');
+    logEvent(`Failed to ${action} ${name}: ${e.message}`, 'error');
+  } finally {
+    clearInstancePending(name);
+  }
+}
+
+// Triggers a real Anvilonix Backups export (off-source, and off-site too if
+// the instance already has a schedule with a target) — distinct from the
+// on-source "Recovery Center" snapshot above, which survives a bad config
+// change but not a lost host or storage pool. Can run for a while on a large
+// instance (same reasoning as Anvilonix's own "Back up now" button), so this
+// just marks the row busy and reports via toast/log rather than blocking the UI.
+async function createAnvilonixBackup(name) {
+  const serverId = appState.currentServer;
+  setInstanceBusy(name, true);
+  try {
+    const endpoint = `/api/servers/${serverId}/instances/${encodeURIComponent(name)}/anvilonix-backup`;
+    const options = await api('GET', endpoint);
+    const destination = await chooseBackupDestination(name, options);
+    if (!destination) return;
+    // Anvilonix's trigger endpoint responds as soon as the backup starts
+    // (not once it finishes) — a large instance's export can run well past
+    // any reverse proxy's timeout, so waiting for completion here would
+    // just trade one false "failed" for another. The real outcome shows up
+    // in Anvilonix's own run history / status feed shortly after.
+    await api('POST', endpoint, { destination });
+    toast(`Backup of ${name} started — check Anvilonix's run history for the result.`, 'success', 'Backup started');
+    logEvent(`Backup started for ${name}`, 'success');
+  } catch (e) {
+    toast(e.message, 'error');
+    logEvent(`Failed to start backup for ${name}: ${e.message}`, 'error');
+  } finally {
+    setInstanceBusy(name, false);
+  }
+}
+
+async function del(name, { confirmed = false } = {}) {
+  if (!confirmed && !(await confirmDialog(`Delete instance "${name}"? If it's running it will be stopped first. This cannot be undone.`))) return;
+  setInstanceBusy(name, true);
+  try {
+    await api('DELETE', `/api/servers/${appState.currentServer}/instances/${name}`);
+    toast(`${name} was deleted.`, 'success', 'Instance deleted');
+    logEvent(`Instance ${name} deleted`, 'success');
+    await dashboardPoller.poke({ force: true });
+  } catch (e) {
+    toast(e.message, 'error');
+    logEvent(`Failed to delete ${name}: ${e.message}`, 'error');
+    setInstanceBusy(name, false);
+  }
+}
+
+export async function openConsole(name) {
+  if (appState.consoleOpen) return; // guard reentrancy (double-click / second instance before the modal opens)
+  appState.consoleOpen = true;
+  let ticket;
+  try { ({ ticket } = await api('POST', `/api/servers/${appState.currentServer}/instances/${name}/console`)); }
+  catch (e) { appState.consoleOpen = false; await alertDialog(e.message); return; }
+  const proto = location.protocol === 'https:' ? 'wss' : 'ws';
+  appState.consoleWs = new WebSocket(`${proto}://${location.host}/console?ticket=${ticket}`);
+  appState.consoleWs.binaryType = 'arraybuffer';
+  appState.term = new Terminal({ cursorBlink: true, fontFamily: 'monospace', fontSize: 13 });
+  appState.fitAddon = new FitAddon.FitAddon();
+  appState.term.loadAddon(appState.fitAddon);
+  $('#console-title').textContent = `Console — ${name}`;
+  $('#console-dialog').showModal();
+  appState.term.open($('#term'));
+  appState.fitAddon.fit();
+  const enc = new TextEncoder();
+  appState.term.onData((d) => { if (appState.consoleWs && appState.consoleWs.readyState === WebSocket.OPEN) appState.consoleWs.send(enc.encode(d)); });
+  appState.consoleWs.onopen = () => { appState.fitAddon.fit(); sendConsoleResize(); appState.term.focus(); };
+  appState.consoleWs.onmessage = (e) => { appState.term.write(new Uint8Array(e.data)); };
+  appState.consoleWs.onclose = () => { if (appState.term) appState.term.write('\r\n[connection closed]\r\n'); };
+  window.addEventListener('resize', sendConsoleResize);
+}
+
+function sendConsoleResize() {
+  if (!appState.fitAddon || !appState.term) return;
+  appState.fitAddon.fit();
+  if (appState.consoleWs && appState.consoleWs.readyState === WebSocket.OPEN) {
+    appState.consoleWs.send(JSON.stringify({ resize: { cols: appState.term.cols, rows: appState.term.rows } }));
+  }
+}
+
+// Single cleanup path — fires on the dialog's 'close' event, so Escape-key
+// dismissal cleans up too (not just the Close button). Idempotent.
+export function closeConsole() {
+  window.removeEventListener('resize', sendConsoleResize);
+  if (appState.consoleWs) { try { appState.consoleWs.close(); } catch { /* ignore */ } appState.consoleWs = null; }
+  if (appState.term) { try { appState.term.dispose(); } catch { /* ignore */ } appState.term = null; }
+  appState.fitAddon = null;
+  appState.consoleOpen = false;
+}
+
+export function wireActions() {
+  document.addEventListener('click', (e) => {
+    if (appState.openMenuEl && !appState.openMenuEl.contains(e.target) && !e.target.closest('.row-menu-btn')) closeRowMenu();
+  });
+  document.addEventListener('keydown', (e) => { if (e.key === 'Escape') closeRowMenu(); });
+}

@@ -1,8 +1,9 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import fs from 'node:fs';
+import { readAppSourceSync } from './_appSource.js';
 
-const app = fs.readFileSync(new URL('../public/app.js', import.meta.url), 'utf8');
+const app = readAppSourceSync();
 const html = fs.readFileSync(new URL('../public/index.html', import.meta.url), 'utf8');
 
 test('image launch suggests a unique editable workload name', () => {

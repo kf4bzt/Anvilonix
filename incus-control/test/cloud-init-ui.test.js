@@ -1,8 +1,9 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import fs from 'node:fs';
+import { readAppSourceSync } from './_appSource.js';
 const html = fs.readFileSync(new URL('../public/index.html', import.meta.url), 'utf8');
-const js = fs.readFileSync(new URL('../public/app.js', import.meta.url), 'utf8');
+const js = readAppSourceSync();
 
 test('all three cloud-init field sets exist in the markup (Create Instance, Profile editor, instance Config)', () => {
   for (const prefix of ['c-ci', 'prof-ed-ci', 'cfg-ci']) {
@@ -68,7 +69,7 @@ test('the "Create a user" snippet sets a password via the hashed passwd field + 
 });
 
 test('an empty user-data field gets a #cloud-config header inserted; a non-empty one gets the snippet appended, not overwritten', () => {
-  const start = js.indexOf("document.addEventListener('click', (e) => {\n  const btn = e.target.closest?.('[data-ci-snippet]');");
+  const start = js.indexOf("document.addEventListener('click', (e) => {\n    const btn = e.target.closest?.('[data-ci-snippet]');");
   const end = js.indexOf('});', start) + 3;
   const fn = js.slice(start, end);
   assert.match(fn, /current\.trim\(\) \? `\$\{current\.replace\(\/\\n\*\$\/, ''\)\}\\n\\n\$\{snippet\}\\n` : `#cloud-config\\n\$\{snippet\}\\n`/);

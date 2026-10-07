@@ -1,8 +1,9 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import fs from 'node:fs';
+import { readAppSourceSync } from './_appSource.js';
 const html = fs.readFileSync(new URL('../public/index.html', import.meta.url), 'utf8');
-const js = fs.readFileSync(new URL('../public/app.js', import.meta.url), 'utf8');
+const js = readAppSourceSync();
 
 test('Updates nav button exists and is not admin-only (GET /api/updates has no role gate)', () => {
   assert.match(html, /id="nav-updates"/);
@@ -31,7 +32,7 @@ test('loadUpdatesCenter renders image-freshness data and no longer shows the Pha
 
 test('instance drawer has a freshness badge populated from the Updates-center cache, without making openInstanceDrawer async', () => {
   assert.match(html, /id="drawer-image-freshness"/);
-  assert.match(js, /let imageFreshnessCache/);
+  assert.match(js, /imageFreshnessCache: \{\}/);
   assert.match(js, /function openInstanceDrawer\(inst\) \{/); // still synchronous — no "async" prefix
   assert.match(js, /drawer-image-freshness/);
 });

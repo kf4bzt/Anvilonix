@@ -1,8 +1,9 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import fs from 'node:fs';
+import { readAppSourceSync } from './_appSource.js';
 const html=fs.readFileSync(new URL('../public/index.html', import.meta.url),'utf8');
-const js=fs.readFileSync(new URL('../public/app.js', import.meta.url),'utf8');
+const js=readAppSourceSync();
 const css=fs.readFileSync(new URL('../public/styles.css', import.meta.url),'utf8');
 test('recommendations open affected workloads through a dedicated workflow',()=>{ assert.match(js,/function openRecommendation\(rec\)/); assert.match(js,/openInstanceDrawer\(instance\)/); assert.doesNotMatch(js,/if \(instance\) openDrawer\(instance\)/); });
 test('recommendations route to contextual workload tabs',()=>{ assert.match(js,/category === 'recovery'.*tab: 'snapshots'/s); assert.match(js,/\['resources', 'host'\].*tab: 'metrics'/s); assert.match(js,/category === 'maintenance'.*tab: 'logs'/s); });

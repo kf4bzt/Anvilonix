@@ -1,9 +1,10 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
+import { readAppSourceSync } from './_appSource.js';
 
 const html = readFileSync(new URL('../public/index.html', import.meta.url), 'utf8');
-const js = readFileSync(new URL('../public/app.js', import.meta.url), 'utf8');
+const js = readAppSourceSync();
 const css = readFileSync(new URL('../public/styles.css', import.meta.url), 'utf8');
 
 test('the Jarvis launcher button and chat panel exist in the markup', () => {
@@ -19,7 +20,7 @@ test('the launcher starts hidden and the panel does NOT start hidden (open state
 });
 
 test('the launcher is gated by assistantEnabled in app.js', () => {
-  assert.match(js, /jarvis-launcher['"]\)\.classList\.toggle\('hidden', !assistantEnabled\)/);
+  assert.match(js, /jarvis-launcher['"]\)\.classList\.toggle\('hidden', !appState\.assistantEnabled\)/);
 });
 
 test('submitting the chat form streams from POST /api/assistant/chat/stream with the accumulated messages', () => {

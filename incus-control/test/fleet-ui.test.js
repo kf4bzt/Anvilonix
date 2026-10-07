@@ -1,10 +1,11 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { readFile } from 'node:fs/promises';
+import { readAppSource } from './_appSource.js';
 
 test('fleet overview view is wired', async () => {
   const html = await readFile(new URL('../public/index.html', import.meta.url), 'utf8');
-  const js = await readFile(new URL('../public/app.js', import.meta.url), 'utf8');
+  const js = await readAppSource();
   assert.match(html, /id="nav-fleet"/);
   assert.match(html, /id="fleet-view"/);
   assert.match(js, /function showFleet\(/);
@@ -22,7 +23,7 @@ test('fleet overview view is wired', async () => {
 });
 
 test('fleet view includes a read-only Backup Server panel polling Anvilonix', async () => {
-  const js = await readFile(new URL('../public/app.js', import.meta.url), 'utf8');
+  const js = await readAppSource();
   assert.match(js, /function backupStatusSectionHtml\(/);
   assert.match(js, /\/api\/backup-status/);
   assert.match(js, /fleet-backup-section/);
@@ -31,7 +32,7 @@ test('fleet view includes a read-only Backup Server panel polling Anvilonix', as
 });
 
 test('Backup Server panel links out to Anvilonix\'s own UI when a public URL is configured', async () => {
-  const js = await readFile(new URL('../public/app.js', import.meta.url), 'utf8');
+  const js = await readAppSource();
   assert.match(js, /status\.publicUrl/);
   assert.match(js, /target="_blank"/);
 });

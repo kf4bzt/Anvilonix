@@ -74,9 +74,15 @@ test('serves the dashboard poller module', async () => {
 
 test('dashboard uses coordinated self-scheduling instead of the old interval', async () => {
   const { app } = await makeApp();
-  const res = await request(app).get('/app.js');
-  assert.equal(res.status, 200);
-  assert.match(res.text, /createDashboardPoller/);
-  assert.match(res.text, /visibilitychange/);
-  assert.doesNotMatch(res.text, /setInterval\(refreshDashboard, 10000\)/);
+  // app.js is only the entry point; the poller lives in ui/widgets.js and the visibility hook in ui/centers.js.
+  const texts = [];
+  for (const path of ['/app.js', '/ui/widgets.js', '/ui/centers.js']) {
+    const res = await request(app).get(path);
+    assert.equal(res.status, 200, path);
+    texts.push(res.text);
+  }
+  const all = texts.join('\n');
+  assert.match(all, /createDashboardPoller/);
+  assert.match(all, /visibilitychange/);
+  assert.doesNotMatch(all, /setInterval\(refreshDashboard, 10000\)/);
 });

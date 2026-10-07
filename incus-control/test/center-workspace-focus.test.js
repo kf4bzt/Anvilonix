@@ -1,8 +1,9 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { readFile } from 'node:fs/promises';
+import { readAppSource } from './_appSource.js';
 
-const appJs = await readFile(new URL('../public/app.js', import.meta.url), 'utf8');
+const appJs = await readAppSource();
 const css = await readFile(new URL('../public/styles.css', import.meta.url), 'utf8');
 
 test('operational Centers use an isolated workspace mode', () => {

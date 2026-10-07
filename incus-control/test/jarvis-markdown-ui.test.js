@@ -1,8 +1,9 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
+import { readAppSourceSync } from './_appSource.js';
 
-const js = readFileSync(new URL('../public/app.js', import.meta.url), 'utf8');
+const js = readAppSourceSync();
 const css = readFileSync(new URL('../public/styles.css', import.meta.url), 'utf8');
 
 test('renderJarvisMarkdown exists and escapes text before doing any markdown-to-HTML conversion', () => {

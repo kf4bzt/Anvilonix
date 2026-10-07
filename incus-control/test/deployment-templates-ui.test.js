@@ -1,8 +1,9 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import fs from 'node:fs';
+import { readAppSourceSync } from './_appSource.js';
 const html = fs.readFileSync(new URL('../public/index.html', import.meta.url), 'utf8');
-const js = fs.readFileSync(new URL('../public/app.js', import.meta.url), 'utf8');
+const js = readAppSourceSync();
 
 test('New Instance dialog has a Load-from-template dropdown', () => {
   assert.match(html, /id="c-template"/);
@@ -66,7 +67,7 @@ test('applyTemplate makes the ports section visible when a non-OCI template has 
 
 test('collectCreateFields sends ports for non-OCI launches (fingerprint/plain-image), not only OCI', () => {
   const start = js.indexOf('function collectCreateFields()');
-  const body = js.slice(start, start + 1500);
+  const body = js.slice(start, start + 1800);
   const ociElseIfIdx = body.indexOf("$('#c-source').value === 'oci'");
   assert.ok(ociElseIfIdx !== -1);
   const ociBranchEnd = body.indexOf('} else {', ociElseIfIdx);

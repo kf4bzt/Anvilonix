@@ -1,9 +1,10 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import fs from 'node:fs';
+import { readAppSourceSync } from './_appSource.js';
 
 const html = fs.readFileSync(new URL('../public/index.html', import.meta.url), 'utf8');
-const js = fs.readFileSync(new URL('../public/app.js', import.meta.url), 'utf8');
+const js = readAppSourceSync();
 
 test('typed-confirm guard dialog exists and is gated on the member name', () => {
   assert.match(html, /id="evac-guard-dialog"/);

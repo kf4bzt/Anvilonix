@@ -1,9 +1,9 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { readFile } from 'node:fs/promises';
+import { readAppSource } from './_appSource.js';
 
 test('create-instance target picker shows each member\'s storage % and flags a member at/over the pressure threshold', async () => {
-  const js = await readFile(new URL('../public/app.js', import.meta.url), 'utf8');
+  const js = await readAppSource();
   const start = js.indexOf('async function populateCreateOptions()');
   const end = js.indexOf('\n}', start);
   const fn = js.slice(start, end);

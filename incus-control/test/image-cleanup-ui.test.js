@@ -1,9 +1,9 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { readFile } from 'node:fs/promises';
+import { readAppSource } from './_appSource.js';
 
 test('Image Center local view wires delete + prune', async () => {
-  const js = await readFile(new URL('../public/app.js', import.meta.url), 'utf8');
+  const js = await readAppSource();
   assert.match(js, /function deleteLocalImage\(/);
   assert.match(js, /function pruneImages\(/);
   assert.match(js, /function reloadLocalImages\(/);

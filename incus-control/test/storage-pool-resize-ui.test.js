@@ -1,7 +1,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import fs from 'node:fs';
-const js = fs.readFileSync(new URL('../public/app.js', import.meta.url), 'utf8');
+import { readAppSourceSync } from './_appSource.js';
+const js = readAppSourceSync();
 
 test('openPoolEditor fetches each cluster member\'s own pool config when editing a driver with a resizable size field', () => {
   const start = js.indexOf('async function openPoolEditor');

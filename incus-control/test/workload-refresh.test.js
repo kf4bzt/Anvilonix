@@ -1,11 +1,11 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { readFile } from 'node:fs/promises';
+import { readAppSource } from './_appSource.js';
 
 // Bug 1: the workload/dashboard view switch did a blanket un-hide of every <main> child,
 // revealing #dashboard-loading (three .skeleton-row divs) as "ghost rows" above the table.
 test('view switch keeps the loading skeleton hidden (no ghost rows)', async () => {
-  const js = await readFile(new URL('../public/app.js', import.meta.url), 'utf8');
+  const js = await readAppSource();
   assert.match(js, /el\.id === 'operations-center' \|\| el\.id === 'dashboard-loading'/);
   // and there must be no un-guarded blanket toggle left that only excludes operations-center
   assert.doesNotMatch(js, /toggle\('hidden', el\.id === 'operations-center'\)/);
@@ -14,15 +14,15 @@ test('view switch keeps the loading skeleton hidden (no ghost rows)', async () =
 // Bug 2: the 10s poll rebuilt the whole <tbody> (innerHTML='') and flashed the skeleton,
 // so every row visibly refreshed. It should now reconcile rows in place.
 test('instance list refreshes rows in place, not by full rebuild', async () => {
-  const js = await readFile(new URL('../public/app.js', import.meta.url), 'utf8');
+  const js = await readAppSource();
   assert.match(js, /function updateInstanceRow\(/);            // in-place cell updater
   assert.match(js, /tbody\.insertBefore\(tr, ref\)/);          // minimal reorder/insert
   assert.match(js, /async function loadDashboardSnapshot\(/);  // one envelope replaces the old request fan-out
-  assert.match(js, /const current = \(\) => currentInstances\.find/); // handlers read fresh data
+  assert.match(js, /const current = \(\) => appState\.currentInstances\.find/); // handlers read fresh data
 });
 
 test('dashboard snapshot applies state once and coordinates one render', async () => {
-  const js = await readFile(new URL('../public/app.js', import.meta.url), 'utf8');
+  const js = await readAppSource();
   const start = js.indexOf('async function loadDashboardSnapshot(');
   const end = js.indexOf('\n}\n', start) + 2;
   const loader = js.slice(start, end);
@@ -38,7 +38,7 @@ test('dashboard snapshot applies state once and coordinates one render', async (
 });
 
 test('manual dashboard refresh forces snapshot regeneration', async () => {
-  const js = await readFile(new URL('../public/app.js', import.meta.url), 'utf8');
+  const js = await readAppSource();
   assert.match(js, /refresh-instances[^\n]+dashboardPoller\.poke\(\{ force: true \}\)/);
   assert.match(js, /today-focus-refresh[^\n]+dashboardPoller\.poke\(\{ force: true \}\)/);
 
@@ -50,7 +50,7 @@ test('manual dashboard refresh forces snapshot regeneration', async () => {
 });
 
 test('post-mutation dashboard refreshes no longer use the legacy instance loader', async () => {
-  const js = await readFile(new URL('../public/app.js', import.meta.url), 'utf8');
+  const js = await readAppSource();
 
   assert.doesNotMatch(js, /function loadInstances\(/);
   assert.doesNotMatch(js, /await loadInstances\(\)/);
@@ -67,7 +67,7 @@ test('post-mutation dashboard refreshes no longer use the legacy instance loader
 });
 
 test('app routes server switches through the tested dashboard state boundary', async () => {
-  const js = await readFile(new URL('../public/app.js', import.meta.url), 'utf8');
+  const js = await readAppSource();
   assert.match(js, /import \{ createDashboardState \} from ['"]\/dashboardState\.js['"]/);
   assert.match(js, /dashboardState\.selectServer\(serverId\)/);
   assert.match(js, /dashboardState\.beginRequest\(\)/);
@@ -78,7 +78,7 @@ test('app routes server switches through the tested dashboard state boundary', a
   const switchEnd = js.indexOf('\n}', switchStart) + 2;
   const serverSwitch = js.slice(switchStart, switchEnd);
   assert.match(serverSwitch, /applyDashboardState\(dashboardState\.selectServer\(serverId\)\)/);
-  assert.match(serverSwitch, /resourcesData = \{ networks: \[\], pools: \[\], profiles: \[\] \}/);
+  assert.match(serverSwitch, /appState\.resourcesData = \{ networks: \[\], pools: \[\], profiles: \[\] \}/);
   assert.match(serverSwitch, /selectedInstances\.clear\(\)/);
   assert.match(serverSwitch, /renderDashboardSnapshot\(\)/);
 

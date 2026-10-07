@@ -1,14 +1,14 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { readFile } from 'node:fs/promises';
+import { readAppSource } from './_appSource.js';
 
-const appJs = await readFile(new URL('../public/app.js', import.meta.url), 'utf8');
+const appJs = await readAppSource();
 
 test('resource center actions use delegated handlers for dynamic panels', () => {
   assert.match(appJs, /data-resource-kind="\$\{kind\}"/);
   assert.match(appJs, /#operations-center'\)\?\.addEventListener\('click'/);
   assert.match(appJs, /closest\('#center-create-resource'\)/);
-  assert.match(appJs, /newCenterResource\(createButton\.dataset\.resourceKind \|\| activeCenter\)/);
+  assert.match(appJs, /newCenterResource\(createButton\.dataset\.resourceKind \|\| appState\.activeCenter\)/);
 });
 
 test('all resource centers receive explicit singular action labels', () => {

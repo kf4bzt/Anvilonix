@@ -1,9 +1,9 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import fs from 'node:fs';
 import vm from 'node:vm';
+import { readAppSourceSync } from './_appSource.js';
 
-const src = fs.readFileSync(new URL('../public/app.js', import.meta.url), 'utf8');
+const src = readAppSourceSync();
 const start = src.indexOf('function formatCreateSpecForGuidance');
 if (start === -1) throw new Error('formatCreateSpecForGuidance not found in public/app.js — has it been renamed or moved?');
 const end = src.indexOf('\n}\n', start) + 3;

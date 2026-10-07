@@ -1,6 +1,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { readFile } from 'node:fs/promises';
+import { readAppSource } from './_appSource.js';
 
 test('instances table has a Disk column header, next to Memory', async () => {
   const html = await readFile(new URL('../public/index.html', import.meta.url), 'utf8');
@@ -8,7 +9,7 @@ test('instances table has a Disk column header, next to Memory', async () => {
 });
 
 test('diskMetricEl shows raw used bytes with no bar when the instance has no size quota, and a % bar when it does', async () => {
-  const js = await readFile(new URL('../public/app.js', import.meta.url), 'utf8');
+  const js = await readAppSource();
   const start = js.indexOf('function diskMetricEl(inst)');
   const end = js.indexOf('\n}', start);
   const fn = js.slice(start, end);
@@ -17,7 +18,7 @@ test('diskMetricEl shows raw used bytes with no bar when the instance has no siz
 });
 
 test('instanceRow appends a disk cell built from diskMetricEl, and updateInstanceRow refreshes it in place', async () => {
-  const js = await readFile(new URL('../public/app.js', import.meta.url), 'utf8');
+  const js = await readAppSource();
   const rowStart = js.indexOf('function instanceRow(inst)');
   const rowEnd = js.indexOf('\n}', rowStart);
   const rowFn = js.slice(rowStart, rowEnd);

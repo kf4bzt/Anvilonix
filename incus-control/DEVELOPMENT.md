@@ -32,6 +32,21 @@ npm start
 
 Do not commit production credentials, certificates, private keys, session secrets, or real user databases.
 
+## Frontend layout
+
+`public/app.js` is only the entry point. The UI lives in `public/ui/*.js`, one module per area
+(dashboard, instances, drawer, resources, cluster, jarvis, ...), loaded as native ES modules.
+
+- **Shared state:** module-level values that more than one file reassigns live on `appState` in
+  `public/ui/state.js` (e.g. `appState.currentServer`). Imports are read-only live bindings, so a
+  bare `let` can't be assigned from another module. Collections mutated in place (`Set`/`Map`) are
+  plain exports from the same file.
+- **Event wiring:** each module that registers listeners exports a `wireX()` function, and
+  `app.js` calls them in page order once every module has loaded. Don't add top-level
+  `addEventListener` calls to a module; put them in its `wire` function.
+- **Tests:** the UI tests assert on source text, so they read it through `test/_appSource.js`,
+  which stitches `public/ui/*.js` and `app.js` back into one string.
+
 ## Release checks
 
 ```bash

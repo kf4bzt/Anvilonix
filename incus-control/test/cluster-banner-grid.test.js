@@ -1,9 +1,10 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { readFile } from 'node:fs/promises';
+import { readAppSource } from './_appSource.js';
 
 test('cluster page shows the destructive-operations warning banner', async () => {
-  const js = await readFile(new URL('../public/app.js', import.meta.url), 'utf8');
+  const js = await readAppSource();
   const css = await readFile(new URL('../public/styles.css', import.meta.url), 'utf8');
   assert.match(js, /cluster-warning/);
   assert.match(js, /Destructive operations/);
@@ -13,7 +14,7 @@ test('cluster page shows the destructive-operations warning banner', async () =>
 });
 
 test('background refresh does not un-hide the instances table over a full-screen view', async () => {
-  const js = await readFile(new URL('../public/app.js', import.meta.url), 'utf8');
+  const js = await readAppSource();
   // the instances-table reveal in renderInstances must be guarded by fullView
   assert.match(js, /const fullView =/);
   assert.match(js, /if \(!fullView\) \$\('\.instances-table-wrap'\)\?\.classList\.remove\('hidden'\)/);

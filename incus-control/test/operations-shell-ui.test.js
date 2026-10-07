@@ -1,12 +1,13 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { readFile } from 'node:fs/promises';
+import { readAppSource } from './_appSource.js';
 
 test('the daily dashboard leads with status and the instance table', async () => {
   const [html, css, js] = await Promise.all([
     readFile(new URL('../public/index.html', import.meta.url), 'utf8'),
     readFile(new URL('../public/styles.css', import.meta.url), 'utf8'),
-    readFile(new URL('../public/app.js', import.meta.url), 'utf8'),
+    readAppSource(),
   ]);
   assert.match(html, /id="ops-strip"/);
   assert.match(html, /id="strip-confidence"/);

@@ -1,8 +1,9 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
+import { readAppSourceSync } from './_appSource.js';
 
-const js = readFileSync(new URL('../public/app.js', import.meta.url), 'utf8');
+const js = readAppSourceSync();
 const css = readFileSync(new URL('../public/styles.css', import.meta.url), 'utf8');
 
 test('renderJarvisActionCard renders Approve/Reject buttons with the proposal id in data attributes', () => {
@@ -28,7 +29,7 @@ test('the action card CSS exists and reuses established custom properties, not i
 test('a failed approve/reject (expired ticket or other error) pushes an [Action expired]/[Action failed] notice into the conversation, not just a local UI state change', () => {
   const start = js.indexOf("$('#jarvis-messages')?.addEventListener('click'");
   assert.ok(start >= 0, 'expected the Jarvis action click handler');
-  const end = js.indexOf('\n});', start);
+  const end = js.indexOf('\n  });', start);
   assert.ok(end > start, 'expected the end of the Jarvis action click handler');
   const fnBody = js.slice(start, end);
   assert.match(fnBody, /catch \(err\)/);
