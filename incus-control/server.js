@@ -2,6 +2,7 @@ import http from 'node:http';
 import { liveMonitoringRoutes } from './routes/liveMonitoring.js';
 import { readFileSync } from 'node:fs';
 import express from 'express';
+import helmet from 'helmet';
 import cookieSession from 'cookie-session';
 import { fileURLToPath } from 'node:url';
 import { dirname, join } from 'node:path';
@@ -76,6 +77,31 @@ const packageJsonVersion = JSON.parse(readFileSync(join(__dirname, 'package.json
 export function createApp({ configPath, usersPath, serversPath, templatesPath, recoveryMetadataPath, operationalDataPath, alertDataPath, updatesDataPath, backupSecret = process.env.BACKUP_SECRET || '', appVersion = process.env.APP_VERSION || packageJsonVersion, clientFactory, cephClientFactory, fetchRemoteImages, discoverFingerprint, postWebhook = realPostWebhook, postDigestWebhook = realPostDigestWebhook, fetchLatestIncusVersion = realFetchLatestIncusVersion, assistantConfigDataPath, assistantUsageDataPath, gitopsDataPath, resolveAssistant, buildSnapshot, anvilonixUrl = process.env.ANVILONIX_URL || '', anvilonixStatusToken = process.env.ANVILONIX_STATUS_TOKEN || '', anvilonixTriggerToken = process.env.ANVILONIX_TRIGGER_TOKEN || '', anvilonixPublicUrl = process.env.ANVILONIX_PUBLIC_URL || '', fetchAnvilonixStatus = realFetchAnvilonixStatus, triggerAnvilonixBackup = realTriggerAnvilonixBackup } = {}) {
   const app = express();
   app.locals.configPath = configPath;
+  // Set TRUST_PROXY (e.g. "1", or the proxy's CIDR) when running behind a reverse proxy, so
+  // req.ip — which the login rate limiter keys on — is the real client rather than the proxy.
+  if (process.env.TRUST_PROXY) {
+    const tp = process.env.TRUST_PROXY;
+    app.set('trust proxy', /^\d+$/.test(tp) ? Number(tp) : tp === 'true' ? true : tp);
+  }
+  // Static UI: all scripts are same-origin files (no inline script); inline style attributes are
+  // used throughout, hence 'unsafe-inline' for styles only. upgrade-insecure-requests is off
+  // because the app is also served over plain HTTP on the LAN, where it would break every asset.
+  app.use(helmet({
+    contentSecurityPolicy: {
+      directives: {
+        defaultSrc: ["'self'"],
+        scriptSrc: ["'self'"],
+        styleSrc: ["'self'", "'unsafe-inline'"],
+        imgSrc: ["'self'", 'data:'],
+        connectSrc: ["'self'"],
+        objectSrc: ["'none'"],
+        baseUri: ["'self'"],
+        formAction: ["'self'"],
+        frameAncestors: ["'none'"],
+        upgradeInsecureRequests: null,
+      },
+    },
+  }));
   app.use(express.json());
 
   const getConfig = () => loadConfig(configPath);
