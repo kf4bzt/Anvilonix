@@ -4,7 +4,7 @@ Standing Kubernetes back up on the 4-node Incus cluster (`incus-lab01`-`04`) aft
 
 ## Why this exists
 
-The prior Talos + Omni Kubernetes cluster (see the earlier *Incus Cluster Migration* runbook) was decommissioned on 2026-09-21 after an unrecoverable etcd quorum loss. `anvilonix-backups` currently runs as a plain Docker Compose deployment on a docker-host as a result -- functional, but back to single-host, no orchestration. This runbook covers standing Kubernetes back up, this time on a lighter-weight, more operationally-familiar stack, still on top of the same 4-node bare-metal Incus cluster.
+The prior Talos + Omni Kubernetes cluster (see the earlier *Incus Cluster Migration* runbook) was decommissioned on 2026-09-21 after an unrecoverable etcd quorum loss. `anvilonix-backups` ran as a plain Docker Compose deployment on a docker-host as a result -- functional, but back to single-host, no orchestration. *(Update 2026-10-07: it has since moved onto this cluster -- see the S5 update.)* This runbook covers standing Kubernetes back up, this time on a lighter-weight, more operationally-familiar stack, still on top of the same 4-node bare-metal Incus cluster.
 
 ## Decision log
 
@@ -732,6 +732,13 @@ Both checks should agree before trusting anything Rancher reports about this clu
 
 *Install ArgoCD, then decide what actually comes back to Kubernetes vs. stays as Compose.*
 
+> **Update 2026-10-07: the Compose decisions below were superseded.** This stage's notes are kept as a record of what was decided at the time; the current state is:
+> - `anvilonix-backups` and `incus-control` **now run on this K3s cluster**, synced by ArgoCD from `k8s/anvilonix-backups` and `k8s/incus-control`. Manifests were committed 2026-10-02 (`e6823ec`, `c7edd9f`), along with their ArgoCD Applications in `argocd/applications.yaml` -- which is now committed, closing the gap the callout below describes. `anvilonix-monitoring` was added as a third app on the cluster the same day (`a70fff1`).
+> - So "stays on Compose" below no longer holds for those two apps, and the "no K8s manifests exist" finding is out of date: `k8s/` now holds manifests for `anvilonix-backups`, `anvilonix-monitoring`, `incus-control`, `homepage-bookmarks` and `registry`.
+> - `ansible-incus` still has no manifests in `k8s/`, so nothing here changes for it.
+> - Images are built by hand on `docker-host` and pushed to the in-cluster registry; ArgoCD syncs manifests only. See `incus-control/deploy/DEPLOYMENT.md` for the procedure.
+> - **Follow-up:** the Compose copies on `docker-host` (and the `homelab-gitops-poll` timer that redeploys them) should be stopped for any app now served from K3s -- two live copies of `anvilonix-backups` would both run scheduled backups. Confirm with `docker ps` and `systemctl list-timers | grep gitops` on that host.
+
 > **WARNING: live-tested: plain `kubectl apply` fails on ArgoCD's own install manifest**
 > `applicationsets.argoproj.io`'s CRD schema is large enough that `kubectl`'s client-side "last-applied-configuration" annotation exceeds Kubernetes' 256KB annotation limit ("Too long: may not be more than 262144 bytes"). Use `--server-side --force-conflicts` instead, which doesn't rely on that annotation at all.
 
@@ -746,7 +753,7 @@ kubectl patch svc argocd-server -n argocd -p '{"spec": {"type": "LoadBalancer"}}
 ```
 
 - [x] ArgoCD installed (server-side apply, required for the `applicationsets.argoproj.io` CRD -- see callout above), UI reachable at `192.168.1.172`, admin password rotated and login confirmed live
-- [x] Decided: `anvilonix-backups` stays on Docker Compose on `docker-host`, not moving to Kubernetes. It works fine as-is, and after S4's near-miss on that same host's storage, no reason to add migration risk on top -- a deliberate choice, not default momentum
+- [x] *(Superseded 2026-10-07 -- now on K3s; see the update at the top of S5.)* Decided: `anvilonix-backups` stays on Docker Compose on `docker-host`, not moving to Kubernetes. It works fine as-is, and after S4's near-miss on that same host's storage, no reason to add migration risk on top -- a deliberate choice, not default momentum
 
 > **GATE MET:** all 7 ArgoCD pods healthy, LoadBalancer IP assigned, login confirmed with the rotated admin password
 
@@ -761,7 +768,7 @@ kubectl patch svc argocd-server -n argocd -p '{"spec": {"type": "LoadBalancer"}}
 | 3 | `homepage-bookmarks` | Low-risk, no critical dependents -- good first real test that storage + networking + ArgoCD sync actually work end-to-end before trusting anything that matters to the pipeline |
 | 4 | `incus-control` | Moderate importance (Incus fleet management), no other app depends on it |
 | 5 | `ansible-incus` | Similar risk profile to `incus-control` |
-| -- | `anvilonix-backups` | **Decided (S5): stays on Docker Compose**, not migrating. Removed from the active migration order -- kept here only as a record of the decision. Highest value, and the one that hit real trouble last time (OOM, Longhorn data loss, image-pull breakage); reconsider only after everything above has run stable for a real stretch of time, not as part of this rebuild |
+| -- | `anvilonix-backups` | **Decided (S5): stays on Docker Compose**, not migrating. *(Superseded 2026-10-07: migrated to K3s -- see the S5 update.)* Removed from the active migration order -- kept here only as a record of the decision. Highest value, and the one that hit real trouble last time (OOM, Longhorn data loss, image-pull breakage); reconsider only after everything above has run stable for a real stretch of time, not as part of this rebuild |
 | -- | `testapp`, `guestbook` | Throwaway test apps -- recreate on demand if still useful, not worth a migration slot |
 
 **#1: Traefik -- already running, confirm and keep rather than install a second ingress controller**
@@ -875,7 +882,7 @@ Confirmed fully working end-to-end after all four fixes: image built and pushed,
 
 - [x] `registry` deployed and confirmed healthy (v2 API reachable)
 - [x] `homepage-bookmarks` migrated as the proof case: built, pushed, deployed via ArgoCD, Longhorn volume healthy, reachable end-to-end
-- [x] `incus-control` and `ansible-incus` decided to stay on Compose for now, deferred rather than migrated blind -- same reasoning as `anvilonix-backups`
+- [x] *(Superseded for `incus-control` 2026-10-07 -- now on K3s; `ansible-incus` is unchanged. See the update at the top of S5.)* `incus-control` and `ansible-incus` decided to stay on Compose for now, deferred rather than migrated blind -- same reasoning as `anvilonix-backups`
 
 > **GATE MET:** the full path (custom image -> private registry -> ArgoCD GitOps -> Longhorn-backed pod -> Cilium LoadBalancer IP) proven working end-to-end via `homepage-bookmarks`; remaining apps deliberately deferred, not left broken
 
@@ -1318,7 +1325,7 @@ This is worth checking specifically rather than assuming "Rancher looked fine in
 > **GATE MET:** the full node replacement drill (eviction attempt -> forced removal -> rebuild -> rejoin -> storage reattach) caused zero data loss and zero LoadBalancer outage, confirmed live end-to-end on real workloads (registry, homepage-bookmarks)
 
 > **not applicable this rebuild: `incus-control`, `ansible-incus`, Drill 4 (`anvilonix-backups`)**
-> All three items below assumed apps that, per S5's live findings, were deliberately deferred and stayed on Docker Compose rather than migrated (no K8s manifests existed for any of them, and writing fresh ones for every app wasn't in scope for this pass -- see S5). Kept here as reference for if/when they're migrated in a future session, not as open items for this rebuild:
+> *(Update 2026-10-07: `anvilonix-backups` and `incus-control` have since been migrated -- see the S5 update -- so any of these items that apply to them are now live, not hypothetical.)* All three items below assumed apps that, per S5's live findings, were deliberately deferred and stayed on Docker Compose rather than migrated (no K8s manifests existed for any of them, and writing fresh ones for every app wasn't in scope for this pass -- see S5). Kept here as reference for if/when they're migrated in a future session, not as open items for this rebuild:
 
 ### Drill 4 -- anvilonix-backups dry run (not run this rebuild -- see callout above)
 
