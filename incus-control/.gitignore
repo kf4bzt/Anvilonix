@@ -6,3 +6,6 @@ config.json
 .env
 config.production.json
 incus-control-backup-*.tar.gz
+
+# Electra tooling state
+.electra_*
