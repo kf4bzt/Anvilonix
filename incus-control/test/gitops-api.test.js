@@ -342,7 +342,7 @@ test('PUT file with a configured token but no BACKUP_SECRET is 501, without touc
   const { encryptSecret } = await import('../lib/secretBox.js');
   let called = false;
   const commitAndPushFileFn = async () => { called = true; };
-  const { app, gitopsStore } = await harness({ commitAndPushFileFn, backupSecret: 'test-secret' });
+  const { gitopsStore } = await harness({ commitAndPushFileFn, backupSecret: 'test-secret' });
   await gitopsStore.setConfig('s1', { url: 'https://example.com/repo.git', tokenEnc: encryptSecret({ token: 'sk-x' }, 'test-secret') });
   // Re-wrap the same store under a harness with no BACKUP_SECRET configured.
   const { gitopsRoutes } = await import('../routes/gitops.js');

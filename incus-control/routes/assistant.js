@@ -8,7 +8,6 @@ import { textMessage, extractText, extractToolUse } from '../lib/assistantMessag
 import { classifyJarvisAction } from '../lib/auditLog.js';
 import { projectInstance } from '../lib/instanceView.js';
 import { formatBytes, formatCpuTime } from '../lib/formatUsage.js';
-import { buildCreateSpec } from '../lib/createInstanceSpec.js';
 import { isValidInstanceName } from '../lib/validate.js';
 import { isValidSnapshotName, normalizeSnapshot } from '../lib/snapshot.js';
 import { normalizeLocalImage } from '../lib/imageNormalize.js';

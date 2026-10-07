@@ -2,7 +2,7 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import { makeApp, loggedInAgent } from './_agent.js';
 
-test('GET /api/backup-status is {reachable:false} when Anvilonix is not configured (no url/token)', async (t) => {
+test('GET /api/backup-status is {reachable:false} when Anvilonix is not configured (no url/token)', async () => {
   const { app } = await makeApp({});
   const agent = await loggedInAgent(app);
   const res = await agent.get('/api/backup-status');
@@ -11,7 +11,7 @@ test('GET /api/backup-status is {reachable:false} when Anvilonix is not configur
   assert.deepEqual(res.body.resources, []);
 });
 
-test('GET /api/backup-status is {reachable:false}, not a 500, when Anvilonix is unreachable', async (t) => {
+test('GET /api/backup-status is {reachable:false}, not a 500, when Anvilonix is unreachable', async () => {
   const { app } = await makeApp({
     anvilonixUrl: 'http://anvilonix:8080', anvilonixStatusToken: 'tok',
     fetchAnvilonixStatus: async () => null,
@@ -26,7 +26,7 @@ test('GET /api/backup-status is {reachable:false}, not a 500, when Anvilonix is 
 // in-cluster ANVILONIX_URL the server itself calls — it must still be present even
 // when Anvilonix is unreachable, since that's exactly when someone most wants a link
 // to go look directly.
-test('GET /api/backup-status includes publicUrl even when Anvilonix is unreachable or unconfigured', async (t) => {
+test('GET /api/backup-status includes publicUrl even when Anvilonix is unreachable or unconfigured', async () => {
   const { app } = await makeApp({ anvilonixPublicUrl: 'http://192.168.1.159:8080' });
   const agent = await loggedInAgent(app);
   const res = await agent.get('/api/backup-status');
@@ -34,14 +34,14 @@ test('GET /api/backup-status includes publicUrl even when Anvilonix is unreachab
   assert.equal(res.body.publicUrl, 'http://192.168.1.159:8080');
 });
 
-test('GET /api/backup-status: publicUrl is empty when ANVILONIX_PUBLIC_URL is not set', async (t) => {
+test('GET /api/backup-status: publicUrl is empty when ANVILONIX_PUBLIC_URL is not set', async () => {
   const { app } = await makeApp({});
   const agent = await loggedInAgent(app);
   const res = await agent.get('/api/backup-status');
   assert.equal(res.body.publicUrl, '');
 });
 
-test('GET /api/backup-status maps each resource to a locally-registered server by apiUrl+fingerprint', async (t) => {
+test('GET /api/backup-status maps each resource to a locally-registered server by apiUrl+fingerprint', async () => {
   const { app } = await makeApp({
     anvilonixUrl: 'http://anvilonix:8080', anvilonixStatusToken: 'tok',
     fetchAnvilonixStatus: async () => ({

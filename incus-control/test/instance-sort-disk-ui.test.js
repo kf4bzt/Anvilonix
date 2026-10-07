@@ -1,6 +1,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { readFile } from 'node:fs/promises';
+import vm from 'node:vm';
 
 test('instance sort dropdown offers a Disk (largest first) option', async () => {
   const html = await readFile(new URL('../public/index.html', import.meta.url), 'utf8');
@@ -12,7 +13,7 @@ test('sortInstances(list, "disk-desc") sorts by diskUsed descending, treating mi
   const start = js.indexOf('function sortInstances(list, mode)');
   const end = js.indexOf('\n}', start) + 2;
   const body = js.slice(start, end);
-  const fn = new Function(`${body}; return sortInstances;`)();
+  const fn = vm.runInNewContext(`${body}; sortInstances;`);
   const list = [
     { name: 'b', diskUsed: 1000 },
     { name: 'a', diskUsed: 5000 },
@@ -20,5 +21,5 @@ test('sortInstances(list, "disk-desc") sorts by diskUsed descending, treating mi
     { name: 'd', diskUsed: 5000 },
   ];
   const sorted = fn(list, 'disk-desc');
-  assert.deepEqual(sorted.map((i) => i.name), ['a', 'd', 'b', 'c']);
+  assert.deepEqual(Array.from(sorted, (i) => i.name), ['a', 'd', 'b', 'c']);
 });
