@@ -1,6 +1,6 @@
 import https from 'node:https';
 import { URL } from 'node:url';
-import { normalizeFingerprint } from './incusTransport.js';
+import { normalizeFingerprint, createPinnedAgent } from './incusTransport.js';
 
 // Ceph mgr restful-module transport: fingerprint-pinned TLS (same model as
 // lib/incusTransport.js, since the restful module's default cert is
@@ -18,8 +18,10 @@ export function createCephHttpsTransport({ url, fingerprint, apiUser, apiKey }) 
         port: base.port || 8003,
         path,
         method,
-        rejectUnauthorized: false, // self-signed; pinned below
-        agent: false, // fresh connection per request, matches incusTransport.js's fingerprint-read requirement
+        rejectUnauthorized: false, // self-signed; pinned by the agent during the TLS handshake
+        // The pinned agent verifies the certificate before the request (and its Basic auth
+        // header) is written, and uses a fresh connection per request.
+        agent: createPinnedAgent(want),
         headers: {
           authorization: `Basic ${auth}`,
           accept: 'application/json',
