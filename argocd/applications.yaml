@@ -76,6 +76,27 @@ spec:
 apiVersion: argoproj.io/v1alpha1
 kind: Application
 metadata:
+  name: anvilonix-deploy
+  namespace: argocd
+spec:
+  project: default
+  source:
+    repoURL: http://gitlab.timsseclab.com/kf4bzt/homelab.git
+    targetRevision: main
+    path: k8s/anvilonix-deploy
+  destination:
+    server: https://kubernetes.default.svc
+    namespace: anvilonix-deploy
+  syncPolicy:
+    automated:
+      prune: true
+      selfHeal: true
+    syncOptions:
+      - CreateNamespace=true
+---
+apiVersion: argoproj.io/v1alpha1
+kind: Application
+metadata:
   name: dashboard
   namespace: argocd
 spec:
