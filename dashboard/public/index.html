@@ -1,0 +1,110 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>Incus Homelab Dashboard</title>
+  <link rel="stylesheet" href="style.css">
+</head>
+<body>
+  <nav class="nav">
+    <div class="container">
+      <h1 class="nav-logo">Incus Homelab</h1>
+      <ul class="nav-menu">
+        <li><a href="#overview">Overview</a></li>
+        <li><a href="#containers-vs-vms">Containers vs VMs</a></li>
+        <li><a href="#use-cases">Use Cases</a></li>
+        <li><a href="#gitops">GitOps &amp; IaC</a></li>
+      </ul>
+    </div>
+  </nav>
+
+  <header class="hero">
+    <div class="container">
+      <h2>Incus Project Dashboard</h2>
+      <p>A unified platform for system containers, VMs, and GitOps-driven infrastructure</p>
+    </div>
+  </header>
+
+  <main>
+    <section id="overview" class="section">
+      <div class="container">
+        <h2>Overview</h2>
+        <p>Incus is a modern, secure system container and virtual machine manager. It combines lightweight system containers and full VMs under one CLI, API, and control plane.</p>
+        <p>For homelabs, Incus lets you run many isolated full-OS environments with minimal overhead, while keeping VM capabilities for workloads that need them.</p>
+      </div>
+    </section>
+
+    <section id="containers-vs-vms" class="section section-alt">
+      <div class="container">
+        <h2>Containers vs VMs</h2>
+        <div class="grid">
+          <div class="card">
+            <h3>System Containers</h3>
+            <ul>
+              <li>Share host kernel, lower memory/CPU overhead</li>
+              <li>Full OS with init system, SSH, systemd</li>
+              <li>Fast snapshots &amp; rollbacks</li>
+              <li>Great for most "own server" workloads</li>
+            </ul>
+          </div>
+          <div class="card">
+            <h3>Virtual Machines</h3>
+            <ul>
+              <li>Separate kernel, stronger isolation</li>
+              <li>Hardware passthrough support</li>
+              <li>Run any OS (including different kernels)</li>
+              <li>Best for kernel-specific needs</li>
+            </ul>
+          </div>
+        </div>
+      </div>
+    </section>
+
+    <section id="use-cases" class="section">
+      <div class="container">
+        <h2>Use Cases</h2>
+        <ul class="list">
+          <li><strong>Linux admin practice</strong> – Disposable, snapshot-able environments</li>
+          <li><strong>Homelab services</strong> – Pi-hole, reverse proxies, media tools, monitoring</li>
+          <li><strong>Isolation</strong> – Keep services separate with clear blast radius</li>
+          <li><strong>Density</strong> – Run many full-OS instances on modest hardware</li>
+          <li><strong>Clustering</strong> – Manage multiple hosts from one control plane</li>
+        </ul>
+      </div>
+    </section>
+
+    <section id="gitops" class="section section-alt">
+      <div class="container">
+        <h2>GitOps &amp; Infrastructure as Code</h2>
+        <p>Incus resources (instances, profiles, networks, storage) are declarative and scriptable. This project uses:</p>
+        <div class="grid">
+          <div class="card">
+            <h3>Terraform / OpenTofu</h3>
+            <ul>
+              <li>Define infrastructure as code in git</li>
+              <li>Plan/apply for reproducible provisioning</li>
+              <li>Works with local or clustered Incus</li>
+            </ul>
+          </div>
+          <div class="card">
+            <h3>Ansible</h3>
+            <ul>
+              <li>Configure inside instances post-provision</li>
+              <li>Incus connection plugin avoids SSH overhead</li>
+              <li>Dynamic inventory from Incus instances</li>
+            </ul>
+          </div>
+        </div>
+        <p class="mt">Flow: Git → CI (terraform plan) → Review → terraform apply → Ansible/cloud-init configures workloads.</p>
+      </div>
+    </section>
+  </main>
+
+  <footer class="footer">
+    <div class="container">
+      <p>&copy; Homelab Incus Project</p>
+    </div>
+  </footer>
+</body>
+</html>
