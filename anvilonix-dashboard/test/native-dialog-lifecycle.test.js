@@ -1,0 +1,80 @@
+import test from 'node:test';
+import assert from 'node:assert/strict';
+import {nativeUI} from '../public/workspace/native-ui.js';
+
+const instance = {serverId:'lab',serverName:'Lab',name:'first'};
+const response = {status:'Running',limits:{cpu:'2',memory:'1GiB',effectiveCpu:'2',effectiveMemory:'1GiB'},profiles:['default'],devices:[],description:'Current description'};
+function setup(t,snapshot={}) {
+  const previous = globalThis.document, pending = [], errors = {hidden:true,textContent:''};
+  const closeButton = {}, cancelButton = {addEventListener(){}}, primaryButton = {};
+  const form = {querySelector:s=>s==='[data-cancel]'?cancelButton:primaryButton};
+  const listeners = new Map();
+  const dialog = {
+    id:'',open:false,innerHTML:'',opened:0,
+    querySelectorAll(){return [];},
+    setAttribute(){},addEventListener(name,fn){listeners.set(name,fn);},
+    querySelector(selector){return selector==='[aria-label="Close workflow"]'?closeButton:selector==='.form-error'?errors:selector==='form'?form:{};},
+    showModal(){this.open=true;this.opened++;},
+    close(){this.open=false;listeners.get('close')?.();},
+  };
+  globalThis.document = {createElement:()=>dialog,body:{append(){}}};
+  t.after(()=>{globalThis.document=previous;});
+  const ui=nativeUI({api:(url)=>new Promise((resolve,reject)=>pending.push({url,resolve,reject})),getSnapshot:()=>snapshot,refresh:async()=>{},notice(){}});
+  return {ui,dialog,pending,errors,close:()=>closeButton.onclick()};
+}
+for (const method of ['resources','details']) {
+  test(`${method}: closing while the read is pending prevents a late reopen`,async t=>{
+    const x=setup(t),work=x.ui[method](instance);
+    assert.equal(x.pending.length,1);assert.equal(x.dialog.open,true);
+    x.close();const oldHTML=x.dialog.innerHTML;
+    x.pending[0].resolve(response);await work;
+    assert.equal(x.dialog.open,false);assert.equal(x.dialog.opened,1);assert.equal(x.dialog.innerHTML,oldHTML);
+  });
+  test(`${method}: a newer instance read wins even if the older response arrives last`,async t=>{
+    const x=setup(t),old=x.ui[method](instance),current=x.ui[method]({...instance,name:'second'});
+    x.pending[1].resolve({...response,description:'Second instance'});await current;
+    const currentHTML=x.dialog.innerHTML;
+    assert.ok(currentHTML.includes('second'));assert.ok(currentHTML.includes('Second instance'));
+    x.pending[0].resolve({...response,description:'Outdated instance'});await old;
+    assert.equal(x.dialog.innerHTML,currentHTML);
+    if(method==='resources')assert.equal(typeof x.dialog.querySelector('form').onsubmit,'function');
+  });
+  test(`${method}: a failed old read cannot put an error on a different workflow`,async t=>{
+    const x=setup(t),old=x.ui[method](instance),other=method==='resources'?'details':'resources';
+    const current=x.ui[other]({...instance,name:'second'});
+    x.pending[1].resolve(response);await current;const currentHTML=x.dialog.innerHTML;
+    x.pending[0].reject(Error('Old request failed'));await old;
+    assert.equal(x.dialog.innerHTML,currentHTML);assert.equal(x.errors.hidden,true);assert.equal(x.errors.textContent,'');
+  });
+  test(`${method}: a current failure remains visible and a closed failure stays silent`,async t=>{
+    const x=setup(t),first=x.ui[method](instance);
+    x.pending[0].reject(Error('Current read unavailable'));await first;
+    assert.equal(x.errors.hidden,false);assert.equal(x.errors.textContent,'Current read unavailable');
+    const next=x.ui[method](instance);x.close();const oldError=x.errors.textContent;
+    x.pending[1].reject(Error('Closed request failed'));await next;
+    assert.equal(x.dialog.open,false);assert.equal(x.errors.textContent,oldError);
+  });
+}
+
+test('closing volume inventory while its read is pending prevents a late workflow reopen',async t=>{const x=setup(t,{backups:{data:{sources:[{id:'src',name:'Lab',serverId:'lab',mapping:'matched'}],targets:[]}}}),work=x.ui.volumeBackups();assert.equal(x.pending[0].url,'/api/workspace/protection/volumes/list');x.close();const html=x.dialog.innerHTML;x.pending[0].resolve({volumes:[],archives:[],jobs:[],exports:[]});await work;assert.equal(x.dialog.open,false);assert.equal(x.dialog.innerHTML,html);assert.equal(x.errors.hidden,true);});
+
+ test('volume inventory renders source options and completed archives without a runtime error',async t=>{const x=setup(t,{backups:{data:{sources:[{id:'src',name:'Lab <one>',serverId:'lab',mapping:'matched'}],targets:[]}}}),work=x.ui.volumeBackups();x.pending[0].resolve({volumes:[{name:'data',pool:'btrfs',member:'node',instance:'app',path:'/data'}],archives:[{id:'a',status:'completed',resource:{name:'data',pool:'btrfs',member:'node'},bytes:1024**3}],jobs:[],exports:[]});await work;assert.equal(x.errors.hidden,true,x.errors.textContent);assert.match(x.dialog.innerHTML,/<option value="src" selected>Lab &lt;one&gt;<\/option>/);assert.match(x.dialog.innerHTML,/Review backup/);assert.match(x.dialog.innerHTML,/Review recovery/);assert.match(x.dialog.innerHTML,/1.00 GiB/);});
+
+test('recovery checklist renders data gaps, independent capture warnings and recovery links without write controls',async t=>{
+ const snapshot={backups:{data:{sources:[{id:'src',serverId:'lab',mapping:'matched'}]}}},x=setup(t,snapshot),work=x.ui.recoveryChecklist('src','web');assert.equal(x.pending[0].url,'/api/workspace/protection/volumes/recovery-plan');
+ x.pending[0].resolve({instance:{name:'web',status:'Running',type:'virtual-machine',member:'node'},checkedAt:'2026-10-20',system:{pool:'pool',candidates:[]},volumes:[{name:'data <disk>',device:'disk1',pool:'pool',member:'node',path:'/data',dependent:false,sharedUses:1,candidates:[],issue:null}],unmanaged:[],warnings:['No coordinated capture']});await work;
+ assert.equal(x.errors.hidden,true,x.errors.textContent);assert.match(x.dialog.innerHTML,/No matching verified S3 system-disk record/);assert.match(x.dialog.innerHTML,/Independent disk: requires its own data archive/);assert.match(x.dialog.innerHTML,/data &lt;disk&gt;/);assert.match(x.dialog.innerHTML,/No coordinated capture/);assert.match(x.dialog.innerHTML,/Instance recovery points/);assert.doesNotMatch(x.dialog.innerHTML,/type="submit"|<form/);
+});
+test('a closed recovery checklist cannot reopen when its inventory read completes',async t=>{const x=setup(t,{backups:{data:{sources:[{id:'src',serverId:'lab',mapping:'matched'}]}}}),work=x.ui.recoveryChecklist('src','web');x.close();const html=x.dialog.innerHTML;x.pending[0].resolve({});await work;assert.equal(x.dialog.open,false);assert.equal(x.dialog.innerHTML,html);});
+
+test('recovery checklist renders verified volume records and historical import tests with escaped names',async t=>{const x=setup(t,{backups:{data:{sources:[{id:'src',serverId:'lab',mapping:'matched'}]}}}),work=x.ui.recoveryChecklist('src','web');x.pending[0].resolve({instance:{name:'web',status:'Running',type:'virtual-machine',member:'node'},checkedAt:'2026-10-20',system:{pool:'pool',candidates:[]},volumes:[{name:'data',device:'disk1',pool:'pool',member:'node',path:'/data',dependent:false,sharedUses:2,candidates:[{kind:'volume',name:'copy <one>',targetName:'Storage & Co',bytes:1024**3,scope:'full',includeSnapshots:true,createdAt:'2026-10-19',verifiedAt:'2026-10-19',importTestAt:'2026-10-20'}]}],unmanaged:[],warnings:[]});await work;assert.equal(x.errors.hidden,true,x.errors.textContent);assert.match(x.dialog.innerHTML,/copy &lt;one&gt;/);assert.match(x.dialog.innerHTML,/Storage &amp; Co/);assert.match(x.dialog.innerHTML,/Custom data volume/);assert.match(x.dialog.innerHTML,/Volume import test recorded/);assert.match(x.dialog.innerHTML,/Shared volume/);});
+
+test('S3 recovery points offer explicit device-isolated recovery only when supported',async t=>{
+ const data={sources:[{id:'src',name:'Lab',serverId:'lab'}],recoveryDestinationSelection:true,isolatedSystemRestore:true},x=setup(t,{backups:{data}}),work=x.ui.recoveryPoints('src','web');x.pending[0].resolve({total:2,nextOffset:null,points:[{name:'remote <copy>',location:'s3',targetId:'s3',bytes:7},{name:'local',location:'local',bytes:7}]});await work;assert.equal(x.errors.hidden,true,x.errors.textContent);assert.match(x.dialog.innerHTML,/data-isolated-backup="remote &lt;copy&gt;"/);assert.doesNotMatch(x.dialog.innerHTML,/data-isolated-backup="local"/);assert.match(x.dialog.innerHTML,/Restore as new/);
+});
+
+test('assembly review renders legacy identity gaps and never offers an attachment or start action',async t=>{const x=setup(t,{backups:{data:{sources:[{id:'src',serverId:'lab'}]}}}),work=x.ui.recoveryAssembly('job','src');assert.equal(x.pending[0].url,'/api/workspace/protection/volumes/assembly-review');x.pending[0].resolve({checkedAt:'2026-10-20',reviewOnly:true,system:{name:'copy <one>',status:'Stopped',checks:{isolated:true}},archive:{name:'root',createdAt:'2026-10-20'},inventoryKnown:true,volumes:[{device:'data',candidates:[{name:'data-copy',originalVolume:'data',path:'/data',createdAt:'2026-10-19',sharedConsumers:1,restored:[{name:'old-copy',pool:'pool',member:'node',checks:{identity:false,unattached:true},issue:'Older import has no marker.'}]}]}],warnings:['Independent captures']});await work;assert.equal(x.errors.hidden,true,x.errors.textContent);assert.match(x.dialog.innerHTML,/copy &lt;one&gt;/);assert.match(x.dialog.innerHTML,/Older import has no marker/);assert.match(x.dialog.innerHTML,/Unconfirmed/);assert.doesNotMatch(x.dialog.innerHTML,/<form|data-attach|data-start/);});
+test('closing an assembly review prevents a late response from reopening the dialog',async t=>{const x=setup(t,{backups:{data:{sources:[{id:'src',serverId:'lab'}]}}}),work=x.ui.recoveryAssembly('job','src');x.close();const html=x.dialog.innerHTML;x.pending[0].resolve({});await work;assert.equal(x.dialog.open,false);assert.equal(x.dialog.innerHTML,html);});
+
+test('attachment review shows server-derived path, acknowledgement and exact system confirmation without editable device fields',async t=>{const x=setup(t,{backups:{data:{sources:[{id:'src',serverId:'lab'}]}}}),work=x.ui.attachRecoveredDisk('root','src','volume','data');assert.equal(x.pending[0].url,'/api/workspace/protection/volumes/attach-preview');x.pending[0].resolve({system:'copy',volume:'data-copy',pool:'pool',member:'node',device:'data',path:'/mnt/data',systemCapturedAt:'2026-10-20',dataCapturedAt:'2026-10-19',warnings:['Independent captures'],revision:'r'});await work;assert.equal(x.errors.hidden,true,x.errors.textContent);assert.match(x.dialog.innerHTML,/Attach read-only data/);assert.match(x.dialog.innerHTML,/acknowledgeIndependentData/);assert.match(x.dialog.innerHTML,/Confirm recovered system name/);assert.match(x.dialog.innerHTML,/network stays disabled/);assert.doesNotMatch(x.dialog.innerHTML,/name="path"|name="readonly"|name="source"/);});
+test('a closed attachment review cannot reopen after its metadata response arrives',async t=>{const x=setup(t,{backups:{data:{sources:[{id:'src',serverId:'lab'}]}}}),work=x.ui.attachRecoveredDisk('root','src','volume','data');x.close();const html=x.dialog.innerHTML;x.pending[0].resolve({});await work;assert.equal(x.dialog.innerHTML,html);assert.equal(x.dialog.open,false);});
