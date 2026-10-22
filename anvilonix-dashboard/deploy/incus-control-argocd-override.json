@@ -8,7 +8,7 @@
     "source": {
       "kustomize": {
         "images": [
-          "192.168.1.174:5000/incus-control=192.168.1.174:5000/incus-control@sha256:fad701e8b8b5950d73f860bbb5a8167800aa68c26d849227974352c56be202c3"
+          "192.168.1.174:5000/incus-control=192.168.1.174:5000/incus-control:restore-inplace-20261022-r1@sha256:3cf67df5434797e3b633fc16514b5c2f12969103c6a1d72471efe4b22490a563"
         ],
         "patches": [
           {

@@ -66,3 +66,15 @@ Create `anvilonix-verify-rip` (a small container) and take one local backup of i
 ## 4. Not covered
 
 Stopping the instance for you, automatic rollback, renaming from the instance details screen, restore of S3-archived backups on a cluster with several members (worth one extra manual run if you rely on it), destination credential management, Deploy/Backups account provisioning, and the SQLite store.
+
+## Rollout record — 2026-10-22
+
+Pre-flight: 0 active Dashboard operations, Control `operations.json` empty, no active restores, no safety lease, only the known stale `docker-host` run. Pushed with `ctr`; every blob verified in the registry.
+
+- Control `restore-inplace-20261022-r1@sha256:3cf67df5434797e3b633fc16514b5c2f12969103c6a1d72471efe4b22490a563` (Argo override replaced): Synced/Healthy, 1/1 Running; `/app/routes/instanceRename.js` present and `renameInstance` in the client; public Control 200; live logs show normal traffic.
+- Backups `restore-inplace-20261022-r1@sha256:a646634d292ee1cd1afb5d7ff4d1d46010b37a78ea992a68cf82af04b8ed065d` (Argo override replaced): Synced/Healthy; state intact (13 schedules, 103 runs, 2 targets); relaxed destination-name rule present.
+- Dashboard `restore-inplace-20261022-r1@sha256:e9caff186a1721edd503d87209302c6113202782fb857465b1fb82f423093d5a` (`kubectl set image`): 1/1 Running; `/workspace/` and `/healthz` 200; the served `native-ui.js` contains the Restore in place dialog; the rename route returns 401 unauthenticated; `/data` still holds only the JSON files.
+- Pins updated in `deploy/k8s/kustomization.yaml`, `deploy/anvilonix-backups-argocd-override.json` and `deploy/incus-control-argocd-override.json` (that file previously held an older Control digest; it now matches live). The same pins are in the working-tree `k8s/` files (uncommitted); `k8s/incus-control/deployment.yaml` pins a different, older image and was left as is. Nothing was pushed to GitLab.
+- Before-state: `/tmp/claude-1000/control-app-before.json`, `/tmp/claude-1000/backups-app-before5.json`, `/tmp/claude-1000/dashboard-deploy-before5.json`.
+
+Browser steps (passes 1–4 and 31–36 here) are still to do, signed in as you, on a disposable instance.
