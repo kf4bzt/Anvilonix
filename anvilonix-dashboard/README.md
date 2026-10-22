@@ -58,7 +58,7 @@ the Incus server and independently verify the server's SHA-256 fingerprint. The
 workspace does not disable TLS validation or auto-trust new servers.
 
 Migration still to complete:
-shared local identity (a single user directory is not built; provisioning, password resets and deletion in Deploy/Backups, Control user management, a read-only audit and read-only viewer/operator access exist), unified connection credentials (a read-only consistency check exists), a shared database and
+shared local identity (a single user directory is not built; provisioning, password resets and deletion in Deploy/Backups, Control user management, a read-only audit and read-only viewer/operator access exist), unified connection credentials (not built on purpose: Control and Backups already agree on the single cluster and a read-only consistency check reports drift; see docs/connection-consistency.md), a shared database and
 independent durable workers (an optional SQLite store exists; see docs/workspace-store.md). Existing app data is retained in its original stores;
 new native deployments are recorded only in the workspace store and do not appear
 in the old Deploy history. This avoids dual writes during the transition.
