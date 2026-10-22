@@ -13,9 +13,10 @@ before execution; a replacement instance with the same name is rejected.
 
 Instance details now offer an embedded **Terminal** and read-only **Boot output**.
 Terminals use the existing Control interactive shell transport through Dashboard's
-same-origin WebSocket bridge. VM shells require a functioning guest agent. Graphical
-SPICE access is still a separate migration step; containers do not have a VM SPICE
-hardware console. Terminal opening/closing is journaled; commands and output are not.
+same-origin WebSocket bridge. VM shells require a functioning guest agent. Running VMs also
+offer a **Graphical console** (SPICE) through the same bridge; containers do not have a VM SPICE
+hardware console. Graphical sessions use separate one-use tickets per channel, the same
+administrator re-checks and a 20-minute limit, and disable audio, clipboard and file transfer. Terminal opening/closing is journaled; commands and output are not.
 One-use tickets expire after 30 seconds and require the requesting browser's session
 cookie and origin. Existing administrator identity is checked at connection and every
 15 seconds; logout/revocation closes the session. A session lasts at most 20 minutes,
@@ -56,7 +57,7 @@ client certificate. Before registering a server, trust that client certificate o
 the Incus server and independently verify the server's SHA-256 fingerprint. The
 workspace does not disable TLS validation or auto-trust new servers.
 
-Migration still to complete: VM graphical/SPICE consoles, network/storage/profile editing,
+Migration still to complete: network/storage/profile editing,
 custom/community templates, protection policies/restore flows, alert configuration,
 shared local identity, encrypted unified connection credentials, a database and
 independent durable workers. Existing app data is retained in its original stores;
