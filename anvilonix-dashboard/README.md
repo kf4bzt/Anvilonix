@@ -58,7 +58,7 @@ the Incus server and independently verify the server's SHA-256 fingerprint. The
 workspace does not disable TLS validation or auto-trust new servers.
 
 Migration still to complete:
-shared local identity (account deletion and password resets in Deploy/Backups; provisioning, Control user management, a read-only audit and read-only viewer/operator access exist), unified connection credentials (a read-only consistency check exists), a shared database and
+shared local identity (a single user directory is not built; provisioning, password resets and deletion in Deploy/Backups, Control user management, a read-only audit and read-only viewer/operator access exist), unified connection credentials (a read-only consistency check exists), a shared database and
 independent durable workers (an optional SQLite store exists; see docs/workspace-store.md). Existing app data is retained in its original stores;
 new native deployments are recorded only in the workspace store and do not appear
 in the old Deploy history. This avoids dual writes during the transition.
@@ -256,3 +256,5 @@ Local and S3 recovery points can be restored in place by moving the original asi
 S3 backup destinations can be added, edited, tested and deleted with write-only credentials (requires the matching Backups update and a local Backups administrator account). See [backup destinations](docs/backup-destinations.md).
 
 Identity audit can create missing Deploy and Backups accounts (single-sign-on only) and align their roles to Control's. See [account provisioning](docs/account-provisioning.md).
+
+Identity audit also resets passwords and deletes accounts in Deploy and Backups, with exact-username confirmation. See [account provisioning](docs/account-provisioning.md).

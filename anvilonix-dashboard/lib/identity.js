@@ -14,7 +14,7 @@ export function compareIdentity(control, apps) {
   return {rows, apps: Object.fromEntries(Object.entries(apps).map(([id, a]) => [id, {name: APPS[id], status: a.status, message: a.message, extraUsers: a.status === 'ok' ? a.users.filter(x => !known.has(key(x.username))).map(x => ({username: x.username, role: x.role})) : [], truncated: !!a.truncated}]))};
 }
 
-export function createIdentityRouter({appUsers,appProvision}) {
+export function createIdentityRouter({appUsers,appProvision,appAccount}) {
   const router = Router();
   router.get('/', async (req, res, next) => {
     try {
@@ -49,6 +49,22 @@ export function createIdentityRouter({appUsers,appProvision}) {
         catch (e) { results[id] = {status: 'failed', message: typeof e.upstreamMessage === 'string' && e.upstreamMessage.length <= 200 ? e.upstreamMessage : 'The app did not answer. Update it to the latest release.'}; }
       }
       res.json({username, role: user.role, results});
+    } catch (e) { next(e); }
+  });
+  // Password reset or deletion of an existing account inside Deploy or Backups. Never touches Control.
+  router.post('/account', async (req, res, next) => {
+    try {
+      const {app, username, action, password, confirmName} = req.body || {};
+      if (!Object.hasOwn(APPS, app)) return res.status(400).json({error: 'Choose Deploy or Backups'});
+      if (typeof username !== 'string' || !username || username.length > 64) return res.status(400).json({error: 'Choose an account'});
+      if (!['set-password', 'delete'].includes(action)) return res.status(400).json({error: 'Choose reset password or delete'});
+      if (confirmName !== username) return res.status(400).json({error: 'Type the exact username to confirm'});
+      if (action === 'set-password' && (typeof password !== 'string' || password.length < 12 || password.length > 128 || /[\0\r\n]/.test(password))) return res.status(400).json({error: 'Password must be 12 to 128 characters with no line breaks'});
+      let result;
+      try { result = await appAccount(req.dashboard, app, action, {username, ...(action === 'set-password' ? {password} : {})}); }
+      catch (e) { return res.status([400, 404, 409].includes(e.status) ? e.status : 502).json({error: typeof e.upstreamMessage === 'string' && e.upstreamMessage.length <= 200 && [400, 404, 409].includes(e.status) ? e.upstreamMessage : e.status === 403 ? 'Your account has no local administrator role in this app' : 'The app did not answer. Update it to the latest release.'}); }
+      if (result === null) return res.status(409).json({error: 'Workspace sign-in is not configured for this app'});
+      res.json({app, username, result: String(result.result)});
     } catch (e) { next(e); }
   });
   return router;
