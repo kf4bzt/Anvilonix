@@ -4,5 +4,5 @@ resources: [resources.yaml]
 images:
   - name: anvilonix-dashboard
     newName: 192.168.1.174:5000/anvilonix-dashboard
-    newTag: webhook-20261022-r1
-    digest: sha256:48238f8262afc0a25b710cec33ab8d43b02fd1c4e71e52b80ef949334dc993aa
+    newTag: readonly-20261022-r1
+    digest: sha256:a3ff5240bdb77e41bd87a8dfb5930dce69ed507f9f6a0b198c2a4168dab2315c

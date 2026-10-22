@@ -54,3 +54,14 @@ Run the earlier passes' steps first. Then:
 ## 3. Not covered
 
 Operator capabilities beyond read-only, a redacted Monitoring/Protection view for read-only users, provisioning accounts in Deploy and Backups, restore-in-place, destination credential management, and enabling the SQLite store.
+
+## Rollout record — 2026-10-22
+
+Pre-flight: 0 active Dashboard operations. Pushed with `ctr`; all 13 blobs verified in the registry.
+
+- Dashboard `readonly-20261022-r1@sha256:a3ff5240bdb77e41bd87a8dfb5930dce69ed507f9f6a0b198c2a4168dab2315c`: `kubectl set image`; 1/1 Running; public `/workspace/` 200, the served `workspace.js` contains the read-only role code, and `/api/workspace/users`, `/api/dashboard`, `/api/auth/me` return 401 unauthenticated. `/data` still holds only the JSON files (SQLite store off).
+- Pin updated in `deploy/k8s/kustomization.yaml` (the same pin is in the working-tree `k8s/anvilonix-dashboard/`, uncommitted). Nothing was pushed to GitLab.
+- Before-state: `/tmp/claude-1000/dashboard-deploy-before4.json`; previous image is in the table above.
+- From now on, existing Control viewer and operator accounts can sign in to the read-only workspace.
+
+Browser steps (passes 1–3 and 24–30 here) are still to do, signed in as you.
