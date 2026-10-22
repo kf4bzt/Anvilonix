@@ -59,3 +59,13 @@ kubectl -n anvilonix-dashboard exec deploy/anvilonix-dashboard -- node -e "const
 ## 3. Not covered
 
 Reconciliation of deployments, instance creation, snapshots, profile and resource edits, volume and backup work, and restores (not checkable from Control); resuming or replaying jobs; a separate worker process; and enabling the SQLite store.
+
+## Rollout record — 2026-10-22
+
+Pre-flight: 0 active Dashboard operations. Pushed with `ctr`; all 13 blobs verified in the registry.
+
+- Dashboard `reconcile-20261022-r1@sha256:194fab48974c2cb8abc25408053e3b440171d70524f39414bc9ed231282a1741` (`kubectl set image`): 1/1 Running; three public probes of `/workspace/` and `/healthz` all 200; `/api/dashboard` 401 unauthenticated; the image loads all nine reconciliation verifiers; `/data` still holds only the JSON files; the 146 operation records (140 succeeded, 6 needs-attention) are unchanged.
+- Pin updated in `deploy/k8s/kustomization.yaml`; the same pin is in the working-tree `k8s/anvilonix-dashboard/` (uncommitted). Nothing was pushed to GitLab.
+- Before-state: `/tmp/claude-1000/dashboard-deploy-before9.json`; previous image is in the table above.
+
+Browser steps (59–63 here, plus any earlier ones still open) are to do, signed in as you, on a disposable instance.
