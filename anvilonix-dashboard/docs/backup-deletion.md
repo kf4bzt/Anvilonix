@@ -6,6 +6,6 @@ Safeguards: the review shows size, other local copies and recorded off-site copi
 
 Scope: only the local file. Off-site (S3/SFTP) copies, the instance, other backups and retention settings are untouched. S3-only recovery points and sources not matched to a live connection cannot be deleted here. There is no database audit row; each deletion writes one structured `backup-deleted` line (user, source, instance, backup, size, request ID) to the Backups container log.
 
-Not built: restore-in-place. Backups' own in-place restore deletes the instance before importing, so a failed import loses it. The agreed safer design (stop, rename the original aside, import under the original name, never delete) needs an Incus rename call that neither Control nor Backups has, plus relaxing Backups' "destination must differ" rule.
+Restore-in-place is a separate rename-aside flow; see `docs/restore-in-place.md`.
 
 Code: Backups `routes/workspaceBackupDeletion.js` (new, registered in `server.js`, `test/workspaceBackupDeletion.test.js`); Dashboard `lib/protection.js`, `app.js`, `public/workspace/native-ui.js`, `test/protection-requests.test.js`. Deploying needs both images.

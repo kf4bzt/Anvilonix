@@ -523,6 +523,20 @@ export function createNativeModule({dataDir,controlUrl,clock=Date.now}) {
       return {message:'Instance deletion confirmed. Operation history retained.'};
     }));
   }));
+  router.post('/servers/:serverId/instances/:name/rename',wrap(async(req,res)=>{
+    const {serverId,name}=req.params,{confirmName,newName,expectedUuid}=req.body||{};
+    if(confirmName!==name)fail('Confirm the exact instance name');
+    if(typeof newName!=='string'||!/^[A-Za-z][A-Za-z0-9-]{0,62}$/.test(newName)||newName===name)fail('Enter a different valid instance name');
+    if(typeof expectedUuid!=='string'||!expectedUuid||expectedUuid.length>128)fail('A verified instance UUID is required');
+    res.status(202).json(await enqueue(req,{kind:'rename-instance',serverId,instanceName:name,body:{newName,expectedUuid}},async s=>{
+      const live=await s.control.request(path(serverId,name));
+      if(live.config?.['volatile.uuid']!==expectedUuid)fail('Instance identity changed. Refresh and inspect it before renaming.',409);
+      if(live.status!=='Stopped')fail('Stop the instance before renaming it.',409);
+      await reviewedRequest(s,`${path(serverId,name)}/rename`,{method:'POST',body:JSON.stringify({newName,expectedUuid}),timeoutMs:120000});
+      const list=await s.control.request(`${path(serverId)}/instances`);if(!list.some(i=>i.name===newName)||list.some(i=>i.name===name))fail('Rename could not be confirmed. Inspect the target before retrying.',409);
+      return {message:`Renamed to ${newName}. The instance stays stopped and nothing was deleted.`};
+    }));
+  }));
   router.post('/servers/:serverId/instances/:name/action',wrap(async(req,res)=>{const {serverId,name}=req.params,{action}=req.body||{};if(!['start','stop','restart'].includes(action))fail('Unsupported power action');if(req.body.confirmName!==name)fail('Confirm the exact instance name');res.status(202).json(await enqueue(req,{kind:action,serverId,instanceName:name,body:{action}},async s=>{await reviewedRequest(s,`${path(serverId,name)}/action`,{method:'POST',body:JSON.stringify({action,force:false,timeout:60}),timeoutMs:90000});for(const r of await deployments.list())if(r.serverId===serverId&&r.instanceName===name&&['created','deployed'].includes(r.status))await deployments.update(r.id,{serviceStatus:action==='stop'?'not-running':'unverified',verification:null,appUrl:null});return {message:'Power action completed'};}));}));
   router.post('/servers/:serverId/instances/:name/guest-network',wrap(async(req,res)=>res.json(await reviewedRequest(req.dashboard,`${path(req.params.serverId,req.params.name)}/guest-network`,{method:'POST',body:'{}',timeoutMs:240000}))));
   router.post('/servers/:serverId/instances/:name/guest-storage',wrap(async(req,res)=>res.json(await reviewedRequest(req.dashboard,`${path(req.params.serverId,req.params.name)}/guest-storage`,{method:'POST',body:'{}',timeoutMs:120000}))));
