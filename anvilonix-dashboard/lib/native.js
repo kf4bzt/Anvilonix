@@ -7,6 +7,7 @@ import { createDeploymentStore } from './modules/deploy/deploymentStore.js';
 import { builtinTemplates } from './modules/deploy/templates.js';
 import { buildDeploySpec } from './modules/deploy/templateSchema.js';
 import { readinessCheck, classifyReadiness } from './modules/deploy/readiness.js';
+import { profileChange, editableView, snapshot, controlBody } from './profileSettings.js';
 import { changeSpec, networkState } from './networkChanges.js';
 import { createSpec, growSpec, POOL_DRIVERS } from './storagePools.js';
 import { resolveAppAccess, appUrl } from './appAccess.js';
@@ -22,7 +23,7 @@ const publicRecord = r => ({id:r.id,origin:'native',instanceName:r.instanceName,
 export function createNativeModule({dataDir,controlUrl,clock=Date.now}) {
   const jobs=createDeploymentStore(join(dataDir,'operations.json'));
   const deployments=createDeploymentStore(join(dataDir,'deployments.json'));
-  const active=new Set(), sessions=new Map(), checking=new Set(), profileReviews=new Map(), bridgeReviews=new Map(), poolReviews=new Map(), networkReviews=new Map(), checkpointReviews=new Map(), nicReviews=new Map(), resourceReviews=new Map(), diskReviews=new Map(), startupReviews=new Map();
+  const active=new Set(), sessions=new Map(), checking=new Set(), profileReviews=new Map(), bridgeReviews=new Map(), poolReviews=new Map(), networkReviews=new Map(), settingsReviews=new Map(), checkpointReviews=new Map(), nicReviews=new Map(), resourceReviews=new Map(), diskReviews=new Map(), startupReviews=new Map();
   let count=0, gate=Promise.resolve();
   const initialized=(async()=>{for(const j of await jobs.list())if(['queued','running'].includes(j.status))await jobs.update(j.id,{status:'needs-attention',finishedAt:new Date(clock()).toISOString(),message:'Application restarted. Check the target before retrying; work was not replayed.'});for(const d of await deployments.list())if(['submitting','deleting'].includes(d.status))await deployments.update(d.id,{status:d.status==='deleting'?'delete-uncertain':'needs-attention'});})();
   const path=(s,n='')=>`/api/servers/${enc(s)}${n?`/instances/${enc(n)}`:''}`;
@@ -369,6 +370,32 @@ export function createNativeModule({dataDir,controlUrl,clock=Date.now}) {
       // Control's update blanks the description if it is not passed explicitly.
       await reviewedRequest(session,networkPath(serverId,spec.name),{method:'PUT',body:JSON.stringify({type:'bridge',description:spec.description,values}),timeoutMs:90000});
       return {message:'Managed bridge updated. Running guests keep their current settings until they renew leases or restart.'};
+    }));
+  }));
+  const rawProfilePath=(server,name)=>`${path(server)}/profiles/${enc(name)}`;
+  router.get('/servers/:serverId/profile-settings/:name',wrap(async(req,res)=>res.json(editableView(await reviewedRequest(req.dashboard,rawProfilePath(req.params.serverId,req.params.name))))));
+  router.post('/servers/:serverId/profile-settings/:name/preview',wrap(async(req,res)=>{
+    for(const[id,r]of settingsReviews)if(r.expires<=clock())settingsReviews.delete(id);
+    if(settingsReviews.size>=100||[...settingsReviews.values()].filter(r=>r.session===req.dashboard).length>=10)fail('Too many pending profile reviews; wait for an earlier review to expire',429);
+    const {serverId,name}=req.params,registry=await req.dashboard.control.request('/api/servers'),target=registry.find(s=>s.id===serverId);if(!target)fail('Connection not found',404);
+    const raw=await reviewedRequest(req.dashboard,rawProfilePath(serverId,name));if(raw?.name!==name)fail('Profile unavailable',503);
+    const {spec,usedByCount}=profileChange(req.body,raw),reviewId=randomUUID(),expires=clock()+300000;
+    settingsReviews.set(reviewId,{session:req.dashboard,serverId,name,spec,state:snapshot(raw),expires,connection:{apiUrl:target.apiUrl,fingerprint:target.fingerprint}});
+    res.json({spec,usedByCount,reviewId,expiresAt:new Date(expires).toISOString()});
+  }));
+  router.put('/servers/:serverId/profile-settings/:name',wrap(async(req,res)=>{
+    const ticket=settingsReviews.get(req.body?.reviewId),{serverId,name}=req.params;
+    if(!ticket||ticket.expires<=clock()||ticket.session!==req.dashboard||ticket.serverId!==serverId||ticket.name!==name)fail('Profile review expired or does not match this session; review again',409);
+    if(req.body.confirmName!==name)fail('Confirm the exact profile name');
+    if(ticket.requestId&&ticket.requestId!==req.body.requestId)fail('This review has already been submitted',409);
+    const registry=await req.dashboard.control.request('/api/servers'),target=registry.find(s=>s.id===serverId);if(!target||target.apiUrl!==ticket.connection.apiUrl||target.fingerprint!==ticket.connection.fingerprint)fail('Connection changed; review again',409);
+    ticket.requestId=req.body.requestId;
+    res.status(202).json(await enqueue(req,{kind:'profile-settings',serverId,instanceName:`profile:${name}`,resourceKey:`profile:${name}`,body:ticket.spec},async session=>{
+      if(ticket.expires<=clock())fail('Profile review expired before execution; review again',409);
+      const raw=await reviewedRequest(session,rawProfilePath(serverId,name));
+      if(snapshot(raw)!==ticket.state)fail('The profile or its references changed since review; review again',409);
+      await reviewedRequest(session,rawProfilePath(serverId,name),{method:'PUT',body:JSON.stringify(controlBody(raw,ticket.spec)),timeoutMs:90000});
+      return {message:'Profile devices and settings updated. Instances using it pick up device changes on their next start or hot-plug; guest behavior is not verified.'};
     }));
   }));
   router.get('/servers/:serverId/networks/:name/address-inventory',wrap(async(req,res)=>{

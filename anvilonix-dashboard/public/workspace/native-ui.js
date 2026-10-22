@@ -438,6 +438,21 @@ export function nativeUI({api,getSnapshot,refresh,notice}) {
       const requestId=crypto.randomUUID();bindForm(f=>send(url,'POST',{reviewId:review.reviewId,confirmName:f.get('confirmName'),requestId}));
     });
   }
+  async function editProfileSettings(serverId,name){
+    const connection=connections.find(c=>c.id===serverId);if(!connection)return;const url=`/api/workspace/servers/${encodeURIComponent(serverId)}/profile-settings/${encodeURIComponent(name)}`;
+    open('Edit profile devices and config',`${name} / ${connection.name}`,'<p class="muted">Reading profile…</p>');const version=workflowVersion;
+    try{
+      const view=await api(url);if(version!==workflowVersion||!dialog.open)return;
+      open('Edit profile devices and config',`${name} / ${connection.name}`,`<form class="workspace-form">${field('Description','description',view.description,'maxlength="255"')}<label>Devices (JSON, Incus device format)<textarea name="devices" rows="8" spellcheck="false">${esc(JSON.stringify(view.devices,null,2))}</textarea></label><label>Advanced config (JSON of strings)<textarea name="config" rows="6" spellcheck="false">${esc(JSON.stringify(view.config,null,2))}</textarea></label><div class="callout">Used by ${view.usedByCount??'an unknown number of'} instance(s) or profiles; device changes affect all of them. Shown here: nic, disk, gpu and proxy devices except the root disk, and config except CPU, memory, cloud-init and Incus-managed keys. Everything else is preserved untouched. Remove an entry to delete it.</div>${buttons('Review changes →')}</form>`);
+      bindForm(async f=>{
+        let body;try{body={description:f.get('description'),devices:JSON.parse(f.get('devices')),config:JSON.parse(f.get('config'))};}catch{throw new Error('Devices and config must be valid JSON');}
+        const requestVersion=workflowVersion,review=await api(url+'/preview',{method:'POST',body:JSON.stringify(body)});if(requestVersion!==workflowVersion||!dialog.open)return;
+        const c=review.spec.changes,list=(label,l)=>['added','changed','removed'].filter(k=>l[k].length).map(k=>`<div><dt>${esc(label)} ${k.toUpperCase()}</dt><dd>${l[k].map(esc).join(', ')}</dd></div>`).join('');
+        open('Review profile changes',`${name} / ${connection.name}`,`<form class="workspace-form"><dl class="fact-list">${c.description?'<div><dt>DESCRIPTION</dt><dd>Changed</dd></div>':''}${list('DEVICES',c.devices)}${list('CONFIG',c.config)}</dl><div class="callout">Affects ${review.usedByCount??'an unknown number of'} instance(s) or profiles. This five-minute review is bound to your session and fails if the profile or its references change first.</div><details><summary>Resulting devices and config</summary><pre class="spec-preview">${esc(JSON.stringify({devices:review.spec.devices,config:review.spec.config},null,2))}</pre></details>${field(`Type ${name} to confirm`,'confirmName','','required autocomplete="off"')}${buttons('Apply reviewed changes')}</form>`);
+        const requestId=crypto.randomUUID();bindForm(f=>send(url,'PUT',{reviewId:review.reviewId,confirmName:f.get('confirmName'),requestId}));
+      });
+    }catch(e){if(version===workflowVersion&&dialog.open)error(e);}
+  }
   async function networkAddresses(serverId,name){
     open('Network addresses',name,'<p class="muted">Reading bridge information, leases and attached instance interfaces across members…</p>');const version=workflowVersion;
     try{const r=await api(`/api/workspace/servers/${encodeURIComponent(serverId)}/networks/${encodeURIComponent(name)}/address-inventory`,{timeoutMs:95000});if(version!==workflowVersion||!dialog.open)return;
@@ -466,9 +481,10 @@ export function nativeUI({api,getSnapshot,refresh,notice}) {
           try{
             const detail=await api(`/api/workspace/servers/${encodeURIComponent(serverId)}/resource-inventory/${encodeURIComponent(kind)}/${encodeURIComponent(name)}`);
             if(detailVersion!==workflowVersion||!dialog.open)return;
-            open('Resource details',`${name} / ${connection.name}`,renderResourceDetail(kind,detail)+(kind==='networks'&&detail.type==='bridge'?'<button class="secondary" data-network-addresses>Addresses and leases</button>':'')+(kind==='networks'&&detail.type==='bridge'&&detail.managed&&detail.status==='Created'&&!data.clusterEnabled?'<button class="secondary" data-edit-bridge>Edit bridge</button><button class="secondary" data-delete-bridge>Delete bridge</button>':'')+(kind==='profiles'?'<button class="primary" data-edit-profile-resources>Edit profile resources</button>':'')+(kind==='storage-pools'&&['btrfs','zfs','lvm'].includes(detail.driver)?'<button class="secondary" data-grow-pool>Grow pool</button>':''));
+            open('Resource details',`${name} / ${connection.name}`,renderResourceDetail(kind,detail)+(kind==='networks'&&detail.type==='bridge'?'<button class="secondary" data-network-addresses>Addresses and leases</button>':'')+(kind==='networks'&&detail.type==='bridge'&&detail.managed&&detail.status==='Created'&&!data.clusterEnabled?'<button class="secondary" data-edit-bridge>Edit bridge</button><button class="secondary" data-delete-bridge>Delete bridge</button>':'')+(kind==='profiles'?'<button class="primary" data-edit-profile-resources>Edit profile resources</button><button class="secondary" data-edit-profile-settings>Edit devices and config</button>':'')+(kind==='storage-pools'&&['btrfs','zfs','lvm'].includes(detail.driver)?'<button class="secondary" data-grow-pool>Grow pool</button>':''));
             dialog.querySelector('[data-network-addresses]')?.addEventListener('click',()=>networkAddresses(serverId,name));
             dialog.querySelector('[data-edit-profile-resources]')?.addEventListener('click',()=>editProfile(serverId,name));
+            dialog.querySelector('[data-edit-profile-settings]')?.addEventListener('click',()=>editProfileSettings(serverId,name));
             dialog.querySelector('[data-edit-bridge]')?.addEventListener('click',()=>bridgeChange(serverId,detail,'edit'));
             dialog.querySelector('[data-delete-bridge]')?.addEventListener('click',()=>bridgeChange(serverId,detail,'delete'));
             dialog.querySelector('[data-grow-pool]')?.addEventListener('click',()=>storagePool(serverId,'grow',name));
