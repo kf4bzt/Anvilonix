@@ -59,7 +59,7 @@ workspace does not disable TLS validation or auto-trust new servers.
 
 Migration still to complete:
 restore-in-place, destination credential management, alert webhook management,
-shared local identity, encrypted unified connection credentials, a database and
+shared local identity (user provisioning and non-admin Dashboard roles; a read-only audit exists), encrypted unified connection credentials, a database and
 independent durable workers. Existing app data is retained in its original stores;
 new native deployments are recorded only in the workspace store and do not appear
 in the old Deploy history. This avoids dual writes during the transition.
@@ -241,3 +241,5 @@ Custom and community templates can be imported (with a full cloud-init review), 
 Protection supports a reviewed source-wide backup policy (requires the matching Backups engine update). See [backup policy](docs/backup-policy.md).
 
 Local recovery points can be deleted with a reviewed, audited flow (requires the matching Backups update). See [backup deletion](docs/backup-deletion.md).
+
+Administration → Identity audit compares Control users with Deploy and Backups accounts (read-only; requires the matching Deploy and Backups updates). See [identity audit](docs/identity-audit.md).
