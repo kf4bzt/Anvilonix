@@ -1,0 +1,174 @@
+import {deploymentRouteSuggestion} from './gateway-publish.js';
+import {gatewayUI} from './gateway-ui.js';
+import {renderInstanceActions} from './instance-actions.js';
+import {requestJSON} from './request.js';
+import {monitoringUI} from './monitoring-ui.js';
+import {alertRulesUI} from './alert-rules-ui.js';
+import {protectionUI} from './protection-ui.js';
+import { nativeUI } from './native-ui.js';
+import { instancesOf, placementOptions, filterInstances, deploymentFor, backupCandidates, safeUrl, searchItems, readinessLabels } from './model.js';
+const $ = s => document.querySelector(s);
+const esc = value => String(value ?? '').replace(/[&<>"']/g, c => ({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
+const stamp = value => { const date = new Date(value); return Number.isFinite(date.getTime()) ? date.toLocaleString() : 'Not reported'; };
+const ago = value => { const n = Date.parse(value); if (!Number.isFinite(n)) return 'Not reported'; const m = Math.max(0,Math.floor((Date.now()-n)/60000)); return m < 1 ? 'Just now' : m < 60 ? `${m}m ago` : m < 1440 ? `${Math.floor(m/60)}h ago` : `${Math.floor(m/1440)}d ago`; };
+const bytes = value => Number.isFinite(value) ? value >= 1024**3 ? `${(value/1024**3).toFixed(1)} GiB` : `${(value/1024**2).toFixed(0)} MiB` : 'Not reported';
+const pill = (text,kind='') => `<span class="pill ${esc(kind)}">${esc(text)}</span>`;
+const source = s => pill(s?.status === 'connected' ? 'Connected' : s?.status === 'partial' ? 'Partial data' : s?.status === 'stale' ? 'Stale sample' : s?.status === 'unconfigured' ? 'Not configured' : 'Unavailable', s?.status === 'connected' ? 'good' : 'warn');
+const empty = (title,detail) => `<div class="empty"><strong>${esc(title)}</strong>${esc(detail)}</div>`;
+const link = (url,label,cls='secondary') => safeUrl(url) ? `<a class="${cls}" href="${esc(safeUrl(url))}" target="_blank" rel="noopener noreferrer">${esc(label)} ↗</a>` : '';
+const native=nativeUI({api,getSnapshot:()=>snapshot,refresh,notice:message=>{$('#notice').hidden=false;$('#notice').textContent=message;}});
+let snapshot, templates=[], user, busy=false, timer, category='all', filter='all', placement='', selected=null, detailTab='overview';
+const pages = { gateway:['Gateway','Routes, certificates and application access.'], overview:['Workspace overview','A clear view of your lab. A shorter path to your next action.'], infrastructure:['Infrastructure','Every instance, with its deployment, health and protection in one place.'], deploy:['Deploy services','From a curated template to a verified service.'], protection:['Data protection','Know what is stored. See what still needs verification.'], monitoring:['Fleet monitoring','Live resource samples and active alerts, together.'], administration:['Administration','One workspace, with a clear view of its connections and boundaries.'] };
+const page = () => pages[location.hash.slice(1)] ? location.hash.slice(1) : 'overview';
+function appLink(id,label,cls='secondary') { const app=snapshot?.apps?.find(a=>a.id===id); return app ? link(app.sso ? new URL('/sso/start',app.url).href : app.url,label,cls) : ''; }
+const heading = (name,description,actions='') => `<div class="page-heading"><div><p class="eyebrow">ANVILONIX / ${esc(name.toUpperCase())}</p><h1>${esc(name)}</h1><p class="muted">${esc(description)}</p></div><div class="actions">${actions}</div></div>`;
+const panel = (title,description,content,action='') => `<section class="panel"><div class="panel-heading"><div><h2>${esc(title)}</h2>${description ? `<p>${esc(description)}</p>` : ''}</div>${action}</div>${content}</section>`;
+function metric(label,value,detail,icon) { return `<div class="metric"><div class="metric-label">${esc(label)}<span>${icon}</span></div><div class="metric-value">${esc(value)}</div><small>${esc(detail)}</small></div>`; }
+const gateway=gatewayUI({api,getSnapshot:()=>snapshot,heading,panel,changed:()=>{if(snapshot&&page()==='gateway')render();},notice:message=>{$('#notice').hidden=false;$('#notice').textContent=message;}});
+const monitor=monitoringUI({getSnapshot:()=>snapshot,heading,panel,metric,bytes,stamp,pill,esc,empty,source,appLink,alertList});
+const alertRules = alertRulesUI({ api, getSnapshot: () => snapshot, heading, panel, empty, source });
+function evidence(d) { return d ? pill(readinessLabels[d.serviceStatus] || 'Not verified', d.serviceStatus==='ready'?'good':['setup-failed','timed-out'].includes(d.serviceStatus)?'bad':'warn') : pill('Not tracked'); }
+function table(items,limit=Infinity) {
+  if (!items.length) return empty('No instances in this view','Register a cluster in Control, deploy a service, or adjust the filter.');
+  return `<div class="table-wrap"><table><thead><tr><th>INSTANCE</th><th>STATE</th><th>SERVICE</th><th>CONNECTION / HOST</th><th></th></tr></thead><tbody>${items.slice(0,limit).map(i => { const d=deploymentFor(snapshot,i); return `<tr><td><button class="name-button" data-instance="${esc(i.serverId)}" data-name="${esc(i.name)}"><span class="instance-icon">${i.type==='virtual-machine'?'▣':'▥'}</span><span class="name-copy"><strong>${esc(i.name)}</strong><small>${i.type==='virtual-machine'?'Virtual machine':'Container'}</small></span></button></td><td>${pill(i.status,i.status==='Running'?'good':'')}</td><td>${evidence(d)}</td><td>${esc(i.serverName)}<small>${esc(i.host||'Host not reported')}</small></td><td class="table-actions"><button data-instance="${esc(i.serverId)}" data-name="${esc(i.name)}" aria-label="Inspect ${esc(i.name)}">Inspect →</button></td></tr>`; }).join('')}</tbody></table></div>`;
+}
+function alertList(limit=5) {
+  if (snapshot.alerts.status!=='connected') return empty('Alert source unavailable','Current alert state could not be read. This is not an all-clear.');
+  const alerts=snapshot.alerts.data?.active || [];
+  if (!alerts.length) return empty('No active alerts reported','Incus Control currently reports no active alerts.');
+  return alerts.slice(0,limit).map(a=>`<div class="mini-row"><span class="event-dot ${a.severity==='critical'?'bad':'warn'}"></span><div><strong>${esc(a.title || a.rule || a.key || 'Active alert')}</strong><small>${esc(a.message || a.resource || 'Review this alert in Control.')}</small></div>${pill(a.severity || 'Alert','warn')}</div>`).join('');
+}
+function activityList(items,limit=6) {
+  if (!items.length) return empty('No recent activity reported','Activity will appear here as operations are recorded by the connected tools.');
+  return items.slice(0,limit).map(a=>`<div class="mini-row"><span class="event-dot ${a.outcome==='failure'?'bad':''}"></span><div>${esc(a.action || a.title || 'Operation')}<small>${esc(a.resource || '')}${a.username ? ` · ${esc(a.username)}` : ''}</small></div><small class="push">${esc(ago(a.at || a.timestamp || a.createdAt))}</small></div>`).join('');
+}
+function activities() { return [...(snapshot.audit.data || []), ...(snapshot.deployments.data || []).map(d=>({action:`Deployment ${d.status}`,resource:d.instanceName,username:d.username,at:d.deployedAt,serverId:d.serverId}))].sort((a,b)=>(Date.parse(b.at||b.timestamp||b.createdAt)||0)-(Date.parse(a.at||a.timestamp||a.createdAt)||0)); }
+function overview() {
+  const instances=instancesOf(snapshot),running=instances.filter(i=>i.status==='Running').length, servers=snapshot.fleet.data||[],resources=snapshot.backups.data?.resources||[],active=snapshot.alerts.data?.active||[],known=snapshot.fleet.status==='connected',unreachable=servers.filter(s=>!s.reachable).length,alertsKnown=snapshot.alerts.status==='connected';
+  const deploy=(snapshot.deployments.data||[]).filter(d=>d.status!=='deleted'),ready=deploy.filter(d=>d.serviceStatus==='ready');
+  return heading('Workspace overview','A clear view of your lab. A shorter path to your next action.', `<a class="secondary" href="#infrastructure">View infrastructure</a><a class="primary" href="#deploy">＋ Deploy a service</a>`)
+  + `<div class="source-line"><span class="live-dot"></span><span>${known?(unreachable?'Partial fleet data · some servers unavailable':'Connected to your infrastructure'):'Fleet data unavailable'}</span><span>·</span><span>Checked ${esc(ago(snapshot.generatedAt))}</span><span class="right">Updates every 30 seconds</span></div>`
+  + `<div class="metrics">${metric('Instances',known?instances.length:'—',known?`${running} running · ${servers.length} registered clusters / servers${unreachable?` · ${unreachable} unreachable, excluded`:''}`:'Control source unavailable','▦')}${metric('Verified services',['connected','partial'].includes(snapshot.deployments.status)?ready.length:'—',`${deploy.length} tracked deployments · readiness checked separately`,'✓')}${metric('Stored backups',snapshot.backups.status==='connected'?(snapshot.backups.data.storage?.backupCount??resources.reduce((n,r)=>n+(r.backupCount||0),0)):'—','Stored copies · restore verification not reported','▣')}${metric('Active alerts',alertsKnown?active.length:'—',alertsKnown?(active.length?'Review current alerts':'No active alerts reported'):'Alert source unavailable','◉')}</div>`
+  + `<div class="columns"><div>${panel('Your infrastructure','Select an instance to see the complete picture.',table(instances,6),'<a class="text-link" href="#infrastructure">View all →</a>')}${panel('Recent activity','Across operations and deployments.',activityList(activities()),source(snapshot.audit))}</div><div>${panel('Needs attention','Live alerts from Incus Control.',alertList(3),source(snapshot.alerts))}${panel('Protection at a glance','Stored backups and last recorded runs.',snapshot.backups.status!=='connected'?empty('Protection data unavailable','Connect or check the Backups status integration.'):resources.length?resources.slice(0,3).map(r=>`<div class="mini-row"><span class="instance-icon">▣</span><div>${esc(r.instance)}<small>Latest copy ${esc(ago(r.latestBackup?.createdAt))}</small></div><div class="push">${esc(r.backupCount)} copies<small>${esc(r.lastRun?.status || 'Run not reported')}</small></div></div>`).join('')+`<div class="panel-foot">Restore verification is not reported.</div>`:empty('No stored backups reported','Create a protection plan in Backups.'),'<a class="text-link" href="#protection">Protection →</a>')}</div></div>`
+  + panel('One continuous workflow','The modules share the same workspace and instance context.',`<div class="journey"><a href="#deploy">01 / Deploy<span>Choose a service template</span></a><a href="#infrastructure">02 / Operate<span>Inspect instance and readiness</span></a><a href="#monitoring">03 / Observe<span>Review health and alerts</span></a><a href="#protection">04 / Protect<span>Inspect backups and recovery</span></a></div>`);
+}
+function infrastructure() {
+  const all=instancesOf(snapshot),items=filterInstances(all,filter,placement),hosts=placementOptions(all);
+  const hostFilter=`<label class="host-filter">Host<select id="instance-host"><option value="">All hosts</option>${placement&&!hosts.some(h=>h.key===placement)?'<option value="'+esc(placement)+'" selected>Selected host unavailable in latest inventory</option>':''}${hosts.map(h=>`<option value="${esc(h.key)}" ${h.key===placement?'selected':''}>${esc(h.label)}</option>`).join('')}</select></label>`;
+  return heading(...pages.infrastructure, snapshot.capabilities?.native?'<button class="secondary" data-connect>＋ Connect Incus</button><button class="primary" data-create-instance>＋ Create instance</button>':appLink('control','Open management'))+`<div class="toolbar"><div class="filters">${[['all','All instances'],['running','Running'],['container','Containers'],['vm','Virtual machines']].map(([id,label])=>`<button class="filter ${id===filter?'active':''}" data-filter="${id}">${label}</button>`).join('')}</div>${hostFilter}<span class="muted tiny-label">${items.length} OF ${all.length} INSTANCES / ${esc(snapshot.fleet.status)}</span></div>`+panel('Instance inventory','Same instance. Deployment, health, protection and activity.',table(items),source(snapshot.fleet))+(snapshot.capabilities?.native?native.connectionsPanel()+native.operationsPanel():panel('Cluster connections','Control remains the source of truth for cluster registration.',(snapshot.fleet.data||[]).map(s=>`<div class="mini-row"><span class="instance-icon">▦</span><div>${esc(s.name)}<small>${s.reachable?`${s.running} running / ${s.total} total`:'Connection unavailable'}</small></div><div class="push">${pill(s.reachable?'Connected':'Unavailable',s.reachable?'good':'bad')}</div></div>`).join('')||empty('No cluster connections reported','Use Open management to register your Incus server.')));
+}
+function deployPage() {
+  const records=snapshot.deployments.data||[],categories=[...new Set(templates.map(t=>t.category))].sort(),items=templates.filter(t=>category==='all'||t.category===category);
+  const history=records.length?`<div class="table-wrap"><table><thead><tr><th>SERVICE / INSTANCE</th><th>CREATION</th><th>READINESS</th><th>CHECKED</th><th></th></tr></thead><tbody>${records.slice(0,20).map(d=>`<tr><td>${esc(d.templateName)}<small>${esc(d.instanceName)}</small></td><td>${pill(d.status,d.status==='created'?'good':'')}</td><td>${d.status==='deleted'?pill('Deleted'):evidence(d)}</td><td>${esc(ago(d.verification?.checkedAt))}</td><td>${d.appUrl?link(d.appUrl,'Open app','text-link'):''}${deploymentRouteSuggestion(d,snapshot)?`<button class="secondary" data-publish-deployment="${esc(d.id)}">Publish through Gateway</button>`:''}${d.origin==='native'&&['created','deployed'].includes(d.status)?`<button class="secondary" data-verify="${esc(d.id)}">Recheck</button>${['created','deployed'].includes(d.status)?`<button class="secondary" data-delete-deployment="${esc(d.id)}">Delete</button>`:''}`:''}</td></tr>`).join('')}</tbody></table></div>`:empty('Your next service starts here','Choose a template below and open Deploy to configure its instance.');
+  return heading(...pages.deploy,snapshot.capabilities?.native?'<span class="pill good">Native deployment</span>':appLink('deploy','Open deployment tools'))+panel('Deployment progress','Creation and application readiness are separate milestones.',history,source(snapshot.deployments))+(snapshot.capabilities?.native?native.operationsPanel():'')+`<div class="toolbar"><div><h2>Service library</h2><p class="muted">${templates.length} service templates · ${snapshot.capabilities?.native?'Ready to configure and deploy':'Catalog snapshot'}</p></div><label class="muted">Category <select id="category" aria-label="Template category">${['all',...categories].map(c=>`<option value="${esc(c)}" ${category===c?'selected':''}>${esc(c==='all'?'All categories':c)}</option>`).join('')}</select></label></div><div class="template-grid">${items.map(t=>`<article class="template"><div class="template-top"><span class="template-icon">${esc(t.icon)}</span>${pill(t.type==='virtual-machine'?'VM':'Container')}</div><h3>${esc(t.name)}</h3><p>${esc(t.description)}</p><div class="resources">${esc(t.cpu)} vCPU · ${esc(t.memory)} RAM · ${esc(t.disk)} disk</div><button class="secondary" data-template="${esc(t.id)}">Review template →</button></article>`).join('')}</div>`;
+}
+function protection() {return protectionUI({snapshot,heading,panel,metric,bytes,stamp,pill,esc,empty,source,appLink});}
+function monitoring() {return monitor.render() + alertRules.render();}
+function administration() {
+  const status={control:snapshot.fleet,deploy:snapshot.deployments,monitoring:snapshot.monitoring,backups:snapshot.backups};
+  return heading(...pages.administration)+(snapshot.capabilities?.native?native.connectionsPanel()+native.operationsPanel():'')+`<div class="integration-grid">${(snapshot.apps||[]).map(a=>panel(a.name,'Connected workspace service.',`<div class="integration-top">${source(status[a.id])}${pill(a.sso?'Shared sign-in enabled':'Separate login',a.sso?'good':'warn')}</div><p class="integration-detail">${esc(a.url)}</p>${appLink(a.id,'Open settings in '+a.name)}`)).join('')}</div>`+panel('Identity and permissions','Current behavior, with the target design made explicit.',`<dl class="fact-list"><div><dt>SIGNED IN AS</dt><dd>${esc(user.username)}</dd></div><div><dt>WORKSPACE ACCESS</dt><dd>Administrator only</dd></div><div><dt>AUTHENTICATION</dt><dd>Incus Control login</dd></div><div><dt>MANAGEMENT AUTHORIZATION</dt><dd>Control administrator identity for native actions</dd></div></dl><div class="panel-foot">Native infrastructure and deployment actions use your Control identity. Backup management and advanced monitoring remain on existing engines during migration. Native operations are persisted; interrupted actions require inspection before retrying.</div>`);
+}
+function searchView(query) {
+  const matches=searchItems(snapshot,templates,query);
+  return heading('Search workspace',`${matches.length} results for “${query}”`)+panel('Instances and service templates','Search instance names, connections, hosts and service templates in the loaded inventory.',matches.length?matches.map(({kind,item})=>kind==='instance'?`<div class="mini-row"><span class="instance-icon">▦</span><div>${esc(item.name)}<small>${esc(item.serverName)} · ${esc(item.host||'Host not reported')} · ${esc(item.status)}</small></div><button class="secondary push" data-instance="${esc(item.serverId)}" data-name="${esc(item.name)}">Inspect →</button></div>`:`<div class="mini-row"><span class="instance-icon">${esc(item.icon)}</span><div>${esc(item.name)}<small>Template · ${esc(item.category)}</small></div><button class="secondary push" data-template="${esc(item.id)}">Review →</button></div>`).join(''):empty('No matching instances or templates','Try a service name, instance name or cluster name.'));
+}
+function render() {
+  if (!snapshot) return;
+  const current=page(),query=$('#search').value.trim();
+  $('#breadcrumb').textContent=query?'SEARCH':current.toUpperCase();
+  document.querySelectorAll('nav a[data-page]').forEach(a=>{a.classList.toggle('active',a.dataset.page===current&&!query);if(a.dataset.page===current&&!query)a.setAttribute('aria-current','page');else a.removeAttribute('aria-current');});
+  $('#instance-count').textContent=snapshot.fleet.status==='connected'?instancesOf(snapshot).length:'—';
+  $('#content').innerHTML=query?searchView(query):({overview,infrastructure,deploy:deployPage,protection,monitoring,administration,gateway:()=>gateway.render()}[current])();
+  $('#checked').textContent=`LIVE SOURCES / LAST REFRESH ${stamp(snapshot.generatedAt)}`;
+  bindContent();
+}
+function bindContent() {
+  document.querySelectorAll('[data-publish-deployment]').forEach(b=>b.onclick=()=>gateway.publish(b.dataset.publishDeployment));
+  native.bind();
+  gateway.bind();
+  monitor.bind();
+  document.querySelectorAll('[data-schedule-source]').forEach(b=>b.onclick=()=>native.scheduleForm(b.dataset.scheduleSource,b.dataset.scheduleName,b.hasAttribute('data-schedule-repair')));
+  document.querySelectorAll('[data-recovery-source]').forEach(b=>b.onclick=()=>native.recoveryPoints(b.dataset.recoverySource,b.dataset.recoveryName));
+  document.querySelector('[data-protection-backup]')?.addEventListener('click',()=>native.chooseBackup());
+  document.querySelectorAll('[data-backup-server]').forEach(b=>b.onclick=()=>{const i=instancesOf(snapshot).find(i=>i.serverId===b.dataset.backupServer&&i.name===b.dataset.backupName);if(i)native.backup(i);});
+  document.querySelectorAll('[data-verify]').forEach(b=>b.onclick=async()=>{b.disabled=true;try{await api('/api/workspace/deployments/'+encodeURIComponent(b.dataset.verify)+'/verify',{method:'POST'});await refresh();}catch(e){$('#notice').hidden=false;$('#notice').textContent=e.message;}finally{b.disabled=false;}});
+  document.querySelectorAll('[data-instance]').forEach(b=>b.onclick=()=>openInstance(b.dataset.instance,b.dataset.name));
+  document.querySelectorAll('[data-template]').forEach(b=>b.onclick=()=>openTemplate(b.dataset.template));
+  document.querySelectorAll('[data-filter]').forEach(b=>b.onclick=()=>{filter=b.dataset.filter;render();});
+  if ($('#instance-host')) $('#instance-host').onchange=e=>{placement=e.target.value;render();};
+  if ($('#category')) $('#category').onchange=e=>{category=e.target.value;render();};
+}
+function openInstance(serverId,name) {
+  selected=instancesOf(snapshot).find(i=>i.serverId===serverId&&i.name===name); if (!selected) return;
+  detailTab='overview';$('#instance-tabs').hidden=false;
+  $('#instance-title').textContent=selected.name;$('#instance-subtitle').textContent=`${selected.serverName} / ${selected.type==='virtual-machine'?'Virtual machine':'Container'}`;
+  renderInstance();$('#instance-dialog').showModal();
+}
+function renderInstance() {
+  if (!selected) return;
+  selected=instancesOf(snapshot).find(i=>i.serverId===selected.serverId&&i.name===selected.name)||selected;
+  const instance=selected,d=deploymentFor(snapshot,instance),resources=backupCandidates(snapshot,instance),events=activities().filter(a=>String(a.resource||'')===instance.name&&(!a.serverId||a.serverId===instance.serverId));
+  document.querySelectorAll('#instance-tabs button').forEach(b=>{b.classList.toggle('active',b.dataset.tab===detailTab);b.setAttribute('aria-pressed',String(b.dataset.tab===detailTab));});
+  const facts=`<dl class="fact-list"><div><dt>INSTANCE STATE</dt><dd>${pill(instance.status,instance.status==='Running'?'good':'')}</dd></div><div><dt>SERVICE READINESS</dt><dd>${evidence(d)}</dd></div><div><dt>CLUSTER / SERVER</dt><dd>${esc(instance.serverName)}</dd></div><div><dt>TYPE</dt><dd>${instance.type==='virtual-machine'?'Virtual machine':'Container'}</dd></div></dl>`;
+  const sections={
+    overview: facts+`<p class="instance-overview-note">${d?`Deployed from ${esc(d.templateName)}.`:'Managed directly in Incus; no Deploy record is linked.'} Power and console controls are below. Expand a section for settings, diagnostics or recovery.</p>`,
+    deployment: d?panel(d.templateName,'Deployment evidence from Deploy.',`${evidence(d)}<dl class="fact-list"><div><dt>CREATION</dt><dd>${esc(d.status)}</dd></div><div><dt>DEPLOYED</dt><dd>${esc(stamp(d.deployedAt))}</dd></div><div><dt>READINESS CHECKED</dt><dd>${esc(stamp(d.verification?.checkedAt))}</dd></div><div><dt>DEPLOYED BY</dt><dd>${esc(d.username)}</dd></div></dl><p>${esc(d.verification?.message || 'Readiness has not been reported.')}</p>${deploymentRouteSuggestion(d,snapshot)?`<button class="secondary" id="publish-instance-deployment">Publish through Gateway</button>`:''}${d.origin==='native'&&['created','deployed'].includes(d.status)?`<button class="secondary" id="native-recheck">Recheck readiness</button>`:appLink('deploy','Recheck in Deploy')}`):empty('No deployment record linked','Instances created outside Deploy still appear in the unified inventory.'),
+    health: panel('Application readiness','Installation and endpoint evidence are separate from instance state.',`${evidence(d)}<p>${esc(d?.verification?.message || 'No application readiness check is linked to this instance.')}</p><div class="panel-foot">${d?.verification?.checkedAt?`Checked ${esc(stamp(d.verification.checkedAt))}`:'Not checked'} · Continuous health belongs to Monitoring.</div>`)+panel('Performance data','Read current Incus measurements without leaving this instance.','<p class="muted">Inspect a short CPU sample, reported memory, root-disk usage and cumulative interface counters. Resource usage is separate from application readiness.</p><button class="secondary" data-native-readings>Live resource readings</button><a class="secondary" href="#monitoring">Trends and alerts</a>'),
+    protection: resources.length?panel('Stored backup copies','Matched to this Incus connection by endpoint and certificate fingerprint.',resources.map(r=>`<div class="mini-row"><div>${esc(r.instance)}<small>${esc(r.sourceName)}</small><small>Latest stored copy ${esc(stamp(r.latestBackup?.createdAt))}</small></div><div class="push">${esc(r.backupCount)} recorded copies</div>${snapshot.backups.data?.historyAvailable?`<button class="secondary" data-instance-recovery="${esc(r.sourceId)}">Recovery points</button>`:''}</div>`).join('')+`<div class="panel-foot">Restore verification is not reported. Review schedules and run outcomes under Protection.</div>`):empty('No stored copy confirmed','No recovery point is linked to this Incus connection. Review source mapping and schedules under Protection.'),
+    activity: panel('Related activity','Events matched by instance name; events without a server ID require confirmation.',activityList(events,20)),
+  };
+  $('#instance-body').innerHTML=sections[detailTab];
+  const actionRoot=$('#instance-actions'),actionKey=JSON.stringify([instance.serverId,instance.name]),expanded=actionRoot.dataset.instanceKey===actionKey?[...actionRoot.querySelectorAll('details[open]')].map(d=>d.dataset.actionGroup):[];
+  actionRoot.innerHTML=renderInstanceActions(instance,{native:!!snapshot.capabilities?.native,expanded,advanced:appLink('control','Advanced tools')+appLink('backups','Open Backups'),launch:d?.appUrl?link(d.appUrl,'Open app','primary'):''});actionRoot.dataset.instanceKey=actionKey;
+  $('[data-native-snapshots]')?.addEventListener('click',()=>native.snapshots(instance));
+  $('#publish-instance-deployment')?.addEventListener('click',()=>{$('#instance-dialog').close();gateway.publish(d.id);});
+  $('#native-recheck')?.addEventListener('click',async e=>{e.target.disabled=true;try{await api('/api/workspace/deployments/'+encodeURIComponent(d.id)+'/verify',{method:'POST'});await refresh();}catch(error){$('#notice').hidden=false;$('#notice').textContent=error.message;}finally{e.target.disabled=false;}});
+  document.querySelectorAll('[data-instance-recovery]').forEach(b=>b.onclick=()=>native.recoveryPoints(b.dataset.instanceRecovery,instance.name));
+  const target={...instance};
+  document.querySelector('[data-native-delete]')?.addEventListener('click',()=>native.deleteInstance(target));
+  document.querySelector('[data-native-graphical]')?.addEventListener('click',()=>native.graphical(target));
+  document.querySelector('[data-native-terminal]')?.addEventListener('click',()=>native.terminal(target));
+  document.querySelector('[data-native-boot]')?.addEventListener('click',()=>native.bootLog(target));
+  document.querySelector('[data-native-startup]')?.addEventListener('click',()=>native.startupSettings(target));
+  document.querySelector('[data-native-readings]')?.addEventListener('click',()=>native.readings(target));
+  document.querySelector('[data-native-details]')?.addEventListener('click',()=>native.details(target));
+  document.querySelector('[data-native-backup]')?.addEventListener('click',()=>native.backup(target));
+  document.querySelector('[data-native-network-interfaces]')?.addEventListener('click',()=>native.networkInterfaces(target));
+  document.querySelector('[data-native-resource-profiles]')?.addEventListener('click',()=>native.resourceProfiles(target));
+  document.querySelector('[data-native-root-disk]')?.addEventListener('click',()=>native.rootDisk(target));
+  document.querySelector('[data-native-resources]')?.addEventListener('click',()=>native.resources(target));
+  document.querySelector('[data-native-guest-network]')?.addEventListener('click',()=>native.guestNetwork(target));
+  document.querySelector('[data-native-guest-storage]')?.addEventListener('click',()=>native.guestStorage(target));
+  document.querySelector('[data-native-guest-shutdown]')?.addEventListener('click',()=>native.guestShutdown(target));
+  document.querySelectorAll('[data-power]').forEach(b=>b.onclick=()=>native.power(target,b.dataset.power));
+}
+function openTemplate(id) {
+  if(snapshot.capabilities?.native){native.deploy(id);return;}
+  const t=templates.find(t=>t.id===id);if(!t)return;selected=null;
+  $('#instance-tabs').hidden=true;$('#instance-title').textContent=t.name;$('#instance-subtitle').textContent='Built-in service template / Preview catalog';
+  $('#instance-body').innerHTML=panel('Deployment specification','Resource defaults from the existing Deploy template.',`<p>${esc(t.description)}</p><dl class="fact-list"><div><dt>INSTANCE TYPE</dt><dd>${esc(t.type)}</dd></div><div><dt>CPU</dt><dd>${esc(t.cpu)} vCPU</dd></div><div><dt>MEMORY</dt><dd>${esc(t.memory)}</dd></div><div><dt>DISK</dt><dd>${esc(t.disk)}</dd></div><div><dt>IMAGE</dt><dd>${esc(t.image)}</dd></div><div><dt>APPLICATION ACCESS</dt><dd>${t.hasWeb?'Web interface':'CLI / network service'}</dd></div></dl>`)+panel('Deployment journey','Target workflow.',`<p>Choose the cluster, review configuration, create the instance, and follow installation and readiness in this workspace.</p><div class="panel-foot">For now, select this template in Deploy to review cloud-init and submit. This preview cannot create instances.</div>`);
+  $('#instance-actions').innerHTML=appLink('deploy','Configure in Deploy','primary');$('#instance-dialog').showModal();
+}
+function api(path,options={}) { return requestJSON(path,{...(path.startsWith('/api/auth/')?{timeoutMs:15000}:path==='/api/dashboard'?{timeoutMs:60000}:{}),...options}); }
+function signin(message='') { document.querySelectorAll('dialog[open]').forEach(d=>d.close());clearInterval(timer);$('#shell').hidden=true;$('#signin').hidden=false;$('#login-error').textContent=message; }
+async function refresh() {
+  if(busy)return;busy=true;$('#refresh').disabled=true;
+  try { snapshot=await api('/api/dashboard');if(snapshot.capabilities?.native){try{const catalog=await native.load();if(catalog)templates=catalog;}catch{snapshot.capabilities.native=false;$('#notice').hidden=false;$('#notice').textContent='Native tools unavailable. Previously loaded data may be stale.';}}render();if(selected&&$('#instance-dialog').open)renderInstance();alertRules.load().catch(()=>{});monitor.refresh();if(snapshot.operations?.some(j=>['queued','running'].includes(j.status)))native.watch(); }
+  catch(error) { if(error.status===401||error.status===403)signin(error.message);else{$('#notice').hidden=false;$('#notice').textContent=snapshot?'Refresh failed. Previously loaded values may be stale; check Dashboard connectivity.':'Live data could not be loaded. Check connectivity and retry.';if(!snapshot){$('#content').innerHTML='<section class="panel"><h2>Live data unavailable</h2><p class="muted">Dashboard could not finish reading its sources. Retry to load current data.</p><button class="primary" data-retry-live>Retry live data</button></section>';$('#content').querySelector('[data-retry-live]').onclick=refresh;$('#checked').textContent='Live data unavailable';}} }
+  finally { busy=false;$('#refresh').disabled=false; }
+}
+async function enter(identity) { const q=new URLSearchParams(location.search);if(q.has('app')&&q.has('state')){location.assign('/sso/authorize?'+q);return;} user=identity;$('#shell').hidden=false;$('#signin').hidden=true;$('#identity').innerHTML=`${esc(identity.username)}<small>${esc(identity.role)} · Control identity</small>`;await refresh();clearInterval(timer);timer=setInterval(()=>{if(!document.hidden)refresh();},30000); }
+$('#signin-form').onsubmit=async e=>{e.preventDefault();const button=e.currentTarget.querySelector('button');button.disabled=true;const form=new FormData(e.currentTarget);try{const identity=await api('/api/auth/login',{method:'POST',body:JSON.stringify({username:form.get('username'),password:form.get('password')})});e.target.reset();await enter(identity);}catch(error){$('#login-error').textContent=error.message;}finally{button.disabled=false;}};
+$('#signout').onclick=async()=>{try{await api('/api/auth/logout',{method:'POST'});$('#instance-dialog').close();signin();}catch{$('#notice').hidden=false;$('#notice').textContent='Sign-out failed. Try again.';}};
+$('#header-signout').onclick=$('#signout').onclick;
+$('#refresh').onclick=()=>{$('#notice').hidden=true;refresh();};
+$('#search').oninput=render;
+window.addEventListener('hashchange',()=>{$('#search').value='';render();window.scrollTo(0,0);});
+$('#close-instance').onclick=()=>$('#instance-dialog').close();
+$('#instance-dialog').addEventListener('close',()=>{selected=null;});
+document.querySelectorAll('#instance-tabs button').forEach(b=>b.onclick=()=>{detailTab=b.dataset.tab;renderInstance();});
+document.addEventListener('keydown',e=>{if(e.key==='/'&&!['INPUT','TEXTAREA','SELECT'].includes(document.activeElement.tagName)&&!$('#instance-dialog').open){e.preventDefault();$('#search').focus();}});
+// Optional templates must never block session discovery or sign-in.
+requestJSON('/workspace/catalog.json',{timeoutMs:8000}).then(catalog=>{if(Array.isArray(catalog)&&!templates.length){templates=catalog;if(snapshot)render();}}).catch(()=>{});
+window.dispatchEvent(new Event('anvilonix-workspace-started'));
+try { await enter(await api('/api/auth/me')); } catch(error) { signin(error.timeout?error.message:''); }
