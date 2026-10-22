@@ -4,5 +4,5 @@ resources: [resources.yaml]
 images:
   - name: anvilonix-dashboard
     newName: 192.168.1.174:5000/anvilonix-dashboard
-    newTag: native-ops-20261022-r1
-    digest: sha256:7066015a06756c68628fdb6e797496f3e6146978b8e7099fbab7015fa24eb06d
+    newTag: identity-audit-20261022-r1
+    digest: sha256:e7768868857f32400ba8a9c053a3baec515e80eac43886cc9a405bea37dc3e38

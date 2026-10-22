@@ -85,3 +85,15 @@ Backups: restore the previous `images[0]` on the Application (the `native-ops-20
 ## 5. Not covered
 
 Restore-in-place (needs a new Incus rename in Control, a relaxed Backups rule and a Dashboard flow; deliberately left), alert webhook editing, user provisioning and non-admin Dashboard roles, and the durable-worker/database item. No real restore or large VM backup is exercised by this pass.
+
+## Rollout record — 2026-10-22
+
+Pre-flight: 0 active Dashboard operations, 0 active restores, no safety lease, only the known stale `docker-host` run; Deploy had one idle `created` deployment. Pushed with `ctr`; every blob verified in the registry.
+
+- Backups `identity-audit-20261022-r1@sha256:3a2092f193bbd21cb203f667c5111317ade174e2895650b02e5ee2b4ab784426`: Argo override replaced; Synced/Healthy; state intact (13 schedules, 103 runs, 2 targets); the identity and backup-deletion routes now answer `Workspace authorization required`.
+- Deploy `identity-audit-20261022-r1@sha256:caf1a13e74b4b0f6b5638fecf70e91c630fd36ac79d454934ca6d93883574b41`: `kubectl set image`; 1/1 Running; deployment history kept; identity route answers 401 `Workspace authorization required` (the old image returned 404).
+- Dashboard `identity-audit-20261022-r1@sha256:e7768868857f32400ba8a9c053a3baec515e80eac43886cc9a405bea37dc3e38`: `kubectl set image`; 1/1 Running; public `/workspace/` 200; the new routes return 401 unauthenticated.
+- Pins updated in `deploy/k8s/kustomization.yaml` and `deploy/anvilonix-backups-argocd-override.json`; the same pins are in the working tree under `k8s/` (uncommitted). Nothing was pushed to GitLab.
+- Before-state: `/tmp/claude-1000/backups-app-before2.json`, `/tmp/claude-1000/deploy-deploy-before.json`; previous images are in the table above.
+
+Browser steps (`VERIFY-PASS.md` 3.1–3.13 and steps 14–17 here) are still to do, signed in as you.
