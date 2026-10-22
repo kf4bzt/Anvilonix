@@ -7,6 +7,7 @@ import { createStores } from './modules/deploy/deploymentStore.js';
 import { builtinTemplates } from './modules/deploy/templates.js';
 import { buildDeploySpec, validateTemplate } from './modules/deploy/templateSchema.js';
 import { readinessCheck, classifyReadiness } from './modules/deploy/readiness.js';
+import { newUser, userChange, userView, validUserId } from './users.js';
 import { alertView, alertPatch, webhookChange, webhookHost } from './alertConfig.js';
 import { profileChange, editableView, snapshot, controlBody } from './profileSettings.js';
 import { changeSpec, networkState } from './networkChanges.js';
@@ -428,6 +429,22 @@ export function createNativeModule({dataDir,controlUrl,clock=Date.now}) {
     try{await req.dashboard.control.request('/api/alert-config/test',{method:'POST',body:'{}',timeoutMs:15000});}
     catch(e){fail(`Webhook test failed: ${typeof e.upstreamMessage==='string'&&e.upstreamMessage.length<=200?e.upstreamMessage:'the destination did not accept the message'}`,502);}
     res.json({ok:true});
+  }));
+  const controlUsers=async session=>{const r=await session.control.request('/api/users');if(!Array.isArray(r)||r.length>1000)fail('Control user list unavailable',503);return r;};
+  router.get('/users',wrap(async(req,res)=>res.json((await controlUsers(req.dashboard)).map(userView))));
+  router.post('/users',wrap(async(req,res)=>{const u=newUser(req.body);res.status(201).json(userView(await reviewedRequest(req.dashboard,'/api/users',{method:'POST',body:JSON.stringify(u)})));}));
+  router.put('/users/:id',wrap(async(req,res)=>{
+    if(!validUserId(req.params.id))fail('Invalid user id');
+    const target=(await controlUsers(req.dashboard)).find(u=>String(u.id)===req.params.id);if(!target)fail('User not found',404);
+    const patch=userChange(req.body,userView(target),req.dashboard.user.username);
+    res.json(userView(await reviewedRequest(req.dashboard,`/api/users/${enc(req.params.id)}`,{method:'PUT',body:JSON.stringify(patch)})));
+  }));
+  router.delete('/users/:id',wrap(async(req,res)=>{
+    if(!validUserId(req.params.id))fail('Invalid user id');
+    const target=(await controlUsers(req.dashboard)).find(u=>String(u.id)===req.params.id);if(!target)fail('User not found',404);
+    if(target.username===req.dashboard.user.username)fail('You cannot delete your own account');
+    if(req.body?.confirmName!==target.username)fail('Type the exact username to confirm');
+    await reviewedRequest(req.dashboard,`/api/users/${enc(req.params.id)}`,{method:'DELETE'});res.json({ok:true});
   }));
   const rawProfilePath=(server,name)=>`${path(server)}/profiles/${enc(name)}`;
   router.get('/servers/:serverId/profile-settings/:name',wrap(async(req,res)=>res.json(editableView(await reviewedRequest(req.dashboard,rawProfilePath(req.params.serverId,req.params.name))))));
