@@ -11,7 +11,7 @@ export function alertView(data) {
   let host = '';
   try { host = cfg.webhook?.url ? new URL(cfg.webhook.url).host : ''; } catch { host = 'invalid URL'; }
   return {rules: Object.fromEntries(Object.keys(RULES).map(k => [k, {enabled: cfg.rules[k]?.enabled !== false, thresholdPct: cfg.rules[k]?.thresholdPct ?? null, thresholdHours: cfg.rules[k]?.thresholdHours ?? null}])),
-    webhook: cfg.webhook ? {host, flavor: cfg.webhook.flavor || 'generic'} : null,
+    webhook: cfg.webhook ? {host, flavor: cfg.webhook.flavor || 'generic', authHeader: cfg.webhook.authHeader || ''} : null,
     digest: {enabled: !!cfg.digest?.enabled, intervalHours: cfg.digest?.intervalHours || 24}, digestState: data.digestState || null};
 }
 
@@ -34,3 +34,25 @@ export function alertPatch(intent, currentRules) {
   if (!Object.keys(patch).length) throw bad('Nothing to save');
   return patch;
 }
+
+// Webhook management. Control's update keeps any stored secret when none is sent, so a
+// changed destination without a new secret is applied as remove-then-set: the old token
+// must never be sent to a different host. Control fetches the URL server-side.
+const FLAVORS = ['generic', 'slack', 'discord'];
+const FORBIDDEN_HEADERS = ['host', 'content-length', 'content-type', 'transfer-encoding', 'connection', 'cookie', 'upgrade'];
+const hostOf = u => { try { const x = new URL(u); return `${x.protocol}//${x.host}`; } catch { return ''; } };
+export function webhookChange(intent, current) {
+  const url = intent?.url || current?.url || '';
+  let u; try { u = new URL(url); } catch { throw bad('Enter a valid webhook URL'); }
+  if (!['https:', 'http:'].includes(u.protocol) || u.username || u.password || u.hash || url.length > 2048) throw bad('Webhook URL must be http(s) with no embedded credentials or fragment');
+  const flavor = intent?.flavor ?? current?.flavor ?? 'generic', authHeader = String(intent?.authHeader ?? current?.authHeader ?? '');
+  if (!FLAVORS.includes(flavor)) throw bad('Choose generic, slack or discord');
+  if (authHeader && (!/^[A-Za-z0-9-]{1,64}$/.test(authHeader) || FORBIDDEN_HEADERS.includes(authHeader.toLowerCase()))) throw bad('Invalid auth header name');
+  const secret = intent?.secret;
+  if (secret !== undefined && secret !== '' && (typeof secret !== 'string' || secret.length > 1024 || /[\r\n\0]/.test(secret))) throw bad('Invalid auth value');
+  if (secret && !authHeader) throw bad('Name the auth header to send the value in');
+  if (intent?.confirmHost !== u.host) throw bad('Type the exact webhook host to confirm');
+  const destinationChanged = !!current?.url && hostOf(current.url) !== hostOf(url);
+  return {put: {url, flavor, authHeader, ...(secret ? {secret: {token: secret}} : {})}, dropOldSecret: destinationChanged && !secret, cleartext: u.protocol === 'http:', host: u.host};
+}
+export const webhookHost = url => { try { return new URL(url).host; } catch { return ''; } };

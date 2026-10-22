@@ -14,10 +14,10 @@ import {alertRulesUI} from '../public/workspace/alert-rules-ui.js';
 const stored={config:{rules:{storagePressure:{enabled:true,thresholdPct:85},gitopsStaleDrift:{enabled:true,thresholdHours:24},backupFailed:{enabled:true}},webhook:{url:'https://hooks.slack.test/services/T000/B000/SECRETTOKEN',flavor:'slack',authHeader:'X-Token'},digest:{enabled:false,intervalHours:24}},digestState:{lastOk:true}};
 function mock({data=stored,writes=[]}={}){return async(p,o)=>{if(p==='/api/alert-config'){if(o.method==='PUT'){writes.push(JSON.parse(o.body));return {ok:true};}return data;}};}
 const url='/api/workspace/alert-config';
-integration('alert view fills every known rule and never exposes the webhook URL path, token or auth header',async t=>{
+integration('alert view fills every known rule and never exposes the webhook URL path or token',async t=>{
   const {agent}=await setup(t,mock()),r=await agent.get(url).expect(200),text=JSON.stringify(r.body);
   assert.equal(Object.keys(r.body.rules).length,11);assert.equal(r.body.rules.storagePressure.thresholdPct,85);assert.equal(r.body.rules.instanceDown.enabled,true);
-  assert.deepEqual(r.body.webhook,{host:'hooks.slack.test',flavor:'slack'});assert.ok(!text.includes('SECRETTOKEN')&&!text.includes('X-Token'));
+  assert.deepEqual(r.body.webhook,{host:'hooks.slack.test',flavor:'slack',authHeader:'X-Token'});assert.ok(!text.includes('SECRETTOKEN')&&!text.includes('services/T000'));
 });
 integration('alert save validates values, sends only the submitted rules and digest, and ignores webhook fields',async t=>{
   const writes=[],{agent}=await setup(t,mock({writes}));
@@ -32,6 +32,32 @@ integration('alert settings need an administrator and a readable Control configu
 test('alert rules view escapes values, shows the webhook host only and offers editing',()=>{
   const ui=alertRulesUI({api:async()=>({}),heading:(a,b,c)=>`<h>${c}</h>`,panel:(a,b,c)=>c,empty:()=>'EMPTY',source:()=>'',rerender(){},notify(){}});
   assert.match(ui.render(),/EMPTY/);
-  return (async()=>{const ui2=alertRulesUI({api:async()=>({rules:{'<b>x':{enabled:false,thresholdPct:50,thresholdHours:null}},webhook:{host:'hooks.test',flavor:'slack'},digest:{enabled:true,intervalHours:6}}),heading:(a,b,c)=>`<h>${c}</h>`,panel:(a,b,c)=>c,empty:()=>'EMPTY',source:()=>'',rerender(){},notify(){}});await ui2.load();const html=ui2.render();
-    assert.match(html,/&lt;b&gt;x/);assert.doesNotMatch(html,/<b>x/);assert.match(html,/hooks\.test \(slack\)/);assert.match(html,/Every 6 hours/);assert.match(html,/data-alert-edit/);})();
+  return (async()=>{const ui2=alertRulesUI({api:async()=>({rules:{'<b>x':{enabled:false,thresholdPct:50,thresholdHours:null}},webhook:{host:'hooks.test',flavor:'slack',authHeader:'X-Token'},digest:{enabled:true,intervalHours:6}}),heading:(a,b,c)=>`<h>${c}</h>`,panel:(a,b,c)=>c,empty:()=>'EMPTY',source:()=>'',rerender(){},notify(){}});await ui2.load();const html=ui2.render();
+    assert.match(html,/&lt;b&gt;x/);assert.doesNotMatch(html,/<b>x/);assert.match(html,/hooks\.test \(slack, auth header X-Token\)/);assert.match(html,/Every 6 hours/);assert.match(html,/data-alert-edit/);})();
+});
+
+function hookMock({webhook=stored.config.webhook,writes=[],testFails=false}={}){return async(p,o)=>{
+  if(p==='/api/alert-config'){if(o.method==='PUT'){writes.push(JSON.parse(o.body));return {ok:true};}return {config:{...stored.config,webhook},digestState:null};}
+  if(p==='/api/alert-config/test'){if(testFails)throw Object.assign(new Error('x'),{status:502,upstreamMessage:'webhook responded 404'});writes.push('test');return {ok:true};}
+};}
+integration('webhook changes need the typed host, safe values and never send an old secret to a new host',async t=>{
+  const writes=[],{agent}=await setup(t,hookMock({writes})),put=b=>agent.put(url+'/webhook').send(b);
+  for(const bad of [{url:'ftp://x.test/h',confirmHost:'x.test'},{url:'https://u:p@x.test/h',confirmHost:'x.test'},{url:'https://x.test/h#f',confirmHost:'x.test'},{url:'nope',confirmHost:'nope'},{flavor:'teams',confirmHost:'hooks.slack.test'},{authHeader:'Host',confirmHost:'hooks.slack.test'},{authHeader:'X Bad',confirmHost:'hooks.slack.test'},{secret:'a\nb',authHeader:'X-Token',confirmHost:'hooks.slack.test'},{secret:'ok',authHeader:'',confirmHost:'hooks.slack.test'},{confirmHost:'wrong.test'}])await put(bad).expect(400);
+  assert.equal(writes.length,0);
+  await put({flavor:'slack',confirmHost:'hooks.slack.test'}).expect(200);assert.deepEqual(writes,[{webhook:{url:'https://hooks.slack.test/services/T000/B000/SECRETTOKEN',flavor:'slack',authHeader:'X-Token'}}]);
+  writes.length=0;let r=await put({url:'http://other.test/h',flavor:'generic',authHeader:'X-Token',confirmHost:'other.test'}).expect(200);
+  assert.deepEqual(writes,[{webhook:null},{webhook:{url:'http://other.test/h',flavor:'generic',authHeader:'X-Token'}}]);assert.equal(r.body.warnings.length,2);
+  writes.length=0;await put({url:'https://other.test/h',authHeader:'X-Token',secret:'new-token',confirmHost:'other.test'}).expect(200);
+  assert.deepEqual(writes,[{webhook:{url:'https://other.test/h',flavor:'slack',authHeader:'X-Token',secret:{token:'new-token'}}}]);
+});
+integration('a first webhook needs a URL, and removal needs the exact host',async t=>{
+  const writes=[],a=await setup(t,hookMock({webhook:null,writes}));
+  await a.agent.put(url+'/webhook').send({flavor:'generic',confirmHost:'x.test'}).expect(400);await a.agent.put(url+'/webhook').send({url:'https://x.test/h',confirmHost:'x.test'}).expect(200);assert.equal(writes.length,1);
+  await a.agent.delete(url+'/webhook').send({confirmHost:'x.test'}).expect(404);
+  writes.length=0;const b=await setup(t,hookMock({writes}));await b.agent.delete(url+'/webhook').send({confirmHost:'wrong'}).expect(400);await b.agent.delete(url+'/webhook').send({confirmHost:'hooks.slack.test'}).expect(200);assert.deepEqual(writes,[{webhook:null}]);
+});
+integration('webhook test reports delivery and curated failures',async t=>{
+  const writes=[],ok=await setup(t,hookMock({writes}));await ok.agent.post(url+'/webhook/test').send({}).expect(200);assert.deepEqual(writes,['test']);
+  const bad=await setup(t,hookMock({testFails:true})),r=await bad.agent.post(url+'/webhook/test').send({}).expect(502);assert.match(r.body.error,/webhook responded 404/);
+  bad.role('viewer');await bad.agent.post(url+'/webhook/test').send({}).expect(403);
 });

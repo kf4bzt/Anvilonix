@@ -58,7 +58,7 @@ the Incus server and independently verify the server's SHA-256 fingerprint. The
 workspace does not disable TLS validation or auto-trust new servers.
 
 Migration still to complete:
-restore-in-place, destination credential management, alert webhook management,
+restore-in-place, destination credential management,
 shared local identity (user provisioning and non-admin Dashboard roles; a read-only audit exists), unified connection credentials (a read-only consistency check exists), a shared database and
 independent durable workers (an optional SQLite store exists; see docs/workspace-store.md). Existing app data is retained in its original stores;
 new native deployments are recorded only in the workspace store and do not appear
@@ -234,7 +234,7 @@ Standalone managed bridges can have description, NAT and MTU edited, and unused 
 
 Profile nic/disk/gpu/proxy devices and advanced config can be edited with the same review; untouched settings and cloud-init are preserved. See [profile settings behavior and limits](docs/profile-settings.md).
 
-Alert rule thresholds, enabled states and the digest schedule can be edited from Monitoring; the webhook stays in Control. See [alert configuration](docs/alert-config.md).
+Alert rule thresholds, enabled states and the digest schedule can be edited from Monitoring; webhooks can be added, replaced, removed and tested with write-only secrets. See [alert configuration](docs/alert-config.md).
 
 Custom and community templates can be imported (with a full cloud-init review), exported and removed from Deploy. See [custom templates](docs/custom-templates.md).
 

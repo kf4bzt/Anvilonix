@@ -7,7 +7,7 @@ import { createStores } from './modules/deploy/deploymentStore.js';
 import { builtinTemplates } from './modules/deploy/templates.js';
 import { buildDeploySpec, validateTemplate } from './modules/deploy/templateSchema.js';
 import { readinessCheck, classifyReadiness } from './modules/deploy/readiness.js';
-import { alertView, alertPatch } from './alertConfig.js';
+import { alertView, alertPatch, webhookChange, webhookHost } from './alertConfig.js';
 import { profileChange, editableView, snapshot, controlBody } from './profileSettings.js';
 import { changeSpec, networkState } from './networkChanges.js';
 import { createSpec, growSpec, deleteSpec, deleteState, POOL_DRIVERS } from './storagePools.js';
@@ -410,6 +410,24 @@ export function createNativeModule({dataDir,controlUrl,clock=Date.now}) {
     const current=await req.dashboard.control.request('/api/alert-config'),patch=alertPatch(req.body,alertView(current).rules&&current.config.rules);
     await reviewedRequest(req.dashboard,'/api/alert-config',{method:'PUT',body:JSON.stringify(patch)});
     res.json(alertView(await req.dashboard.control.request('/api/alert-config')));
+  }));
+  router.put('/alert-config/webhook',wrap(async(req,res)=>{
+    const current=(await req.dashboard.control.request('/api/alert-config')).config?.webhook||null,c=webhookChange(req.body,current);
+    if(c.dropOldSecret)await reviewedRequest(req.dashboard,'/api/alert-config',{method:'PUT',body:JSON.stringify({webhook:null})});
+    await reviewedRequest(req.dashboard,'/api/alert-config',{method:'PUT',body:JSON.stringify({webhook:c.put})});
+    res.json({...alertView(await req.dashboard.control.request('/api/alert-config')),warnings:[...(c.cleartext?['This webhook uses plain HTTP; alert text and any auth value cross the network unencrypted.']:[]),...(c.dropOldSecret?['The stored auth value was removed because the destination changed.']:[])]});
+  }));
+  router.delete('/alert-config/webhook',wrap(async(req,res)=>{
+    const current=(await req.dashboard.control.request('/api/alert-config')).config?.webhook;
+    if(!current)fail('No webhook is configured',404);
+    if(req.body?.confirmHost!==webhookHost(current.url))fail('Type the exact webhook host to confirm');
+    await reviewedRequest(req.dashboard,'/api/alert-config',{method:'PUT',body:JSON.stringify({webhook:null})});
+    res.json(alertView(await req.dashboard.control.request('/api/alert-config')));
+  }));
+  router.post('/alert-config/webhook/test',wrap(async(req,res)=>{
+    try{await req.dashboard.control.request('/api/alert-config/test',{method:'POST',body:'{}',timeoutMs:15000});}
+    catch(e){fail(`Webhook test failed: ${typeof e.upstreamMessage==='string'&&e.upstreamMessage.length<=200?e.upstreamMessage:'the destination did not accept the message'}`,502);}
+    res.json({ok:true});
   }));
   const rawProfilePath=(server,name)=>`${path(server)}/profiles/${enc(name)}`;
   router.get('/servers/:serverId/profile-settings/:name',wrap(async(req,res)=>res.json(editableView(await reviewedRequest(req.dashboard,rawProfilePath(req.params.serverId,req.params.name))))));
