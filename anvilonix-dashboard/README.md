@@ -59,7 +59,7 @@ workspace does not disable TLS validation or auto-trust new servers.
 
 Migration still to complete:
 shared local identity (a single user directory is not built; provisioning, password resets and deletion in Deploy/Backups, Control user management, a read-only audit and read-only viewer/operator access exist), unified connection credentials (not built on purpose: Control and Backups already agree on the single cluster and a read-only consistency check reports drift; see docs/connection-consistency.md), a shared database and
-independent durable workers (an optional SQLite store exists; see docs/workspace-store.md). Existing app data is retained in its original stores;
+separate worker processes (deliberately not built: operations use the administrator's in-memory Control session; an optional SQLite store exists, see docs/workspace-store.md, and interrupted jobs are reconciled on the next sign-in, see docs/reconciliation.md). Existing app data is retained in its original stores;
 new native deployments are recorded only in the workspace store and do not appear
 in the old Deploy history. This avoids dual writes during the transition.
 
@@ -258,3 +258,5 @@ S3 backup destinations can be added, edited, tested and deleted with write-only 
 Identity audit can create missing Deploy and Backups accounts (single-sign-on only) and align their roles to Control's. See [account provisioning](docs/account-provisioning.md).
 
 Identity audit also resets passwords and deletes accounts in Deploy and Backups, with exact-username confirmation. See [account provisioning](docs/account-provisioning.md).
+
+Work interrupted by a restart is never replayed, but on the next administrator sign-in Dashboard checks it against live state and resolves jobs whose effect is visible. See [reconciliation](docs/reconciliation.md).

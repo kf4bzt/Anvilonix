@@ -3,6 +3,7 @@ import { Router } from 'express';
 import { instanceChoices, validateInstanceCreate } from './instanceCreate.js';
 import { randomUUID, createHash } from 'node:crypto';
 import { join } from 'node:path';
+import { reconcileJobs } from './reconcile.js';
 import { createStores } from './modules/deploy/deploymentStore.js';
 import { builtinTemplates } from './modules/deploy/templates.js';
 import { buildDeploySpec, validateTemplate } from './modules/deploy/templateSchema.js';
@@ -31,7 +32,7 @@ export function createNativeModule({dataDir,controlUrl,clock=Date.now}) {
   const path=(s,n='')=>`/api/servers/${enc(s)}${n?`/instances/${enc(n)}`:''}`;
   async function identity(session) { if(session.revoked||session.expires<=clock())fail('Sign in again before starting this operation',401);const me=await session.control.request('/api/me');if(me.role!=='admin'||me.username!==session.user.username)fail('Administrator access is no longer available',403); }
   function jobView(j){const {requestId,digest,...v}=j;return v;}
-  async function enqueue(req,{kind,serverId,instanceName,resourceKey,body},run) {
+  async function enqueue(req,{kind,serverId,instanceName,resourceKey,body,intent},run) {
     const session=req.dashboard,requestId=req.body?.requestId;
     if(typeof requestId!=='string'||!/^[a-zA-Z0-9-]{16,80}$/.test(requestId))fail('A valid operation request ID is required');
     const digest=createHash('sha256').update(JSON.stringify({kind,serverId,instanceName,body})).digest('hex');
@@ -43,7 +44,7 @@ export function createNativeModule({dataDir,controlUrl,clock=Date.now}) {
       if(rows.length>=5000)fail('Operation history capacity reached; contact the administrator',503);
       const resource=`${serverId}/${resourceKey||instanceName||'connection'}`;
       if(active.has(resource))fail('Another operation is running for this resource',409);
-      const job={id:randomUUID(),requestId,digest,kind,serverId,instanceName,username:session.user.username,status:'queued',deployedAt:new Date(clock()).toISOString(),message:'Waiting to start'};
+      const job={id:randomUUID(),requestId,digest,kind,serverId,instanceName,...(intent?{intent}:{}),username:session.user.username,status:'queued',deployedAt:new Date(clock()).toISOString(),message:'Waiting to start'};
       const registry=await session.control.request('/api/servers'),target=registry.find(s=>s.id===serverId);if(!target)fail('Server is no longer registered',409);
       const bound={apiUrl:target.apiUrl,fingerprint:target.fingerprint};
       job.connection=bound;await jobs.add(job);active.add(resource);count++;
@@ -291,7 +292,7 @@ export function createNativeModule({dataDir,controlUrl,clock=Date.now}) {
     if(ticket.requestId&&ticket.requestId!==req.body.requestId)fail('This review has already been submitted',409);
     const registry=await req.dashboard.control.request('/api/servers'),target=registry.find(s=>s.id===serverId);if(!target||target.apiUrl!==ticket.connection.apiUrl||target.fingerprint!==ticket.connection.fingerprint)fail('Connection changed; review again',409);
     const body={...ticket.review.spec,revision:ticket.review.revision,confirmName:ticket.review.spec.name};ticket.requestId=req.body.requestId;
-    res.status(202).json(await enqueue(req,{kind:'create-bridge',serverId,instanceName:`network:${body.name}`,resourceKey:'network-create',body},async session=>{
+    res.status(202).json(await enqueue(req,{kind:'create-bridge',serverId,instanceName:`network:${body.name}`,resourceKey:'network-create',body,intent:{name:body.name}},async session=>{
       if(ticket.expires<=clock())fail('Bridge review expired before execution; review again',409);
       await reviewedRequest(session,bridgePath(serverId),{method:'POST',body:JSON.stringify(body),timeoutMs:90000});
       return {message:'Managed bridge Created. No instances or profiles were attached; verify connectivity before using it.'};
@@ -352,7 +353,7 @@ export function createNativeModule({dataDir,controlUrl,clock=Date.now}) {
     const registry=await req.dashboard.control.request('/api/servers'),target=registry.find(s=>s.id===serverId);if(!target||target.apiUrl!==ticket.connection.apiUrl||target.fingerprint!==ticket.connection.fingerprint)fail('Connection changed; review again',409);
     if(spec.action==='delete'&&req.body.acknowledge!==true)fail('Acknowledge that the pool and its data will be destroyed');
     ticket.requestId=req.body.requestId;
-    res.status(202).json(await enqueue(req,{kind:`${spec.action}-pool`,serverId,instanceName:`pool:${spec.name}`,resourceKey:`pool:${spec.name}`,body:spec},async session=>{
+    res.status(202).json(await enqueue(req,{kind:`${spec.action}-pool`,serverId,instanceName:`pool:${spec.name}`,resourceKey:`pool:${spec.name}`,body:spec,intent:{name:spec.name,size:spec.size||null,currentSize:spec.currentSize||null}},async session=>{
       if(ticket.expires<=clock())fail('Storage review expired before execution; review again',409);
       if(spec.action==='create'){
         await reviewedRequest(session,poolPath(serverId),{method:'POST',body:JSON.stringify({driver:spec.driver,name:spec.name,description:spec.description,values:spec.size?{size:spec.size}:{}}),timeoutMs:90000});
@@ -390,7 +391,7 @@ export function createNativeModule({dataDir,controlUrl,clock=Date.now}) {
     if(ticket.requestId&&ticket.requestId!==req.body.requestId)fail('This review has already been submitted',409);
     const registry=await req.dashboard.control.request('/api/servers'),target=registry.find(s=>s.id===serverId);if(!target||target.apiUrl!==ticket.connection.apiUrl||target.fingerprint!==ticket.connection.fingerprint)fail('Connection changed; review again',409);
     ticket.requestId=req.body.requestId;
-    res.status(202).json(await enqueue(req,{kind:`${spec.action}-network`,serverId,instanceName:`network:${spec.name}`,resourceKey:`network:${spec.name}`,body:spec},async session=>{
+    res.status(202).json(await enqueue(req,{kind:`${spec.action}-network`,serverId,instanceName:`network:${spec.name}`,resourceKey:`network:${spec.name}`,body:spec,intent:{name:spec.name}},async session=>{
       if(ticket.expires<=clock())fail('Network review expired before execution; review again',409);
       const raw=await reviewedRequest(session,networkPath(serverId,spec.name));
       if(JSON.stringify(networkState(raw))!==JSON.stringify(ticket.state))fail('The network changed since review; review again',409);
@@ -515,7 +516,7 @@ export function createNativeModule({dataDir,controlUrl,clock=Date.now}) {
     const {serverId,name}=req.params,{confirmName,expectedUuid}=req.body||{};
     if(confirmName!==name)fail('Confirm the exact instance name');
     if(typeof expectedUuid!=='string'||!expectedUuid||expectedUuid.length>128)fail('A verified instance UUID is required');
-    res.status(202).json(await enqueue(req,{kind:'delete-instance',serverId,instanceName:name,body:{expectedUuid}},async s=>{
+    res.status(202).json(await enqueue(req,{kind:'delete-instance',serverId,instanceName:name,body:{expectedUuid},intent:{expectedUuid}},async s=>{
       const live=await s.control.request(path(serverId,name));if(live.config?.['volatile.uuid']!==expectedUuid)fail('Instance identity changed. Refresh and inspect it before deletion.',409);
       await s.control.request(path(serverId,name),{method:'DELETE',timeoutMs:300000});
       const list=await s.control.request(`${path(serverId)}/instances`);if(list.some(i=>i.name===name))fail('Deletion could not be confirmed. Inspect the target before retrying.',409);
@@ -528,7 +529,7 @@ export function createNativeModule({dataDir,controlUrl,clock=Date.now}) {
     if(confirmName!==name)fail('Confirm the exact instance name');
     if(typeof newName!=='string'||!/^[A-Za-z][A-Za-z0-9-]{0,62}$/.test(newName)||newName===name)fail('Enter a different valid instance name');
     if(typeof expectedUuid!=='string'||!expectedUuid||expectedUuid.length>128)fail('A verified instance UUID is required');
-    res.status(202).json(await enqueue(req,{kind:'rename-instance',serverId,instanceName:name,body:{newName,expectedUuid}},async s=>{
+    res.status(202).json(await enqueue(req,{kind:'rename-instance',serverId,instanceName:name,body:{newName,expectedUuid},intent:{newName,expectedUuid}},async s=>{
       const live=await s.control.request(path(serverId,name));
       if(live.config?.['volatile.uuid']!==expectedUuid)fail('Instance identity changed. Refresh and inspect it before renaming.',409);
       if(live.status!=='Stopped')fail('Stop the instance before renaming it.',409);
@@ -537,7 +538,7 @@ export function createNativeModule({dataDir,controlUrl,clock=Date.now}) {
       return {message:`Renamed to ${newName}. The instance stays stopped and nothing was deleted.`};
     }));
   }));
-  router.post('/servers/:serverId/instances/:name/action',wrap(async(req,res)=>{const {serverId,name}=req.params,{action}=req.body||{};if(!['start','stop','restart'].includes(action))fail('Unsupported power action');if(req.body.confirmName!==name)fail('Confirm the exact instance name');res.status(202).json(await enqueue(req,{kind:action,serverId,instanceName:name,body:{action}},async s=>{await reviewedRequest(s,`${path(serverId,name)}/action`,{method:'POST',body:JSON.stringify({action,force:false,timeout:60}),timeoutMs:90000});for(const r of await deployments.list())if(r.serverId===serverId&&r.instanceName===name&&['created','deployed'].includes(r.status))await deployments.update(r.id,{serviceStatus:action==='stop'?'not-running':'unverified',verification:null,appUrl:null});return {message:'Power action completed'};}));}));
+  router.post('/servers/:serverId/instances/:name/action',wrap(async(req,res)=>{const {serverId,name}=req.params,{action}=req.body||{};if(!['start','stop','restart'].includes(action))fail('Unsupported power action');if(req.body.confirmName!==name)fail('Confirm the exact instance name');res.status(202).json(await enqueue(req,{kind:action,serverId,instanceName:name,body:{action},intent:{action}},async s=>{await reviewedRequest(s,`${path(serverId,name)}/action`,{method:'POST',body:JSON.stringify({action,force:false,timeout:60}),timeoutMs:90000});for(const r of await deployments.list())if(r.serverId===serverId&&r.instanceName===name&&['created','deployed'].includes(r.status))await deployments.update(r.id,{serviceStatus:action==='stop'?'not-running':'unverified',verification:null,appUrl:null});return {message:'Power action completed'};}));}));
   router.post('/servers/:serverId/instances/:name/guest-network',wrap(async(req,res)=>res.json(await reviewedRequest(req.dashboard,`${path(req.params.serverId,req.params.name)}/guest-network`,{method:'POST',body:'{}',timeoutMs:240000}))));
   router.post('/servers/:serverId/instances/:name/guest-storage',wrap(async(req,res)=>res.json(await reviewedRequest(req.dashboard,`${path(req.params.serverId,req.params.name)}/guest-storage`,{method:'POST',body:'{}',timeoutMs:120000}))));
   router.get('/servers/:serverId/instances/:name/guest-shutdown/options',wrap(async(req,res)=>res.json(await reviewedRequest(req.dashboard,`${path(req.params.serverId,req.params.name)}/guest-shutdown/options`,{timeoutMs:50000}))));
@@ -593,5 +594,21 @@ export function createNativeModule({dataDir,controlUrl,clock=Date.now}) {
     }));
   }));
   router.post('/deployments/:id/verify',wrap(async(req,res)=>{await initialized;const r=await deployments.get(req.params.id);if(!r)fail('Native deployment not found',404);await verify(r,req.dashboard);res.json(publicRecord(await deployments.get(r.id)));}));
-  return {router,async consoleAudit(session,serverId,name,kind="terminal"){await initialized;if((await jobs.list()).length>=5000)fail('Operation history capacity reached',503);const id=randomUUID();await jobs.add({id,kind:kind+'-session',serverId,instanceName:name,username:session.user.username,status:'running',deployedAt:new Date(clock()).toISOString(),message:kind+' connection opened; screen, input and output are not recorded'});return async()=>jobs.update(id,{status:'succeeded',finishedAt:new Date(clock()).toISOString(),message:kind+' connection closed; screen, input and output were not recorded'});},async records(session){await initialized;sessions.set(session.user.username,session);return(await deployments.list()).map(publicRecord);},async operations(){await initialized;return(await jobs.list()).slice(0,10).map(jobView);},ready:initialized,tick};
+  // Resolves needs-attention jobs whose effect is now visible, using the signed-in administrator's
+  // session. Never replays anything; "not seen" is only noted on the job.
+  async function reconcile(session){
+    await initialized;
+    const registry=await session.control.request('/api/servers'),found=await reconcileJobs({jobs:await jobs.list(),request:(p,o)=>session.control.request(p,o),registry,now:clock()}),at=new Date(clock()).toISOString();
+    for(const {job,effect,note} of found){
+      if(effect==='present'){
+        const done=await jobs.update(job.id,{status:'succeeded',reconciled:true,reconciledAt:at,message:`Confirmed after restart: ${note}. The original attempt was not replayed.`},{statuses:['needs-attention']});
+        if(done&&job.kind==='delete-instance')for(const r of await deployments.list())if(r.serverId===job.serverId&&r.instanceName===job.instanceName&&r.instanceUuid===job.intent.expectedUuid)await deployments.update(r.id,{status:'deleted',instanceStatus:'Deleted',serviceStatus:'unverified',appUrl:null});
+      }else{
+        const message=`Checked after restart: ${note}. The change may not have been applied; inspect the target before retrying.`;
+        if(job.message!==message)await jobs.update(job.id,{observation:'no-effect-seen',reconciledAt:at,message},{statuses:['needs-attention']});
+      }
+    }
+    return found.length;
+  }
+  return {router,reconcile,async consoleAudit(session,serverId,name,kind="terminal"){await initialized;if((await jobs.list()).length>=5000)fail('Operation history capacity reached',503);const id=randomUUID();await jobs.add({id,kind:kind+'-session',serverId,instanceName:name,username:session.user.username,status:'running',deployedAt:new Date(clock()).toISOString(),message:kind+' connection opened; screen, input and output are not recorded'});return async()=>jobs.update(id,{status:'succeeded',finishedAt:new Date(clock()).toISOString(),message:kind+' connection closed; screen, input and output were not recorded'});},async records(session){await initialized;sessions.set(session.user.username,session);return(await deployments.list()).map(publicRecord);},async operations(){await initialized;return(await jobs.list()).slice(0,10).map(jobView);},ready:initialized,tick};
 }
