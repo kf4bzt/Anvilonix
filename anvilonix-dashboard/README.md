@@ -253,3 +253,5 @@ Administration → Users manages Control accounts (add, role, password reset, de
 Control viewer and operator accounts can sign in to a read-only workspace; every management route stays administrator-only. See [read-only roles](docs/read-only-roles.md).
 
 Local and S3 recovery points can be restored in place by moving the original aside (rename, never delete) and running the reviewed restore under its name. Requires matching Control and Backups updates. See [restore in place](docs/restore-in-place.md).
+
+S3 backup destinations can be added, edited, tested and deleted with write-only credentials (requires the matching Backups update and a local Backups administrator account). See [backup destinations](docs/backup-destinations.md).

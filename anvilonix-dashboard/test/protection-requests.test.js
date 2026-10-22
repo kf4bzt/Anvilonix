@@ -29,3 +29,16 @@ integration('backup deletion binds to a matched source and mints a recovery-scop
   await agent.post(path('apply')).send({sourceId:'src',serverId:'a',instance:'web',backupName:'a',revision:'r',confirmName:'web/a',acknowledgeLastCopy:true,code:'attacker',expectedSource:{apiUrl:'https://evil'}}).expect(200);
   assert.equal(forwarded.path,'/api/workspace-backup-deletion/apply');assert.notEqual(forwarded.body.code,'attacker');assert.equal(forwarded.body.expectedSource.apiUrl,raw.sources[0].apiUrl);assert.equal(forwarded.body.confirmName,'web/a');assert.equal(forwarded.body.acknowledgeLastCopy,true);
 });
+
+integration('destination management mints a destination-scoped code, forwards only its fields and needs an administrator',async t=>{
+  let forwarded,role='admin';const control={login:async()=>({username:'alice',role}),request:async p=>p==='/api/me'?{username:'alice',role}:p==='/api/servers'?servers:[]};
+  const factory=url=>url.includes('backups')?{request:async(p,o)=>{if(p==='/api/status')return raw;forwarded={path:p,body:JSON.parse(o.body)};return {ok:true};}}:control;
+  const app=createApp({sessionSecret:'x'.repeat(48),controlUrl:'https://control',apps:{backups:{secret:'s'.repeat(48)}},backupsUrl:'https://backups',backupsToken:'readonly'},{clientFactory:factory});
+  const agent=request.agent(app),path=a=>'/api/workspace/protection/destinations/'+a;
+  await agent.post(path('list')).send({}).expect(401);await agent.post('/api/auth/login').send({username:'alice',password:'pw'}).expect(200);
+  await agent.post(path('nope')).send({}).expect(404);assert.equal(forwarded,undefined);
+  await agent.post(path('save')).send({id:'t1',name:'Garage',config:{endpoint:'s3.lab.test'},secret:{accessKey:'AK',secretKey:'SK'},code:'attacker',sourceId:'src',expectedSource:{apiUrl:'https://evil'}}).expect(200);
+  assert.equal(forwarded.path,'/api/workspace-targets/save');assert.match(forwarded.body.code,/^[A-Za-z0-9_-]{43}$/);assert.notEqual(forwarded.body.code,'attacker');
+  assert.deepEqual(Object.keys(forwarded.body).sort(),['code','config','id','name','secret'].sort());assert.deepEqual(forwarded.body.secret,{accessKey:'AK',secretKey:'SK'});
+  role='viewer';await agent.post(path('list')).send({}).expect(403);
+});
