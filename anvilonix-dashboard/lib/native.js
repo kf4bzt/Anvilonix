@@ -5,7 +5,7 @@ import { randomUUID, createHash } from 'node:crypto';
 import { join } from 'node:path';
 import { createDeploymentStore } from './modules/deploy/deploymentStore.js';
 import { builtinTemplates } from './modules/deploy/templates.js';
-import { buildDeploySpec } from './modules/deploy/templateSchema.js';
+import { buildDeploySpec, validateTemplate } from './modules/deploy/templateSchema.js';
 import { readinessCheck, classifyReadiness } from './modules/deploy/readiness.js';
 import { alertView, alertPatch } from './alertConfig.js';
 import { profileChange, editableView, snapshot, controlBody } from './profileSettings.js';
@@ -16,7 +16,7 @@ const segment = value => typeof value === 'string' && /^[A-Za-z0-9][A-Za-z0-9_.-
 const enc = encodeURIComponent;
 const wrap = fn => (req,res,next) => Promise.resolve(fn(req,res)).catch(e=>{if(e.statusCode===400)e.expose=true;next(e);});
 const fail = (message,status=400) => { throw Object.assign(new Error(message),{statusCode:status,expose:true}); };
-const viewTemplate = t => ({id:t.id,name:t.name,description:t.description,category:t.category,icon:t.icon,cpu:t.spec.cpu,memory:t.spec.memory,disk:t.spec.disk,image:t.spec.image,type:t.spec.type,hasWeb:!!t.access,ports:t.ports,inputs:t.inputs||[],notes:t.notes||''});
+const viewTemplate = (t,origin='built-in') => ({origin,id:t.id,name:t.name,description:t.description,category:t.category,icon:t.icon,cpu:t.spec.cpu??1,memory:t.spec.memory??'1GiB',disk:t.spec.disk??'10GiB',image:t.spec.image,type:t.spec.type,hasWeb:!!t.access,ports:t.ports||[],inputs:t.inputs||[],notes:t.notes||''});
 const publicRecord = r => ({id:r.id,origin:'native',instanceName:r.instanceName,templateName:r.templateName,serverId:r.serverId,status:r.status,serviceStatus:r.serviceStatus,verification:r.verification,deployedAt:r.deployedAt,username:r.username,appUrl:r.appUrl||null,instanceStatus:r.instanceStatus});
 
 // One process owns these atomic file stores. Credentials and rendered cloud-init never enter them.
@@ -24,6 +24,8 @@ const publicRecord = r => ({id:r.id,origin:'native',instanceName:r.instanceName,
 export function createNativeModule({dataDir,controlUrl,clock=Date.now}) {
   const jobs=createDeploymentStore(join(dataDir,'operations.json'));
   const deployments=createDeploymentStore(join(dataDir,'deployments.json'));
+  const customTemplates=createDeploymentStore(join(dataDir,'custom-templates.json')), templateReviews=new Map();
+  const findTemplate=async id=>builtinTemplates.find(t=>t.id===id)||await customTemplates.get(id);
   const active=new Set(), sessions=new Map(), checking=new Set(), profileReviews=new Map(), bridgeReviews=new Map(), poolReviews=new Map(), networkReviews=new Map(), settingsReviews=new Map(), checkpointReviews=new Map(), nicReviews=new Map(), resourceReviews=new Map(), diskReviews=new Map(), startupReviews=new Map();
   let count=0, gate=Promise.resolve();
   const initialized=(async()=>{for(const j of await jobs.list())if(['queued','running'].includes(j.status))await jobs.update(j.id,{status:'needs-attention',finishedAt:new Date(clock()).toISOString(),message:'Application restarted. Check the target before retrying; work was not replayed.'});for(const d of await deployments.list())if(['submitting','deleting'].includes(d.status))await deployments.update(d.id,{status:d.status==='deleting'?'delete-uncertain':'needs-attention'});})();
@@ -76,7 +78,32 @@ export function createNativeModule({dataDir,controlUrl,clock=Date.now}) {
   async function tick(){if(ticking)return;ticking=true;try{await initialized;const records=(await deployments.list()).filter(r=>r.status==='created'&&!['ready','manual-check','setup-failed','timed-out'].includes(r.serviceStatus));for(const r of records.sort((a,b)=>(a.verification?.checkedAt||'').localeCompare(b.verification?.checkedAt||'')).slice(0,2)){const session=sessions.get(r.username);if(!session||session.revoked||session.expires<=clock())continue;if(clock()-Date.parse(r.deployedAt)>1800000){await deployments.update(r.id,{serviceStatus:'timed-out',verification:{status:'timed-out',message:'Automatic checks ended after 30 minutes. Recheck manually.',checkedAt:new Date(clock()).toISOString()}});continue;}await verify(r,session);}}finally{ticking=false;}}
   const router=Router();
   router.use((req,res,next)=>{sessions.set(req.dashboard.user.username,req.dashboard);for(const[k,s]of sessions)if(s.expires<=clock())sessions.delete(k);next();});
-  router.get('/templates',(req,res)=>res.json(builtinTemplates.map(viewTemplate)));
+  router.get('/templates',wrap(async(req,res)=>res.json([...builtinTemplates.map(t=>viewTemplate(t)),...(await customTemplates.list()).map(t=>viewTemplate(t,'custom'))])));
+  const validTemplateId=id=>/^[a-z][a-z0-9-]{0,63}$/.test(id);
+  async function checkTemplateId(id){if(builtinTemplates.some(t=>t.id===id)||await customTemplates.get(id))fail('A template with that id already exists; change the id to import a variant',409);if((await customTemplates.list()).length>=100)fail('Custom template limit reached; remove one first',409);}
+  router.post('/templates/preview',wrap(async(req,res)=>{
+    for(const[id,r]of templateReviews)if(r.expires<=clock())templateReviews.delete(id);
+    if(templateReviews.size>=50||[...templateReviews.values()].filter(r=>r.session===req.dashboard).length>=5)fail('Too many pending template reviews; wait for an earlier review to expire',429);
+    const template=validateTemplate(req.body);await checkTemplateId(template.id);
+    buildDeploySpec(template,'review-check',{},Object.fromEntries((template.inputs||[]).map(f=>[f.name,f.type==='email'?'admin@lab.test':'app.lab.test'])));
+    const reviewId=randomUUID(),expires=clock()+300000;templateReviews.set(reviewId,{session:req.dashboard,template,expires});
+    res.json({template,reviewId,expiresAt:new Date(expires).toISOString()});
+  }));
+  router.post('/templates',wrap(async(req,res)=>{
+    const ticket=templateReviews.get(req.body?.reviewId);
+    if(!ticket||ticket.expires<=clock()||ticket.session!==req.dashboard)fail('Template review expired or does not match this session; review again',409);
+    if(req.body.confirmName!==ticket.template.id)fail('Confirm the exact template id');
+    await checkTemplateId(ticket.template.id);await customTemplates.add(ticket.template);templateReviews.delete(req.body.reviewId);
+    res.status(201).json(viewTemplate(ticket.template,'custom'));
+  }));
+  router.get('/templates/:id/export',wrap(async(req,res)=>{if(!validTemplateId(req.params.id))fail('Invalid template id');const t=await findTemplate(req.params.id);if(!t)fail('Template not found',404);res.attachment(`${t.id}.json`).json(validateTemplate(t));}));
+  router.delete('/templates/:id',wrap(async(req,res)=>{
+    if(!validTemplateId(req.params.id))fail('Invalid template id');
+    if(builtinTemplates.some(t=>t.id===req.params.id))fail('Built-in templates cannot be removed',409);
+    if(!await customTemplates.get(req.params.id))fail('Template not found',404);
+    if(req.body?.confirmName!==req.params.id)fail('Confirm the exact template id');
+    await customTemplates.remove(req.params.id);res.json({ok:true});
+  }));
   router.get('/operations',wrap(async(req,res)=>{await initialized;res.json((await jobs.list()).slice(0,100).map(jobView));}));
   router.get('/connections',wrap(async(req,res)=>{const rows=await req.dashboard.control.request('/api/servers');res.json(rows.map(s=>({id:s.id,name:s.name,apiUrl:s.apiUrl,fingerprint:s.fingerprint})));}));
   function connection(body) {
@@ -489,10 +516,10 @@ export function createNativeModule({dataDir,controlUrl,clock=Date.now}) {
   }));
   router.get('/servers/:serverId/instances/:name/backup-destinations',wrap(async(req,res)=>{res.json(await req.dashboard.control.request(`${path(req.params.serverId,req.params.name)}/anvilonix-backup`));}));
   router.post('/servers/:serverId/instances/:name/backup',wrap(async(req,res)=>{const {serverId,name}=req.params,destination=req.body?.destination;if(!destination||!['policy','local','target'].includes(destination.mode)||(destination.mode==='target'&&(!segment(destination.targetId))))fail('Choose a valid backup destination');if(req.body.confirmName!==name)fail('Confirm the exact instance name');res.status(202).json(await enqueue(req,{kind:'backup-request',serverId,instanceName:name,body:{destination}},async s=>{await s.control.request(`${path(serverId,name)}/anvilonix-backup`,{method:'POST',body:JSON.stringify({destination}),timeoutMs:45000});return {message:'Backup request accepted by the protection engine. Check backup status for its final result.'};}));}));
-  router.post('/deploy/preview',wrap(async(req,res)=>{const t=builtinTemplates.find(t=>t.id===req.body?.templateId);if(!t)fail('Template not found',404);const spec=buildDeploySpec(t,req.body.instanceName,req.body.overrides,req.body.parameters);res.json({spec,notes:t.notes||''});}));
+  router.post('/deploy/preview',wrap(async(req,res)=>{const t=await findTemplate(req.body?.templateId);if(!t)fail('Template not found',404);const spec=buildDeploySpec(t,req.body.instanceName,req.body.overrides,req.body.parameters);res.json({spec,notes:t.notes||''});}));
   router.post('/deploy',wrap(async(req,res)=>{
     const {serverId,templateId,instanceName,parameters,overrides}=req.body||{};if(!segment(serverId))fail('Select a registered server');
-    const t=builtinTemplates.find(t=>t.id===templateId);if(!t)fail('Template not found',404);const spec=buildDeploySpec(t,instanceName,overrides,parameters);
+    const t=await findTemplate(templateId);if(!t)fail('Template not found',404);const spec=buildDeploySpec(t,instanceName,overrides,parameters);
     if(req.body.confirmName!==instanceName)fail('Confirm the instance name before deploying');
     const result=await enqueue(req,{kind:'deploy',serverId,instanceName,body:{templateId,spec}},async(s,j)=>{
       const instances=await s.control.request(`${path(serverId)}/instances`);if(instances.some(i=>i.name===instanceName))fail('Instance name already exists',409);
