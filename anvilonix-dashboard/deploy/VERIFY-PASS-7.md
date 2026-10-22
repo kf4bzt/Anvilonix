@@ -62,3 +62,15 @@ Run the earlier passes' steps first. Then:
 ## 3. Not covered
 
 Deleting or disabling accounts in Deploy or Backups, setting their passwords, a different role per app, the SQLite store, and unified credentials beyond the read-only check.
+
+## Rollout record — 2026-10-22
+
+Pre-flight: 0 active Dashboard operations, no active restores, no safety lease, only the known stale `docker-host` run, one idle Deploy deployment. Pushed with `ctr`; every blob verified in the registry.
+
+- Backups `accounts-20261022-r1@sha256:89a2d7c791422ca415e5156b8b9c608b2582153139e7b2abb1be6ccf6b8b7f94` (Argo override replaced): Synced/Healthy, 1/1 Running; `routes/workspaceAccounts.js` present; state intact (13 schedules, 103 runs, 2 targets, account `kf4bzt:admin`); the route answers 401 `Workspace authorization required`.
+- Deploy `accounts-20261022-r1@sha256:f211b8d8c8fc023e043740145ae87f3e96d2b383309698fc6dc2a4375df61ed9` (`kubectl set image`): 1/1 Running; the route file and `setRole` are present; accounts (`admin:admin`, `kf4bzt:admin`) and the one deployment record unchanged; the route answers 401 `Workspace authorization required`; public Deploy and Backups both 200.
+- Dashboard `accounts-20261022-r1@sha256:b62ada9f1f7dd6df5f0b54e5c0689450b87a410f6eef1da831d1da5ff91e6e7a` (`kubectl set image`): 1/1 Running; three public probes of `/workspace/` and `/healthz` all 200; the served `native-ui.js` contains the Provision dialog; the provision route returns 401 unauthenticated; `/data` still holds only the JSON files.
+- Pins updated in `deploy/k8s/kustomization.yaml` and `deploy/anvilonix-backups-argocd-override.json`; the same pins are in the working-tree `k8s/` files (uncommitted). Nothing was pushed to GitLab.
+- Before-state: `/tmp/claude-1000/backups-app-before7.json`, `/tmp/claude-1000/deploy-deploy-before7.json`, `/tmp/claude-1000/dashboard-deploy-before7.json`.
+
+Browser steps (passes 1–6 and 46–52 here) are still to do, signed in as you. Remember that provisioned accounts cannot be removed from Dashboard.
