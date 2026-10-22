@@ -57,7 +57,7 @@ client certificate. Before registering a server, trust that client certificate o
 the Incus server and independently verify the server's SHA-256 fingerprint. The
 workspace does not disable TLS validation or auto-trust new servers.
 
-Migration still to complete: pool deletion,
+Migration still to complete:
 custom/community templates, protection policies/restore flows, alert configuration,
 shared local identity, encrypted unified connection credentials, a database and
 independent durable workers. Existing app data is retained in its original stores;
@@ -228,7 +228,7 @@ Native NIC management is available under Inspect instance → Network interfaces
 
 Reusable CPU/memory resource profiles can be created in connection Resources and attached/detached through the instance Resource profiles drawer. Reviews show effective limits and explicit override precedence, with stopped-state and conditional-update safeguards. See [resource-profile behavior and limits](docs/resource-profiles.md).
 
-Standalone servers can create loop-file/directory storage pools and grow loop-file pools from Infrastructure → Resources, with reviewed exact-name confirmation. See [storage pool behavior and limits](docs/storage-pools.md).
+Standalone servers can create loop-file/directory storage pools, grow loop-file pools and delete unused pools from Infrastructure → Resources, with reviewed exact-name confirmation. See [storage pool behavior and limits](docs/storage-pools.md).
 
 Standalone managed bridges can have description, NAT and MTU edited, and unused bridges deleted, with the same review. See [bridge change behavior and limits](docs/bridge-changes.md).
 

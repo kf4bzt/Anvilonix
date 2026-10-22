@@ -9,7 +9,7 @@ import { buildDeploySpec } from './modules/deploy/templateSchema.js';
 import { readinessCheck, classifyReadiness } from './modules/deploy/readiness.js';
 import { profileChange, editableView, snapshot, controlBody } from './profileSettings.js';
 import { changeSpec, networkState } from './networkChanges.js';
-import { createSpec, growSpec, POOL_DRIVERS } from './storagePools.js';
+import { createSpec, growSpec, deleteSpec, deleteState, POOL_DRIVERS } from './storagePools.js';
 import { resolveAppAccess, appUrl } from './appAccess.js';
 const segment = value => typeof value === 'string' && /^[A-Za-z0-9][A-Za-z0-9_.-]{0,127}$/.test(value) && !value.includes('..');
 const enc = encodeURIComponent;
@@ -311,9 +311,10 @@ export function createNativeModule({dataDir,controlUrl,clock=Date.now}) {
     const inv=await infrastructureInventory(req.dashboard.control,serverId,clock);
     if(inv.resourcesStatus!=='connected'||inv.clusterStatus!=='connected')fail('Storage inventory is unavailable; try again',503);
     if(inv.clusterEnabled)fail('Clustered servers need per-member pool settings; manage pools in Control',409);
-    const intent=req.body||{},spec=intent.action==='grow'?growSpec(intent,await reviewedRequest(req.dashboard,poolPath(serverId,intent.name))):intent.action==='create'?createSpec(intent,inv.pools.map(p=>p.name)):fail('Unknown storage action');
+    const intent=req.body||{};let state;const readPool=async()=>{if(!segment(intent.name))fail('Invalid pool name');return reviewedRequest(req.dashboard,poolPath(serverId,intent.name));};
+    const spec=intent.action==='grow'?growSpec(intent,await readPool()):intent.action==='delete'?(raw=>(state=deleteState(raw),deleteSpec(intent,raw)))(await readPool()):intent.action==='create'?createSpec(intent,inv.pools.map(p=>p.name)):fail('Unknown storage action');
     const reviewId=randomUUID(),expires=clock()+300000;
-    poolReviews.set(reviewId,{session:req.dashboard,serverId,spec,expires,connection:{apiUrl:target.apiUrl,fingerprint:target.fingerprint}});
+    poolReviews.set(reviewId,{session:req.dashboard,serverId,spec,state,expires,connection:{apiUrl:target.apiUrl,fingerprint:target.fingerprint}});
     res.json({spec,reviewId,expiresAt:new Date(expires).toISOString()});
   }));
   router.post('/servers/:serverId/storage-pools',wrap(async(req,res)=>{
@@ -322,6 +323,7 @@ export function createNativeModule({dataDir,controlUrl,clock=Date.now}) {
     const {spec}=ticket;if(req.body.confirmName!==spec.name)fail('Confirm the exact pool name');
     if(ticket.requestId&&ticket.requestId!==req.body.requestId)fail('This review has already been submitted',409);
     const registry=await req.dashboard.control.request('/api/servers'),target=registry.find(s=>s.id===serverId);if(!target||target.apiUrl!==ticket.connection.apiUrl||target.fingerprint!==ticket.connection.fingerprint)fail('Connection changed; review again',409);
+    if(spec.action==='delete'&&req.body.acknowledge!==true)fail('Acknowledge that the pool and its data will be destroyed');
     ticket.requestId=req.body.requestId;
     res.status(202).json(await enqueue(req,{kind:`${spec.action}-pool`,serverId,instanceName:`pool:${spec.name}`,resourceKey:`pool:${spec.name}`,body:spec},async session=>{
       if(ticket.expires<=clock())fail('Storage review expired before execution; review again',409);
@@ -330,6 +332,11 @@ export function createNativeModule({dataDir,controlUrl,clock=Date.now}) {
         return {message:'Storage pool created. Nothing was attached; verify capacity before assigning it to profiles or instances.'};
       }
       const raw=await reviewedRequest(session,poolPath(serverId,spec.name));
+      if(spec.action==='delete'){
+        if(deleteState(raw)!==ticket.state)fail('The pool or its references changed since review; review again',409);
+        await reviewedRequest(session,poolPath(serverId,spec.name),{method:'DELETE',timeoutMs:90000});
+        return {message:'Storage pool deleted. Verify no host data you still need lived on its backing file or device.'};
+      }
       if(raw.config?.size!==spec.currentSize)fail('Pool size changed since review; review again',409);
       // Control's PUT would blank the description if it were omitted.
       await reviewedRequest(session,poolPath(serverId,spec.name),{method:'PUT',body:JSON.stringify({driver:spec.driver,description:raw.description||'',values:{size:spec.size}}),timeoutMs:90000});

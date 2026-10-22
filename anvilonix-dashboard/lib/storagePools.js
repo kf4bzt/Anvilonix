@@ -30,3 +30,14 @@ export function growSpec(intent, raw) {
   if (sizeBytes(newSize) <= sizeBytes(current)) throw bad(`Pool size can only grow; it is currently ${current}`);
   return {action: 'grow', name, driver: raw.driver, size: newSize, currentSize: current};
 }
+
+// Deletion is destructive: Incus removes loop files and tears down device-backed
+// pools. Incus's own used_by must be empty at review and again before the write.
+export const deleteState = raw => JSON.stringify({driver: raw.driver, source: raw.config?.source || '', size: raw.config?.size || '', usedBy: [...(raw.used_by || [])].sort()});
+export function deleteSpec(intent, raw) {
+  if (raw?.name !== intent?.name) throw bad('Storage pool unavailable', 503);
+  if (raw.status !== 'Created') throw bad('The pool must report Created before it can be deleted', 409);
+  if (!Array.isArray(raw.used_by)) throw bad('Pool references are unavailable; manage this pool in Control', 503);
+  if (raw.used_by.length) throw bad(`The pool is still used by ${raw.used_by.length} instance, image, profile or volume reference(s); remove them first`, 409);
+  return {action: 'delete', name: raw.name, driver: raw.driver, source: raw.config?.source || '', size: raw.config?.size || ''};
+}
