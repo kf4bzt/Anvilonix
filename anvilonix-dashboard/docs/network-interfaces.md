@@ -1,0 +1,19 @@
+# Native network-interface management
+
+Inspect instance → Network interfaces lists effective NICs, guest names, network/bridge and whether the device is inherited, instance-local or a protected local override of a profile device. Add/remove requires Stopped state and no active target/unscoped Incus operation. There is no automatic stop/start, guest network configuration, force action, retry or rollback.
+
+Addition offers only existing managed Created bridge/OVN networks and unmanaged bridges read on the instance's actual member. Physical, macvlan, passthrough and other networks are not offered. New device keys and guest interface names must be unique across local/effective/profile devices. Removal is restricted to instance-local NICs with no same-key definition in any assigned profile; removing the last effective NIC is blocked. Profile NICs and overrides remain advanced Control work.
+
+Dashboard stores five-minute administrator/session-bound reviews tied to the connection endpoint/fingerprint and instance. Both instance and device names must be typed. Browser edits cannot replace the reviewed intent. Durable operation IDs prevent duplicate submission, and the NIC job uses the shared native instance-action lock. Control serializes its new NIC routes and rechecks UUID, stopped state, member, instance ETag, expanded devices, assigned profile versions and selected network configuration. The final PUT includes If-Match and preserves current architecture, config (including cloud-init), other devices, profiles, ephemeral flag and description server-side. Raw guest configuration/host paths are not included in UI reviews or operation history.
+
+Post-apply checks require the same UUID/member, Stopped state and expected NIC presence/absence. Success confirms configuration, not guest addressing, routes, DNS, firewall rules or reachability. New interfaces, especially in VMs, can require guest configuration. Changing connectivity can expose a guest to another network; review the selected network. External Incus administrators can still change lifecycle, profile or network objects between checks; ETag protects the instance configuration write, not an atomic transaction over every related object. Unknown/partial outcomes require inspection rather than blind retry.
+
+Validation: all 1,394 Control and 104 Dashboard regression tests passed, including stale reviews, inherited/profile-override/last-NIC protection, conditional-write conflicts, no retry, member selection and preservation of other configuration. An isolated browser test verified inventory/source labels and addition/removal review forms with exact-name confirmations; no synthetic action was submitted.
+
+References: https://linuxcontainers.org/incus/docs/main/reference/devices_nic/ and https://linuxcontainers.org/incus/docs/main/rest-api/
+
+Live deployed validation passed on a disposable stopped Alpine container. The inherited default-profile NIC could not be removed. An additional instance-local bridged NIC was reviewed, added with If-Match and observed in the inventory, then reviewed and removed. UUID and Stopped state stayed consistent, effective NIC inventory returned to its original value, and public device/profile projections matched the originals. The test container was removed with its observed UUID. Inventory returned to sixteen instances; cloudflared NIC inventory and status were unchanged, and state protection remained active. The fixture was never started, so this validates configuration rather than guest connectivity. No existing instance NIC or profile definition was changed.
+
+Deployed images:
+- incus-control: 192.168.1.174:5000/incus-control:network-interfaces-20261013-r1@sha256:18dd6b2edc52c91403db3d05a27c04475d763dffea6a2401775a7219cb837453
+- anvilonix-dashboard: 192.168.1.174:5000/anvilonix-dashboard:network-interfaces-20261013-r1@sha256:b5bd322c24d89eaa1b36160ccddf9b81f4af022e9b53db9fba69bee7872350ab

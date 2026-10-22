@@ -1,0 +1,21 @@
+# Lab03 local-btrfs synthetic backup validation — 2026-10-12
+
+User authorized a modest synthetic-data test on the workload pool following the successful small data-pool test. Before creation, Dashboard reported 16 instances, nine backup files, both host collectors connected, no active or queued exports, and no blocked lease. Native operation admission was also clear.
+
+Created only `anvilonix-lab03-pool-check`, stopped on incus-lab03, cached container image, 1 CPU, 256 MiB RAM and 2 GiB root disk on `local-btrfs`. A pinned member API identity check, owned UUID check, stopped-state check, expanded root-device pool check, and pool free-space check preceded writing any synthetic data. Wrote 256 MiB of random data to `/root/anvilonix-synthetic.bin` through the Incus file API in 1 MiB chunks paced about 10 MiB/s. A complete read-back matched length and SHA-256. The container was never started. Instance CPU/memory limits do not cap the host-side export process.
+
+Requested one local-only backup. Run `820791a1-a2b9-405d-929d-5a4410f29b60` succeeded from 15:56:04.839Z to 15:56:47.286Z (42.447 seconds). Archive `backup-20261012-155605`: 468,645,331 bytes (446.94 MiB). Metadata identified container/local-btrfs/Btrfs and optimized=true.
+
+Per-run diagnostics: three connected samples, zero unavailable samples, zero pressure warnings. Maximum sampled CPU rate 20.13%, maximum sampled I/O wait 2.95%, minimum Linux available memory 63.67 GiB, maximum I/O PSI some avg10 2.93%, memory PSI some avg10 0%. First CPU/disk deltas were intentionally unavailable pending a second sample. sdc rate-bearing await samples were 0.71 and 3.22 ms, busy 34.56% and 18.69%. These rates are sampled intervals and do not establish instantaneous peaks or a causal link to any process.
+
+Separate observation window: 24/24 probes connected, maximum sampled CPU 22.47%, I/O wait 5.16%, minimum available memory 63.51 GiB, maximum I/O PSI some avg10 4.91%, memory PSI some avg10 0%. No lockup was observed. Dashboard summary status lagged completed export status; read-only direct Incus operation inspection showed no remaining operations, and the detail endpoint confirmed success.
+
+Archive verification: bounded metadata was readable; bounded streaming gzip decompression and tar parsing completed. A helper initially assumed guest files appeared directly in the outer tar, so its file-hash postcondition failed. Inspection showed the archive instead contains `backup/container.bin` (834,997,833 bytes) as an optimized Btrfs stream, with three outer tar entries. Thus the outer gzip/tar stream completed, but no guest file hash was verified inside the backup and no full restore was performed. This is a verification-layout limitation, not evidence of a mismatched guest payload. Do not report restore integrity or application health as verified.
+
+Cleanup verified owned UUID, stopped state, successful run and no active/queued export before deleting the disposable instance. Exact owned archive name, run identity, size and metadata were verified before deleting only that archive. Run audit and per-run diagnostics remain. Final inventory returned to 16 instances and nine backup files; no active export, queue or blocked lease. No service workloads, schedules, host settings, or production code were changed.
+
+The small data-pool test and this modest local-btrfs test passed. Neither reproduces the reported large-service lockups or proves their root cause fixed. Larger-instance size, snapshot history, concurrent guest/storage activity, VM behavior, compression and offsite copying remain untested variables. Preserve telemetry for a carefully selected real-workload maintenance-window test rather than treating these canary results as authorization for unrestricted large backups.
+
+Evidence: /tmp/anvilonix-lab03-pool-test-ownership.json, /tmp/anvilonix-lab03-synthetic-upload-result.json, /tmp/anvilonix-lab03-pool-test-diagnostics.json, /tmp/anvilonix-lab03-pool-test-samples.json, /tmp/anvilonix-lab03-pool-test-monitor.log, /tmp/anvilonix-lab03-pool-payload-result.json. Mutation helper modes must not be rerun blindly; owned resources have been removed.
+
+Incus file API reference used when preparing the bounded stopped-container file transfer: https://github.com/lxc/incus/blob/main/cmd/incusd/instance_file.go

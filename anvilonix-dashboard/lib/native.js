@@ -1,0 +1,407 @@
+import { infrastructureInventory, resourceDetail } from './infrastructure.js';
+import { Router } from 'express';
+import { instanceChoices, validateInstanceCreate } from './instanceCreate.js';
+import { randomUUID, createHash } from 'node:crypto';
+import { join } from 'node:path';
+import { createDeploymentStore } from './modules/deploy/deploymentStore.js';
+import { builtinTemplates } from './modules/deploy/templates.js';
+import { buildDeploySpec } from './modules/deploy/templateSchema.js';
+import { readinessCheck, classifyReadiness } from './modules/deploy/readiness.js';
+import { resolveAppAccess, appUrl } from './appAccess.js';
+const segment = value => typeof value === 'string' && /^[A-Za-z0-9][A-Za-z0-9_.-]{0,127}$/.test(value) && !value.includes('..');
+const enc = encodeURIComponent;
+const wrap = fn => (req,res,next) => Promise.resolve(fn(req,res)).catch(e=>{if(e.statusCode===400)e.expose=true;next(e);});
+const fail = (message,status=400) => { throw Object.assign(new Error(message),{statusCode:status,expose:true}); };
+const viewTemplate = t => ({id:t.id,name:t.name,description:t.description,category:t.category,icon:t.icon,cpu:t.spec.cpu,memory:t.spec.memory,disk:t.spec.disk,image:t.spec.image,type:t.spec.type,hasWeb:!!t.access,ports:t.ports,inputs:t.inputs||[],notes:t.notes||''});
+const publicRecord = r => ({id:r.id,origin:'native',instanceName:r.instanceName,templateName:r.templateName,serverId:r.serverId,status:r.status,serviceStatus:r.serviceStatus,verification:r.verification,deployedAt:r.deployedAt,username:r.username,appUrl:r.appUrl||null,instanceStatus:r.instanceStatus});
+
+// One process owns these atomic file stores. Credentials and rendered cloud-init never enter them.
+// Unfinished work is marked uncertain on restart and is NEVER replayed automatically.
+export function createNativeModule({dataDir,controlUrl,clock=Date.now}) {
+  const jobs=createDeploymentStore(join(dataDir,'operations.json'));
+  const deployments=createDeploymentStore(join(dataDir,'deployments.json'));
+  const active=new Set(), sessions=new Map(), checking=new Set(), profileReviews=new Map(), bridgeReviews=new Map(), checkpointReviews=new Map(), nicReviews=new Map(), resourceReviews=new Map(), diskReviews=new Map(), startupReviews=new Map();
+  let count=0, gate=Promise.resolve();
+  const initialized=(async()=>{for(const j of await jobs.list())if(['queued','running'].includes(j.status))await jobs.update(j.id,{status:'needs-attention',finishedAt:new Date(clock()).toISOString(),message:'Application restarted. Check the target before retrying; work was not replayed.'});for(const d of await deployments.list())if(['submitting','deleting'].includes(d.status))await deployments.update(d.id,{status:d.status==='deleting'?'delete-uncertain':'needs-attention'});})();
+  const path=(s,n='')=>`/api/servers/${enc(s)}${n?`/instances/${enc(n)}`:''}`;
+  async function identity(session) { if(session.revoked||session.expires<=clock())fail('Sign in again before starting this operation',401);const me=await session.control.request('/api/me');if(me.role!=='admin'||me.username!==session.user.username)fail('Administrator access is no longer available',403); }
+  function jobView(j){const {requestId,digest,...v}=j;return v;}
+  async function enqueue(req,{kind,serverId,instanceName,resourceKey,body},run) {
+    const session=req.dashboard,requestId=req.body?.requestId;
+    if(typeof requestId!=='string'||!/^[a-zA-Z0-9-]{16,80}$/.test(requestId))fail('A valid operation request ID is required');
+    const digest=createHash('sha256').update(JSON.stringify({kind,serverId,instanceName,body})).digest('hex');
+    const submit=gate.then(async()=>{
+      await initialized;
+      const rows=await jobs.list(),previous=rows.find(j=>j.requestId===requestId&&j.username===session.user.username);
+      if(previous){if(previous.digest!==digest)fail('Request ID was already used for different work',409);return jobView(previous);}
+      if(count>=2)fail('Two operations are already running. Wait for one to finish.',409);
+      if(rows.length>=5000)fail('Operation history capacity reached; contact the administrator',503);
+      const resource=`${serverId}/${resourceKey||instanceName||'connection'}`;
+      if(active.has(resource))fail('Another operation is running for this resource',409);
+      const job={id:randomUUID(),requestId,digest,kind,serverId,instanceName,username:session.user.username,status:'queued',deployedAt:new Date(clock()).toISOString(),message:'Waiting to start'};
+      const registry=await session.control.request('/api/servers'),target=registry.find(s=>s.id===serverId);if(!target)fail('Server is no longer registered',409);
+      const bound={apiUrl:target.apiUrl,fingerprint:target.fingerprint};
+      job.connection=bound;await jobs.add(job);active.add(resource);count++;
+      // The response is durable before work starts. Do not retry upstream mutations.
+      Promise.resolve().then(async()=>{
+        try {await identity(session);const servers=await session.control.request('/api/servers'),current=servers.find(s=>s.id===serverId);if(!current||current.apiUrl!==bound.apiUrl||current.fingerprint!==bound.fingerprint)fail('Connection changed before execution',409);await jobs.update(job.id,{status:'running',message:'Working',startedAt:new Date(clock()).toISOString()});const result=await run(session,job);await jobs.update(job.id,{status:'succeeded',message:result?.message||'Operation completed',finishedAt:new Date(clock()).toISOString()});}
+        catch (error) {await jobs.update(job.id,{status:'needs-attention',message:error.expose?error.message:'Completion could not be confirmed. Inspect the target before retrying.',finishedAt:new Date(clock()).toISOString()});}
+        finally {active.delete(resource);count--;session.cache=null;}
+      }).catch(()=>{});
+      return jobView(job);
+    });gate=submit.catch(()=>{});return submit;
+  }
+  async function verify(record,session) {
+    if(checking.has(record.id)||!['created','deployed'].includes(record.status))return;
+    checking.add(record.id);
+    try {
+      await identity(session);
+      const registry=await session.control.request('/api/servers'),target=registry.find(s=>s.id===record.serverId);if(record.connection&&(!target||target.apiUrl!==record.connection.apiUrl||target.fingerprint!==record.connection.fingerprint))fail('Deployment connection changed',409);
+      const list=await session.control.request(`${path(record.serverId)}/instances`);
+      const instance=list.find(i=>i.name===record.instanceName);
+      const access=record.appAccess?.target==='instance'&&!record.appAccess?.hostname?{...record.appAccess,hostname:instance?.ipv4}:record.appAccess;
+      const result=instance?.status==='Running'?await session.control.request(`${path(record.serverId,record.instanceName)}/readiness`,{method:'POST',body:JSON.stringify({check:record.readinessCheck}),timeoutMs:45000}):null;
+      const verification=result?classifyReadiness(result,clock()-Date.parse(record.deployedAt)>1800000):{status:'not-running',message:'The instance is not running or is no longer listed. Check its state before rechecking.'};
+      verification.checkedAt=new Date(clock()).toISOString();
+      const servers=await session.control.request('/api/servers');
+      await deployments.update(record.id,{verification,serviceStatus:verification.status,instanceStatus:instance?.status||'Not found',appAccess:access,appUrl:appUrl({...record,instanceStatus:instance?.status||'Not found',appAccess:access},servers.find(s=>s.id===record.serverId))});
+    }catch {await deployments.update(record.id,{serviceStatus:'unavailable',verification:{status:'unavailable',message:'Readiness unavailable. Check your session, connection and guest agent, then recheck.',checkedAt:new Date(clock()).toISOString()}});}
+    finally{checking.delete(record.id);}
+  }
+  let ticking=false;
+  async function tick(){if(ticking)return;ticking=true;try{await initialized;const records=(await deployments.list()).filter(r=>r.status==='created'&&!['ready','manual-check','setup-failed','timed-out'].includes(r.serviceStatus));for(const r of records.sort((a,b)=>(a.verification?.checkedAt||'').localeCompare(b.verification?.checkedAt||'')).slice(0,2)){const session=sessions.get(r.username);if(!session||session.revoked||session.expires<=clock())continue;if(clock()-Date.parse(r.deployedAt)>1800000){await deployments.update(r.id,{serviceStatus:'timed-out',verification:{status:'timed-out',message:'Automatic checks ended after 30 minutes. Recheck manually.',checkedAt:new Date(clock()).toISOString()}});continue;}await verify(r,session);}}finally{ticking=false;}}
+  const router=Router();
+  router.use((req,res,next)=>{sessions.set(req.dashboard.user.username,req.dashboard);for(const[k,s]of sessions)if(s.expires<=clock())sessions.delete(k);next();});
+  router.get('/templates',(req,res)=>res.json(builtinTemplates.map(viewTemplate)));
+  router.get('/operations',wrap(async(req,res)=>{await initialized;res.json((await jobs.list()).slice(0,100).map(jobView));}));
+  router.get('/connections',wrap(async(req,res)=>{const rows=await req.dashboard.control.request('/api/servers');res.json(rows.map(s=>({id:s.id,name:s.name,apiUrl:s.apiUrl,fingerprint:s.fingerprint})));}));
+  function connection(body) {
+    if(typeof body.name!=='string'||!body.name.trim()||body.name.length>100)fail('Enter a connection name');
+    let u;try{u=new URL(body.apiUrl);}catch{fail('Enter an HTTPS Incus address with its port');}
+    if(u.protocol!=='https:'||u.username||u.password||u.pathname!=='/'||u.search||u.hash)fail('Use an HTTPS origin without a path or embedded credentials');
+    if(typeof body.fingerprint!=='string'||! /^(?:[a-fA-F0-9]{64}|(?:[a-fA-F0-9]{2}:){31}[a-fA-F0-9]{2})$/.test(body.fingerprint))fail('Enter the independently verified SHA-256 certificate fingerprint');
+    return {name:body.name.trim(),apiUrl:u.origin,fingerprint:body.fingerprint};
+  }
+  router.post('/connections',wrap(async(req,res)=>{const payload=connection(req.body);const result=await req.dashboard.control.request('/api/servers',{method:'POST',body:JSON.stringify(payload)});req.dashboard.cache=null;res.status(201).json({id:result.id,name:result.name,apiUrl:result.apiUrl,fingerprint:result.fingerprint});}));
+  router.put('/connections/:serverId',wrap(async(req,res)=>{if(!segment(req.params.serverId))fail('Invalid server');const payload=connection(req.body);const result=await req.dashboard.control.request(path(req.params.serverId),{method:'PUT',body:JSON.stringify(payload)});req.dashboard.cache=null;res.json({id:result.id,name:result.name,apiUrl:result.apiUrl,fingerprint:result.fingerprint});}));
+  router.delete('/connections/:serverId',wrap(async(req,res)=>{if(!segment(req.params.serverId))fail('Invalid server');const rows=await req.dashboard.control.request('/api/servers'),s=rows.find(s=>s.id===req.params.serverId);if(!s)fail('Connection not found',404);if(req.body?.confirmName!==s.name)fail('Type the connection name to unregister it');await req.dashboard.control.request(path(s.id),{method:'DELETE'});req.dashboard.cache=null;res.json({ok:true});}));
+  router.param('serverId',(req,res,next,id)=>segment(id)?next():res.status(400).json({error:'Invalid server ID'}));
+  router.param('name',(req,res,next,name)=>segment(name)?next():res.status(400).json({error:'Invalid instance name'}));
+  async function reviewedRequest(session,url,options){
+    try{return await session.control.request(url,options);}
+    catch(error){if([400,409].includes(error.status)&&typeof error.upstreamMessage==='string'&&error.upstreamMessage.length<=512)fail(error.upstreamMessage,error.status);throw error;}
+  }
+  for(const instance of [false,true]){
+    const route=instance?'/servers/:serverId/instances/:name/resource-profiles':'/servers/:serverId/resource-profiles';
+    const controlPath=(server,name)=>`${path(server,instance?name:'')}/resource-profiles`;
+    router.get(route+'/options',wrap(async(req,res)=>res.json(await reviewedRequest(req.dashboard,controlPath(req.params.serverId,req.params.name)+'/options',{timeoutMs:30000}))));
+    router.post(route+'/preview',wrap(async(req,res)=>{
+      for(const[id,r]of resourceReviews)if(r.expires<=clock())resourceReviews.delete(id);
+      if(resourceReviews.size>=100||[...resourceReviews.values()].filter(r=>r.session===req.dashboard).length>=10)fail('Too many pending resource profile reviews',429);
+      const {serverId,name}=req.params,registry=await req.dashboard.control.request('/api/servers'),target=registry.find(s=>s.id===serverId);if(!target)fail('Connection not found',404);
+      const intent=Object.fromEntries((instance?['action','profileName']:['name','description','cpu','memory']).map(k=>[k,req.body?.[k]]));
+      const review=await reviewedRequest(req.dashboard,controlPath(serverId,name)+'/preview',{method:'POST',body:JSON.stringify(intent),timeoutMs:30000});
+      if(typeof review.revision!=='string'||(instance?review.instance?.name!==name||!review.instance.uuid||review.profileName!==intent.profileName||review.action!==intent.action:review.profile?.name!==intent.name))fail('Resource profile review unavailable',503);
+      const reviewId=randomUUID(),expires=clock()+300000;resourceReviews.set(reviewId,{session:req.dashboard,serverId,name,instance,intent,review,expires,connection:{apiUrl:target.apiUrl,fingerprint:target.fingerprint}});const {revision,...publicReview}=review;res.json({...publicReview,reviewId,expiresAt:new Date(expires).toISOString()});
+    }));
+    router.post(route,wrap(async(req,res)=>{
+      const {serverId,name}=req.params,ticket=resourceReviews.get(req.body?.reviewId);if(!ticket||ticket.session!==req.dashboard||ticket.serverId!==serverId||ticket.name!==name||ticket.instance!==instance||ticket.expires<=clock())fail('Resource profile review expired or does not match; review again',409);
+      const r=ticket.review;if(req.body.confirmName!==(instance?name:r.profile.name)||instance&&req.body.confirmProfile!==r.profileName)fail('Confirm the selected instance/profile');if(ticket.requestId&&ticket.requestId!==req.body.requestId)fail('Review already submitted',409);
+      const registry=await req.dashboard.control.request('/api/servers'),target=registry.find(s=>s.id===serverId);if(!target||target.apiUrl!==ticket.connection.apiUrl||target.fingerprint!==ticket.connection.fingerprint)fail('Connection changed; review again',409);
+      const body={...ticket.intent,revision:r.revision,confirmName:instance?name:r.profile.name,...(instance?{expectedUuid:r.instance.uuid,confirmProfile:r.profileName}:{})};ticket.requestId=req.body.requestId;
+      res.status(202).json(await enqueue(req,{kind:instance?r.action+'-resource-profile':'create-resource-profile',serverId,instanceName:instance?name:'profile:'+r.profile.name,body},async s=>{
+        if(ticket.expires<=clock())fail('Profile review expired before execution',409);await reviewedRequest(s,controlPath(serverId,name),{method:'POST',body:JSON.stringify(body),timeoutMs:90000});return {message:instance?'Resource profile assignment confirmed. Instance remains stopped; review effective CPU/memory limits.':'Unused CPU/memory resource profile created. No instances were changed.'};
+      }));
+    }));
+  }
+  const diskPath=(server,name)=>`${path(server,name)}/root-disk`;
+  router.get('/servers/:serverId/instances/:name/root-disk/options',wrap(async(req,res)=>res.json(await reviewedRequest(req.dashboard,diskPath(req.params.serverId,req.params.name)+'/options',{timeoutMs:30000}))));
+  router.post('/servers/:serverId/instances/:name/root-disk/preview',wrap(async(req,res)=>{
+    for(const[id,r]of diskReviews)if(r.expires<=clock())diskReviews.delete(id);
+    if(diskReviews.size>=100||[...diskReviews.values()].filter(r=>r.session===req.dashboard).length>=10)fail('Too many pending disk reviews',429);
+    const {serverId,name}=req.params,registry=await req.dashboard.control.request('/api/servers'),target=registry.find(s=>s.id===serverId);if(!target)fail('Connection not found',404);
+    const intent={size:req.body?.size},review=await reviewedRequest(req.dashboard,diskPath(serverId,name)+'/preview',{method:'POST',body:JSON.stringify(intent),timeoutMs:30000});
+    if(typeof review.revision!=='string'||review.instance?.name!==name||!review.instance.uuid||review.size!==intent.size)fail('Disk review unavailable',503);
+    const reviewId=randomUUID(),expires=clock()+300000;diskReviews.set(reviewId,{session:req.dashboard,serverId,name,intent,review,expires,quota:false,connection:{apiUrl:target.apiUrl,fingerprint:target.fingerprint}});const {revision,...publicReview}=review;res.json({...publicReview,reviewId,expiresAt:new Date(expires).toISOString()});
+  }));
+  router.post('/servers/:serverId/instances/:name/root-disk',wrap(async(req,res)=>{
+    const {serverId,name}=req.params,ticket=diskReviews.get(req.body?.reviewId);if(!ticket||ticket.session!==req.dashboard||ticket.serverId!==serverId||ticket.name!==name||ticket.quota!==false||ticket.expires<=clock())fail('Disk review expired or does not match; review again',409);
+    const r=ticket.review;if(req.body.confirmName!==name||req.body.confirmSize!==r.size)fail('Confirm the instance name and new disk size');if(ticket.requestId&&ticket.requestId!==req.body.requestId)fail('Review already submitted',409);
+    const registry=await req.dashboard.control.request('/api/servers'),target=registry.find(s=>s.id===serverId);if(!target||target.apiUrl!==ticket.connection.apiUrl||target.fingerprint!==ticket.connection.fingerprint)fail('Connection changed; review again',409);
+    const body={...ticket.intent,revision:r.revision,expectedUuid:r.instance.uuid,confirmName:name,confirmSize:r.size};ticket.requestId=req.body.requestId;
+    res.status(202).json(await enqueue(req,{kind:'expand-root-disk',serverId,instanceName:name,body},async s=>{
+      if(ticket.expires<=clock())fail('Disk review expired before execution',409);await reviewedRequest(s,diskPath(serverId,name),{method:'POST',body:JSON.stringify(body),timeoutMs:90000});return {message:r.vm?'VM root disk configuration confirmed. Instance remains stopped. Start it when ready, then inspect guest disk, partitions and filesystem capacity; no guest resize commands were run.':'Root disk configuration confirmed. Instance remains stopped; guest capacity and application health are unverified.'};
+    }));
+  }));
+  router.post('/servers/:serverId/instances/:name/root-disk/state-quota/preview',wrap(async(req,res)=>{
+    for(const[id,r]of diskReviews)if(r.expires<=clock())diskReviews.delete(id);
+    if(diskReviews.size>=100||[...diskReviews.values()].filter(r=>r.session===req.dashboard).length>=10)fail('Too many pending disk reviews',429);
+    const {serverId,name}=req.params,registry=await req.dashboard.control.request('/api/servers'),target=registry.find(s=>s.id===serverId);if(!target)fail('Connection not found',404);
+    const intent={size:req.body?.size},review=await reviewedRequest(req.dashboard,diskPath(serverId,name)+'/state-quota/preview',{method:'POST',body:JSON.stringify(intent),timeoutMs:30000});
+    if(typeof review.revision!=='string'||review.instance?.name!==name||!review.instance.uuid||review.size!==intent.size)fail('Disk review unavailable',503);
+    const reviewId=randomUUID(),expires=clock()+300000;diskReviews.set(reviewId,{session:req.dashboard,serverId,name,intent,review,expires,quota:true,connection:{apiUrl:target.apiUrl,fingerprint:target.fingerprint}});const {revision,...publicReview}=review;res.json({...publicReview,reviewId,expiresAt:new Date(expires).toISOString()});
+  }));
+  router.post('/servers/:serverId/instances/:name/root-disk/state-quota',wrap(async(req,res)=>{
+    const {serverId,name}=req.params,ticket=diskReviews.get(req.body?.reviewId);if(!ticket||ticket.session!==req.dashboard||ticket.serverId!==serverId||ticket.name!==name||ticket.quota!==true||ticket.expires<=clock())fail('Disk review expired or does not match; review again',409);
+    const r=ticket.review;if(req.body.confirmName!==name||req.body.confirmSize!==r.size)fail('Confirm the instance name and new disk size');if(ticket.requestId&&ticket.requestId!==req.body.requestId)fail('Review already submitted',409);
+    const registry=await req.dashboard.control.request('/api/servers'),target=registry.find(s=>s.id===serverId);if(!target||target.apiUrl!==ticket.connection.apiUrl||target.fingerprint!==ticket.connection.fingerprint)fail('Connection changed; review again',409);
+    const body={...ticket.intent,revision:r.revision,expectedUuid:r.instance.uuid,confirmName:name,confirmSize:r.size};ticket.requestId=req.body.requestId;
+    res.status(202).json(await enqueue(req,{kind:'set-state-quota',serverId,instanceName:name,body},async s=>{
+      if(ticket.expires<=clock())fail('Disk review expired before execution',409);await reviewedRequest(s,diskPath(serverId,name)+'/state-quota',{method:'POST',body:JSON.stringify(body),timeoutMs:90000});return {message:'Btrfs state quota confirmed. Root disk size is unchanged and the VM remains stopped. Reopen Expand root disk to review the separate expansion.'};
+    }));
+  }));
+  const startupPath=(server,name)=>`${path(server,name)}/startup-settings`;
+  router.get('/servers/:serverId/instances/:name/startup-settings/options',wrap(async(req,res)=>{res.set('Cache-Control','no-store');res.json(await reviewedRequest(req.dashboard,startupPath(req.params.serverId,req.params.name)+'/options'));}));
+  router.post('/servers/:serverId/instances/:name/startup-settings/preview',wrap(async(req,res)=>{
+    for(const[id,r]of startupReviews)if(r.expires<=clock())startupReviews.delete(id);
+    if(startupReviews.size>=100||[...startupReviews.values()].filter(r=>r.session===req.dashboard).length>=10)fail('Too many pending startup reviews',429);
+    const {serverId,name}=req.params,registry=await req.dashboard.control.request('/api/servers'),target=registry.find(s=>s.id===serverId);if(!target)fail('Connection not found',404);
+    const intent=Object.fromEntries(['autostart','priority','delay'].map(k=>[k,req.body?.[k]])),review=await reviewedRequest(req.dashboard,startupPath(serverId,name)+'/preview',{method:'POST',body:JSON.stringify(intent)});
+    if(review.instance?.name!==name||!review.instance.uuid||typeof review.revision!=='string'||!review.after||!Array.isArray(review.changes))fail('Startup review unavailable',503);
+    const reviewId=randomUUID(),expires=clock()+300000;startupReviews.set(reviewId,{session:req.dashboard,serverId,name,review,expires,connection:{apiUrl:target.apiUrl,fingerprint:target.fingerprint}});
+    const {revision,...publicReview}=review;res.json({...publicReview,reviewId,expiresAt:new Date(expires).toISOString()});
+  }));
+  router.post('/servers/:serverId/instances/:name/startup-settings',wrap(async(req,res)=>{
+    const {serverId,name}=req.params,ticket=startupReviews.get(req.body?.reviewId);
+    if(!ticket||ticket.session!==req.dashboard||ticket.serverId!==serverId||ticket.name!==name||ticket.expires<=clock())fail('Startup review expired or does not match; review again',409);
+    if(req.body.confirmName!==name)fail('Confirm the exact instance name');if(ticket.requestId&&ticket.requestId!==req.body.requestId)fail('Review already submitted',409);
+    const registry=await req.dashboard.control.request('/api/servers'),target=registry.find(s=>s.id===serverId);if(!target||target.apiUrl!==ticket.connection.apiUrl||target.fingerprint!==ticket.connection.fingerprint)fail('Connection changed; review again',409);
+    const r=ticket.review,body={...Object.fromEntries(['autostart','priority','delay'].map(k=>[k,r.after[k]])),expectedUuid:r.instance.uuid,revision:r.revision,confirmName:name};ticket.requestId=req.body.requestId;
+    res.status(202).json(await enqueue(req,{kind:'startup-settings',serverId,instanceName:name,body},async s=>{if(ticket.expires<=clock())fail('Startup review expired before execution',409);await reviewedRequest(s,startupPath(serverId,name),{method:'POST',body:JSON.stringify(body),timeoutMs:90000});return {message:'Startup settings confirmed. No power action was requested; policy applies at future Incus daemon/host startup.'};}));
+  }));
+  const nicPath=(server,name)=>`${path(server,name)}/network-interfaces`;
+  router.get('/servers/:serverId/instances/:name/network-interfaces/options',wrap(async(req,res)=>res.json(await reviewedRequest(req.dashboard,nicPath(req.params.serverId,req.params.name)+'/options',{timeoutMs:30000}))));
+  router.post('/servers/:serverId/instances/:name/network-interfaces/preview',wrap(async(req,res)=>{
+    for(const[id,r]of nicReviews)if(r.expires<=clock())nicReviews.delete(id);
+    if(nicReviews.size>=100||[...nicReviews.values()].filter(r=>r.session===req.dashboard).length>=10)fail('Too many pending NIC reviews',429);
+    const {serverId,name}=req.params,registry=await req.dashboard.control.request('/api/servers'),target=registry.find(s=>s.id===serverId);if(!target)fail('Connection not found',404);
+    const intent=Object.fromEntries(['action','key','interfaceName','network'].map(k=>[k,req.body?.[k]]));
+    const review=await reviewedRequest(req.dashboard,nicPath(serverId,name)+'/preview',{method:'POST',body:JSON.stringify(intent),timeoutMs:30000});
+    if(review.instance?.name!==name||!review.instance.uuid||typeof review.revision!=='string'||review.action!==intent.action||review.key!==intent.key)fail('NIC review unavailable',503);
+    const reviewId=randomUUID(),expires=clock()+300000;nicReviews.set(reviewId,{session:req.dashboard,serverId,name,review,expires,connection:{apiUrl:target.apiUrl,fingerprint:target.fingerprint}});
+    const {revision,...publicReview}=review;res.json({...publicReview,reviewId,expiresAt:new Date(expires).toISOString()});
+  }));
+  router.post('/servers/:serverId/instances/:name/network-interfaces',wrap(async(req,res)=>{
+    const {serverId,name}=req.params,ticket=nicReviews.get(req.body?.reviewId);
+    if(!ticket||ticket.session!==req.dashboard||ticket.expires<=clock()||ticket.serverId!==serverId||ticket.name!==name)fail('NIC review expired or does not match; review again',409);
+    if(req.body.confirmName!==name||req.body.confirmDevice!==ticket.review.key)fail('Confirm the exact instance and device names');
+    if(ticket.requestId&&ticket.requestId!==req.body.requestId)fail('NIC review already submitted',409);
+    const registry=await req.dashboard.control.request('/api/servers'),target=registry.find(s=>s.id===serverId);if(!target||target.apiUrl!==ticket.connection.apiUrl||target.fingerprint!==ticket.connection.fingerprint)fail('Connection changed; review again',409);
+    const r=ticket.review,body={action:r.action,key:r.key,interfaceName:r.interfaceName,network:r.network,expectedUuid:r.instance.uuid,revision:r.revision,confirmName:name,confirmDevice:r.key};ticket.requestId=req.body.requestId;
+    res.status(202).json(await enqueue(req,{kind:r.action+'-nic',serverId,instanceName:name,body},async s=>{
+      if(ticket.expires<=clock())fail('NIC review expired before execution',409);
+      await reviewedRequest(s,nicPath(serverId,name),{method:'POST',body:JSON.stringify(body),timeoutMs:90000});
+      return {message:'Network interface '+(r.action==='add'?'addition':'removal')+' confirmed. Instance remains stopped; guest configuration and connectivity require verification.'};
+    }));
+  }));
+  const checkpointPath=(server,name)=>`${path(server,name)}/checkpoints`;
+  router.get('/servers/:serverId/instances/:name/checkpoints/options',wrap(async(req,res)=>res.json(await reviewedRequest(req.dashboard,checkpointPath(req.params.serverId,req.params.name)+'/options',{timeoutMs:30000}))));
+  router.post('/servers/:serverId/instances/:name/checkpoints/preview',wrap(async(req,res)=>{
+    for(const[id,r]of checkpointReviews)if(r.expires<=clock())checkpointReviews.delete(id);
+    if(checkpointReviews.size>=100||[...checkpointReviews.values()].filter(r=>r.session===req.dashboard).length>=10)fail('Too many pending snapshot reviews; wait for one to expire',429);
+    const {serverId,name}=req.params,registry=await req.dashboard.control.request('/api/servers'),target=registry.find(v=>v.id===serverId);if(!target)fail('Connection not found',404);
+    const review=await reviewedRequest(req.dashboard,checkpointPath(serverId,name)+'/preview',{method:'POST',body:JSON.stringify({snapshotName:req.body?.snapshotName}),timeoutMs:30000});
+    if(review.instance?.name!==name||!review.instance.uuid||typeof review.revision!=='string'||review.snapshotName!==req.body.snapshotName)fail('Snapshot review unavailable',503);
+    const reviewId=randomUUID(),expires=clock()+300000;checkpointReviews.set(reviewId,{session:req.dashboard,serverId,name,review,expires,connection:{apiUrl:target.apiUrl,fingerprint:target.fingerprint}});
+    const {revision,...publicReview}=review;res.json({...publicReview,reviewId,expiresAt:new Date(expires).toISOString()});
+  }));
+  router.post('/servers/:serverId/instances/:name/checkpoints',wrap(async(req,res)=>{
+    const {serverId,name}=req.params,ticket=checkpointReviews.get(req.body?.reviewId);
+    if(!ticket||ticket.expires<=clock()||ticket.session!==req.dashboard||ticket.serverId!==serverId||ticket.name!==name||ticket.review.action)fail('Snapshot review expired or does not match; review again',409);
+    if(req.body.confirmName!==name)fail('Confirm the exact instance name');if(ticket.requestId&&ticket.requestId!==req.body.requestId)fail('Review already submitted',409);
+    const registry=await req.dashboard.control.request('/api/servers'),target=registry.find(v=>v.id===serverId);if(!target||target.apiUrl!==ticket.connection.apiUrl||target.fingerprint!==ticket.connection.fingerprint)fail('Connection changed; review again',409);
+    const body={snapshotName:ticket.review.snapshotName,expectedUuid:ticket.review.instance.uuid,revision:ticket.review.revision,confirmName:name};ticket.requestId=req.body.requestId;
+    res.status(202).json(await enqueue(req,{kind:'create-snapshot',serverId,instanceName:name,body},async session=>{
+      if(ticket.expires<=clock())fail('Snapshot review expired before execution',409);
+      await reviewedRequest(session,checkpointPath(serverId,name),{method:'POST',body:JSON.stringify(body),timeoutMs:90000});
+      return {message:'Local disk snapshot confirmed. Application consistency and restore verification remain unconfirmed; separate backups are still required.'};
+    }));
+  }));
+  router.post('/servers/:serverId/instances/:name/checkpoints/action-preview',wrap(async(req,res)=>{
+    for(const[id,r]of checkpointReviews)if(r.expires<=clock())checkpointReviews.delete(id);
+    if(checkpointReviews.size>=100||[...checkpointReviews.values()].filter(r=>r.session===req.dashboard).length>=10)fail('Too many pending snapshot reviews',429);
+    const {serverId,name}=req.params,registry=await req.dashboard.control.request('/api/servers'),target=registry.find(v=>v.id===serverId);if(!target)fail('Connection not found',404);
+    const intent={action:req.body?.action,snapshotName:req.body?.snapshotName};
+    if(!['restore','delete'].includes(intent.action)||!segment(intent.snapshotName))fail('Invalid snapshot action');
+    const review=await reviewedRequest(req.dashboard,checkpointPath(serverId,name)+'/action-preview',{method:'POST',body:JSON.stringify(intent),timeoutMs:30000});
+    if(review.instance?.name!==name||!review.instance.uuid||typeof review.revision!=='string'||review.action!==intent.action||review.snapshotName!==intent.snapshotName)fail('Snapshot action review unavailable',503);
+    const reviewId=randomUUID(),expires=clock()+300000;checkpointReviews.set(reviewId,{session:req.dashboard,serverId,name,review,expires,connection:{apiUrl:target.apiUrl,fingerprint:target.fingerprint}});
+    const {revision,...publicReview}=review;res.json({...publicReview,reviewId,expiresAt:new Date(expires).toISOString()});
+  }));
+  router.post('/servers/:serverId/instances/:name/checkpoints/action',wrap(async(req,res)=>{
+    const {serverId,name}=req.params,ticket=checkpointReviews.get(req.body?.reviewId);
+    if(!ticket||ticket.expires<=clock()||ticket.session!==req.dashboard||ticket.serverId!==serverId||ticket.name!==name||!['restore','delete'].includes(ticket.review.action))fail('Snapshot action review expired or does not match; review again',409);
+    if(req.body.confirmName!==name||req.body.confirmSnapshot!==ticket.review.snapshotName)fail('Confirm the exact instance and snapshot names');
+    if(ticket.requestId&&ticket.requestId!==req.body.requestId)fail('Review already submitted',409);
+    const registry=await req.dashboard.control.request('/api/servers'),target=registry.find(v=>v.id===serverId);if(!target||target.apiUrl!==ticket.connection.apiUrl||target.fingerprint!==ticket.connection.fingerprint)fail('Connection changed; review again',409);
+    const body={action:ticket.review.action,snapshotName:ticket.review.snapshotName,expectedUuid:ticket.review.instance.uuid,revision:ticket.review.revision,confirmName:name,confirmSnapshot:ticket.review.snapshotName};ticket.requestId=req.body.requestId;
+    res.status(202).json(await enqueue(req,{kind:body.action+'-snapshot',serverId,instanceName:name,body},async session=>{
+      if(ticket.expires<=clock())fail('Snapshot action review expired before execution',409);
+      await reviewedRequest(session,checkpointPath(serverId,name)+'/action',{method:'POST',body:JSON.stringify(body),timeoutMs:90000});
+      return {message:body.action==='restore'?'Incus restore operation confirmed; instance remains stopped. Verify configuration and application data before starting.':'Selected snapshot deletion confirmed. Other recovery points and the instance were retained.'};
+    }));
+  }));
+  const bridgePath=server=>`${path(server)}/network-bridges`;
+  router.get('/servers/:serverId/network-bridges/options',wrap(async(req,res)=>res.json(await reviewedRequest(req.dashboard,bridgePath(req.params.serverId)+'/options'))));
+  router.post('/servers/:serverId/network-bridges/preview',wrap(async(req,res)=>{
+    for(const[id,r]of bridgeReviews)if(r.expires<=clock())bridgeReviews.delete(id);
+    if(bridgeReviews.size>=100||[...bridgeReviews.values()].filter(r=>r.session===req.dashboard).length>=10)fail('Too many pending network reviews; wait for an earlier review to expire',429);
+    const serverId=req.params.serverId,registry=await req.dashboard.control.request('/api/servers'),target=registry.find(s=>s.id===serverId);if(!target)fail('Connection not found',404);
+    const intent=Object.fromEntries(['name','description','ipv4','nat','dhcp','mtu'].map(k=>[k,req.body?.[k]]));
+    const review=await reviewedRequest(req.dashboard,bridgePath(serverId)+'/preview',{method:'POST',body:JSON.stringify(intent)});
+    if(!review.spec||typeof review.revision!=='string'||!Array.isArray(review.members))fail('Bridge review unavailable',503);
+    const reviewId=randomUUID(),expires=clock()+300000;
+    bridgeReviews.set(reviewId,{session:req.dashboard,serverId,review,expires,connection:{apiUrl:target.apiUrl,fingerprint:target.fingerprint}});
+    const {revision,...publicReview}=review;res.json({...publicReview,reviewId,expiresAt:new Date(expires).toISOString()});
+  }));
+  router.post('/servers/:serverId/network-bridges',wrap(async(req,res)=>{
+    const ticket=bridgeReviews.get(req.body?.reviewId),serverId=req.params.serverId;
+    if(!ticket||ticket.expires<=clock()||ticket.session!==req.dashboard||ticket.serverId!==serverId)fail('Bridge review expired or does not match this session; review again',409);
+    if(req.body.confirmName!==ticket.review.spec.name)fail('Confirm the exact bridge name');
+    if(ticket.requestId&&ticket.requestId!==req.body.requestId)fail('This review has already been submitted',409);
+    const registry=await req.dashboard.control.request('/api/servers'),target=registry.find(s=>s.id===serverId);if(!target||target.apiUrl!==ticket.connection.apiUrl||target.fingerprint!==ticket.connection.fingerprint)fail('Connection changed; review again',409);
+    const body={...ticket.review.spec,revision:ticket.review.revision,confirmName:ticket.review.spec.name};ticket.requestId=req.body.requestId;
+    res.status(202).json(await enqueue(req,{kind:'create-bridge',serverId,instanceName:`network:${body.name}`,resourceKey:'network-create',body},async session=>{
+      if(ticket.expires<=clock())fail('Bridge review expired before execution; review again',409);
+      await reviewedRequest(session,bridgePath(serverId),{method:'POST',body:JSON.stringify(body),timeoutMs:90000});
+      return {message:'Managed bridge Created. No instances or profiles were attached; verify connectivity before using it.'};
+    }));
+  }));
+  const profilePath=(server,name)=>`${path(server)}/profiles/${enc(name)}/limits`;
+  router.get('/servers/:serverId/profile-limits/:name',wrap(async(req,res)=>res.json(await req.dashboard.control.request(profilePath(req.params.serverId,req.params.name)))));
+  router.post('/servers/:serverId/profile-limits/:name/preview',wrap(async(req,res)=>{
+    for(const[id,r]of profileReviews)if(r.expires<=clock())profileReviews.delete(id);
+    if(profileReviews.size>=100||[...profileReviews.values()].filter(r=>r.session===req.dashboard).length>=10)fail('Too many pending reviews; wait for an earlier review to expire',429);
+    const {serverId,name}=req.params;
+    const registry=await req.dashboard.control.request('/api/servers'),target=registry.find(v=>v.id===serverId);if(!target)fail('Connection not found',404);
+    const intent=Object.fromEntries(['description','cpu','memory'].map(k=>[k,req.body?.[k]]));
+    const review=await req.dashboard.control.request(profilePath(serverId,name)+'/preview',{method:'POST',body:JSON.stringify(intent)});
+    if(review.name!==name||!review.after||!Array.isArray(review.changes)||!Array.isArray(review.references))fail('Profile review unavailable',503);
+    const reviewId=randomUUID(),expires=clock()+300000;
+    profileReviews.set(reviewId,{session:req.dashboard,serverId,name,review,expires,connection:{apiUrl:target.apiUrl,fingerprint:target.fingerprint}});
+    const {etag,referencesRevision,...publicReview}=review;res.json({...publicReview,reviewId,expiresAt:new Date(expires).toISOString()});
+  }));
+  router.put('/servers/:serverId/profile-limits/:name',wrap(async(req,res)=>{
+    const ticket=profileReviews.get(req.body?.reviewId),{serverId,name}=req.params;
+    if(!ticket||ticket.expires<=clock()||ticket.session!==req.dashboard||ticket.serverId!==serverId||ticket.name!==name)fail('Profile review expired or does not match this session; review again',409);
+    if(req.body.confirmName!==name)fail('Confirm the exact profile name');
+    if(ticket.requestId&&ticket.requestId!==req.body.requestId)fail('This review has already been submitted',409);
+    const registry=await req.dashboard.control.request('/api/servers'),target=registry.find(v=>v.id===serverId);
+    if(!target||target.apiUrl!==ticket.connection.apiUrl||target.fingerprint!==ticket.connection.fingerprint)fail('Connection changed; review again',409);
+    const body={...ticket.review.after,etag:ticket.review.etag,referencesRevision:ticket.review.referencesRevision,confirmName:name};
+    ticket.requestId=req.body.requestId;
+    res.status(202).json(await enqueue(req,{kind:'profile-limits',serverId,instanceName:`profile:${name}`,body},async session=>{
+      if(ticket.expires<=clock())fail('Profile review expired before execution; review again',409);
+      await session.control.request(profilePath(serverId,name),{method:'PUT',body:JSON.stringify(body),timeoutMs:90000});
+      return {message:'Profile resources updated. Instance-specific settings and later profiles can override these limits; guest health is not verified.'};
+    }));
+  }));
+  router.get('/servers/:serverId/networks/:name/address-inventory',wrap(async(req,res)=>{
+    if(!segment(req.params.name))fail('Invalid network name');res.json(await reviewedRequest(req.dashboard,`${path(req.params.serverId)}/networks/${enc(req.params.name)}/address-inventory`,{timeoutMs:90000}));
+  }));
+  router.get('/servers/:serverId/resource-inventory',wrap(async(req,res)=>res.json(await infrastructureInventory(req.dashboard.control,req.params.serverId,clock))));
+  router.get('/servers/:serverId/resource-inventory/:kind/:name',wrap(async(req,res)=>{
+    const {serverId,kind,name}=req.params;
+    if(!['profiles','networks','storage-pools'].includes(kind))fail('Unknown resource type',404);
+    const raw=await req.dashboard.control.request(`${path(serverId)}/${kind}/${enc(name)}`,{timeoutMs:30000});
+    if(raw?.name!==name)fail('Resource identity changed; refresh the inventory',409);
+    res.json(resourceDetail(kind,raw));
+  }));
+  router.get('/servers/:serverId/create-options',wrap(async(req,res)=>res.json(await instanceChoices(req.dashboard.control,req.params.serverId))));
+  router.get('/servers/:serverId/:collection',wrap(async(req,res)=>{if(!['profiles','networks','storage-pools','cluster'].includes(req.params.collection))fail('Unknown collection',404);res.json(await req.dashboard.control.request(`${path(req.params.serverId)}/${req.params.collection}`));}));
+  router.post('/servers/:serverId/instances/preview',wrap(async(req,res)=>res.json({spec:validateInstanceCreate(req.body,await instanceChoices(req.dashboard.control,req.params.serverId))})));
+  router.post('/servers/:serverId/instances',wrap(async(req,res)=>{
+    const {serverId}=req.params,spec=validateInstanceCreate(req.body,await instanceChoices(req.dashboard.control,serverId));
+    if(req.body.confirmName!==spec.name)fail('Confirm the exact instance name before creating');
+    res.status(202).json(await enqueue(req,{kind:'create-instance',serverId,instanceName:spec.name,body:spec},async s=>{
+      const list=await s.control.request(`${path(serverId)}/instances`);if(list.some(i=>i.name===spec.name))fail('Instance name already exists',409);
+      // Recheck live choices after queueing; a removed profile or image cannot silently fall back.
+      validateInstanceCreate(req.body,await instanceChoices(s.control,serverId));
+      await reviewedRequest(s,`${path(serverId)}/instances`,{method:'POST',body:JSON.stringify(spec),timeoutMs:300000});
+      const live=await s.control.request(path(serverId,spec.name));
+      if(live.name!==spec.name||live.type!==spec.type)fail('Creation returned unexpected instance details. Inspect the target.',409);
+      return {message:`${spec.type==='virtual-machine'?'Virtual machine':'Container'} created${spec.start?'; start requested':''}. Guest boot and cloud-init completion are separate.`};
+    }));
+  }));
+  router.get('/servers/:serverId/instances/:name/resource-readings',wrap(async(req,res)=>{res.set('Cache-Control','no-store');res.json(await reviewedRequest(req.dashboard,`${path(req.params.serverId,req.params.name)}/resource-readings`,{timeoutMs:130000}));}));
+  const bootSources=new Map([['console','Console output'],['lxc.log','Container startup'],['qemu.early.log','Early QEMU startup'],['qemu.log','QEMU hardware']]);
+  async function availableBootLogs(req){const raw=await req.dashboard.control.request(`${path(req.params.serverId,req.params.name)}/logs`);if(!Array.isArray(raw?.tabs))fail('Boot log inventory is unavailable',502);const seen=new Set();return raw.tabs.filter(t=>bootSources.has(t?.source)&&!seen.has(t.source)&&seen.add(t.source)).map(t=>({source:t.source,label:bootSources.get(t.source)}));}
+  router.get('/servers/:serverId/instances/:name/boot-log/sources',wrap(async(req,res)=>{res.set('Cache-Control','no-store');res.json({sources:await availableBootLogs(req)});}));
+  router.get('/servers/:serverId/instances/:name/boot-log',wrap(async(req,res)=>{
+    const source=req.query.source??'console';if(typeof source!=='string'||!bootSources.has(source))fail('Unsupported boot log source');
+    if(source!=='console'&&!(await availableBootLogs(req)).some(t=>t.source===source))fail('This boot log is no longer available. Refresh the source list.',404);
+    const raw=await req.dashboard.control.request(`${path(req.params.serverId,req.params.name)}/logs/${enc(source)}`);if(typeof raw?.content!=='string')fail('Boot log output is unavailable',502);
+    const limit=65536,content=raw.content.slice(-limit).replace(/\x1b\[[0-?]*[ -/]*[@-~]/g,'').replace(/[\x00-\x08\x0b\x0c\x0e-\x1f\x7f]/g,'');
+    res.set('Cache-Control','no-store');res.json({source,content,truncated:raw.content.length>limit,limit,checkedAt:new Date(clock()).toISOString()});
+  }));
+  router.get('/servers/:serverId/instances/:name',wrap(async(req,res)=>{const i=await req.dashboard.control.request(path(req.params.serverId,req.params.name));res.json({name:i.name,type:i.type,status:i.status,description:i.description,location:i.location,profiles:i.profiles,createdAt:i.created_at,uuid:i.config?.['volatile.uuid']||null,architecture:i.architecture,limits:{cpu:i.config?.['limits.cpu']||'',memory:i.config?.['limits.memory']||'',effectiveCpu:i.expanded_config?.['limits.cpu']||'',effectiveMemory:i.expanded_config?.['limits.memory']||''},devices:Object.entries(i.expanded_devices||i.devices||{}).map(([name,d])=>({name,type:d.type,network:d.network,pool:d.pool,size:d.size,path:d.path,listen:d.type==='proxy'?d.listen:undefined,connect:d.type==='proxy'?d.connect:undefined}))});}));
+  router.delete('/servers/:serverId/instances/:name',wrap(async(req,res)=>{
+    const {serverId,name}=req.params,{confirmName,expectedUuid}=req.body||{};
+    if(confirmName!==name)fail('Confirm the exact instance name');
+    if(typeof expectedUuid!=='string'||!expectedUuid||expectedUuid.length>128)fail('A verified instance UUID is required');
+    res.status(202).json(await enqueue(req,{kind:'delete-instance',serverId,instanceName:name,body:{expectedUuid}},async s=>{
+      const live=await s.control.request(path(serverId,name));if(live.config?.['volatile.uuid']!==expectedUuid)fail('Instance identity changed. Refresh and inspect it before deletion.',409);
+      await s.control.request(path(serverId,name),{method:'DELETE',timeoutMs:300000});
+      const list=await s.control.request(`${path(serverId)}/instances`);if(list.some(i=>i.name===name))fail('Deletion could not be confirmed. Inspect the target before retrying.',409);
+      for(const r of await deployments.list())if(r.serverId===serverId&&r.instanceName===name&&r.instanceUuid===expectedUuid)await deployments.update(r.id,{status:'deleted',instanceStatus:'Deleted',serviceStatus:'unverified',appUrl:null});
+      return {message:'Instance deletion confirmed. Operation history retained.'};
+    }));
+  }));
+  router.post('/servers/:serverId/instances/:name/action',wrap(async(req,res)=>{const {serverId,name}=req.params,{action}=req.body||{};if(!['start','stop','restart'].includes(action))fail('Unsupported power action');if(req.body.confirmName!==name)fail('Confirm the exact instance name');res.status(202).json(await enqueue(req,{kind:action,serverId,instanceName:name,body:{action}},async s=>{await reviewedRequest(s,`${path(serverId,name)}/action`,{method:'POST',body:JSON.stringify({action,force:false,timeout:60}),timeoutMs:90000});for(const r of await deployments.list())if(r.serverId===serverId&&r.instanceName===name&&['created','deployed'].includes(r.status))await deployments.update(r.id,{serviceStatus:action==='stop'?'not-running':'unverified',verification:null,appUrl:null});return {message:'Power action completed'};}));}));
+  router.post('/servers/:serverId/instances/:name/guest-network',wrap(async(req,res)=>res.json(await reviewedRequest(req.dashboard,`${path(req.params.serverId,req.params.name)}/guest-network`,{method:'POST',body:'{}',timeoutMs:240000}))));
+  router.post('/servers/:serverId/instances/:name/guest-storage',wrap(async(req,res)=>res.json(await reviewedRequest(req.dashboard,`${path(req.params.serverId,req.params.name)}/guest-storage`,{method:'POST',body:'{}',timeoutMs:120000}))));
+  router.get('/servers/:serverId/instances/:name/guest-shutdown/options',wrap(async(req,res)=>res.json(await reviewedRequest(req.dashboard,`${path(req.params.serverId,req.params.name)}/guest-shutdown/options`,{timeoutMs:50000}))));
+  router.post('/servers/:serverId/instances/:name/guest-shutdown',wrap(async(req,res)=>{
+    const {serverId,name}=req.params,{expectedUuid,confirmName}=req.body||{};
+    if(confirmName!==name||typeof expectedUuid!=='string'||!expectedUuid||expectedUuid.length>128)fail('Confirm the VM name and reviewed identity');
+    res.status(202).json(await enqueue(req,{kind:'guest-shutdown',serverId,instanceName:name,body:{expectedUuid}},async s=>{
+      await reviewedRequest(s,`${path(serverId,name)}/guest-shutdown`,{method:'POST',body:JSON.stringify({expectedUuid,confirmName:name}),timeoutMs:120000});
+      return {message:'Guest-initiated shutdown confirmed: VM is Stopped. No force-stop was used.'};
+    }));
+  }));
+  router.put('/servers/:serverId/instances/:name/resources',wrap(async(req,res)=>{
+    const {serverId,name}=req.params,{cpu,memory,description}=req.body||{};
+    if(typeof cpu!=='string'||!(cpu===''||/^(?:[1-9]\d{0,2}|\d+(?:[-,]\d+)+)$/.test(cpu)))fail('Use a CPU count or CPU set');
+    if(typeof memory!=='string'||!(memory===''||/^[1-9]\d*(?:MiB|GiB|TiB|%)$/.test(memory)))fail('Use a memory size such as 2GiB');
+    if(typeof description!=='string'||description.length>255)fail('Description must be at most 255 characters');
+    const resources={cpu,memory,description};
+    res.status(202).json(await enqueue(req,{kind:'resources',serverId,instanceName:name,body:resources},async s=>{
+      const i=await s.control.request(path(serverId,name)),config={};for(const[k,v]of Object.entries(i.config||{}))if(!k.startsWith('volatile.')&&!k.startsWith('image.')&&!['limits.cpu','limits.memory','cloud-init.user-data','cloud-init.vendor-data','cloud-init.network-config'].includes(k))config[k]=v;
+      const result=await s.control.request(`${path(serverId,name)}/config`,{method:'PUT',body:JSON.stringify({...resources,config,cloudInitUserData:i.config?.['cloud-init.user-data']||'',cloudInitVendorData:i.config?.['cloud-init.vendor-data']||'',cloudInitNetworkConfig:i.config?.['cloud-init.network-config']||''}),timeoutMs:90000});
+      return {message:result.restartRequired?'Resources saved. Restart this VM when convenient to apply the change.':'Resources saved'};
+    }));
+  }));
+  router.get('/servers/:serverId/instances/:name/backup-destinations',wrap(async(req,res)=>{res.json(await req.dashboard.control.request(`${path(req.params.serverId,req.params.name)}/anvilonix-backup`));}));
+  router.post('/servers/:serverId/instances/:name/backup',wrap(async(req,res)=>{const {serverId,name}=req.params,destination=req.body?.destination;if(!destination||!['policy','local','target'].includes(destination.mode)||(destination.mode==='target'&&(!segment(destination.targetId))))fail('Choose a valid backup destination');if(req.body.confirmName!==name)fail('Confirm the exact instance name');res.status(202).json(await enqueue(req,{kind:'backup-request',serverId,instanceName:name,body:{destination}},async s=>{await s.control.request(`${path(serverId,name)}/anvilonix-backup`,{method:'POST',body:JSON.stringify({destination}),timeoutMs:45000});return {message:'Backup request accepted by the protection engine. Check backup status for its final result.'};}));}));
+  router.post('/deploy/preview',wrap(async(req,res)=>{const t=builtinTemplates.find(t=>t.id===req.body?.templateId);if(!t)fail('Template not found',404);const spec=buildDeploySpec(t,req.body.instanceName,req.body.overrides,req.body.parameters);res.json({spec,notes:t.notes||''});}));
+  router.post('/deploy',wrap(async(req,res)=>{
+    const {serverId,templateId,instanceName,parameters,overrides}=req.body||{};if(!segment(serverId))fail('Select a registered server');
+    const t=builtinTemplates.find(t=>t.id===templateId);if(!t)fail('Template not found',404);const spec=buildDeploySpec(t,instanceName,overrides,parameters);
+    if(req.body.confirmName!==instanceName)fail('Confirm the instance name before deploying');
+    const result=await enqueue(req,{kind:'deploy',serverId,instanceName,body:{templateId,spec}},async(s,j)=>{
+      const instances=await s.control.request(`${path(serverId)}/instances`);if(instances.some(i=>i.name===instanceName))fail('Instance name already exists',409);
+      const record={id:j.id,connection:j.connection,serverId,instanceName,templateId,templateName:t.name,username:s.user.username,controlUrl,deployedAt:new Date(clock()).toISOString(),status:'submitting',serviceStatus:'unverified',readinessCheck:readinessCheck(t,parameters),appAccess:resolveAppAccess(t.access,spec.ports,parameters?.[t.access?.hostnameInput])};
+      await deployments.add(record);
+      try {await reviewedRequest(s,`${path(serverId)}/instances`,{method:'POST',body:JSON.stringify(spec),timeoutMs:300000});const created=await s.control.request(path(serverId,instanceName));await deployments.update(record.id,{status:'created',instanceUuid:created.config?.['volatile.uuid']||null,instanceCreatedAt:created.created_at||null});}
+      catch(e){await deployments.update(record.id,{status:'needs-attention'});throw e;}
+      verify({...record,status:'created'},s).catch(()=>{});
+      return {message:'Instance created. Installation and application readiness are tracked separately.'};
+    });res.status(202).json(result);
+  }));
+  router.delete('/deployments/:id',wrap(async(req,res)=>{
+    await initialized;const r=await deployments.get(req.params.id);if(!r)fail('Native deployment not found',404);
+    if(!['created','deployed'].includes(r.status))fail('Only a confirmed native deployment can be deleted. Inspect uncertain work in advanced tools.',409);
+    if(req.body?.confirmName!==r.instanceName)fail('Confirm the exact instance name');
+    res.status(202).json(await enqueue(req,{kind:'delete-deployment',serverId:r.serverId,instanceName:r.instanceName,body:{id:r.id}},async s=>{
+      const current=await deployments.get(r.id);if(!['created','deployed'].includes(current.status))fail('Deployment state changed',409);
+      const registry=await s.control.request('/api/servers'),target=registry.find(s=>s.id===r.serverId);if(r.connection&&(!target||target.apiUrl!==r.connection.apiUrl||target.fingerprint!==r.connection.fingerprint))fail('Deployment connection changed',409);
+      const live=await s.control.request(path(r.serverId,r.instanceName));if(r.instanceUuid?r.instanceUuid!==live.config?.['volatile.uuid']:!(r.instanceCreatedAt&&r.instanceCreatedAt===live.created_at))fail('Instance identity could not be confirmed. Inspect it in advanced tools before deletion.',409);
+      await deployments.update(r.id,{status:'deleting',serviceStatus:'unverified',appUrl:null});
+      try{await s.control.request(path(r.serverId,r.instanceName),{method:'DELETE',timeoutMs:300000});const list=await s.control.request(`${path(r.serverId)}/instances`);if(list.some(i=>i.name===r.instanceName))throw new Error('Still listed');await deployments.update(r.id,{status:'deleted',instanceStatus:'Deleted',appUrl:null});}
+      catch(e){await deployments.update(r.id,{status:'delete-uncertain',appUrl:null});throw e;}
+      return {message:'Instance deletion confirmed. Deployment history retained.'};
+    }));
+  }));
+  router.post('/deployments/:id/verify',wrap(async(req,res)=>{await initialized;const r=await deployments.get(req.params.id);if(!r)fail('Native deployment not found',404);await verify(r,req.dashboard);res.json(publicRecord(await deployments.get(r.id)));}));
+  return {router,async consoleAudit(session,serverId,name,kind="terminal"){await initialized;if((await jobs.list()).length>=5000)fail('Operation history capacity reached',503);const id=randomUUID();await jobs.add({id,kind:kind+'-session',serverId,instanceName:name,username:session.user.username,status:'running',deployedAt:new Date(clock()).toISOString(),message:kind+' connection opened; screen, input and output are not recorded'});return async()=>jobs.update(id,{status:'succeeded',finishedAt:new Date(clock()).toISOString(),message:kind+' connection closed; screen, input and output were not recorded'});},async records(session){await initialized;sessions.set(session.user.username,session);return(await deployments.list()).map(publicRecord);},async operations(){await initialized;return(await jobs.list()).slice(0,10).map(jobView);},ready:initialized,tick};
+}

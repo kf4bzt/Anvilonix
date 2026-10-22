@@ -1,0 +1,27 @@
+import {monitoringView} from './monitoring.js';
+import {protectionView} from './protection.js';
+import { appUrl } from './appAccess.js';
+function list(data) { if (!Array.isArray(data)) throw new Error('Invalid upstream list'); return data; }
+export async function collect({control,deploy,monitoring,backups,now=Date.now}) {
+  async function source(fn) {
+    if (!fn) return {status:'unconfigured',checkedAt:new Date(now()).toISOString(),data:null};
+    try { return {status:'connected',checkedAt:new Date(now()).toISOString(),data:await fn()}; }
+    catch { return {status:'unavailable',checkedAt:new Date(now()).toISOString(),data:null}; }
+  }
+  let controlServers=[];
+  const [fleet,alerts,audit,deployment,monitor,backup] = await Promise.all([
+    source(() => control.request('/api/servers').then(list).then(async servers => {controlServers=servers;return Promise.all(servers.map(async s => {
+      try { const instances = list(await control.request(`/api/servers/${encodeURIComponent(s.id)}/instances`));
+        return {id:s.id,name:s.name,reachable:true,total:instances.length,running:instances.filter(i=>i.status==='Running').length,instances:instances.map(i=>({name:i.name,status:i.status,type:i.type,host:typeof i.host==='string'&&i.host.trim()&&i.host.length<=128?i.host.trim():null}))};
+      } catch { return {id:s.id,name:s.name,reachable:false,total:null,running:null,instances:[]}; }
+    }));})),
+    source(() => control.request('/api/alerts').then(d=>({active:list(d.active)}))),
+    source(() => control.request('/api/operations/audit?limit=20').then(list)),
+    source(deploy && (async () => { const [records, servers] = await Promise.all([deploy.request('/api/deployments').then(list),deploy.request('/api/servers').then(list)]); return records.slice(0,100).map(r=>({id:r.id,instanceName:r.instanceName,templateName:r.templateName,serverId:r.serverId,serverName:r.serverName || servers.find(s=>s.id===r.serverId)?.name,status:r.status,deployedAt:r.deployedAt,deletedAt:r.deletedAt,username:r.username || r.deployedBy,appUrl:appUrl(r,servers.find(s=>s.id===r.serverId)),instanceStatus:r.instanceStatus,serviceStatus:r.serviceStatus,verification:r.verification?{status:r.verification.status,message:r.verification.message,checkedAt:r.verification.checkedAt}:null})); })),
+    source(monitoring && (()=>monitoring.request('/api/snapshot').then(s=>monitoringView(s,now())))),
+    source(backups && (()=>backups.request('/api/status').then(s=>{list(s.resources);return s;}))),
+  ]);
+  if(backup.data)backup.data=protectionView(backup.data,controlServers,fleet.data||[]);
+  if (monitor.data?.stale) monitor.status='stale';
+  return {generatedAt:new Date(now()).toISOString(),fleet,alerts,audit,deployments:deployment,monitoring:monitor,backups:backup};
+}

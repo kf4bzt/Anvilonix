@@ -1,0 +1,25 @@
+{
+  "metadata": {
+    "annotations": {
+      "argocd.argoproj.io/refresh": "hard"
+    }
+  },
+  "spec": {
+    "source": {
+      "kustomize": {
+        "images": [
+          "192.168.1.174:5000/anvilonix-backups=192.168.1.174:5000/anvilonix-backups:database-discovery-20261022-r1@sha256:4ca9f65e16c1fe941990cbf7d8e2eaf0309ce99e65e8681330caa54997793916"
+        ],
+        "patches": [
+          {
+            "target": {
+              "kind": "Deployment",
+              "name": "anvilonix-backups"
+            },
+            "patch": "{\"apiVersion\": \"apps/v1\", \"kind\": \"Deployment\", \"metadata\": {\"name\": \"anvilonix-backups\"}, \"spec\": {\"template\": {\"spec\": {\"containers\": [{\"name\": \"app\", \"envFrom\": [{\"secretRef\": {\"name\": \"anvilonix-workspace-sso\"}}]}]}}}}"
+          }
+        ]
+      }
+    }
+  }
+}

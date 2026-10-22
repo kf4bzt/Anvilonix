@@ -1,0 +1,25 @@
+{
+  "metadata": {
+    "annotations": {
+      "argocd.argoproj.io/refresh": "hard"
+    }
+  },
+  "spec": {
+    "source": {
+      "kustomize": {
+        "images": [
+          "192.168.1.174:5000/incus-control=192.168.1.174:5000/incus-control@sha256:fad701e8b8b5950d73f860bbb5a8167800aa68c26d849227974352c56be202c3"
+        ],
+        "patches": [
+          {
+            "target": {
+              "kind": "Deployment",
+              "name": "incus-control"
+            },
+            "patch": "{\"apiVersion\": \"apps/v1\", \"kind\": \"Deployment\", \"metadata\": {\"name\": \"incus-control\"}, \"spec\": {\"template\": {\"spec\": {\"containers\": [{\"name\": \"app\", \"envFrom\": [{\"secretRef\": {\"name\": \"anvilonix-workspace-sso\"}}]}]}}}}"
+          }
+        ]
+      }
+    }
+  }
+}

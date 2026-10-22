@@ -1,0 +1,7 @@
+# Live instance resource readings
+
+Infrastructure → instance → Health → Live resource readings samples the Incus state API without running guest commands. Two state reads approximately one second apart estimate CPU use; 100% represents one fully used CPU core and multi-core workloads can exceed it. This is a short manual sample, not a trend or load average.
+
+The panel shows Incus-reported memory usage, peak, total and swap when available, root-disk usage and total separately from its configured quota, process count, and cumulative per-interface byte/error counters. Loopback counters are marked and are not summed with other interfaces. Missing, negative and unsafe counters remain unavailable; valid zero counters remain zero. A CPU counter reset has no rate. Disk accounting does not establish guest filesystem free space or integrity; use Guest storage for supported VM filesystem measurements. Application readiness remains a separate Health section. Monitoring continues to provide trends and alerts.
+
+Stopped instances show unavailable readings without state sampling. Running samples verify UUID, type, member, power state and reported startup time across collection. Changes invalidate the sample. Control serializes samples per instance; responses are uncached and admin-only. Dashboard forwards a fixed read with no commands or mutations and guards against stale dialog responses. Refresh is manual to avoid background sampling after the drawer closes.

@@ -1,0 +1,8 @@
+apiVersion: kustomize.config.k8s.io/v1beta1
+kind: Kustomization
+resources: [resources.yaml]
+images:
+  - name: anvilonix-dashboard
+    newName: 192.168.1.174:5000/anvilonix-dashboard
+    newTag: database-discovery-20261022-r1
+    digest: sha256:2fdad7dcdcc33cbca6191b2d99f2540a6a847d99334aea8550d719684806c939

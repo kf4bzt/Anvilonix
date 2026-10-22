@@ -1,0 +1,25 @@
+{
+  "metadata": {
+    "annotations": {
+      "argocd.argoproj.io/refresh": "hard"
+    }
+  },
+  "spec": {
+    "source": {
+      "kustomize": {
+        "images": [
+          "192.168.1.174:5000/anvilonix-monitoring=192.168.1.174:5000/anvilonix-monitoring@sha256:a6e445c7d6b2f6776afa8f852fb4b3f62d8e00b9524c02c98d9f7e9bbabcaa57"
+        ],
+        "patches": [
+          {
+            "target": {
+              "kind": "Deployment",
+              "name": "anvilonix-monitoring"
+            },
+            "patch": "{\"apiVersion\": \"apps/v1\", \"kind\": \"Deployment\", \"metadata\": {\"name\": \"anvilonix-monitoring\"}, \"spec\": {\"template\": {\"spec\": {\"containers\": [{\"name\": \"app\", \"envFrom\": [{\"secretRef\": {\"name\": \"anvilonix-workspace-sso\"}}]}]}}}}"
+          }
+        ]
+      }
+    }
+  }
+}

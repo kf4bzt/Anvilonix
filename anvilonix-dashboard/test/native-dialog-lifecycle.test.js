@@ -8,19 +8,19 @@ function setup(t,snapshot={}) {
   const previous = globalThis.document, pending = [], errors = {hidden:true,textContent:''};
   const closeButton = {}, cancelButton = {addEventListener(){}}, primaryButton = {};
   const form = {querySelector:s=>s==='[data-cancel]'?cancelButton:primaryButton};
-  const listeners = new Map();
+  const listeners = new Map(), controls = new Map();
   const dialog = {
     id:'',open:false,innerHTML:'',opened:0,
     querySelectorAll(){return [];},
     setAttribute(){},addEventListener(name,fn){listeners.set(name,fn);},
-    querySelector(selector){return selector==='[aria-label="Close workflow"]'?closeButton:selector==='.form-error'?errors:selector==='form'?form:{};},
+    querySelector(selector){return selector==='[aria-label="Close workflow"]'?closeButton:selector==='.form-error'?errors:selector==='form'?form:selector==='[data-database-form]'?null:(controls.get(selector)||controls.set(selector,{}).get(selector));},
     showModal(){this.open=true;this.opened++;},
     close(){this.open=false;listeners.get('close')?.();},
   };
   globalThis.document = {createElement:()=>dialog,body:{append(){}}};
   t.after(()=>{globalThis.document=previous;});
   const ui=nativeUI({api:(url)=>new Promise((resolve,reject)=>pending.push({url,resolve,reject})),getSnapshot:()=>snapshot,refresh:async()=>{},notice(){}});
-  return {ui,dialog,pending,errors,close:()=>closeButton.onclick()};
+  return {ui,dialog,pending,errors,controls,close:()=>closeButton.onclick()};
 }
 for (const method of ['resources','details']) {
   test(`${method}: closing while the read is pending prevents a late reopen`,async t=>{
@@ -78,3 +78,23 @@ test('closing an assembly review prevents a late response from reopening the dia
 
 test('attachment review shows server-derived path, acknowledgement and exact system confirmation without editable device fields',async t=>{const x=setup(t,{backups:{data:{sources:[{id:'src',serverId:'lab'}]}}}),work=x.ui.attachRecoveredDisk('root','src','volume','data');assert.equal(x.pending[0].url,'/api/workspace/protection/volumes/attach-preview');x.pending[0].resolve({system:'copy',volume:'data-copy',pool:'pool',member:'node',device:'data',path:'/mnt/data',systemCapturedAt:'2026-10-20',dataCapturedAt:'2026-10-19',warnings:['Independent captures'],revision:'r'});await work;assert.equal(x.errors.hidden,true,x.errors.textContent);assert.match(x.dialog.innerHTML,/Attach read-only data/);assert.match(x.dialog.innerHTML,/acknowledgeIndependentData/);assert.match(x.dialog.innerHTML,/Confirm recovered system name/);assert.match(x.dialog.innerHTML,/network stays disabled/);assert.doesNotMatch(x.dialog.innerHTML,/name="path"|name="readonly"|name="source"/);});
 test('a closed attachment review cannot reopen after its metadata response arrives',async t=>{const x=setup(t,{backups:{data:{sources:[{id:'src',serverId:'lab'}]}}}),work=x.ui.attachRecoveredDisk('root','src','volume','data');x.close();const html=x.dialog.innerHTML;x.pending[0].resolve({});await work;assert.equal(x.dialog.innerHTML,html);assert.equal(x.dialog.open,false);});
+
+
+test('database archive guidance separates export integrity from usable application recovery',async t=>{
+ const snapshot={backups:{data:{sources:[{id:'src',name:'Lab',serverId:'lab',mapping:'matched'}],targets:[]}}};
+ const x=setup(t,snapshot),work=x.ui.databaseBackups();assert.equal(x.pending[0].url,'/api/workspace/protection/volumes/database-list');
+ x.pending[0].resolve({instances:[],exports:[],archives:[{instance:'notes <one>',database:'db',status:'completed',bytes:1024,postgresVersion:'17',createdAt:'2026-10-22',key:'private/<dump>',sha256:'hash'}]});await work;
+ assert.equal(x.errors.hidden,true,x.errors.textContent);assert.match(x.dialog.innerHTML,/notes &lt;one&gt;/);assert.match(x.dialog.innerHTML,/private\/&lt;dump&gt;/);
+ assert.match(x.dialog.innerHTML,/Discover S3 database archives/);assert.match(x.dialog.innerHTML,/<summary>Recovery checklist<\/summary>/);assert.match(x.dialog.innerHTML,/empty test database/);assert.match(x.dialog.innerHTML,/encryption passwords or keys/);assert.match(x.dialog.innerHTML,/does not validate decryption of this database archive/);assert.match(x.dialog.innerHTML,/does not record a recovery pass/);assert.match(x.dialog.innerHTML,/Application restore untested/);
+ assert.equal(x.pending.length,1);
+});
+test('an incomplete database export never presents its dump as ready for a recovery test',async t=>{
+ const x=setup(t,{backups:{data:{sources:[{id:'src',name:'Lab',serverId:'lab',mapping:'matched'}],targets:[]}}}),work=x.ui.databaseBackups();
+ x.pending[0].resolve({instances:[],exports:[],archives:[{instance:'notes',database:'db',status:'needs-review'}]});await work;
+ assert.equal(x.errors.hidden,true,x.errors.textContent);assert.doesNotMatch(x.dialog.innerHTML,/<summary>Recovery checklist|<label>S3 object/);assert.match(x.dialog.innerHTML,/Inspect incomplete exports/);
+});
+
+test('database discovery opens an explicit destination review without dispatching or claiming full verification',async t=>{
+ const x=setup(t,{backups:{data:{sources:[{id:'src',name:'Lab',serverId:'lab',mapping:'matched'}],targets:[{id:'target',name:'S3 <lab>',type:'s3'}]}}}),work=x.ui.databaseBackups();x.pending[0].resolve({instances:[],exports:[],archives:[{instance:'app',database:'db',status:'completed',discovered:true,originalSourceId:'old <source>'}]});await work;
+ assert.match(x.dialog.innerHTML,/original source old &lt;source&gt;/);x.controls.get('[data-database-discover]').onclick();assert.match(x.dialog.innerHTML,/Discover database archives/);assert.match(x.dialog.innerHTML,/S3 &lt;lab&gt;/);assert.match(x.dialog.innerHTML,/does not download and rehash/);assert.match(x.dialog.innerHTML,/20,000 objects and 1,000 manifests/);assert.equal(x.pending.length,1);
+});

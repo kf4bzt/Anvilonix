@@ -1,0 +1,100 @@
+import {createGateway} from './lib/gateway.js';
+import {createLonghornStatus} from './lib/longhorn.js';
+import {createProtectionRouter} from './lib/protection.js';
+import express from 'express';
+import {readFileSync} from 'node:fs';
+import { createGraphicalGateway } from './lib/graphicalGateway.js';
+import { createConsoleGateway } from './lib/consoleGateway.js';
+import { createNativeModule } from './lib/native.js';
+import cookieSession from 'cookie-session';
+import { fileURLToPath } from 'node:url';
+import { createClient } from './lib/client.js';
+import { collect } from './lib/aggregate.js';
+import { createTickets,randomToken,equal } from './lib/sso.js';
+export function createApp(config, {clientFactory=createClient,clock=Date.now,longhornRequest}={}) {
+  if (!config.sessionSecret || config.sessionSecret.length<32) throw new Error('SESSION_SECRET must contain at least 32 characters');
+  const native=config.dataDir?createNativeModule({dataDir:config.dataDir,controlUrl:config.controlUrl,clock}):null;
+  const app=express(), sessions=new Map(), failures=new Map(),tickets=createTickets({clock});
+  if (config.trustProxy) app.set('trust proxy',config.trustProxy);
+  app.disable('x-powered-by');
+  app.use((req,res,next)=>{
+    res.locals.styleNonce=randomToken();
+    res.set({'Cache-Control':'no-store','X-Content-Type-Options':'nosniff','Referrer-Policy':'no-referrer','X-Frame-Options':'DENY','Content-Security-Policy':`default-src 'self'; script-src 'self'; style-src 'self' 'nonce-${res.locals.styleNonce}'; img-src 'self' data: blob:; media-src 'self' blob:; connect-src 'self'; object-src 'none'; base-uri 'none'; frame-ancestors 'none'; form-action 'self'`});next();
+  });
+  app.use(express.json({limit:'16kb'}));
+  app.use(cookieSession({name:'anvilonix-dashboard',keys:[config.sessionSecret],maxAge:8*3600000,httpOnly:true,sameSite:'lax',secure:!!config.cookieSecure}));
+  // Browsers must use the same origin for mutations; machine-only redemption authenticates separately.
+  app.use((req,res,next)=>{
+    if (['POST','PUT','DELETE','PATCH'].includes(req.method) && req.path!=='/internal/sso/redeem') {
+      const origin=req.get('origin');
+      if (req.get('sec-fetch-site')==='cross-site' || (origin && origin!==`${req.protocol}://${req.get('host')}`)) return res.status(403).json({error:'Same-origin request required'});
+    } next();
+  });
+  const clean=()=>{for(const [id,s]of sessions)if(s.expires<=clock())sessions.delete(id);for(const[k,f]of failures)if(f.until<=clock())failures.delete(k);};
+  async function auth(req,res,next){
+    clean(); const session=sessions.get(req.session?.id);
+    if(!session)return res.status(401).json({error:'Sign in required'});
+    try {
+      const identity=await session.control.request('/api/me');
+      if(identity.role!=='admin'||identity.username!==session.user.username){sessions.delete(req.session.id);req.session=null;return res.status(403).json({error:'Dashboard currently requires an Incus Control administrator'});}
+      req.dashboard=session;next();
+    }catch {return res.status(401).json({error:'Incus Control session unavailable. Sign in again.'});}
+  }
+  if(native){const consoles=createConsoleGateway({audit:native.consoleAudit,clock}),graphical=createGraphicalGateway({audit:native.consoleAudit,clock});app.use('/api/workspace',auth,consoles.router,graphical.router,native.router);app.locals.attachConsoles=server=>{consoles.attach(server);graphical.attach(server);};}
+  const gateway=config.dataDir?createGateway({dataDir:config.dataDir,adminUrl:config.gatewayAdminUrl,httpUrl:config.gatewayHttpUrl,httpsUrl:config.gatewayHttpsUrl,caFile:config.gatewayCAFile,lanAddress:config.gatewayLanAddress,dnsZone:config.gatewayDNSZone,accessProfilesFile:config.gatewayAccessProfilesFile,backendTrustFile:config.gatewayBackendTrustFile,clock}):null;
+  if(gateway)app.use('/api/workspace/gateway',auth,gateway.router);
+  app.locals.gateway=gateway;
+  app.get('/healthz',(req,res)=>res.json({ok:true,app:'anvilonix-dashboard',version:'0.10.0'}));
+  app.post('/api/auth/login',async(req,res,next)=>{
+    clean(); const key=req.ip;
+    if(failures.get(key)?.count>=8)return res.status(429).json({error:'Too many sign-in attempts. Try again in 15 minutes.'});
+    const {username,password}=req.body||{};
+    if(typeof username!=='string'||typeof password!=='string'||!username||!password||username.length>128||password.length>1024)return res.status(400).json({error:'Username and password required'});
+    try {
+      const control=clientFactory(config.controlUrl),user=await control.login(username,password);
+      if(user.role!=='admin')return res.status(403).json({error:'Dashboard currently requires an Incus Control administrator'});
+      if(sessions.size>=1000)return res.status(503).json({error:'Sign-in capacity reached'});
+      if(req.session?.id){const old=sessions.get(req.session.id);if(old)old.revoked=true;sessions.delete(req.session.id);}
+      const id=randomToken();sessions.set(id,{user:{username:user.username,role:user.role},control,expires:clock()+8*3600000,cache:null,pending:null});req.session={id};failures.delete(key);
+      res.json({username:user.username,role:user.role});
+    }catch(error){if(error.status===401||error.status===429){const f=failures.get(key)||{count:0,until:clock()+900000};f.count++;if(failures.size<10000)failures.set(key,f);return res.status(error.status).json({error:'Sign-in failed. Check your Incus Control credentials.'});}res.status(502).json({error:'Cannot reach Incus Control. Check the Dashboard connection.'});}
+  });
+  app.post('/api/auth/logout',(req,res)=>{const old=sessions.get(req.session?.id);if(old)old.revoked=true;sessions.delete(req.session?.id);req.session=null;res.json({ok:true});});
+  app.get('/api/auth/me',auth,(req,res)=>res.json(req.dashboard.user));
+  const longhornStatus=createLonghornStatus({namespace:config.longhornNamespace,scheduleNamespace:config.stateBackupNamespace,requestJson:longhornRequest,clock});
+  app.get('/api/workspace/protection/longhorn',auth,async(req,res)=>res.json(await longhornStatus()));
+  const integrations={};
+  if(config.deployUrl&&config.deployUsername&&config.deployPassword){
+    const client=clientFactory(config.deployUrl,{loginPath:'/api/auth/login'});let pending;
+    integrations.deploy={request:async(path)=>{if(!pending)pending=client.login(config.deployUsername,config.deployPassword).catch(e=>{pending=null;throw e;});await pending;try{return await client.request(path);}catch(e){if(e.status===401){pending=null;}throw e;}}};
+  }
+  if(config.monitoringUrl&&config.monitorUsername&&config.monitorPassword)integrations.monitoring=clientFactory(config.monitoringUrl,{authorization:`Basic ${Buffer.from(`${config.monitorUsername}:${config.monitorPassword}`).toString('base64')}`});
+  if(config.backupsUrl&&config.backupsToken)integrations.backups=clientFactory(config.backupsUrl,{authorization:`Bearer ${config.backupsToken}`});
+  app.use('/api/workspace/protection',auth,createProtectionRouter({volumeRequest:config.apps.backups?.secret&&config.backupsUrl?async(session,action,body)=>{const scope=['restore-options','restore-preview','restore-apply','inspect','assembly-review','attach-preview','attach-apply'].includes(action)?'recovery-management':'backup-management';const code=tickets.issue('backups',{...session.user,scope});return clientFactory(config.backupsUrl).request('/api/workspace-volumes/'+action,{method:'POST',body:JSON.stringify({...body,code})}).catch(e=>{if([400,404,409].includes(e.status)&&e.upstreamMessage)throw Object.assign(new Error(e.upstreamMessage),{statusCode:e.status,expose:true});throw e;});}:null,getBackups:()=>integrations.backups, backupRequest: config.apps.backups?.secret && config.backupsUrl ? async(session,action,body)=>{const code=tickets.issue('backups',{...session.user,scope:'backup-management'});return clientFactory(config.backupsUrl).request('/api/workspace-backups/'+action,{method:'POST',body:JSON.stringify({...body,code})}).catch(e=>{if([400,409].includes(e.status)&&e.upstreamMessage)throw Object.assign(new Error(e.upstreamMessage),{statusCode:e.status,expose:true});throw e;});}:null, recoveryRequest: config.apps.backups?.secret && config.backupsUrl ? async(session,action,body)=>{const code=tickets.issue('backups',{...session.user,scope:'recovery-management'});return clientFactory(config.backupsUrl).request('/api/workspace-recovery/'+action,{method:'POST',body:JSON.stringify({...body,code})}).catch(e=>{if([400,409].includes(e.status)&&e.upstreamMessage)throw Object.assign(new Error(e.upstreamMessage),{statusCode:e.status,expose:true});throw e;});}:null, scheduleRequest: config.apps.backups?.secret && config.backupsUrl ? async(session,action,body)=>{const code=tickets.issue('backups',{...session.user,scope:'schedule-management'});return clientFactory(config.backupsUrl).request('/api/workspace-schedules/'+action,{method:'POST',body:JSON.stringify({...body,code})});}:null}));
+  app.get('/api/dashboard',auth,async(req,res,next)=>{
+    try{const s=req.dashboard;
+      if(!s.cache||clock()-s.cachedAt>=15000){if(!s.pending)s.pending=collect({control:s.control,...integrations,now:clock}).then(async d=>{d={...d,kubernetesProtection:await longhornStatus()};s.cache=d;s.cachedAt=clock();return d;}).finally(()=>{s.pending=null;});await s.pending;}
+      const local=native?(await native.records(s)).map(d=>{const server=s.cache.fleet.data?.find(v=>v.id===d.serverId),instance=server?.instances?.find(i=>i.name===d.instanceName);if(['created','deployed'].includes(d.status)&&(!server?.reachable||instance?.status!=='Running'))return {...d,instanceStatus:instance?.status||'Not found',serviceStatus:server?.reachable?'not-running':'unavailable',appUrl:null,verification:{...d.verification,message:server?.reachable?'Instance is not running or is no longer listed. Start it and recheck readiness.':'Cluster connection unavailable. Readiness cannot be confirmed.'}};return d;}):[];
+      res.json({...s.cache,capabilities:{native:!!native},operations:native?await native.operations():[],deployments:local.length?{...s.cache.deployments,status:s.cache.deployments.status==='connected'?'connected':'partial',data:[...local,...(s.cache.deployments.data||[])]}:s.cache.deployments,apps:Object.entries(config.apps).map(([id,a])=>({id,name:a.name,url:a.publicUrl,sso:!!a.secret}))});
+    }catch(e){next(e);}
+  });
+  // Only fixed configured callbacks receive codes. No caller-supplied redirect URI.
+  app.get('/sso/authorize',(req,res,next)=>{if(!sessions.has(req.session?.id)){const q=new URLSearchParams({app:String(req.query.app||''),state:String(req.query.state||'')});return res.redirect(`/?${q}`);}next();},auth,(req,res)=>{
+    const {app:id,state}=req.query,a=config.apps[id];
+    if(!a?.secret||typeof state!=='string'||!/^[A-Za-z0-9_-]{43}$/.test(state))return res.status(400).send('Invalid sign-in request');
+    const callback=new URL('/sso/callback',a.publicUrl);callback.searchParams.set('state',state);callback.searchParams.set('code',tickets.issue(id,req.dashboard.user));res.redirect(callback.href);
+  });
+  app.post('/internal/sso/redeem',(req,res)=>{
+    const {app:id,code}=req.body||{},a=config.apps[id];
+    if(!a?.secret||!equal(req.get('authorization')||'',`Bearer ${a.secret}`))return res.status(401).json({error:'Unauthorized'});
+    const identity=tickets.redeem(code,id);if(!identity)return res.status(400).json({error:'Invalid or expired sign-in code'});res.json(identity);
+  });
+  app.get('/',(req,res)=>res.redirect('/workspace/'+(req.url.includes('?')?req.url.slice(req.url.indexOf('?')):'')));
+  app.get('/classic/',(req,res)=>res.sendFile(fileURLToPath(new URL('./public/index.html',import.meta.url))));
+  const workspaceHtml=readFileSync(fileURLToPath(new URL('./public/workspace/index.html',import.meta.url)),'utf8');
+  app.get(['/workspace/','/workspace/index.html'],(req,res)=>res.type('html').send(workspaceHtml.replace('CSP_NONCE_PLACEHOLDER',res.locals.styleNonce)));
+  app.use(express.static(fileURLToPath(new URL('./public',import.meta.url))));
+  app.use((err,req,res,next)=>res.status(err.expose?err.statusCode:([400,401,403,404,409].includes(err.status)?err.status:502)).json({error:err.expose?err.message:err.status===409?'The target reported a conflict. Refresh and inspect it.':'Request could not be completed. Check the connection and target state.'}));
+  app.locals.native=native;
+  return app;
+}

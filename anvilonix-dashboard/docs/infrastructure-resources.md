@@ -1,0 +1,13 @@
+# Infrastructure resource browser — 2026-10-13
+
+Infrastructure → Shared Incus connections → Resources opens a native read-only browser for networks, storage pools, profiles and cluster members. Network/pool/profile names open allowlisted settings and profile devices; Back returns to the sampled inventory and Refresh requests a new sample. Closing or switching workflows prevents late responses from reopening/replacing a dialog.
+
+The backend uses the current Control administrator session and fixed upstream read paths. Resource names/types are validated and details must match the requested identity. Unknown types, changed identities and role revocation are rejected. Secrets, cloud-init, scripts and host paths are omitted from projections. All dynamic UI values are escaped.
+
+Collection failures are explicit, independently for resources and membership. Membership discovery is best effort in Control, so disabled/not-reported is not proof of standalone topology. Pool capacity is endpoint-scoped and not summed; missing/zero capacity is not treated as free space. Detail references include all upstream uses and do not establish whether a resource is safe to delete. Inventory reads remain read-only. Profiles link to the native resource editor; Create managed bridge opens a separate reviewed creation flow. Neither flow attaches instances automatically.
+
+Validation: 76 Dashboard tests passed, including five tests for projection, partial failures, rendering, identity binding, admin authorization and read-only upstream behavior. Image: 192.168.1.174:5000/anvilonix-dashboard:infrastructure-resources-20261013-r1@sha256:ce44f39743448a25b30fcdf6972673484af9ef4e101c4e808d1d290451b0aef5
+
+The deployment uses an immutable image and preserves existing environment, Secret references and /data volume. Rollback uses the previous image state-schedules-20261013-r1@sha256:9f7739f5f1bb9fd4109a7aad64fa83be95fa0955d660ea05733e312f5c671a9e. A Dashboard restart requires fresh browser sign-in.
+
+Live validation: public authenticated APIs returned six networks, three pools, one profile and three members; profile/network/pool detail identities matched. The Dashboard rollout is Ready at one replica. State-backup status remained active with zero stale apps, and both daily/recovery CronJobs remain enabled. Incus inventory remained 16 instances and 11 archives. After fresh user sign-in, browser verification passed: Resources opens the six-network/three-pool/one-profile/three-member inventory; default profile devices, local-btrfs pool references and br0 network references render correctly, and Back returns to the inventory. The live inventory view was visually inspected in the deployed workspace.

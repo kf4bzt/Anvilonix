@@ -1,0 +1,13 @@
+services:
+  dashboard:
+    build: .
+    ports: ["8083:8083"]
+    volumes: ["workspace-data:/data"]
+    env_file: .env
+    restart: unless-stopped
+    read_only: true
+    cap_drop: [ALL]
+    security_opt: [no-new-privileges:true]
+
+volumes:
+  workspace-data:
