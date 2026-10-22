@@ -1,53 +1,58 @@
 const esc = v => String(v ?? '').replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
+const URL_PATH = '/api/workspace/alert-config';
 
-export function alertRulesUI({ api, getSnapshot, heading, panel, empty, source }) {
+export function alertRulesUI({ api, heading, panel, empty, source, rerender, notify }) {
   let config = null;
+  let editing = false;
 
   async function load() {
-    try {
-      const data = await api('/api/alert-config');
-      config = data.config || {};
-    } catch (e) {
-      config = null;
-    }
+    try { config = await api(URL_PATH); } catch { config = null; }
   }
 
-  function renderRuleRow(name, rule) {
-    const enabled = rule.enabled !== false;
-    const threshold = rule.thresholdPct != null ? `${rule.thresholdPct}%` : 'N/A';
-    const hours = rule.thresholdHours != null ? `${rule.thresholdHours}h` : 'N/A';
-    return `<tr><td>${esc(name)}</td><td><span class="status-dot ${enabled ? 'ok' : 'muted'}"></span> ${enabled ? 'Enabled' : 'Disabled'}</td><td>${threshold}</td><td>${hours}</td></tr>`;
+  function ruleRow(name, rule) {
+    const on = rule.enabled !== false;
+    const pct = rule.thresholdPct != null, hours = rule.thresholdHours != null;
+    if (!editing) return `<tr><td>${esc(name)}</td><td><span class="status-dot ${on ? 'ok' : 'muted'}"></span> ${on ? 'Enabled' : 'Disabled'}</td><td>${pct ? `${esc(rule.thresholdPct)}%` : 'N/A'}</td><td>${hours ? `${esc(rule.thresholdHours)}h` : 'N/A'}</td></tr>`;
+    const num = (key, value, max) => value == null ? 'N/A' : `<input type="number" data-alert-${key}="${esc(name)}" value="${esc(value)}" min="1" max="${max}" required aria-label="${esc(name)} ${key}">`;
+    return `<tr><td>${esc(name)}</td><td><label><input type="checkbox" data-alert-enabled="${esc(name)}" ${on ? 'checked' : ''}> Enabled</label></td><td>${num('pct', pct ? rule.thresholdPct : null, 100)}</td><td>${num('hours', hours ? rule.thresholdHours : null, 8760)}</td></tr>`;
   }
 
   function render() {
-    if (!config) {
-      return heading('Alert rules', 'Review and configure alert thresholds.', empty('Configuration unavailable', 'Alert rule settings could not be read.'));
-    }
-
-    const rules = config.rules || {};
-    const webhook = config.webhook;
-    const digest = config.digest;
-
-    const tableRows = Object.entries(rules).map(([name, rule]) => renderRuleRow(name, rule)).join('');
-
-    let webhookStatus = 'Not configured';
-    if (webhook) {
-      webhookStatus = `${esc(webhook.url)} (${esc(webhook.flavor || 'generic')})`;
-    }
-
-    let digestStatus = 'Disabled';
-    if (digest?.enabled) {
-      digestStatus = `Every ${digest.intervalHours || 24} hours`;
-    }
-
-    return heading('Alert rules', 'Thresholds, notifications and digest schedule.', '') +
+    if (!config) return heading('Alert rules', 'Review and configure alert thresholds.', empty('Configuration unavailable', 'Alert rule settings could not be read.'));
+    const digest = config.digest || {};
+    const webhook = config.webhook ? `${esc(config.webhook.host)} (${esc(config.webhook.flavor)})` : 'Not configured';
+    const digestStatus = editing
+      ? `<label><input type="checkbox" data-alert-digest-enabled ${digest.enabled ? 'checked' : ''}> Send digest every <input type="number" data-alert-digest-hours value="${esc(digest.intervalHours)}" min="1" max="168" required aria-label="Digest interval hours"> hours</label>`
+      : esc(digest.enabled ? `Every ${digest.intervalHours} hours` : 'Disabled');
+    const actions = editing
+      ? '<button class="primary" data-alert-save>Save changes</button><button class="secondary" data-alert-cancel>Cancel</button>'
+      : '<button class="secondary" data-alert-edit>Edit rules</button>';
+    return heading('Alert rules', 'Thresholds, notifications and digest schedule.', actions) +
       panel('Active rules', 'Control evaluates these rules every collection cycle.',
-        `<div class="table-wrap"><table><thead><tr><th>RULE</th><th>STATE</th><th>THRESHOLD %</th><th>TIME THRESHOLD</th></tr></thead><tbody>${tableRows}</tbody></table></div>`,
+        `<div class="table-wrap"><table><thead><tr><th>RULE</th><th>STATE</th><th>THRESHOLD %</th><th>TIME THRESHOLD</th></tr></thead><tbody>${Object.entries(config.rules).map(([n, r]) => ruleRow(n, r)).join('')}</tbody></table></div>`,
         source({ status: 'connected' })) +
-      panel('Notifications', 'Webhook delivery for new alerts.',
-        `<dl class="fact-list"><div><dt>WEBHOOK URL</dt><dd>${esc(webhookStatus)}</dd></div><div><dt>DIGEST SCHEDULE</dt><dd>${esc(digestStatus)}</dd></div></dl>`,
+      panel('Notifications', 'Webhook delivery for new alerts. The webhook is managed in Control; only its host is shown.',
+        `<dl class="fact-list"><div><dt>WEBHOOK</dt><dd>${webhook}</dd></div><div><dt>DIGEST SCHEDULE</dt><dd>${digestStatus}</dd></div></dl>`,
         source({ status: 'connected' }));
   }
 
-  return { load, render };
+  function bind() {
+    const $ = s => document.querySelector(s);
+    $('[data-alert-edit]')?.addEventListener('click', () => { editing = true; rerender(); });
+    $('[data-alert-cancel]')?.addEventListener('click', () => { editing = false; rerender(); });
+    $('[data-alert-save]')?.addEventListener('click', async e => {
+      const rules = {};
+      for (const el of document.querySelectorAll('[data-alert-enabled]')) {
+        const name = el.dataset.alertEnabled, pct = $(`[data-alert-pct="${name}"]`), hours = $(`[data-alert-hours="${name}"]`);
+        rules[name] = { enabled: el.checked, ...(pct ? { thresholdPct: Number(pct.value) } : {}), ...(hours ? { thresholdHours: Number(hours.value) } : {}) };
+      }
+      const digest = { enabled: $('[data-alert-digest-enabled]').checked, intervalHours: Number($('[data-alert-digest-hours]').value) };
+      e.target.disabled = true;
+      try { config = await api(URL_PATH, { method: 'PUT', body: JSON.stringify({ rules, digest }) }); editing = false; notify('Alert settings saved. Control applies them on its next collection cycle.'); }
+      catch (err) { notify(err.message); }
+      rerender();
+    });
+  }
+
+  return { load, render, bind };
 }

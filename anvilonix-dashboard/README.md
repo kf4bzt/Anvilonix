@@ -58,7 +58,7 @@ the Incus server and independently verify the server's SHA-256 fingerprint. The
 workspace does not disable TLS validation or auto-trust new servers.
 
 Migration still to complete:
-custom/community templates, protection policies/restore flows, alert configuration,
+custom/community templates, protection policies/restore flows, alert webhook management,
 shared local identity, encrypted unified connection credentials, a database and
 independent durable workers. Existing app data is retained in its original stores;
 new native deployments are recorded only in the workspace store and do not appear
@@ -233,3 +233,5 @@ Standalone servers can create loop-file/directory storage pools, grow loop-file 
 Standalone managed bridges can have description, NAT and MTU edited, and unused bridges deleted, with the same review. See [bridge change behavior and limits](docs/bridge-changes.md).
 
 Profile nic/disk/gpu/proxy devices and advanced config can be edited with the same review; untouched settings and cloud-init are preserved. See [profile settings behavior and limits](docs/profile-settings.md).
+
+Alert rule thresholds, enabled states and the digest schedule can be edited from Monitoring; the webhook stays in Control. See [alert configuration](docs/alert-config.md).

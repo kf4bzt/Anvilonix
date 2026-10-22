@@ -7,6 +7,7 @@ import { createDeploymentStore } from './modules/deploy/deploymentStore.js';
 import { builtinTemplates } from './modules/deploy/templates.js';
 import { buildDeploySpec } from './modules/deploy/templateSchema.js';
 import { readinessCheck, classifyReadiness } from './modules/deploy/readiness.js';
+import { alertView, alertPatch } from './alertConfig.js';
 import { profileChange, editableView, snapshot, controlBody } from './profileSettings.js';
 import { changeSpec, networkState } from './networkChanges.js';
 import { createSpec, growSpec, deleteSpec, deleteState, POOL_DRIVERS } from './storagePools.js';
@@ -378,6 +379,12 @@ export function createNativeModule({dataDir,controlUrl,clock=Date.now}) {
       await reviewedRequest(session,networkPath(serverId,spec.name),{method:'PUT',body:JSON.stringify({type:'bridge',description:spec.description,values}),timeoutMs:90000});
       return {message:'Managed bridge updated. Running guests keep their current settings until they renew leases or restart.'};
     }));
+  }));
+  router.get('/alert-config',wrap(async(req,res)=>res.json(alertView(await req.dashboard.control.request('/api/alert-config')))));
+  router.put('/alert-config',wrap(async(req,res)=>{
+    const current=await req.dashboard.control.request('/api/alert-config'),patch=alertPatch(req.body,alertView(current).rules&&current.config.rules);
+    await reviewedRequest(req.dashboard,'/api/alert-config',{method:'PUT',body:JSON.stringify(patch)});
+    res.json(alertView(await req.dashboard.control.request('/api/alert-config')));
   }));
   const rawProfilePath=(server,name)=>`${path(server)}/profiles/${enc(name)}`;
   router.get('/servers/:serverId/profile-settings/:name',wrap(async(req,res)=>res.json(editableView(await reviewedRequest(req.dashboard,rawProfilePath(req.params.serverId,req.params.name))))));

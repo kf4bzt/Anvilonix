@@ -26,7 +26,7 @@ const panel = (title,description,content,action='') => `<section class="panel"><
 function metric(label,value,detail,icon) { return `<div class="metric"><div class="metric-label">${esc(label)}<span>${icon}</span></div><div class="metric-value">${esc(value)}</div><small>${esc(detail)}</small></div>`; }
 const gateway=gatewayUI({api,getSnapshot:()=>snapshot,heading,panel,changed:()=>{if(snapshot&&page()==='gateway')render();},notice:message=>{$('#notice').hidden=false;$('#notice').textContent=message;}});
 const monitor=monitoringUI({getSnapshot:()=>snapshot,heading,panel,metric,bytes,stamp,pill,esc,empty,source,appLink,alertList});
-const alertRules = alertRulesUI({ api, getSnapshot: () => snapshot, heading, panel, empty, source });
+const alertRules = alertRulesUI({ api, heading, panel, empty, source, rerender: () => render(), notify: text => { $('#notice').hidden = false; $('#notice').textContent = text; } });
 function evidence(d) { return d ? pill(readinessLabels[d.serviceStatus] || 'Not verified', d.serviceStatus==='ready'?'good':['setup-failed','timed-out'].includes(d.serviceStatus)?'bad':'warn') : pill('Not tracked'); }
 function table(items,limit=Infinity) {
   if (!items.length) return empty('No instances in this view','Register a cluster in Control, deploy a service, or adjust the filter.');
@@ -87,6 +87,7 @@ function bindContent() {
   native.bind();
   gateway.bind();
   monitor.bind();
+  alertRules.bind();
   document.querySelectorAll('[data-schedule-source]').forEach(b=>b.onclick=()=>native.scheduleForm(b.dataset.scheduleSource,b.dataset.scheduleName,b.hasAttribute('data-schedule-repair')));
   document.querySelectorAll('[data-recovery-source]').forEach(b=>b.onclick=()=>native.recoveryPoints(b.dataset.recoverySource,b.dataset.recoveryName));
   document.querySelector('[data-protection-backup]')?.addEventListener('click',()=>native.chooseBackup());
@@ -153,7 +154,7 @@ function api(path,options={}) { return requestJSON(path,{...(path.startsWith('/a
 function signin(message='') { document.querySelectorAll('dialog[open]').forEach(d=>d.close());clearInterval(timer);$('#shell').hidden=true;$('#signin').hidden=false;$('#login-error').textContent=message; }
 async function refresh() {
   if(busy)return;busy=true;$('#refresh').disabled=true;
-  try { snapshot=await api('/api/dashboard');if(snapshot.capabilities?.native){try{const catalog=await native.load();if(catalog)templates=catalog;}catch{snapshot.capabilities.native=false;$('#notice').hidden=false;$('#notice').textContent='Native tools unavailable. Previously loaded data may be stale.';}}render();if(selected&&$('#instance-dialog').open)renderInstance();alertRules.load().catch(()=>{});monitor.refresh();if(snapshot.operations?.some(j=>['queued','running'].includes(j.status)))native.watch(); }
+  try { snapshot=await api('/api/dashboard');if(snapshot.capabilities?.native){await alertRules.load();try{const catalog=await native.load();if(catalog)templates=catalog;}catch{snapshot.capabilities.native=false;$('#notice').hidden=false;$('#notice').textContent='Native tools unavailable. Previously loaded data may be stale.';}}render();if(selected&&$('#instance-dialog').open)renderInstance();alertRules.load().catch(()=>{});monitor.refresh();if(snapshot.operations?.some(j=>['queued','running'].includes(j.status)))native.watch(); }
   catch(error) { if(error.status===401||error.status===403)signin(error.message);else{$('#notice').hidden=false;$('#notice').textContent=snapshot?'Refresh failed. Previously loaded values may be stale; check Dashboard connectivity.':'Live data could not be loaded. Check connectivity and retry.';if(!snapshot){$('#content').innerHTML='<section class="panel"><h2>Live data unavailable</h2><p class="muted">Dashboard could not finish reading its sources. Retry to load current data.</p><button class="primary" data-retry-live>Retry live data</button></section>';$('#content').querySelector('[data-retry-live]').onclick=refresh;$('#checked').textContent='Live data unavailable';}} }
   finally { busy=false;$('#refresh').disabled=false; }
 }
