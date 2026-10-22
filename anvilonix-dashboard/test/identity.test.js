@@ -23,3 +23,20 @@ integration('identity audit needs a session, mints identity-audit codes and neve
   const bare=createApp({sessionSecret:'x'.repeat(48),controlUrl:'https://control',apps:{}},{clientFactory:()=>control}),a2=request.agent(bare);await a2.post('/api/auth/login').send({username:'alice',password:'pw'}).expect(200);
   assert.equal((await a2.get('/api/workspace/identity').expect(200)).body.apps.deploy.status,'not-configured');
 });
+
+integration('provisioning copies the Control role, needs the exact username and reports each app separately',async t=>{
+  const forwarded=[];let role='admin',deployFails=false;
+  const control={login:async()=>({username:'alice',role}),request:async p=>p==='/api/me'?{username:'alice',role}:p==='/api/users'?users:[]};
+  const factory=url=>url.includes('deploy')?{request:async(p,o)=>{forwarded.push({app:'deploy',p,body:JSON.parse(o.body)});if(deployFails)throw Object.assign(new Error('x'),{status:409,upstreamMessage:'That is the last local administrator'});return {result:'created'};}}:url.includes('backups')?{request:async(p,o)=>{forwarded.push({app:'backups',p,body:JSON.parse(o.body)});return {result:'role-updated'};}}:control;
+  const app=createApp({sessionSecret:'x'.repeat(48),controlUrl:'https://control',apps:{deploy:{secret:'d'.repeat(48)},backups:{secret:'b'.repeat(48)}},deployUrl:'https://deploy',backupsUrl:'https://backups'},{clientFactory:factory});
+  const agent=request.agent(app),url='/api/workspace/identity/provision';
+  await agent.post(url).send({}).expect(401);await agent.post('/api/auth/login').send({username:'alice',password:'pw'}).expect(200);
+  for(const bad of [{},{username:'bob',confirmName:'x',apps:['deploy']},{username:'bob',confirmName:'bob',apps:[]},{username:'bob',confirmName:'bob',apps:['control']},{username:'bob',confirmName:'bob',apps:['deploy','deploy']},{username:'x'.repeat(65),confirmName:'x'.repeat(65),apps:['deploy']}])await agent.post(url).send(bad).expect(400);
+  await agent.post(url).send({username:'nobody',confirmName:'nobody',apps:['deploy']}).expect(404);assert.deepEqual(forwarded,[]);
+  const r=await agent.post(url).send({username:'bob',confirmName:'bob',apps:['deploy','backups'],role:'admin'}).expect(200);
+  assert.equal(r.body.role,'operator');assert.deepEqual(r.body.results,{deploy:{status:'ok',result:'created'},backups:{status:'ok',result:'role-updated'}});
+  assert.deepEqual(forwarded.map(f=>[f.app,f.p,f.body.username,f.body.role]),[['deploy','/api/workspace-accounts/provision','bob','operator'],['backups','/api/workspace-accounts/provision','bob','operator']]);
+  for(const f of forwarded)assert.match(f.body.code,/^[A-Za-z0-9_-]{43}$/);
+  deployFails=true;const f=await agent.post(url).send({username:'bob',confirmName:'bob',apps:['deploy']}).expect(200);assert.deepEqual(f.body.results.deploy,{status:'failed',message:'That is the last local administrator'});
+  role='viewer';await agent.post(url).send({username:'bob',confirmName:'bob',apps:['deploy']}).expect(403);
+});

@@ -1,5 +1,5 @@
 import {Router} from 'express';
-const APPS = {deploy: 'Deploy', backups: 'Backups'};
+const APPS = {deploy: 'Deploy', backups: 'Backups'}, ROLES = ['viewer', 'operator', 'admin'];
 const key = u => String(u).toLowerCase();
 
 // Usernames must match exactly (case-insensitively) across apps for workspace sign-in
@@ -14,7 +14,7 @@ export function compareIdentity(control, apps) {
   return {rows, apps: Object.fromEntries(Object.entries(apps).map(([id, a]) => [id, {name: APPS[id], status: a.status, message: a.message, extraUsers: a.status === 'ok' ? a.users.filter(x => !known.has(key(x.username))).map(x => ({username: x.username, role: x.role})) : [], truncated: !!a.truncated}]))};
 }
 
-export function createIdentityRouter({appUsers}) {
+export function createIdentityRouter({appUsers,appProvision}) {
   const router = Router();
   router.get('/', async (req, res, next) => {
     try {
@@ -30,6 +30,25 @@ export function createIdentityRouter({appUsers}) {
         }
       }
       res.json({checkedAt: new Date().toISOString(), ...compareIdentity(control.map(u => ({username: String(u.username), role: String(u.role)})), apps)});
+    } catch (e) { next(e); }
+  });
+  // Creates a missing account (single-sign-on only) or aligns the role in Deploy and/or Backups.
+  // The role is always Control's; the browser never supplies it.
+  router.post('/provision', async (req, res, next) => {
+    try {
+      const {username, apps, confirmName} = req.body || {};
+      if (typeof username !== 'string' || !username || username.length > 64) return res.status(400).json({error: 'Choose a Control user'});
+      if (confirmName !== username) return res.status(400).json({error: 'Type the exact username to confirm'});
+      if (!Array.isArray(apps) || !apps.length || apps.length > 2 || new Set(apps).size !== apps.length || apps.some(a => !Object.hasOwn(APPS, a))) return res.status(400).json({error: 'Choose Deploy, Backups or both'});
+      const users = await req.dashboard.control.request('/api/users'), user = Array.isArray(users) ? users.find(u => u.username === username) : null;
+      if (!user) return res.status(404).json({error: 'That user does not exist in Control'});
+      if (!ROLES.includes(user.role)) return res.status(409).json({error: 'That Control role cannot be provisioned'});
+      const results = {};
+      for (const id of apps) {
+        try { const r = await appProvision(req.dashboard, id, {username, role: user.role}); results[id] = r === null ? {status: 'not-configured'} : {status: 'ok', result: String(r.result)}; }
+        catch (e) { results[id] = {status: 'failed', message: typeof e.upstreamMessage === 'string' && e.upstreamMessage.length <= 200 ? e.upstreamMessage : 'The app did not answer. Update it to the latest release.'}; }
+      }
+      res.json({username, role: user.role, results});
     } catch (e) { next(e); }
   });
   return router;
