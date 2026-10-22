@@ -7,6 +7,7 @@ import { createDeploymentStore } from './modules/deploy/deploymentStore.js';
 import { builtinTemplates } from './modules/deploy/templates.js';
 import { buildDeploySpec } from './modules/deploy/templateSchema.js';
 import { readinessCheck, classifyReadiness } from './modules/deploy/readiness.js';
+import { createSpec, growSpec, POOL_DRIVERS } from './storagePools.js';
 import { resolveAppAccess, appUrl } from './appAccess.js';
 const segment = value => typeof value === 'string' && /^[A-Za-z0-9][A-Za-z0-9_.-]{0,127}$/.test(value) && !value.includes('..');
 const enc = encodeURIComponent;
@@ -20,7 +21,7 @@ const publicRecord = r => ({id:r.id,origin:'native',instanceName:r.instanceName,
 export function createNativeModule({dataDir,controlUrl,clock=Date.now}) {
   const jobs=createDeploymentStore(join(dataDir,'operations.json'));
   const deployments=createDeploymentStore(join(dataDir,'deployments.json'));
-  const active=new Set(), sessions=new Map(), checking=new Set(), profileReviews=new Map(), bridgeReviews=new Map(), checkpointReviews=new Map(), nicReviews=new Map(), resourceReviews=new Map(), diskReviews=new Map(), startupReviews=new Map();
+  const active=new Set(), sessions=new Map(), checking=new Set(), profileReviews=new Map(), bridgeReviews=new Map(), poolReviews=new Map(), checkpointReviews=new Map(), nicReviews=new Map(), resourceReviews=new Map(), diskReviews=new Map(), startupReviews=new Map();
   let count=0, gate=Promise.resolve();
   const initialized=(async()=>{for(const j of await jobs.list())if(['queued','running'].includes(j.status))await jobs.update(j.id,{status:'needs-attention',finishedAt:new Date(clock()).toISOString(),message:'Application restarted. Check the target before retrying; work was not replayed.'});for(const d of await deployments.list())if(['submitting','deleting'].includes(d.status))await deployments.update(d.id,{status:d.status==='deleting'?'delete-uncertain':'needs-attention'});})();
   const path=(s,n='')=>`/api/servers/${enc(s)}${n?`/instances/${enc(n)}`:''}`;
@@ -294,6 +295,43 @@ export function createNativeModule({dataDir,controlUrl,clock=Date.now}) {
       if(ticket.expires<=clock())fail('Profile review expired before execution; review again',409);
       await session.control.request(profilePath(serverId,name),{method:'PUT',body:JSON.stringify(body),timeoutMs:90000});
       return {message:'Profile resources updated. Instance-specific settings and later profiles can override these limits; guest health is not verified.'};
+    }));
+  }));
+  const poolPath=(server,name='')=>`${path(server)}/storage-pools${name?`/${enc(name)}`:''}`;
+  router.get('/servers/:serverId/storage-pools/options',wrap(async(req,res)=>{
+    const inv=await infrastructureInventory(req.dashboard.control,req.params.serverId,clock);
+    res.json({clustered:inv.clusterEnabled,available:inv.resourcesStatus==='connected'&&inv.clusterStatus==='connected'&&inv.clusterEnabled===false,drivers:POOL_DRIVERS,pools:inv.pools.map(p=>p.name)});
+  }));
+  router.post('/servers/:serverId/storage-pools/preview',wrap(async(req,res)=>{
+    for(const[id,r]of poolReviews)if(r.expires<=clock())poolReviews.delete(id);
+    if(poolReviews.size>=100||[...poolReviews.values()].filter(r=>r.session===req.dashboard).length>=10)fail('Too many pending storage reviews; wait for an earlier review to expire',429);
+    const serverId=req.params.serverId,registry=await req.dashboard.control.request('/api/servers'),target=registry.find(s=>s.id===serverId);if(!target)fail('Connection not found',404);
+    const inv=await infrastructureInventory(req.dashboard.control,serverId,clock);
+    if(inv.resourcesStatus!=='connected'||inv.clusterStatus!=='connected')fail('Storage inventory is unavailable; try again',503);
+    if(inv.clusterEnabled)fail('Clustered servers need per-member pool settings; manage pools in Control',409);
+    const intent=req.body||{},spec=intent.action==='grow'?growSpec(intent,await reviewedRequest(req.dashboard,poolPath(serverId,intent.name))):intent.action==='create'?createSpec(intent,inv.pools.map(p=>p.name)):fail('Unknown storage action');
+    const reviewId=randomUUID(),expires=clock()+300000;
+    poolReviews.set(reviewId,{session:req.dashboard,serverId,spec,expires,connection:{apiUrl:target.apiUrl,fingerprint:target.fingerprint}});
+    res.json({spec,reviewId,expiresAt:new Date(expires).toISOString()});
+  }));
+  router.post('/servers/:serverId/storage-pools',wrap(async(req,res)=>{
+    const ticket=poolReviews.get(req.body?.reviewId),serverId=req.params.serverId;
+    if(!ticket||ticket.expires<=clock()||ticket.session!==req.dashboard||ticket.serverId!==serverId)fail('Storage review expired or does not match this session; review again',409);
+    const {spec}=ticket;if(req.body.confirmName!==spec.name)fail('Confirm the exact pool name');
+    if(ticket.requestId&&ticket.requestId!==req.body.requestId)fail('This review has already been submitted',409);
+    const registry=await req.dashboard.control.request('/api/servers'),target=registry.find(s=>s.id===serverId);if(!target||target.apiUrl!==ticket.connection.apiUrl||target.fingerprint!==ticket.connection.fingerprint)fail('Connection changed; review again',409);
+    ticket.requestId=req.body.requestId;
+    res.status(202).json(await enqueue(req,{kind:`${spec.action}-pool`,serverId,instanceName:`pool:${spec.name}`,resourceKey:`pool:${spec.name}`,body:spec},async session=>{
+      if(ticket.expires<=clock())fail('Storage review expired before execution; review again',409);
+      if(spec.action==='create'){
+        await reviewedRequest(session,poolPath(serverId),{method:'POST',body:JSON.stringify({driver:spec.driver,name:spec.name,description:spec.description,values:spec.size?{size:spec.size}:{}}),timeoutMs:90000});
+        return {message:'Storage pool created. Nothing was attached; verify capacity before assigning it to profiles or instances.'};
+      }
+      const raw=await reviewedRequest(session,poolPath(serverId,spec.name));
+      if(raw.config?.size!==spec.currentSize)fail('Pool size changed since review; review again',409);
+      // Control's PUT would blank the description if it were omitted.
+      await reviewedRequest(session,poolPath(serverId,spec.name),{method:'PUT',body:JSON.stringify({driver:spec.driver,description:raw.description||'',values:{size:spec.size}}),timeoutMs:90000});
+      return {message:'Storage pool size increased. Pools cannot be shrunk; check free space on the host and the pool status.'};
     }));
   }));
   router.get('/servers/:serverId/networks/:name/address-inventory',wrap(async(req,res)=>{

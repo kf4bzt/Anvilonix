@@ -411,6 +411,22 @@ export function nativeUI({api,getSnapshot,refresh,notice}) {
       });
     }catch(e){if(version===workflowVersion&&dialog.open)error(e);}
   }
+  async function storagePool(serverId,action,poolName=''){
+    const connection=connections.find(c=>c.id===serverId);if(!connection)return;const grow=action==='grow',url=`/api/workspace/servers/${encodeURIComponent(serverId)}/storage-pools`,title=grow?'Grow storage pool':'Create storage pool';
+    open(title,connection.name,'<p class="muted">Checking pool names and cluster state…</p>');const version=workflowVersion;
+    try{
+      const options=await api(url+'/options');if(version!==workflowVersion||!dialog.open)return;
+      if(!options.available){open(title,connection.name,'<div class="callout">Pool changes here need a standalone server with readable inventory. Clustered servers need per-member pool settings; use Control.</div>');return;}
+      open(title,connection.name,`<form class="workspace-form">${grow?field('New size (grow only)','size','','required placeholder="60GiB"'):`${field('Pool name','name','','required maxlength="63" pattern="[A-Za-z0-9][A-Za-z0-9._-]{0,62}" placeholder="fast"')}<label>Driver<select name="driver">${options.drivers.map(d=>`<option>${esc(d)}</option>`).join('')}</select></label>${field('Description','description','','maxlength="255"')}${field('Loop-file size (btrfs, zfs, lvm; blank = Incus default)','size','','placeholder="30GiB"')}`}<div class="callout">Only Incus-managed pools are supported: loop files and directories. Block-device sources are not offered because creating on them formats the device. Pools cannot be shrunk.</div>${buttons('Review pool change →')}</form>`);
+      bindForm(async f=>{
+        const requestVersion=workflowVersion,body={...Object.fromEntries(f),action,...(grow?{name:poolName}:{})};
+        const review=await api(url+'/preview',{method:'POST',body:JSON.stringify(body)});if(requestVersion!==workflowVersion||!dialog.open)return;
+        const sp=review.spec;
+        open(`Review pool ${grow?'growth':'creation'}`,`${sp.name} / ${connection.name}`,`<form class="workspace-form"><dl class="fact-list"><div><dt>POOL</dt><dd>${esc(sp.name)} / ${esc(sp.driver)}</dd></div><div><dt>SIZE</dt><dd>${grow?`${esc(sp.currentSize)} → ${esc(sp.size)}`:esc(sp.size||'Incus default')}</dd></div>${grow?'':`<div><dt>DESCRIPTION</dt><dd>${esc(sp.description||'None')}</dd></div>`}</dl><div class="callout">Nothing is attached or moved. ${grow?'Growth is permanent; check free space on the host first.':'Verify capacity before assigning the pool.'} This five-minute review is bound to your session and this connection.</div>${field(`Type ${sp.name} to confirm`,'confirmName','','required autocomplete="off"')}${buttons(grow?'Grow reviewed pool':'Create reviewed pool')}</form>`);
+        const requestId=crypto.randomUUID();bindForm(f=>send(url,'POST',{reviewId:review.reviewId,confirmName:f.get('confirmName'),requestId}));
+      });
+    }catch(e){if(version===workflowVersion&&dialog.open)error(e);}
+  }
   async function networkAddresses(serverId,name){
     open('Network addresses',name,'<p class="muted">Reading bridge information, leases and attached instance interfaces across members…</p>');const version=workflowVersion;
     try{const r=await api(`/api/workspace/servers/${encodeURIComponent(serverId)}/networks/${encodeURIComponent(name)}/address-inventory`,{timeoutMs:95000});if(version!==workflowVersion||!dialog.open)return;
@@ -426,9 +442,10 @@ export function nativeUI({api,getSnapshot,refresh,notice}) {
       const data=await api(`/api/workspace/servers/${encodeURIComponent(serverId)}/resource-inventory`);
       if(version!==workflowVersion||!dialog.open)return;
       function showInventory(){
-        open('Infrastructure resources',connection.name,renderInfrastructureInventory(data,expanded)+'<div class="workflow-actions"><button class="primary" data-create-bridge>Create managed bridge</button><button class="secondary" data-create-resource-profile>Create resource profile</button><button class="secondary" data-refresh-resources>Refresh resources</button></div>');
+        open('Infrastructure resources',connection.name,renderInfrastructureInventory(data,expanded)+'<div class="workflow-actions"><button class="primary" data-create-bridge>Create managed bridge</button><button class="secondary" data-create-pool>Create storage pool</button><button class="secondary" data-create-resource-profile>Create resource profile</button><button class="secondary" data-refresh-resources>Refresh resources</button></div>');
         dialog.querySelector('[data-create-resource-profile]').onclick=()=>createResourceProfile(serverId);
         dialog.querySelector('[data-create-bridge]').onclick=()=>createBridge(serverId);
+        dialog.querySelector('[data-create-pool]').onclick=()=>storagePool(serverId,'create');
         const expandedGroups=()=>[...dialog.querySelectorAll('[data-resource-group][open]')].map(g=>g.dataset.resourceGroup);
         dialog.querySelector('[data-refresh-resources]').onclick=()=>resourceInventory(serverId,expandedGroups());
         dialog.querySelectorAll('[data-resource-kind]').forEach(b=>b.onclick=async()=>{
@@ -438,9 +455,10 @@ export function nativeUI({api,getSnapshot,refresh,notice}) {
           try{
             const detail=await api(`/api/workspace/servers/${encodeURIComponent(serverId)}/resource-inventory/${encodeURIComponent(kind)}/${encodeURIComponent(name)}`);
             if(detailVersion!==workflowVersion||!dialog.open)return;
-            open('Resource details',`${name} / ${connection.name}`,renderResourceDetail(kind,detail)+(kind==='networks'&&detail.type==='bridge'?'<button class="secondary" data-network-addresses>Addresses and leases</button>':'')+(kind==='profiles'?'<button class="primary" data-edit-profile-resources>Edit profile resources</button>':''));
+            open('Resource details',`${name} / ${connection.name}`,renderResourceDetail(kind,detail)+(kind==='networks'&&detail.type==='bridge'?'<button class="secondary" data-network-addresses>Addresses and leases</button>':'')+(kind==='profiles'?'<button class="primary" data-edit-profile-resources>Edit profile resources</button>':'')+(kind==='storage-pools'&&['btrfs','zfs','lvm'].includes(detail.driver)?'<button class="secondary" data-grow-pool>Grow pool</button>':''));
             dialog.querySelector('[data-network-addresses]')?.addEventListener('click',()=>networkAddresses(serverId,name));
             dialog.querySelector('[data-edit-profile-resources]')?.addEventListener('click',()=>editProfile(serverId,name));
+            dialog.querySelector('[data-grow-pool]')?.addEventListener('click',()=>storagePool(serverId,'grow',name));
             dialog.querySelector('[data-resource-back]').onclick=showInventory;
           }catch(e){if(detailVersion===workflowVersion&&dialog.open){error(e);dialog.querySelector('.workflow-body').innerHTML='<button class="secondary" data-resource-back>← Resource inventory</button>';dialog.querySelector('[data-resource-back]').onclick=showInventory;}}
         });

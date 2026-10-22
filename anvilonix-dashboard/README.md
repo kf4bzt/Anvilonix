@@ -57,7 +57,7 @@ client certificate. Before registering a server, trust that client certificate o
 the Incus server and independently verify the server's SHA-256 fingerprint. The
 workspace does not disable TLS validation or auto-trust new servers.
 
-Migration still to complete: network/storage/profile editing,
+Migration still to complete: network editing/deletion, profile device/config editing, pool deletion,
 custom/community templates, protection policies/restore flows, alert configuration,
 shared local identity, encrypted unified connection credentials, a database and
 independent durable workers. Existing app data is retained in its original stores;
@@ -227,3 +227,5 @@ VM reliability: creation/start failures retain the instance and show curated boo
 Native NIC management is available under Inspect instance → Network interfaces, with member-specific choices, stopped-instance reviews, inherited-device protection and conditional writes. See [network-interface behavior and limits](docs/network-interfaces.md).
 
 Reusable CPU/memory resource profiles can be created in connection Resources and attached/detached through the instance Resource profiles drawer. Reviews show effective limits and explicit override precedence, with stopped-state and conditional-update safeguards. See [resource-profile behavior and limits](docs/resource-profiles.md).
+
+Standalone servers can create loop-file/directory storage pools and grow loop-file pools from Infrastructure → Resources, with reviewed exact-name confirmation. See [storage pool behavior and limits](docs/storage-pools.md).
