@@ -1,8 +1,20 @@
 import {Router} from 'express';
 const count=v=>Number.isFinite(v)&&v>=0?Math.floor(v):0;
 const list=v=>Array.isArray(v)?v:[];
-const fingerprint=v=>String(v||'').replace(/[:\s]/g,'').toLowerCase();
-const origin=v=>{try{const u=new URL(v);return u.protocol==='https:'&&!u.username&&!u.password&&!u.search&&!u.hash&&u.pathname==='/'?u.origin:null;}catch{return null;}};
+export const fingerprint=v=>String(v||'').replace(/[:\s]/g,'').toLowerCase();
+export const origin=v=>{try{const u=new URL(v);return u.protocol==='https:'&&!u.username&&!u.password&&!u.search&&!u.hash&&u.pathname==='/'?u.origin:null;}catch{return null;}};
+// Control and Backups register each Incus server separately; this reports where the two
+// registries disagree. Read-only: it never changes either side.
+export function connectionConsistency(servers,allSources) {
+  const sources=list(allSources).filter(s=>s&&s.type==='incus'),key=v=>`${origin(v.apiUrl)}|${fingerprint(v.fingerprint)}`;
+  const connections=list(servers).map(s=>{
+    const o=origin(s.apiUrl),k=key(s),matches=sources.filter(x=>key(x)===k),sameEndpoint=sources.filter(x=>origin(x.apiUrl)===o&&key(x)!==k),duplicates=servers.filter(x=>x!==s&&key(x)===k);
+    const state=!o?'invalid-endpoint':duplicates.length?'duplicate-connection':matches.length>1?'ambiguous':matches.length?'matched':sameEndpoint.length?'fingerprint-mismatch':'no-source';
+    return {id:String(s.id),name:String(s.name||s.id),apiUrl:String(s.apiUrl||''),state,sources:[...matches,...sameEndpoint].map(x=>({id:String(x.id),name:String(x.name||x.id)}))};
+  });
+  const known=new Set(list(servers).map(key)),origins=new Set(list(servers).map(s=>origin(s.apiUrl)));
+  return {connections,orphans:sources.filter(x=>!known.has(key(x))).map(x=>({id:String(x.id),name:String(x.name||x.id),apiUrl:String(x.apiUrl||''),reason:origins.has(origin(x.apiUrl))?'fingerprint-mismatch':'no-connection'}))};
+}
 export function protectionView(raw,servers=[],fleet=[]) {
   const targets=list(raw.backupDestinations?.targets).map(t=>({id:t.id,name:t.name,type:t.type}));
   const sources=list(raw.sources).map(s=>{const matches=s.type==='incus'&&origin(s.apiUrl)&&fingerprint(s.fingerprint)?servers.filter(v=>origin(v.apiUrl)===origin(s.apiUrl)&&fingerprint(v.fingerprint)===fingerprint(s.fingerprint)):[];const duplicate=list(raw.sources).filter(v=>v.type==='incus'&&origin(v.apiUrl)===origin(s.apiUrl)&&fingerprint(v.fingerprint)===fingerprint(s.fingerprint)).length>1;return {id:s.id,name:s.name,type:s.type,serverId:matches.length===1&&!duplicate?matches[0].id:null,mapping:matches.length===1&&!duplicate?'matched':matches.length>1||duplicate?'ambiguous':'unmatched'};});
@@ -108,6 +120,14 @@ export function createProtectionRouter({volumeRequest,getBackups,scheduleRequest
       const current=raw.sources.find(s=>s.id===source.id);
       const result=await deletionRequest(req.dashboard,req.params.action,{sourceId:source.id,instance:b.instance,backupName:b.backupName,revision:b.revision,confirmName:b.confirmName,acknowledgeLastCopy:b.acknowledgeLastCopy,requestId:b.requestId,expectedSource:{apiUrl:current.apiUrl,fingerprint:current.fingerprint}});
       req.dashboard.cache=null;res.json(result);
+    }catch(e){next(e);}
+  });
+  router.get('/connection-consistency',async(req,res,next)=>{
+    try{
+      const backups=getBackups();if(!backups)return res.status(503).json({error:'Backups integration is not configured'});
+      const [raw,servers]=await Promise.all([backups.request('/api/status'),req.dashboard.control.request('/api/servers')]);
+      if(!Array.isArray(servers)||!Array.isArray(raw.sources))return res.status(503).json({error:'Connection inventories are unavailable'});
+      res.json({checkedAt:new Date().toISOString(),...connectionConsistency(servers,raw.sources)});
     }catch(e){next(e);}
   });
   router.get('/recovery-points/:sourceId/:name',async(req,res,next)=>{
