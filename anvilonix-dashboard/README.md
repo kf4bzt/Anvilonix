@@ -58,7 +58,7 @@ the Incus server and independently verify the server's SHA-256 fingerprint. The
 workspace does not disable TLS validation or auto-trust new servers.
 
 Migration still to complete:
-restore-in-place and backup deletion, destination credential management, alert webhook management,
+restore-in-place, destination credential management, alert webhook management,
 shared local identity, encrypted unified connection credentials, a database and
 independent durable workers. Existing app data is retained in its original stores;
 new native deployments are recorded only in the workspace store and do not appear
@@ -239,3 +239,5 @@ Alert rule thresholds, enabled states and the digest schedule can be edited from
 Custom and community templates can be imported (with a full cloud-init review), exported and removed from Deploy. See [custom templates](docs/custom-templates.md).
 
 Protection supports a reviewed source-wide backup policy (requires the matching Backups engine update). See [backup policy](docs/backup-policy.md).
+
+Local recovery points can be deleted with a reviewed, audited flow (requires the matching Backups update). See [backup deletion](docs/backup-deletion.md).
