@@ -59,8 +59,8 @@ workspace does not disable TLS validation or auto-trust new servers.
 
 Migration still to complete:
 restore-in-place, destination credential management, alert webhook management,
-shared local identity (user provisioning and non-admin Dashboard roles; a read-only audit exists), unified connection credentials (a read-only consistency check exists), a database and
-independent durable workers. Existing app data is retained in its original stores;
+shared local identity (user provisioning and non-admin Dashboard roles; a read-only audit exists), unified connection credentials (a read-only consistency check exists), a shared database and
+independent durable workers (an optional SQLite store exists; see docs/workspace-store.md). Existing app data is retained in its original stores;
 new native deployments are recorded only in the workspace store and do not appear
 in the old Deploy history. This avoids dual writes during the transition.
 
@@ -245,3 +245,5 @@ Local recovery points can be deleted with a reviewed, audited flow (requires the
 Administration → Identity audit compares Control users with Deploy and Backups accounts (read-only; requires the matching Deploy and Backups updates). See [identity audit](docs/identity-audit.md).
 
 Administration → Connection check shows where Control connections and Backups sources disagree (read-only). See [connection consistency](docs/connection-consistency.md).
+
+Operations, deployments and custom templates can optionally use SQLite (`WORKSPACE_STORE=sqlite`, off by default until the nightly state-backup validator accepts it). See [workspace store](docs/workspace-store.md).

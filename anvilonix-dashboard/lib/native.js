@@ -3,7 +3,7 @@ import { Router } from 'express';
 import { instanceChoices, validateInstanceCreate } from './instanceCreate.js';
 import { randomUUID, createHash } from 'node:crypto';
 import { join } from 'node:path';
-import { createDeploymentStore } from './modules/deploy/deploymentStore.js';
+import { createStores } from './modules/deploy/deploymentStore.js';
 import { builtinTemplates } from './modules/deploy/templates.js';
 import { buildDeploySpec, validateTemplate } from './modules/deploy/templateSchema.js';
 import { readinessCheck, classifyReadiness } from './modules/deploy/readiness.js';
@@ -22,9 +22,7 @@ const publicRecord = r => ({id:r.id,origin:'native',instanceName:r.instanceName,
 // One process owns these atomic file stores. Credentials and rendered cloud-init never enter them.
 // Unfinished work is marked uncertain on restart and is NEVER replayed automatically.
 export function createNativeModule({dataDir,controlUrl,clock=Date.now}) {
-  const jobs=createDeploymentStore(join(dataDir,'operations.json'));
-  const deployments=createDeploymentStore(join(dataDir,'deployments.json'));
-  const customTemplates=createDeploymentStore(join(dataDir,'custom-templates.json')), templateReviews=new Map();
+  const {jobs,deployments,customTemplates}=createStores(dataDir), templateReviews=new Map();
   const findTemplate=async id=>builtinTemplates.find(t=>t.id===id)||await customTemplates.get(id);
   const active=new Set(), sessions=new Map(), checking=new Set(), profileReviews=new Map(), bridgeReviews=new Map(), poolReviews=new Map(), networkReviews=new Map(), settingsReviews=new Map(), checkpointReviews=new Map(), nicReviews=new Map(), resourceReviews=new Map(), diskReviews=new Map(), startupReviews=new Map();
   let count=0, gate=Promise.resolve();

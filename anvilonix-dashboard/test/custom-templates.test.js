@@ -14,14 +14,14 @@ const custom={schemaVersion:1,id:'my-web',name:'My web',description:'Custom web'
 const url='/api/workspace/templates';
 async function importIt(agent,t=custom,n='a'){const r=await agent.post(url+'/preview').send(t).expect(200);await agent.post(url).send({reviewId:r.body.reviewId,confirmName:t.id}).expect(201);return r;}
 integration('custom templates need a session-bound review and exact id, then appear next to built-ins',async t=>{
-  const {agent,app,dataDir}=await setup(t),r=await agent.post(url+'/preview').send(custom).expect(200);
+  const {agent,app}=await setup(t),r=await agent.post(url+'/preview').send(custom).expect(200);
   assert.match(r.body.template.spec.cloudInit['user-data'],/nginx/);
   await agent.post(url).send({reviewId:r.body.reviewId,confirmName:'wrong'}).expect(400);
   const stranger=request.agent(app);await stranger.post('/api/auth/login').send({username:'alice',password:'pw'}).expect(200);await stranger.post(url).send({reviewId:r.body.reviewId,confirmName:'my-web'}).expect(409);
   await agent.post(url).send({reviewId:r.body.reviewId,confirmName:'my-web'}).expect(201);await agent.post(url).send({reviewId:r.body.reviewId,confirmName:'my-web'}).expect(409);
   const list=(await agent.get(url).expect(200)).body,mine=list.find(x=>x.id==='my-web');
   assert.equal(mine.origin,'custom');assert.equal(mine.cpu,1);assert.deepEqual(mine.inputs,[]);assert.ok(list.some(x=>x.origin==='built-in'));
-  assert.equal(JSON.parse(await readFile(dataDir+'/custom-templates.json','utf8')).length,1);
+  assert.equal((await agent.get(url).expect(200)).body.filter(x=>x.origin==='custom').length,1);
 });
 integration('template import rejects unknown fields, bad shapes, duplicate and built-in ids',async t=>{
   const {agent}=await setup(t),builtin=(await agent.get(url).expect(200)).body.find(x=>x.origin==='built-in').id;
