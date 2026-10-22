@@ -4,5 +4,5 @@ resources: [resources.yaml]
 images:
   - name: anvilonix-dashboard
     newName: 192.168.1.174:5000/anvilonix-dashboard
-    newTag: accounts-20261022-r1
-    digest: sha256:b62ada9f1f7dd6df5f0b54e5c0689450b87a410f6eef1da831d1da5ff91e6e7a
+    newTag: account-admin-20261022-r1
+    digest: sha256:7c7f3c5025f922fe574070668ec9f917741b265528fed81e939df6e5cd1907e5

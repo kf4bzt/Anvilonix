@@ -59,3 +59,15 @@ Create a disposable Control user `anvilonix-verify-acct` (viewer) in Administrat
 ## 3. Not covered
 
 Per-app roles that differ from Control, disabling instead of deleting, a single shared user directory, the SQLite store, and unified credentials beyond the read-only check.
+
+## Rollout record — 2026-10-22
+
+Pre-flight: 0 active Dashboard operations, no active restores, no safety lease, only the known stale `docker-host` run, one idle Deploy deployment. Pushed with `ctr`; every blob verified in the registry.
+
+- Backups `account-admin-20261022-r1@sha256:f56cc19d4379489c0bba74a51d06dbcaac74349e7489affb29362ae8cdf6792a` (Argo override replaced): Synced/Healthy, 1/1 Running; `set-password` present in the route; state intact (13 schedules, 103 runs, 2 targets; accounts `kf4bzt:admin`, `jason:admin`); the delete route answers 401 `Workspace authorization required`.
+- Deploy `account-admin-20261022-r1@sha256:428a6f83156f319a0d451ff6de2fe4f4819b630d98d3b737ef7e84a4b628c5e0` (`kubectl set image`): 1/1 Running; `removeUser` present; accounts (`admin:admin`, `kf4bzt:admin`, `jason:admin`) and the one deployment record unchanged; the delete route answers 401 `Workspace authorization required`; public Deploy and Backups both 200.
+- Dashboard `account-admin-20261022-r1@sha256:7c7f3c5025f922fe574070668ec9f917741b265528fed81e939df6e5cd1907e5` (`kubectl set image`): 1/1 Running; three public probes of `/workspace/` and `/healthz` all 200; the served `native-ui.js` contains the Manage dialogs; the account route returns 401 unauthenticated; `/data` still holds only the JSON files.
+- Pins updated in `deploy/k8s/kustomization.yaml` and `deploy/anvilonix-backups-argocd-override.json`; the same pins are in the working-tree `k8s/` files (uncommitted). Nothing was pushed to GitLab.
+- Before-state: `/tmp/claude-1000/backups-app-before8.json`, `/tmp/claude-1000/deploy-deploy-before8.json`, `/tmp/claude-1000/dashboard-deploy-before8.json`.
+
+Browser steps (steps 53–58 here, plus any earlier ones still open) are to do, signed in as you. Do not use Manage on Deploy's `admin` account: Dashboard logs in to Deploy as it.

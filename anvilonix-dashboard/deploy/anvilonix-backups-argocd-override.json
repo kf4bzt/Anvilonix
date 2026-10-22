@@ -8,7 +8,7 @@
     "source": {
       "kustomize": {
         "images": [
-          "192.168.1.174:5000/anvilonix-backups=192.168.1.174:5000/anvilonix-backups:accounts-20261022-r1@sha256:89a2d7c791422ca415e5156b8b9c608b2582153139e7b2abb1be6ccf6b8b7f94"
+          "192.168.1.174:5000/anvilonix-backups=192.168.1.174:5000/anvilonix-backups:account-admin-20261022-r1@sha256:f56cc19d4379489c0bba74a51d06dbcaac74349e7489affb29362ae8cdf6792a"
         ],
         "patches": [
           {
