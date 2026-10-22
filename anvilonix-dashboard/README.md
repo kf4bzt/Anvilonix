@@ -59,7 +59,7 @@ workspace does not disable TLS validation or auto-trust new servers.
 
 Migration still to complete:
 restore-in-place, destination credential management,
-shared local identity (provisioning in Deploy/Backups and non-admin Dashboard roles; Control user management and a read-only audit exist), unified connection credentials (a read-only consistency check exists), a shared database and
+shared local identity (provisioning in Deploy/Backups and Control user management, a read-only audit and read-only viewer/operator access exist), unified connection credentials (a read-only consistency check exists), a shared database and
 independent durable workers (an optional SQLite store exists; see docs/workspace-store.md). Existing app data is retained in its original stores;
 new native deployments are recorded only in the workspace store and do not appear
 in the old Deploy history. This avoids dual writes during the transition.
@@ -249,3 +249,5 @@ Administration → Connection check shows where Control connections and Backups 
 Operations, deployments and custom templates can optionally use SQLite (`WORKSPACE_STORE=sqlite`, off by default until the nightly state-backup validator accepts it). See [workspace store](docs/workspace-store.md).
 
 Administration → Users manages Control accounts (add, role, password reset, delete) with exact-username confirmation. See [user management](docs/user-management.md).
+
+Control viewer and operator accounts can sign in to a read-only workspace; every management route stays administrator-only. See [read-only roles](docs/read-only-roles.md).

@@ -33,15 +33,19 @@ export function createApp(config, {clientFactory=createClient,clock=Date.now,lon
     } next();
   });
   const clean=()=>{for(const [id,s]of sessions)if(s.expires<=clock())sessions.delete(id);for(const[k,f]of failures)if(f.until<=clock())failures.delete(k);};
-  async function auth(req,res,next){
+  const READ_ONLY_ROLES=['viewer','operator'];
+  // authAny admits every Control role. Everything not explicitly allowed for it uses
+  // `auth`, which still requires an administrator, so new routes are admin-only by default.
+  async function authAny(req,res,next){
     clean(); const session=sessions.get(req.session?.id);
     if(!session)return res.status(401).json({error:'Sign in required'});
     try {
       const identity=await session.control.request('/api/me');
-      if(identity.role!=='admin'||identity.username!==session.user.username){sessions.delete(req.session.id);req.session=null;return res.status(403).json({error:'Dashboard currently requires an Incus Control administrator'});}
-      req.dashboard=session;next();
+      if(identity.username!==session.user.username||(identity.role!=='admin'&&!READ_ONLY_ROLES.includes(identity.role))){sessions.delete(req.session.id);req.session=null;return res.status(403).json({error:'This Incus Control role cannot use Dashboard'});}
+      req.dashboard=session;req.dashboardRole=identity.role;next();
     }catch {return res.status(401).json({error:'Incus Control session unavailable. Sign in again.'});}
   }
+  const auth=(req,res,next)=>authAny(req,res,err=>err?next(err):req.dashboardRole==='admin'?next():res.status(403).json({error:'Administrator access required'}));
   if(native){const consoles=createConsoleGateway({audit:native.consoleAudit,clock}),graphical=createGraphicalGateway({audit:native.consoleAudit,clock});app.use('/api/workspace',auth,consoles.router,graphical.router,native.router);app.locals.attachConsoles=server=>{consoles.attach(server);graphical.attach(server);};}
   const gateway=config.dataDir?createGateway({dataDir:config.dataDir,adminUrl:config.gatewayAdminUrl,httpUrl:config.gatewayHttpUrl,httpsUrl:config.gatewayHttpsUrl,caFile:config.gatewayCAFile,lanAddress:config.gatewayLanAddress,dnsZone:config.gatewayDNSZone,accessProfilesFile:config.gatewayAccessProfilesFile,backendTrustFile:config.gatewayBackendTrustFile,clock}):null;
   if(gateway)app.use('/api/workspace/gateway',auth,gateway.router);
@@ -54,7 +58,7 @@ export function createApp(config, {clientFactory=createClient,clock=Date.now,lon
     if(typeof username!=='string'||typeof password!=='string'||!username||!password||username.length>128||password.length>1024)return res.status(400).json({error:'Username and password required'});
     try {
       const control=clientFactory(config.controlUrl),user=await control.login(username,password);
-      if(user.role!=='admin')return res.status(403).json({error:'Dashboard currently requires an Incus Control administrator'});
+      if(user.role!=='admin'&&!READ_ONLY_ROLES.includes(user.role))return res.status(403).json({error:'This Incus Control role cannot use Dashboard'});
       if(sessions.size>=1000)return res.status(503).json({error:'Sign-in capacity reached'});
       if(req.session?.id){const old=sessions.get(req.session.id);if(old)old.revoked=true;sessions.delete(req.session.id);}
       const id=randomToken();sessions.set(id,{user:{username:user.username,role:user.role},control,expires:clock()+8*3600000,cache:null,pending:null});req.session={id};failures.delete(key);
@@ -62,7 +66,7 @@ export function createApp(config, {clientFactory=createClient,clock=Date.now,lon
     }catch(error){if(error.status===401||error.status===429){const f=failures.get(key)||{count:0,until:clock()+900000};f.count++;if(failures.size<10000)failures.set(key,f);return res.status(error.status).json({error:'Sign-in failed. Check your Incus Control credentials.'});}res.status(502).json({error:'Cannot reach Incus Control. Check the Dashboard connection.'});}
   });
   app.post('/api/auth/logout',(req,res)=>{const old=sessions.get(req.session?.id);if(old)old.revoked=true;sessions.delete(req.session?.id);req.session=null;res.json({ok:true});});
-  app.get('/api/auth/me',auth,(req,res)=>res.json(req.dashboard.user));
+  app.get('/api/auth/me',authAny,(req,res)=>res.json({...req.dashboard.user,role:req.dashboardRole}));
   const longhornStatus=createLonghornStatus({namespace:config.longhornNamespace,scheduleNamespace:config.stateBackupNamespace,requestJson:longhornRequest,clock});
   app.get('/api/workspace/protection/longhorn',auth,async(req,res)=>res.json(await longhornStatus()));
   const integrations={};
@@ -75,8 +79,14 @@ export function createApp(config, {clientFactory=createClient,clock=Date.now,lon
   const appUsers=(session,id)=>{const url={deploy:config.deployUrl,backups:config.backupsUrl}[id];if(!config.apps[id]?.secret||!url)return Promise.resolve(null);const code=tickets.issue(id,{...session.user,scope:'identity-audit'});return clientFactory(url).request('/api/workspace-identity/users',{method:'POST',body:JSON.stringify({code}),timeoutMs:10000});};
   app.use('/api/workspace/identity',auth,createIdentityRouter({appUsers}));
   app.use('/api/workspace/protection',auth,createProtectionRouter({volumeRequest:config.apps.backups?.secret&&config.backupsUrl?async(session,action,body)=>{const scope=['restore-options','restore-preview','restore-apply','inspect','assembly-review','attach-preview','attach-apply'].includes(action)?'recovery-management':'backup-management';const code=tickets.issue('backups',{...session.user,scope});return clientFactory(config.backupsUrl).request('/api/workspace-volumes/'+action,{method:'POST',body:JSON.stringify({...body,code})}).catch(e=>{if([400,404,409].includes(e.status)&&e.upstreamMessage)throw Object.assign(new Error(e.upstreamMessage),{statusCode:e.status,expose:true});throw e;});}:null,getBackups:()=>integrations.backups, backupRequest: config.apps.backups?.secret && config.backupsUrl ? async(session,action,body)=>{const code=tickets.issue('backups',{...session.user,scope:'backup-management'});return clientFactory(config.backupsUrl).request('/api/workspace-backups/'+action,{method:'POST',body:JSON.stringify({...body,code})}).catch(e=>{if([400,409].includes(e.status)&&e.upstreamMessage)throw Object.assign(new Error(e.upstreamMessage),{statusCode:e.status,expose:true});throw e;});}:null, recoveryRequest: config.apps.backups?.secret && config.backupsUrl ? async(session,action,body)=>{const code=tickets.issue('backups',{...session.user,scope:'recovery-management'});return clientFactory(config.backupsUrl).request('/api/workspace-recovery/'+action,{method:'POST',body:JSON.stringify({...body,code})}).catch(e=>{if([400,409].includes(e.status)&&e.upstreamMessage)throw Object.assign(new Error(e.upstreamMessage),{statusCode:e.status,expose:true});throw e;});}:null, scheduleRequest: config.apps.backups?.secret && config.backupsUrl ? async(session,action,body)=>{const code=tickets.issue('backups',{...session.user,scope:'schedule-management'});return clientFactory(config.backupsUrl).request('/api/workspace-schedules/'+action,{method:'POST',body:JSON.stringify({...body,code})});}:null, deletionRequest: config.apps.backups?.secret && config.backupsUrl ? async(session,action,body)=>{const code=tickets.issue('backups',{...session.user,scope:'recovery-management'});return clientFactory(config.backupsUrl).request('/api/workspace-backup-deletion/'+action,{method:'POST',body:JSON.stringify({...body,code})}).catch(e=>{if([400,404,409].includes(e.status)&&e.upstreamMessage)throw Object.assign(new Error(e.upstreamMessage),{statusCode:e.status,expose:true});throw e;});}:null, policyRequest: config.apps.backups?.secret && config.backupsUrl ? async(session,action,body)=>{const code=tickets.issue('backups',{...session.user,scope:'schedule-management'});return clientFactory(config.backupsUrl).request('/api/workspace-policies/'+action,{method:'POST',body:JSON.stringify({...body,code})}).catch(e=>{if([400,409].includes(e.status)&&e.upstreamMessage)throw Object.assign(new Error(e.upstreamMessage),{statusCode:e.status,expose:true});throw e;});}:null}));
-  app.get('/api/dashboard',auth,async(req,res,next)=>{
+  // Read-only roles get fleet, alerts and audit from their own Control session only: no
+  // integration-credential data (Deploy, Monitoring, Backups), operations or app links.
+  app.get('/api/dashboard',authAny,async(req,res,next)=>{
     try{const s=req.dashboard;
+      if(req.dashboardRole!=='admin'){
+        if(!s.roCache||clock()-s.roCachedAt>=15000){s.roCache=await collect({control:s.control,now:clock});s.roCachedAt=clock();}
+        return res.json({...s.roCache,readOnly:true,role:req.dashboardRole,capabilities:{native:false},operations:[],apps:[]});
+      }
       if(!s.cache||clock()-s.cachedAt>=15000){if(!s.pending)s.pending=collect({control:s.control,...integrations,now:clock}).then(async d=>{d={...d,kubernetesProtection:await longhornStatus()};s.cache=d;s.cachedAt=clock();return d;}).finally(()=>{s.pending=null;});await s.pending;}
       const local=native?(await native.records(s)).map(d=>{const server=s.cache.fleet.data?.find(v=>v.id===d.serverId),instance=server?.instances?.find(i=>i.name===d.instanceName);if(['created','deployed'].includes(d.status)&&(!server?.reachable||instance?.status!=='Running'))return {...d,instanceStatus:instance?.status||'Not found',serviceStatus:server?.reachable?'not-running':'unavailable',appUrl:null,verification:{...d.verification,message:server?.reachable?'Instance is not running or is no longer listed. Start it and recheck readiness.':'Cluster connection unavailable. Readiness cannot be confirmed.'}};return d;}):[];
       res.json({...s.cache,capabilities:{native:!!native},operations:native?await native.operations():[],deployments:local.length?{...s.cache.deployments,status:s.cache.deployments.status==='connected'?'connected':'partial',data:[...local,...(s.cache.deployments.data||[])]}:s.cache.deployments,apps:Object.entries(config.apps).map(([id,a])=>({id,name:a.name,url:a.publicUrl,sso:!!a.secret}))});
