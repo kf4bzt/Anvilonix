@@ -85,3 +85,14 @@ For Backups, restore the previous `images` entry on the Application (the previou
 ## 5. Not covered
 
 Live restore, destination credential management, alert webhook editing, and the identity/credential/database migration items are not built. Nothing in this pass exercises restore of real data. Large VM backups remain out of scope for verification, per the earlier backup validation notes.
+
+## Rollout record — 2026-10-22
+
+Pushed with `ctr` (`docker` here only trusts the old registry address) and verified every blob in the registry. Pre-flight: no active Dashboard operations, restores or due schedules (one 20-day-old interrupted `docker-host` run record was already stale).
+
+- Backups `native-ops-20261022-r1@sha256:3e1b05dca0fa4368462b0d1040fc97cb57c8ca96882181f3d2ff9cd002aedcf7`: Argo image override replaced; Synced/Healthy; state intact (13 schedules, 103 runs, 2 targets); `/api/workspace-policies/preview` answers 401 without a workspace code.
+- Dashboard `native-ops-20261022-r1@sha256:7066015a06756c68628fdb6e797496f3e6146978b8e7099fbab7015fa24eb06d`: `kubectl set image` (the deployment has no apply annotation, so this matches how it was updated before); 1/1 Running; public `/workspace/` 200, the new routes return 401 unauthenticated.
+- Pins updated in `deploy/k8s/kustomization.yaml` and `deploy/anvilonix-backups-argocd-override.json`. `k8s/anvilonix-dashboard/` and `k8s/anvilonix-backups/deployment.yaml` carry the same pins in the working tree, uncommitted. Nothing was pushed to GitLab.
+- Before-state for rollback: `/tmp/claude-1000/backups-app-before.json` (Argo Application) and `/tmp/claude-1000/dashboard-deploy-before.json`; the previous images are in the table above.
+
+Steps 3.x (browser verification) are not done yet: they need a signed-in administrator session.
