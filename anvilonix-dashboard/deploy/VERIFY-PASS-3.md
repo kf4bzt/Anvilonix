@@ -50,3 +50,13 @@ Run `VERIFY-PASS.md` steps 1–13 and `VERIFY-PASS-2.md` steps 14–17 first. Th
 ## 3. Not covered
 
 Restore-in-place, destination credential management, user provisioning and non-admin Dashboard roles, unified credentials beyond the read-only check, and enabling the SQLite store.
+
+## Rollout record — 2026-10-22
+
+Pre-flight: 0 active Dashboard operations. Pushed with `ctr`; all 13 blobs verified in the registry.
+
+- Dashboard `webhook-20261022-r1@sha256:48238f8262afc0a25b710cec33ab8d43b02fd1c4e71e52b80ef949334dc993aa`: `kubectl set image`; 1/1 Running; public `/workspace/` 200, the served `alert-rules-ui.js` contains the webhook controls, the alert-config and webhook routes return 401 unauthenticated; no `workspace.db` created (SQLite store still off).
+- Pin updated in `deploy/k8s/kustomization.yaml` (the same pin is in the working-tree `k8s/anvilonix-dashboard/`, uncommitted). Nothing was pushed to GitLab.
+- Before-state: `/tmp/claude-1000/dashboard-deploy-before3.json`; previous image is in the table above.
+
+Browser steps (`VERIFY-PASS.md` 3.1–3.13, `VERIFY-PASS-2.md` 14–17, and 18–23 here) are still to do, signed in as you.

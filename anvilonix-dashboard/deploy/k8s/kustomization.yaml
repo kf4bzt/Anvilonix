@@ -4,5 +4,5 @@ resources: [resources.yaml]
 images:
   - name: anvilonix-dashboard
     newName: 192.168.1.174:5000/anvilonix-dashboard
-    newTag: identity-audit-20261022-r1
-    digest: sha256:e7768868857f32400ba8a9c053a3baec515e80eac43886cc9a405bea37dc3e38
+    newTag: webhook-20261022-r1
+    digest: sha256:48238f8262afc0a25b710cec33ab8d43b02fd1c4e71e52b80ef949334dc993aa
