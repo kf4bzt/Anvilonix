@@ -58,7 +58,6 @@ the Incus server and independently verify the server's SHA-256 fingerprint. The
 workspace does not disable TLS validation or auto-trust new servers.
 
 Migration still to complete:
-destination credential management,
 shared local identity (provisioning in Deploy/Backups and Control user management, a read-only audit and read-only viewer/operator access exist), unified connection credentials (a read-only consistency check exists), a shared database and
 independent durable workers (an optional SQLite store exists; see docs/workspace-store.md). Existing app data is retained in its original stores;
 new native deployments are recorded only in the workspace store and do not appear
