@@ -4,5 +4,5 @@ resources: [resources.yaml]
 images:
   - name: anvilonix-dashboard
     newName: 192.168.1.174:5000/anvilonix-dashboard
-    newTag: restore-inplace-20261022-r1
-    digest: sha256:e9caff186a1721edd503d87209302c6113202782fb857465b1fb82f423093d5a
+    newTag: destinations-20261022-r1
+    digest: sha256:19e4dbd4ab130851d7411b182a7d6053da63d70749613181117e38d7752959ac

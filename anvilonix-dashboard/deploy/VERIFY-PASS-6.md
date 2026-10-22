@@ -61,3 +61,14 @@ Run the earlier passes' steps first. Then, **first read-only**:
 ## 3. Not covered
 
 SFTP destinations (listed only), S3 session tokens and path prefixes in the form, Deploy/Backups account provisioning, unified credentials beyond the read-only check, the SQLite store, and a real restore from a destination you add here.
+
+## Rollout record — 2026-10-22
+
+Pre-flight: 0 active Dashboard operations, no active restores, no safety lease, only the known stale `docker-host` run. Pushed with `ctr`; every blob verified in the registry.
+
+- Backups `destinations-20261022-r1@sha256:286effdc6740b1b0f4a8698569b18ae70fc0e7ea7a8f5dc494b0c9a408876eff` (Argo override replaced): Synced/Healthy, 1/1 Running; `/app/routes/workspaceTargets.js` present; state intact (13 schedules, 103 runs, 2 targets); the new route answers 401 `Workspace authorization required`.
+- Dashboard `destinations-20261022-r1@sha256:19e4dbd4ab130851d7411b182a7d6053da63d70749613181117e38d7752959ac` (`kubectl set image`): 1/1 Running; three public probes of `/workspace/` and `/healthz` all 200; the served `native-ui.js` contains the destinations dialog; the destinations route returns 401 unauthenticated; `/data` still holds only the JSON files.
+- Pins updated in `deploy/k8s/kustomization.yaml` and `deploy/anvilonix-backups-argocd-override.json`; the same pins are in the working-tree `k8s/` files (uncommitted). Nothing was pushed to GitLab.
+- Before-state: `/tmp/claude-1000/backups-app-before6.json`, `/tmp/claude-1000/dashboard-deploy-before6.json`.
+
+Browser steps (passes 1–5 and 37–45 here) are still to do, signed in as you. Use a disposable bucket and throwaway keys for the write steps.
