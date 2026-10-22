@@ -4,7 +4,7 @@ const rows = value => Array.isArray(value) ? value.slice(0, 1000).filter(v => v 
 const named = value => rows(value).filter(v => /^[A-Za-z0-9][A-Za-z0-9_.-]{0,127}$/.test(v.name) && !v.name.includes('..'));
 const fields = (config, keys) => Object.fromEntries(keys.filter(k => typeof config?.[k] === 'string').map(k => [k, text(config[k])]));
 const configKeys = {
-  networks: ['ipv4.address', 'ipv4.nat', 'ipv4.dhcp', 'ipv6.address', 'ipv6.nat', 'ipv6.dhcp', 'bridge.driver', 'network', 'mtu'],
+  networks: ['ipv4.address', 'ipv4.nat', 'ipv4.dhcp', 'ipv6.address', 'ipv6.nat', 'ipv6.dhcp', 'bridge.driver', 'network', 'mtu', 'bridge.mtu'],
   'storage-pools': ['size', 'volume.size', 'volume.block.filesystem'],
   profiles: ['limits.cpu', 'limits.memory', 'limits.processes', 'boot.autostart', 'security.nesting', 'security.privileged'],
 };

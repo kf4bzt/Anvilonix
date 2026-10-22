@@ -7,6 +7,7 @@ import { createDeploymentStore } from './modules/deploy/deploymentStore.js';
 import { builtinTemplates } from './modules/deploy/templates.js';
 import { buildDeploySpec } from './modules/deploy/templateSchema.js';
 import { readinessCheck, classifyReadiness } from './modules/deploy/readiness.js';
+import { changeSpec, networkState } from './networkChanges.js';
 import { createSpec, growSpec, POOL_DRIVERS } from './storagePools.js';
 import { resolveAppAccess, appUrl } from './appAccess.js';
 const segment = value => typeof value === 'string' && /^[A-Za-z0-9][A-Za-z0-9_.-]{0,127}$/.test(value) && !value.includes('..');
@@ -21,7 +22,7 @@ const publicRecord = r => ({id:r.id,origin:'native',instanceName:r.instanceName,
 export function createNativeModule({dataDir,controlUrl,clock=Date.now}) {
   const jobs=createDeploymentStore(join(dataDir,'operations.json'));
   const deployments=createDeploymentStore(join(dataDir,'deployments.json'));
-  const active=new Set(), sessions=new Map(), checking=new Set(), profileReviews=new Map(), bridgeReviews=new Map(), poolReviews=new Map(), checkpointReviews=new Map(), nicReviews=new Map(), resourceReviews=new Map(), diskReviews=new Map(), startupReviews=new Map();
+  const active=new Set(), sessions=new Map(), checking=new Set(), profileReviews=new Map(), bridgeReviews=new Map(), poolReviews=new Map(), networkReviews=new Map(), checkpointReviews=new Map(), nicReviews=new Map(), resourceReviews=new Map(), diskReviews=new Map(), startupReviews=new Map();
   let count=0, gate=Promise.resolve();
   const initialized=(async()=>{for(const j of await jobs.list())if(['queued','running'].includes(j.status))await jobs.update(j.id,{status:'needs-attention',finishedAt:new Date(clock()).toISOString(),message:'Application restarted. Check the target before retrying; work was not replayed.'});for(const d of await deployments.list())if(['submitting','deleting'].includes(d.status))await deployments.update(d.id,{status:d.status==='deleting'?'delete-uncertain':'needs-attention'});})();
   const path=(s,n='')=>`/api/servers/${enc(s)}${n?`/instances/${enc(n)}`:''}`;
@@ -332,6 +333,42 @@ export function createNativeModule({dataDir,controlUrl,clock=Date.now}) {
       // Control's PUT would blank the description if it were omitted.
       await reviewedRequest(session,poolPath(serverId,spec.name),{method:'PUT',body:JSON.stringify({driver:spec.driver,description:raw.description||'',values:{size:spec.size}}),timeoutMs:90000});
       return {message:'Storage pool size increased. Pools cannot be shrunk; check free space on the host and the pool status.'};
+    }));
+  }));
+  const networkPath=(server,name)=>`${path(server)}/networks/${enc(name)}`;
+  router.post('/servers/:serverId/networks/preview',wrap(async(req,res)=>{
+    for(const[id,r]of networkReviews)if(r.expires<=clock())networkReviews.delete(id);
+    if(networkReviews.size>=100||[...networkReviews.values()].filter(r=>r.session===req.dashboard).length>=10)fail('Too many pending network reviews; wait for an earlier review to expire',429);
+    const serverId=req.params.serverId,registry=await req.dashboard.control.request('/api/servers'),target=registry.find(s=>s.id===serverId);if(!target)fail('Connection not found',404);
+    const inv=await infrastructureInventory(req.dashboard.control,serverId,clock);
+    if(inv.clusterStatus!=='connected')fail('Cluster state is unavailable; try again',503);
+    if(inv.clusterEnabled)fail('Clustered networks are changed in Control',409);
+    const intent=req.body||{};if(!segment(intent.name))fail('Invalid network name');
+    const {spec,state}=changeSpec(intent,await reviewedRequest(req.dashboard,networkPath(serverId,intent.name))),reviewId=randomUUID(),expires=clock()+300000;
+    networkReviews.set(reviewId,{session:req.dashboard,serverId,spec,state,expires,connection:{apiUrl:target.apiUrl,fingerprint:target.fingerprint}});
+    res.json({spec,state,reviewId,expiresAt:new Date(expires).toISOString()});
+  }));
+  router.post('/servers/:serverId/networks',wrap(async(req,res)=>{
+    const ticket=networkReviews.get(req.body?.reviewId),serverId=req.params.serverId;
+    if(!ticket||ticket.expires<=clock()||ticket.session!==req.dashboard||ticket.serverId!==serverId)fail('Network review expired or does not match this session; review again',409);
+    const {spec}=ticket;if(req.body.confirmName!==spec.name)fail('Confirm the exact network name');
+    if(ticket.requestId&&ticket.requestId!==req.body.requestId)fail('This review has already been submitted',409);
+    const registry=await req.dashboard.control.request('/api/servers'),target=registry.find(s=>s.id===serverId);if(!target||target.apiUrl!==ticket.connection.apiUrl||target.fingerprint!==ticket.connection.fingerprint)fail('Connection changed; review again',409);
+    ticket.requestId=req.body.requestId;
+    res.status(202).json(await enqueue(req,{kind:`${spec.action}-network`,serverId,instanceName:`network:${spec.name}`,resourceKey:`network:${spec.name}`,body:spec},async session=>{
+      if(ticket.expires<=clock())fail('Network review expired before execution; review again',409);
+      const raw=await reviewedRequest(session,networkPath(serverId,spec.name));
+      if(JSON.stringify(networkState(raw))!==JSON.stringify(ticket.state))fail('The network changed since review; review again',409);
+      if(spec.action==='delete'){
+        await reviewedRequest(session,networkPath(serverId,spec.name),{method:'DELETE',timeoutMs:90000});
+        return {message:'Managed bridge deleted. Verify nothing outside Incus depended on it.'};
+      }
+      const values={};
+      if(spec.nat!==ticket.state.nat)values['ipv4.nat']=spec.nat;
+      if(spec.mtu!==ticket.state.mtu&&spec.mtu)values['bridge.mtu']=Number(spec.mtu);
+      // Control's update blanks the description if it is not passed explicitly.
+      await reviewedRequest(session,networkPath(serverId,spec.name),{method:'PUT',body:JSON.stringify({type:'bridge',description:spec.description,values}),timeoutMs:90000});
+      return {message:'Managed bridge updated. Running guests keep their current settings until they renew leases or restart.'};
     }));
   }));
   router.get('/servers/:serverId/networks/:name/address-inventory',wrap(async(req,res)=>{

@@ -427,6 +427,17 @@ export function nativeUI({api,getSnapshot,refresh,notice}) {
       });
     }catch(e){if(version===workflowVersion&&dialog.open)error(e);}
   }
+  async function bridgeChange(serverId,detail,action){
+    const connection=connections.find(c=>c.id===serverId);if(!connection)return;const del=action==='delete',url=`/api/workspace/servers/${encodeURIComponent(serverId)}/networks`,title=del?'Delete managed bridge':'Edit managed bridge';
+    open(title,`${detail.name} / ${connection.name}`,`<form class="workspace-form">${del?'<div class="callout">Deleting is permanent. Incus refuses networks that instances or profiles still use; this review also checks that nothing references it.</div>':`${field('Description','description',detail.description,'maxlength="255"')}<label>IPv4 NAT<select name="nat"><option value="true" ${detail.config['ipv4.nat']==='true'?'selected':''}>Enabled</option><option value="false" ${detail.config['ipv4.nat']==='true'?'':'selected'}>Disabled</option></select></label>${field('Bridge MTU','mtu',detail.config['bridge.mtu']||'','type="number" min="1280" max="9000" placeholder="unchanged"')}<div class="callout">Only description, NAT and MTU are editable. Addressing and DHCP changes disrupt running guests and stay in Control.</div>`}${buttons('Review change →')}</form>`);
+    bindForm(async f=>{
+      const requestVersion=workflowVersion,body={action,name:detail.name,...(del?{}:{description:f.get('description'),nat:f.get('nat')==='true',mtu:f.get('mtu')})};
+      const review=await api(url+'/preview',{method:'POST',body:JSON.stringify(body)});if(requestVersion!==workflowVersion||!dialog.open)return;
+      const sp=review.spec;
+      open(`Review bridge ${del?'deletion':'update'}`,`${sp.name} / ${connection.name}`,`<form class="workspace-form"><dl class="fact-list">${del?`<div><dt>DELETE</dt><dd>${esc(sp.name)} / managed bridge, no references reported</dd></div>`:sp.changes.map(c=>`<div><dt>${esc(c.field.toUpperCase())}</dt><dd>${esc(String(c.from)||'unset')} → ${esc(String(c.to))}</dd></div>`).join('')}</dl><div class="callout">${del?'This cannot be undone.':'Running guests keep their settings until they renew leases or restart.'} This five-minute review is bound to your session and fails if the network changes first.</div>${field(`Type ${sp.name} to confirm`,'confirmName','','required autocomplete="off"')}${buttons(del?'Delete reviewed bridge':'Apply reviewed change')}</form>`);
+      const requestId=crypto.randomUUID();bindForm(f=>send(url,'POST',{reviewId:review.reviewId,confirmName:f.get('confirmName'),requestId}));
+    });
+  }
   async function networkAddresses(serverId,name){
     open('Network addresses',name,'<p class="muted">Reading bridge information, leases and attached instance interfaces across members…</p>');const version=workflowVersion;
     try{const r=await api(`/api/workspace/servers/${encodeURIComponent(serverId)}/networks/${encodeURIComponent(name)}/address-inventory`,{timeoutMs:95000});if(version!==workflowVersion||!dialog.open)return;
@@ -455,9 +466,11 @@ export function nativeUI({api,getSnapshot,refresh,notice}) {
           try{
             const detail=await api(`/api/workspace/servers/${encodeURIComponent(serverId)}/resource-inventory/${encodeURIComponent(kind)}/${encodeURIComponent(name)}`);
             if(detailVersion!==workflowVersion||!dialog.open)return;
-            open('Resource details',`${name} / ${connection.name}`,renderResourceDetail(kind,detail)+(kind==='networks'&&detail.type==='bridge'?'<button class="secondary" data-network-addresses>Addresses and leases</button>':'')+(kind==='profiles'?'<button class="primary" data-edit-profile-resources>Edit profile resources</button>':'')+(kind==='storage-pools'&&['btrfs','zfs','lvm'].includes(detail.driver)?'<button class="secondary" data-grow-pool>Grow pool</button>':''));
+            open('Resource details',`${name} / ${connection.name}`,renderResourceDetail(kind,detail)+(kind==='networks'&&detail.type==='bridge'?'<button class="secondary" data-network-addresses>Addresses and leases</button>':'')+(kind==='networks'&&detail.type==='bridge'&&detail.managed&&detail.status==='Created'&&!data.clusterEnabled?'<button class="secondary" data-edit-bridge>Edit bridge</button><button class="secondary" data-delete-bridge>Delete bridge</button>':'')+(kind==='profiles'?'<button class="primary" data-edit-profile-resources>Edit profile resources</button>':'')+(kind==='storage-pools'&&['btrfs','zfs','lvm'].includes(detail.driver)?'<button class="secondary" data-grow-pool>Grow pool</button>':''));
             dialog.querySelector('[data-network-addresses]')?.addEventListener('click',()=>networkAddresses(serverId,name));
             dialog.querySelector('[data-edit-profile-resources]')?.addEventListener('click',()=>editProfile(serverId,name));
+            dialog.querySelector('[data-edit-bridge]')?.addEventListener('click',()=>bridgeChange(serverId,detail,'edit'));
+            dialog.querySelector('[data-delete-bridge]')?.addEventListener('click',()=>bridgeChange(serverId,detail,'delete'));
             dialog.querySelector('[data-grow-pool]')?.addEventListener('click',()=>storagePool(serverId,'grow',name));
             dialog.querySelector('[data-resource-back]').onclick=showInventory;
           }catch(e){if(detailVersion===workflowVersion&&dialog.open){error(e);dialog.querySelector('.workflow-body').innerHTML='<button class="secondary" data-resource-back>← Resource inventory</button>';dialog.querySelector('[data-resource-back]').onclick=showInventory;}}
