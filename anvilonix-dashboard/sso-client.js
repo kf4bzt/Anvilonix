@@ -35,7 +35,7 @@ export function createSsoClient({env=process.env,findUser,establishSession,clock
         const reply=await fetcher(new URL('/internal/sso/redeem',internal||dashboard),{method:'POST',headers:{'content-type':'application/json',authorization:`Bearer ${secret}`},body:JSON.stringify({app,code}),redirect:'error',signal:AbortSignal.timeout(10000)});
         if(!reply.ok)throw new Error('Code redemption rejected');
         const identity=await reply.json();
-        if(typeof identity.username!=='string'||identity.role!=='admin')throw new Error('Invalid workspace identity');
+        if(typeof identity.username!=='string'||identity.role!=='admin'||identity.scope!==undefined)throw new Error('Invalid workspace identity'); // scoped codes are for server-to-server workspace actions, never a browser sign-in
         const user=findUser?await findUser(identity.username):identity;
         if(!user||!['admin','operator','viewer'].includes(user.role)){res.statusCode=403;res.end('No matching account in this app. Ask an administrator to create it before using workspace sign-in.');return true;}
         if(establishSession)await establishSession(req,user);

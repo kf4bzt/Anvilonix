@@ -46,3 +46,7 @@ integration('custom templates deploy, export a portable copy and can be removed 
   await agent.post('/api/workspace/deploy/preview').send({serverId:'lab',templateId:'my-web',instanceName:'web1'}).expect(404);
   await importIt(agent,exp.body);
 });
+integration('an anonymous caller never gets the larger template body limit',async t=>{
+  const {app}=await setup(t),big={...custom,spec:{...custom.spec,cloudInit:{'user-data':'#cloud-config\n#'+'x'.repeat(100000)}}};
+  await request(app).post(url+'/preview').send(big).expect(413);
+});

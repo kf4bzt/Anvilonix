@@ -22,9 +22,10 @@ export function createApp(config, {clientFactory=createClient,clock=Date.now,lon
     res.locals.styleNonce=randomToken();
     res.set({'Cache-Control':'no-store','X-Content-Type-Options':'nosniff','Referrer-Policy':'no-referrer','X-Frame-Options':'DENY','Content-Security-Policy':`default-src 'self'; script-src 'self'; style-src 'self' 'nonce-${res.locals.styleNonce}'; img-src 'self' data: blob:; media-src 'self' blob:; connect-src 'self'; object-src 'none'; base-uri 'none'; frame-ancestors 'none'; form-action 'self'`});next();
   });
-  const smallJson=express.json({limit:'16kb'}),templateJson=express.json({limit:'256kb'});
-  app.use((req,res,next)=>(req.path==='/api/workspace/templates/preview'?templateJson:smallJson)(req,res,next));
   app.use(cookieSession({name:'anvilonix-dashboard',keys:[config.sessionSecret],maxAge:8*3600000,httpOnly:true,sameSite:'lax',secure:!!config.cookieSecure}));
+  // The larger template body is parsed only for a signed-in session, so an anonymous caller gets the 16 KB limit.
+  const smallJson=express.json({limit:'16kb'}),templateJson=express.json({limit:'256kb'});
+  app.use((req,res,next)=>((req.path==='/api/workspace/templates/preview'&&sessions.has(req.session?.id))?templateJson:smallJson)(req,res,next));
   // Browsers must use the same origin for mutations; machine-only redemption authenticates separately.
   app.use((req,res,next)=>{
     if (['POST','PUT','DELETE','PATCH'].includes(req.method) && req.path!=='/internal/sso/redeem') {
