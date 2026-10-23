@@ -70,3 +70,9 @@ Pre-flight: 0 active Dashboard operations, no active restores, no safety lease, 
 - Before-state: `/tmp/claude-1000/backups-app-before10.json`, `/tmp/claude-1000/deploy-deploy-before10.json`, `/tmp/claude-1000/dashboard-deploy-before10.json`.
 
 Step 64 (workspace sign-in through the Deploy and Backups tiles) is the check that matters most and needs you signed in; I could not exercise an interactive login myself. Steps 65–67 follow.
+
+## Verification result — 2026-10-23
+
+- **Step 64 passed (reported by the administrator):** both the Deploy and the Backups launch tiles signed in without a password prompt after the rollout. This is the regression check for the sign-in client change; the normal path works.
+- During the test the Backups, Deploy and Dashboard pods stayed at 0 restarts and logged nothing unexpected (these apps log no per-request lines, so a successful sign-in leaves no trace there).
+- Steps 65 (scoped actions: identity audit, destination Test, policy dialog), 66 (anonymous 413, already confirmed from the command line at rollout) and 67 (destination save with only the two key fields) have **not** been reported as run.
