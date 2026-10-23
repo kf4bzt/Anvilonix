@@ -4,5 +4,5 @@ resources: [resources.yaml]
 images:
   - name: anvilonix-dashboard
     newName: 192.168.1.174:5000/anvilonix-dashboard
-    newTag: reconcile-20261022-r1
-    digest: sha256:194fab48974c2cb8abc25408053e3b440171d70524f39414bc9ed231282a1741
+    newTag: hardening-20261022-r1
+    digest: sha256:aa449b9a8ce83a2c4f2aa2066d6013b46b47ab5d7ee27987f45dfb7e1a3de8ed

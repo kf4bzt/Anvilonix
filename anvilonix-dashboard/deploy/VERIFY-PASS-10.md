@@ -58,3 +58,15 @@ It returns **413**. Before the rollout it returns 401, because the oversized bod
 ## 3. Not covered
 
 Control and Monitoring (same sign-in hardening, not rolled), the four moderate Backups dependency findings (breaking upgrade, left for a deliberate change), and everything in `deploy/VERIFY-ALL.md` that is still outstanding.
+
+## Rollout record — 2026-10-23
+
+Pre-flight: 0 active Dashboard operations, no active restores, no safety lease, only the known stale `docker-host` run, one idle Deploy deployment. Pushed with `ctr`; every blob verified in the registry.
+
+- Backups `hardening-20261022-r1@sha256:aefc838cb9f4c835e7e8801ca056271e87f65f01220f9fa4a465d4b319771b69` (Argo override replaced): Synced/Healthy, 1/1 Running; the scoped-code refusal in `sso-client.js` and `pickSecret` in `workspaceTargets.js` are present; state intact (13 schedules, 103 runs, 2 targets; accounts `kf4bzt`, `jason`); public Backups 200.
+- Deploy `hardening-20261022-r1@sha256:b4ead412b4498440d8af2f121cdbfb0625eab2f30c1954d371ce631e9aa7d6fb` (`kubectl set image`): 1/1 Running; the scoped-code refusal is present; accounts (`admin`, `kf4bzt`, `jason`) and the one deployment record unchanged; public Deploy 200.
+- Dashboard `hardening-20261022-r1@sha256:aa449b9a8ce83a2c4f2aa2066d6013b46b47ab5d7ee27987f45dfb7e1a3de8ed` (`kubectl set image`): 1/1 Running; three public probes of `/workspace/` and `/healthz` all 200; an anonymous 100 KB POST to the template review route now returns 413; `/api/dashboard` 401 unauthenticated; `/data` still holds only the JSON files and the 146 operation records (140 succeeded, 6 needs-attention) are unchanged.
+- Pins updated in `deploy/k8s/kustomization.yaml` and `deploy/anvilonix-backups-argocd-override.json`; the same pins are in the working-tree `k8s/` files (uncommitted). Nothing was pushed to GitLab. Control and Monitoring were not rolled.
+- Before-state: `/tmp/claude-1000/backups-app-before10.json`, `/tmp/claude-1000/deploy-deploy-before10.json`, `/tmp/claude-1000/dashboard-deploy-before10.json`.
+
+Step 64 (workspace sign-in through the Deploy and Backups tiles) is the check that matters most and needs you signed in; I could not exercise an interactive login myself. Steps 65–67 follow.
