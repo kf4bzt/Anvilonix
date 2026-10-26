@@ -8,6 +8,7 @@ import { createStores } from './modules/deploy/deploymentStore.js';
 import { builtinTemplates } from './modules/deploy/templates.js';
 import { buildDeploySpec, validateTemplate } from './modules/deploy/templateSchema.js';
 import { readinessCheck, classifyReadiness } from './modules/deploy/readiness.js';
+import { guestEntry, updatesView } from './updates.js';
 import { newUser, userChange, userView, validUserId } from './users.js';
 import { alertView, alertPatch, webhookChange, webhookHost } from './alertConfig.js';
 import { profileChange, editableView, snapshot, controlBody } from './profileSettings.js';
@@ -431,6 +432,15 @@ export function createNativeModule({dataDir,controlUrl,clock=Date.now}) {
     catch(e){fail(`Webhook test failed: ${typeof e.upstreamMessage==='string'&&e.upstreamMessage.length<=200?e.upstreamMessage:'the destination did not accept the message'}`,502);}
     res.json({ok:true});
   }));
+  // Acknowledging clears the alert in Control; Control raises it again on its next check if the condition persists.
+  router.post('/alerts/ack',wrap(async(req,res)=>{
+    const key=req.body?.key;if(typeof key!=='string'||!key||key.length>300||/[\x00-\x1f\x7f]/.test(key))fail('Invalid alert');
+    try{await req.dashboard.control.request(`/api/alerts/${enc(key)}/ack`,{method:'POST',body:'{}'});}catch(e){if(e.status===404)fail('That alert is no longer active',404);throw e;}
+    req.dashboard.cache=null;res.json({ok:true});
+  }));
+  router.post('/updates/rescan',wrap(async(req,res)=>{const r=await req.dashboard.control.request('/api/updates/rescan',{method:'POST',body:'{}',timeoutMs:180000});req.dashboard.cache=null;res.json(updatesView(r));}));
+  // Runs a package-manager query inside the guest (read-only); the browser asks for confirmation first.
+  router.post('/servers/:serverId/instances/:name/check-updates',wrap(async(req,res)=>{const r=await reviewedRequest(req.dashboard,`${path(req.params.serverId,req.params.name)}/check-updates`,{method:'POST',body:'{}',timeoutMs:120000});req.dashboard.cache=null;res.json(guestEntry(r));}));
   const controlUsers=async session=>{const r=await session.control.request('/api/users');if(!Array.isArray(r)||r.length>1000)fail('Control user list unavailable',503);return r;};
   router.get('/users',wrap(async(req,res)=>res.json((await controlUsers(req.dashboard)).map(userView))));
   router.post('/users',wrap(async(req,res)=>{const u=newUser(req.body);res.status(201).json(userView(await reviewedRequest(req.dashboard,'/api/users',{method:'POST',body:JSON.stringify(u)})));}));

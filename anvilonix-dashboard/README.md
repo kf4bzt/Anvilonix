@@ -262,3 +262,5 @@ Identity audit also resets passwords and deletes accounts in Deploy and Backups,
 Work interrupted by a restart is never replayed, but on the next administrator sign-in Dashboard checks it against live state and resolves jobs whose effect is visible. See [reconciliation](docs/reconciliation.md).
 
 Next milestone candidates: see the [Incus Control parity audit](docs/control-parity-audit.md) for what Control can do that Dashboard cannot, ranked.
+
+Administrators can acknowledge alerts and see Incus, image and guest update status (with rescan and per-instance checks); every signed-in role can change its own Control password. See [alerts, updates and password](docs/tier1-alerts-updates-password.md).

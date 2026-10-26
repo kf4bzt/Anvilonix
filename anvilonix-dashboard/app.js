@@ -4,6 +4,7 @@ import {createProtectionRouter} from './lib/protection.js';
 import express from 'express';
 import {readFileSync} from 'node:fs';
 import { createIdentityRouter } from './lib/identity.js';
+import { updatesView } from './lib/updates.js';
 import { createGraphicalGateway } from './lib/graphicalGateway.js';
 import { createConsoleGateway } from './lib/consoleGateway.js';
 import { createNativeModule } from './lib/native.js';
@@ -67,6 +68,20 @@ export function createApp(config, {clientFactory=createClient,clock=Date.now,lon
     }catch(error){if(error.status===401||error.status===429){const f=failures.get(key)||{count:0,until:clock()+900000};f.count++;if(failures.size<10000)failures.set(key,f);return res.status(error.status).json({error:'Sign-in failed. Check your Incus Control credentials.'});}res.status(502).json({error:'Cannot reach Incus Control. Check the Dashboard connection.'});}
   });
   app.post('/api/auth/logout',(req,res)=>{const old=sessions.get(req.session?.id);if(old)old.revoked=true;sessions.delete(req.session?.id);req.session=null;res.json({ok:true});});
+  // Any signed-in role may change its own Control password (the only write a read-only role gets).
+  app.put('/api/auth/password',authAny,async(req,res,next)=>{
+    try{
+      const s=req.dashboard,{currentPassword,newPassword}=req.body||{},now=clock();
+      s.passwordFailures=(s.passwordFailures||[]).filter(t=>t>now-900000);
+      if(s.passwordFailures.length>=5)return res.status(429).json({error:'Too many incorrect current passwords. Try again in 15 minutes.'});
+      if(typeof currentPassword!=='string'||!currentPassword||currentPassword.length>1024)return res.status(400).json({error:'Enter your current password'});
+      if(typeof newPassword!=='string'||newPassword.length<12||newPassword.length>128||/[\0\r\n]/.test(newPassword))return res.status(400).json({error:'New password must be 12 to 128 characters with no line breaks'});
+      if(newPassword===currentPassword)return res.status(400).json({error:'Choose a password different from the current one'});
+      try{await s.control.request('/api/me/password',{method:'PUT',body:JSON.stringify({currentPassword,newPassword})});}
+      catch(e){if(e.status===400&&/current password/i.test(e.upstreamMessage||'')){s.passwordFailures.push(now);return res.status(400).json({error:'Current password is incorrect'});}throw e;}
+      res.json({ok:true});
+    }catch(e){next(e);}
+  });
   app.get('/api/auth/me',authAny,(req,res)=>res.json({...req.dashboard.user,role:req.dashboardRole}));
   const longhornStatus=createLonghornStatus({namespace:config.longhornNamespace,scheduleNamespace:config.stateBackupNamespace,requestJson:longhornRequest,clock});
   app.get('/api/workspace/protection/longhorn',auth,async(req,res)=>res.json(await longhornStatus()));
@@ -91,7 +106,7 @@ export function createApp(config, {clientFactory=createClient,clock=Date.now,lon
         return res.json({...s.roCache,readOnly:true,role:req.dashboardRole,capabilities:{native:false},operations:[],apps:[]});
       }
       if(native&&!s.reconciled){s.reconciled=true;native.reconcile(s).catch(()=>{});}
-      if(!s.cache||clock()-s.cachedAt>=15000){if(!s.pending)s.pending=collect({control:s.control,...integrations,now:clock}).then(async d=>{d={...d,kubernetesProtection:await longhornStatus()};s.cache=d;s.cachedAt=clock();return d;}).finally(()=>{s.pending=null;});await s.pending;}
+      if(!s.cache||clock()-s.cachedAt>=15000){if(!s.pending)s.pending=collect({control:s.control,...integrations,now:clock}).then(async d=>{d={...d,kubernetesProtection:await longhornStatus(),updates:await s.control.request('/api/updates',{timeoutMs:15000}).then(r=>({status:'connected',data:updatesView(r)})).catch(()=>({status:'unavailable',data:null}))};s.cache=d;s.cachedAt=clock();return d;}).finally(()=>{s.pending=null;});await s.pending;}
       const local=native?(await native.records(s)).map(d=>{const server=s.cache.fleet.data?.find(v=>v.id===d.serverId),instance=server?.instances?.find(i=>i.name===d.instanceName);if(['created','deployed'].includes(d.status)&&(!server?.reachable||instance?.status!=='Running'))return {...d,instanceStatus:instance?.status||'Not found',serviceStatus:server?.reachable?'not-running':'unavailable',appUrl:null,verification:{...d.verification,message:server?.reachable?'Instance is not running or is no longer listed. Start it and recheck readiness.':'Cluster connection unavailable. Readiness cannot be confirmed.'}};return d;}):[];
       res.json({...s.cache,capabilities:{native:!!native},operations:native?await native.operations():[],deployments:local.length?{...s.cache.deployments,status:s.cache.deployments.status==='connected'?'connected':'partial',data:[...local,...(s.cache.deployments.data||[])]}:s.cache.deployments,apps:Object.entries(config.apps).map(([id,a])=>({id,name:a.name,url:a.publicUrl,sso:!!a.secret}))});
     }catch(e){next(e);}
