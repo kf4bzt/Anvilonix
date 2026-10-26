@@ -65,3 +65,15 @@ Pre-flight: 0 active Dashboard operations. Pushed with `ctr`; all 13 blobs verif
 - From now on, existing Control viewer and operator accounts can sign in to the read-only workspace.
 
 Browser steps (passes 1–3 and 24–30 here) are still to do, signed in as you.
+
+## Verification result — 2026-10-26
+
+Run by the administrator with the disposable Control account `anvilonix-verify-viewer`, watched from Control's access log and the account lists of Control, Backups and Deploy.
+
+- **Step 24 passed:** `POST /api/users -> 201`; Control then listed `anvilonix-verify-viewer` with the viewer role; Backups and Deploy unchanged.
+- **Steps 25–26 passed (reported):** the viewer saw only Overview, Infrastructure and Monitoring with the read-only banner, and `fetch` of `/api/workspace/connections`, `/users` and `/templates` each returned 403. Control's log also showed the viewer's own session being refused `GET /api/operations/audit -> 403`, as designed: the read-only view uses only the user's own Control session.
+- **Step 27 passed (reported):** as an operator the same account saw an identical read-only view.
+- **Step 28 passed:** viewer → operator → viewer → admin, each confirmed as `PUT /api/users/<id> -> 200` and in Control's user list; the admin menu appeared on the account's next refresh without signing in again. First attempts did not reach Control at all: the administrator and the test account were sharing one browser session, so signing in as one replaced the other. Use a private window (or another browser) for the test account.
+- **Step 29 passed (reported):** the refusals (short password, space in username, own role, own account). Dashboard refuses these before calling Control, and no Control request appeared, as expected.
+- **Step 30 passed:** a password reset (`PUT … -> 200`, 353 ms, consistent with hashing) followed by a successful sign-in, and an old-password sign-in refused by Control (`POST /login -> 401`). An earlier "old password refused" attempt never reached Control (no request in its log), cause not identified; the retry typed by hand produced the 401.
+- The account was demoted back to viewer afterwards. It still exists in Control and should be deleted when no longer needed.
