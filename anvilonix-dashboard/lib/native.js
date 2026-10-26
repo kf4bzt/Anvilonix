@@ -638,6 +638,103 @@ router.post('/servers/:serverId/cluster/members/:member/restore',wrap(async(req,
   }));
 }));
 
+// Proxy ports (Tier 3: day-two instance operations)
+const portReviews=new Map();
+function portsPath(serverId,name){return `${path(serverId)}/instances/${enc(name)}/ports`;}
+router.get('/servers/:serverId/instances/:name/ports',wrap(async(req,res)=>{
+  const {serverId,name}=req.params;
+  const instance=await reviewedRequest(req.dashboard,path(serverId,name),{timeoutMs:30000});
+  if(!instance)fail('Instance not found',404);
+  const devices=instance.expanded_devices||instance.devices||{};
+  const ports=[];
+  for(const[key,dev]of Object.entries(devices)){
+    if(dev.type!=='proxy'||!dev.listen||!dev.connect)continue;
+    const parts=dev.listen.split(':'),proto=parts[0],hostPort=parts[parts.length-1];
+    const connectParts=dev.connect.split(':'),containerPort=connectParts[connectParts.length-1];
+    ports.push({key,host:hostPort,container:containerPort,protocol:proto});
+  }
+  ports.sort((a,b)=>Number(a.host)-Number(b.host));
+  res.json(ports);
+}));
+router.post('/servers/:serverId/instances/:name/ports/preview',wrap(async(req,res)=>{
+  const {serverId,name}=req.params;
+  for(const[id,r]of portReviews)if(r.expires<=clock())portReviews.delete(id);
+  if(portReviews.size>=50||[...portReviews.values()].filter(r=>r.session===req.dashboard).length>=5)fail('Too many pending port reviews; wait for an earlier review to expire',429);
+  const {host,container,protocol}=req.body||{};
+  if(typeof host!=='number'||host<1||host>65535)fail('Host port is required (1-65535)');
+  if(typeof container!=='number'||container<1||container>65535)fail('Container port is required (1-65535)');
+  const proto=protocol==='udp'?'udp':'tcp';
+  const registry=await req.dashboard.control.request('/api/servers'),target=registry.find(s=>s.id===serverId);
+  if(!target)fail('Connection not found',404);
+  const instance=await reviewedRequest(req.dashboard,path(serverId,name),{timeoutMs:30000});
+  if(instance.config?.['volatile.uuid']===undefined)fail('Instance identity unavailable',503);
+  const devices=instance.expanded_devices||instance.devices||{};
+  const proposedKey=`port-${proto}-${host}`;
+  if(proposedKey in devices)fail('Port mapping already exists',409);
+  for(const[key,dev]of Object.entries(devices)){
+    if(dev.type!=='proxy'||!dev.listen)continue;
+    const parts=dev.listen.split(':');
+    if(parts[parts.length-1]===String(host)&&parts[0]===proto)fail(`Host port ${proto}/${host} already in use`,409);
+  }
+  const preview={instanceName:name,instanceUuid:instance.config['volatile.uuid'],currentPorts:Object.entries(devices).filter(([,d])=>d.type==='proxy'&&d.listen).map(([k,d])=>{const p=d.listen.split(':');return{key:k,host:p[p.length-1],container:d.connect.split(':')[d.connect.split(':').length-1],protocol:p[0]}}),proposed:{key:proposedKey,host,container,protocol:proto},warnings:proto==='udp'?['UDP proxy devices are stateless; ensure the application handles packet loss']:[]};
+  const reviewId=randomUUID(),expires=clock()+300000;
+  portReviews.set(reviewId,{session:req.dashboard,serverId,name,action:'add',preview,expires,connection:{apiUrl:target.apiUrl,fingerprint:target.fingerprint}});
+  res.json({...preview,reviewId,expiresAt:new Date(expires).toISOString()});
+}));
+router.post('/servers/:serverId/instances/:name/ports',wrap(async(req,res)=>{
+  const {serverId,name}=req.params,ticket=portReviews.get(req.body?.reviewId);
+  if(!ticket||ticket.session!==req.dashboard||ticket.serverId!==serverId||ticket.name!==name||ticket.action!=='add'||ticket.expires<=clock())fail('Port review expired or does not match; review again',409);
+  if(req.body.confirmName!==name)fail('Confirm the exact instance name');
+  if(ticket.requestId&&ticket.requestId!==req.body.requestId)fail('Review already submitted',409);
+  const registry=await req.dashboard.control.request('/api/servers'),target=registry.find(s=>s.id===serverId);
+  if(!target||target.apiUrl!==ticket.connection.apiUrl||target.fingerprint!==ticket.connection.fingerprint)fail('Connection changed; review again',409);
+  ticket.requestId=req.body.requestId;
+  const {proposed}=ticket.preview;
+  res.status(202).json(await enqueue(req,{kind:'add-proxy-port',serverId,instanceName:name,body:{host:proposed.host,container:proposed.container,protocol:proposed.protocol}},async s=>{
+    if(ticket.expires<=clock())fail('Port review expired before execution',409);
+    await reviewedRequest(s,portsPath(serverId,name),{method:'POST',body:JSON.stringify({host:proposed.host,container:proposed.container,protocol:proposed.protocol}),timeoutMs:90000});
+    return {message:`Proxy port ${proposed.protocol}/${proposed.host}→${proposed.container} added to ${name}.`};
+  }));
+}));
+router.post('/servers/:serverId/instances/:name/ports/:key/preview',wrap(async(req,res)=>{
+  const {serverId,name,key}=req.params;
+  for(const[id,r]of portReviews)if(r.expires<=clock())portReviews.delete(id);
+  if(portReviews.size>=50||[...portReviews.values()].filter(r=>r.session===req.dashboard).length>=5)fail('Too many pending port reviews; wait for an earlier review to expire',429);
+  const registry=await req.dashboard.control.request('/api/servers'),target=registry.find(s=>s.id===serverId);
+  if(!target)fail('Connection not found',404);
+  const instance=await reviewedRequest(req.dashboard,path(serverId,name),{timeoutMs:30000});
+  if(instance.config?.['volatile.uuid']===undefined)fail('Instance identity unavailable',503);
+  const devices=instance.expanded_devices||instance.devices||{};
+  const dev=devices[key];
+  if(!dev||dev.type!=='proxy')fail('Proxy port not found',404);
+  const parts=dev.listen.split(':'),proto=parts[0],hostPort=parts[parts.length-1];
+  const connectParts=dev.connect.split(':'),containerPort=connectParts[connectParts.length-1];
+  const preview={instanceName:name,instanceUuid:instance.config['volatile.uuid'],port:{key,host:hostPort,container:containerPort,protocol:proto}};
+  const reviewId=randomUUID(),expires=clock()+300000;
+  portReviews.set(reviewId,{session:req.dashboard,serverId,name,action:'remove',key,preview,expires,connection:{apiUrl:target.apiUrl,fingerprint:target.fingerprint}});
+  res.json({...preview,reviewId,expiresAt:new Date(expires).toISOString()});
+}));
+router.post('/servers/:serverId/instances/:name/ports/:key',wrap(async(req,res)=>{
+  const {serverId,name,key}=req.params,ticket=portReviews.get(req.body?.reviewId);
+  if(!ticket||ticket.session!==req.dashboard||ticket.serverId!==serverId||ticket.name!==name||ticket.action!=='remove'||ticket.key!==key||ticket.expires<=clock())fail('Port review expired or does not match; review again',409);
+  if(req.body.confirmName!==name)fail('Confirm the exact instance name');
+  if(req.body.confirmKey!==key)fail('Confirm the exact port mapping to remove');
+  if(ticket.requestId&&ticket.requestId!==req.body.requestId)fail('Review already submitted',409);
+  const registry=await req.dashboard.control.request('/api/servers'),target=registry.find(s=>s.id===serverId);
+  if(!target||target.apiUrl!==ticket.connection.apiUrl||target.fingerprint!==ticket.connection.fingerprint)fail('Connection changed; review again',409);
+  ticket.requestId=req.body.requestId;
+  res.status(202).json(await enqueue(req,{kind:'remove-proxy-port',serverId,instanceName:name,resourceKey:'port:'+key,body:{key}},async s=>{
+    if(ticket.expires<=clock())fail('Port review expired before execution',409);
+    const inst=await reviewedRequest(s,path(serverId,name),{timeoutMs:30000});
+    const devices=inst.expanded_devices||inst.devices||{};
+    if(!devices[key]||devices[key].type!=='proxy')fail('Port mapping already removed',409);
+    const newDevices={...devices};
+    delete newDevices[key];
+    await reviewedRequest(s,path(serverId,name),{method:'PUT',body:JSON.stringify({devices:newDevices,expectedUuid:ticket.preview.instanceUuid}),timeoutMs:90000});
+    return {message:`Proxy port ${ticket.preview.port.protocol}/${ticket.preview.port.host}→${ticket.preview.port.container} removed from ${name}.`};
+  }));
+}));
+
 // Instance move to another member (Tier 2: host maintenance)
 const moveReviews=new Map();
 router.get('/servers/:serverId/instances/:name/move/preview',wrap(async(req,res)=>{

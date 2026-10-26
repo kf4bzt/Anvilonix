@@ -695,7 +695,131 @@ export function nativeUI({api,getSnapshot,refresh,notice}) {
     }catch(e){if(version===workflowVersion&&dialog.open)error(e);}
   }
 
+  // Proxy ports (Tier 3: day-two instance operations)
+  async function proxyPorts(serverId, name) {
+    const connection = connections.find(c => c.id === serverId);
+    if (!connection) return;
+    open(`Proxy ports for ${name}`, connection.name, '<p class="muted">Loading current port mappings…</p>');
+    const version = workflowVersion;
+    try {
+      const ports = await api(`/api/workspace/servers/${encodeURIComponent(serverId)}/instances/${encodeURIComponent(name)}/ports`);
+      if (version !== workflowVersion || !dialog.open) return;
+      const portsHtml = ports.length ? `
+        <h3>Current proxy ports</h3>
+        <div class="table-wrap"><table>
+          <thead><tr><th>HOST PORT</th><th>CONTAINER PORT</th><th>PROTOCOL</th><th></th></tr></thead>
+          <tbody>${ports.map(p => `
+            <tr>
+              <td>${esc(p.host)}</td>
+              <td>${esc(p.container)}</td>
+              <td>${esc(p.protocol)}</td>
+              <td><button class="secondary" data-remove-port="${esc(p.key)}" data-host="${esc(p.host)}" data-protocol="${esc(p.protocol)}">Remove</button></td>
+            </tr>
+          `).join('')}</tbody>
+        </table></div>
+      ` : '<p class="muted">No proxy ports configured.</p>';
+      open(`Proxy ports for ${name}`, connection.name, `
+        <form class="workspace-form">
+          ${portsHtml}
+          <h3>Add proxy port</h3>
+          <div class="form-grid">
+            ${field('Host port', 'host', '', 'required type="number" min="1" max="65535" placeholder="8080"')}
+            ${field('Container port', 'container', '', 'required type="number" min="1" max="65535" placeholder="80"')}
+            <label>Protocol
+              <select name="protocol">
+                <option value="tcp" selected>TCP</option>
+                <option value="udp">UDP</option>
+              </select>
+            </label>
+          </div>
+          <div class="callout">Creates an Incus proxy device that listens on the host (all interfaces) and forwards to 127.0.0.1 inside the instance. The instance must be stopped to add or remove proxy ports.</div>
+          ${buttons('Review add port →')}
+        </form>
+      `);
+      bindForm(async f => {
+        const host = Number(f.get('host'));
+        const container = Number(f.get('container'));
+        const protocol = f.get('protocol');
+        if (!host || !container) throw new Error('Host and container ports are required');
+        const requestId = crypto.randomUUID();
+        const preview = await api(`/api/workspace/servers/${encodeURIComponent(serverId)}/instances/${encodeURIComponent(name)}/ports/preview`, {
+          method: 'POST',
+          body: JSON.stringify({ host, container, protocol })
+        });
+        if (version !== workflowVersion || !dialog.open) return;
+        open(`Review add proxy port ${protocol}/${host}→${container}`, connection.name, `
+          <form class="workspace-form">
+            <dl class="fact-list">
+              <div><dt>INSTANCE</dt><dd>${esc(preview.instanceName)}</dd></div>
+              <div><dt>UUID</dt><dd>${esc(preview.instanceUuid)}</dd></div>
+              <div><dt>PROPOSED PORT</dt><dd>${esc(preview.proposed.protocol)}/${esc(preview.proposed.host)} → ${esc(preview.proposed.container)}</dd></div>
+            </dl>
+            ${preview.warnings.length ? preview.warnings.map(w => `<div class="callout">${esc(w)}</div>`).join('') : ''}
+            ${field(`Type ${name} to confirm`, 'confirmName', '', 'required autocomplete="off"')}
+            ${buttons('Add proxy port →')}
+          </form>
+        `);
+        bindForm(async f2 => {
+          if (f2.get('confirmName') !== name) throw new Error('Instance name does not match');
+          const requestId2 = crypto.randomUUID();
+          const result = await api(`/api/workspace/servers/${encodeURIComponent(serverId)}/instances/${encodeURIComponent(name)}/ports`, {
+            method: 'POST',
+            body: JSON.stringify({ confirmName: name, requestId: requestId2, reviewId: preview.reviewId })
+          });
+          notice(`Proxy port added. Operation ID: ${result.id}`);
+          close();
+          await refresh();
+        });
+      });
+      // Bind remove port buttons
+      document.querySelectorAll('[data-remove-port]').forEach(btn => {
+        btn.onclick = () => removePort(serverId, name, btn.dataset.removePort, btn.dataset.host, btn.dataset.protocol);
+      });
+    } catch (e) {
+      if (version === workflowVersion && dialog.open) error(e);
+    }
+  }
+
+  async function removePort(serverId, name, key, host, protocol) {
+    const connection = connections.find(c => c.id === serverId);
+    if (!connection) return;
+    open(`Remove proxy port ${protocol}/${host}`, connection.name, '<p class="muted">Loading port details…</p>');
+    const version = workflowVersion;
+    try {
+      const preview = await api(`/api/workspace/servers/${encodeURIComponent(serverId)}/instances/${encodeURIComponent(name)}/ports/${encodeURIComponent(key)}/preview`);
+      if (version !== workflowVersion || !dialog.open) return;
+      open(`Remove proxy port ${protocol}/${host}`, connection.name, `
+        <form class="workspace-form">
+          <dl class="fact-list">
+            <div><dt>INSTANCE</dt><dd>${esc(preview.instanceName)}</dd></div>
+            <div><dt>UUID</dt><dd>${esc(preview.instanceUuid)}</dd></div>
+            <div><dt>PORT TO REMOVE</dt><dd>${esc(preview.port.protocol)}/${esc(preview.port.host)} → ${esc(preview.port.container)}</dd></div>
+          </dl>
+          <div class="callout">This removes the proxy device from the instance. The instance must be stopped.</div>
+          ${field(`Type ${name} to confirm`, 'confirmName', '', 'required autocomplete="off"')}
+          ${field('Verified port key', 'confirmKey', '', 'required autocomplete="off"')}
+          ${buttons('Remove proxy port →')}
+        </form>
+      `);
+      bindForm(async f => {
+        if (f.get('confirmName') !== name) throw new Error('Instance name does not match');
+        if (f.get('confirmKey') !== key) throw new Error('Port key does not match');
+        const requestId = crypto.randomUUID();
+        const result = await api(`/api/workspace/servers/${encodeURIComponent(serverId)}/instances/${encodeURIComponent(name)}/ports/${encodeURIComponent(key)}`, {
+          method: 'POST',
+          body: JSON.stringify({ confirmName: name, confirmKey: key, requestId, reviewId: preview.reviewId })
+        });
+        notice(`Proxy port removed. Operation ID: ${result.id}`);
+        close();
+        await refresh();
+      });
+    } catch (e) {
+      if (version === workflowVersion && dialog.open) error(e);
+    }
+  }
+
+
   function connectionsPanel(){return `<section class="panel"><div class="panel-heading"><div><h2>Shared Incus connections</h2><p>One registry for native infrastructure and deployment workflows.</p></div><button class="secondary" data-connect>Add connection</button></div>${connections.map(s=>`<div class="mini-row"><span class="instance-icon">▦</span><div class="connection-copy"><strong>${esc(s.name)}</strong><small>${esc(s.apiUrl)}</small><small>SHA-256 ${esc(s.fingerprint)}</small></div><div class="connection-buttons push"><button class="secondary" data-resource-inventory="${esc(s.id)}">Resources</button><button class="secondary" data-edit-connection="${esc(s.id)}">Edit</button><button class="secondary" data-remove-connection="${esc(s.id)}">Unregister</button></div></div>`).join('')||'<div class="empty">Register an Incus server or cluster to start.</div>'}</section>`;}
-  function bind(root=document){root.querySelectorAll('[data-destinations]').forEach(b=>b.onclick=destinations);root.querySelectorAll('[data-manage-users]').forEach(b=>b.onclick=manageUsers);root.querySelectorAll('[data-connection-check]').forEach(b=>b.onclick=connectionCheck);root.querySelectorAll('[data-identity-audit]').forEach(b=>b.onclick=identityAudit);root.querySelectorAll('[data-policy-source]').forEach(b=>b.onclick=()=>sourcePolicy(b.dataset.policySource,b.dataset.policyServer));root.querySelectorAll('[data-import-template]').forEach(b=>b.onclick=importTemplate);root.querySelectorAll('[data-export-template]').forEach(b=>b.onclick=()=>exportTemplate(b.dataset.exportTemplate));root.querySelectorAll('[data-remove-template]').forEach(b=>b.onclick=()=>removeTemplate(b.dataset.removeTemplate));root.querySelectorAll('[data-database-backups]').forEach(b=>b.onclick=()=>databaseBackups());root.querySelectorAll('[data-recovery-checklist-source]').forEach(b=>b.onclick=()=>recoveryChecklist(b.dataset.recoveryChecklistSource,b.dataset.recoveryChecklistName));root.querySelectorAll('[data-volume-backups]').forEach(b=>b.onclick=()=>volumeBackups());root.querySelectorAll('[data-resource-inventory]').forEach(b=>b.onclick=()=>resourceInventory(b.dataset.resourceInventory));root.querySelectorAll('[data-host-collectors]').forEach(b=>b.onclick=hostCollectors);root.querySelectorAll('[data-backup-diagnostics]').forEach(b=>b.onclick=()=>backupDiagnostics(b.dataset.backupDiagnostics));root.querySelectorAll('[data-recovery-job]').forEach(b=>b.onclick=()=>recoveryJob(b.dataset.recoveryJob));root.querySelectorAll('[data-create-instance]').forEach(b=>b.onclick=()=>createInstance());root.querySelectorAll('[data-delete-deployment]').forEach(b=>b.onclick=()=>deleteDeployment(b.dataset.deleteDeployment));root.querySelectorAll('[data-connect]').forEach(b=>b.onclick=()=>connectionForm());root.querySelectorAll('[data-edit-connection]').forEach(b=>b.onclick=()=>connectionForm(b.dataset.editConnection));root.querySelectorAll('[data-remove-connection]').forEach(b=>b.onclick=()=>removeConnection(b.dataset.removeConnection));root.querySelectorAll('[data-evacuate-member]').forEach(b=>b.onclick=()=>memberEvacuate(b.dataset.evacuateMember,b.dataset.member));root.querySelectorAll('[data-restore-member]').forEach(b=>b.onclick=()=>memberRestore(b.dataset.restoreMember,b.dataset.member));}
-  return {load,changePassword,importTemplate,databaseBackups,attachRecoveredDisk,recoveryAssembly,recoveryChecklist,volumeBackups,startupSettings,readings,guestNetwork,guestStorage,rootDisk,resourceProfiles,networkInterfaces,guestShutdown,snapshots,scheduleForm,recoveryPoints,chooseBackup,createInstance,deleteInstance,graphical,terminal,bootLog,deploy,power,resources,details,backup,operationsPanel,connectionsPanel,bind,watch,templates:()=>templates,memberEvacuate,memberRestore,instanceMove};
+  function bind(root=document){root.querySelectorAll('[data-destinations]').forEach(b=>b.onclick=destinations);root.querySelectorAll('[data-manage-users]').forEach(b=>b.onclick=manageUsers);root.querySelectorAll('[data-connection-check]').forEach(b=>b.onclick=connectionCheck);root.querySelectorAll('[data-identity-audit]').forEach(b=>b.onclick=identityAudit);root.querySelectorAll('[data-policy-source]').forEach(b=>b.onclick=()=>sourcePolicy(b.dataset.policySource,b.dataset.policyServer));root.querySelectorAll('[data-import-template]').forEach(b=>b.onclick=importTemplate);root.querySelectorAll('[data-export-template]').forEach(b=>b.onclick=()=>exportTemplate(b.dataset.exportTemplate));root.querySelectorAll('[data-remove-template]').forEach(b=>b.onclick=()=>removeTemplate(b.dataset.removeTemplate));root.querySelectorAll('[data-database-backups]').forEach(b=>b.onclick=()=>databaseBackups());root.querySelectorAll('[data-recovery-checklist-source]').forEach(b=>b.onclick=()=>recoveryChecklist(b.dataset.recoveryChecklistSource,b.dataset.recoveryChecklistName));root.querySelectorAll('[data-volume-backups]').forEach(b=>b.onclick=()=>volumeBackups());root.querySelectorAll('[data-resource-inventory]').forEach(b=>b.onclick=()=>resourceInventory(b.dataset.resourceInventory));root.querySelectorAll('[data-host-collectors]').forEach(b=>b.onclick=hostCollectors);root.querySelectorAll('[data-backup-diagnostics]').forEach(b=>b.onclick=()=>backupDiagnostics(b.dataset.backupDiagnostics));root.querySelectorAll('[data-recovery-job]').forEach(b=>b.onclick=()=>recoveryJob(b.dataset.recoveryJob));root.querySelectorAll('[data-create-instance]').forEach(b=>b.onclick=()=>createInstance());root.querySelectorAll('[data-delete-deployment]').forEach(b=>b.onclick=()=>deleteDeployment(b.dataset.deleteDeployment));root.querySelectorAll('[data-connect]').forEach(b=>b.onclick=()=>connectionForm());root.querySelectorAll('[data-edit-connection]').forEach(b=>b.onclick=()=>connectionForm(b.dataset.editConnection));root.querySelectorAll('[data-remove-connection]').forEach(b=>b.onclick=()=>removeConnection(b.dataset.removeConnection));root.querySelectorAll('[data-evacuate-member]').forEach(b=>b.onclick=()=>memberEvacuate(b.dataset.evacuateMember,b.dataset.member));root.querySelectorAll('[data-restore-member]').forEach(b=>b.onclick=()=>memberRestore(b.dataset.restoreMember,b.dataset.member));root.querySelectorAll('[data-native-ports]').forEach(b=>b.onclick=()=>proxyPorts(b.dataset.serverId,b.dataset.name));}
+  return {load,changePassword,importTemplate,databaseBackups,attachRecoveredDisk,recoveryAssembly,recoveryChecklist,volumeBackups,startupSettings,readings,guestNetwork,guestStorage,rootDisk,resourceProfiles,networkInterfaces,guestShutdown,snapshots,scheduleForm,recoveryPoints,chooseBackup,createInstance,deleteInstance,graphical,terminal,bootLog,deploy,power,resources,details,backup,operationsPanel,connectionsPanel,bind,watch,templates:()=>templates,memberEvacuate,memberRestore,instanceMove,proxyPorts};
 }
