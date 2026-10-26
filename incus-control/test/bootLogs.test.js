@@ -1,0 +1,4 @@
+import test from 'node:test';
+import assert from 'node:assert/strict';
+import {makeApp,loggedInAgent} from './_agent.js';
+test('VM boot source inventory advertises early QEMU output only while present and ignores unrelated files',async()=>{let files=['/1.0/instances/vm/logs/qemu.early.log','/1.0/instances/vm/logs/private.key'];const c={getInstance:async()=>({type:'virtual-machine'}),listLogs:async()=>files};const {app}=await makeApp({users:[{username:'viewer',role:'viewer'}],clientFactory:async()=>c}),a=await loggedInAgent(app),viewer=await loggedInAgent(app,'pw','viewer'),id=(await a.post('/api/servers').send({name:'lab',apiUrl:'https://h:8443',fingerprint:'F'})).body.id,url=`/api/servers/${id}/instances/vm/logs`;await viewer.get(url).expect(403);assert.deepEqual((await a.get(url).expect(200)).body.tabs.map(t=>t.source),['console','qemu.early.log']);files=[];assert.deepEqual((await a.get(url).expect(200)).body.tabs.map(t=>t.source),['console']);});

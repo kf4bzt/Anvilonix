@@ -1,0 +1,197 @@
+apiVersion: v1
+kind: Namespace
+metadata:
+  name: anvilonix-gateway
+---
+apiVersion: v1
+kind: ConfigMap
+metadata:
+  name: gateway-bootstrap
+  namespace: anvilonix-gateway
+data:
+  Caddyfile: |
+    {
+     admin :2019 {
+      origins http://gateway-admin.anvilonix-gateway.svc.cluster.local:2019
+      enforce_origin
+     }
+     servers {
+      protocols h1 h2
+     }
+     http_port 8080
+     https_port 8443
+     auto_https disable_redirects
+     skip_install_trust
+    }
+    :8080 {
+     respond "No matching Anvilonix Gateway route" 404
+    }
+    
+---
+apiVersion: v1
+kind: PersistentVolumeClaim
+metadata:
+  name: gateway-state
+  namespace: anvilonix-gateway
+spec:
+  storageClassName: longhorn
+  accessModes: [ReadWriteOnce]
+  resources:
+    requests: {storage: 2Gi}
+---
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: anvilonix-gateway
+  namespace: anvilonix-gateway
+spec:
+  replicas: 1
+  strategy: {type: Recreate}
+  selector:
+    matchLabels: {app: anvilonix-gateway}
+  template:
+    metadata:
+      labels: {app: anvilonix-gateway}
+    spec:
+      automountServiceAccountToken: false
+      securityContext:
+        runAsNonRoot: true
+        runAsUser: 10001
+        runAsGroup: 10001
+        fsGroup: 10001
+        seccompProfile: {type: RuntimeDefault}
+      containers:
+        - name: caddy
+          image: 192.168.1.174:5000/anvilonix-gateway:cloudflare-20261015-r1@sha256:f1e2b519740d106d0ef3648cc6065a8995319f6b0d3c772456b49a2dff1255a7
+          command: [/bin/sh, -ec]
+          args:
+            - 'if [ -f /state/config/caddy/autosave.json ]; then exec caddy run --resume; else exec caddy run --config /bootstrap/Caddyfile --adapter caddyfile; fi'
+          env:
+            - name: CLOUDFLARE_API_TOKEN
+              valueFrom:
+                secretKeyRef: {name: gateway-cloudflare-dns, key: CLOUDFLARE_API_TOKEN}
+            - {name: XDG_CONFIG_HOME, value: /state/config}
+            - {name: XDG_DATA_HOME, value: /state/data}
+          ports:
+            - {name: http, containerPort: 8080}
+            - {name: https, containerPort: 8443}
+            - {name: admin, containerPort: 2019}
+          volumeMounts:
+            - {name: state, mountPath: /state}
+            - {name: bootstrap, mountPath: /bootstrap, readOnly: true}
+            - {name: backend-trust, mountPath: /etc/anvilonix-backend-trust, readOnly: true}
+            - {name: tmp, mountPath: /tmp}
+          securityContext:
+            allowPrivilegeEscalation: false
+            readOnlyRootFilesystem: true
+            capabilities: {drop: [ALL]}
+          resources:
+            requests: {cpu: 50m, memory: 64Mi}
+            limits: {cpu: 500m, memory: 256Mi}
+          readinessProbe:
+            tcpSocket: {port: http}
+            initialDelaySeconds: 2
+          livenessProbe:
+            tcpSocket: {port: http}
+            initialDelaySeconds: 10
+        - name: access
+          image: 192.168.1.174:5000/anvilonix-gateway-access:20261015-r1@sha256:32336b5613c3cfb818dd375395dc8f9e40343db75a6eabeb2c7b575dfd99b17a
+          env:
+          - name: GATEWAY_ACCESS_FILE
+            value: /etc/anvilonix-access/profiles.json
+          volumeMounts:
+          - name: access-profiles
+            mountPath: /etc/anvilonix-access
+            readOnly: true
+          securityContext:
+            allowPrivilegeEscalation: false
+            readOnlyRootFilesystem: true
+            capabilities:
+              drop:
+              - ALL
+          resources:
+            requests:
+              cpu: 25m
+              memory: 32Mi
+            limits:
+              cpu: 250m
+              memory: 128Mi
+          readinessProbe:
+            exec:
+              command: &id001
+              - node
+              - -e
+              - const q=require('http').get('http://127.0.0.1:8099/healthz',r=>{r.resume();process.exit(r.statusCode===200?0:1)});q.setTimeout(2000,()=>{q.destroy();process.exit(1)});q.on('error',()=>process.exit(1))
+            initialDelaySeconds: 5
+            periodSeconds: 15
+            timeoutSeconds: 5
+          livenessProbe:
+            exec:
+              command: *id001
+            initialDelaySeconds: 15
+            periodSeconds: 30
+            timeoutSeconds: 5
+          startupProbe:
+            exec:
+              command: *id001
+            periodSeconds: 5
+            timeoutSeconds: 5
+            failureThreshold: 12
+      volumes:
+        - name: access-profiles
+          configMap: {name: gateway-access-longhorn-20261015}
+        - name: backend-trust
+          configMap: {name: gateway-backend-trust-argocd-20261015}
+        - name: state
+          persistentVolumeClaim: {claimName: gateway-state}
+        - name: bootstrap
+          configMap: {name: gateway-bootstrap}
+        - name: tmp
+          emptyDir: {sizeLimit: 32Mi}
+---
+apiVersion: v1
+kind: Service
+metadata:
+  name: gateway-admin
+  namespace: anvilonix-gateway
+spec:
+  type: ClusterIP
+  selector: {app: anvilonix-gateway}
+  ports: [{name: admin, port: 2019, targetPort: admin}]
+---
+apiVersion: v1
+kind: Service
+metadata:
+  name: gateway
+  namespace: anvilonix-gateway
+spec:
+  type: ClusterIP
+  selector: {app: anvilonix-gateway}
+  ports:
+    - {name: http, port: 8080, targetPort: http}
+    - {name: https, port: 8443, targetPort: https}
+---
+apiVersion: networking.k8s.io/v1
+kind: NetworkPolicy
+metadata:
+  name: gateway-private-ingress
+  namespace: anvilonix-gateway
+spec:
+  podSelector:
+    matchLabels: {app: anvilonix-gateway}
+  policyTypes: [Ingress]
+  ingress:
+    - from:
+        - namespaceSelector:
+            matchLabels: {kubernetes.io/metadata.name: anvilonix-dashboard}
+          podSelector:
+            matchLabels: {app: anvilonix-dashboard}
+      ports:
+        - {protocol: TCP, port: 2019}
+        - {protocol: TCP, port: 8080}
+        - {protocol: TCP, port: 8443}
+    - from:
+        - ipBlock: {cidr: 192.168.1.0/24}
+      ports:
+        - {protocol: TCP, port: 8080}
+        - {protocol: TCP, port: 8443}

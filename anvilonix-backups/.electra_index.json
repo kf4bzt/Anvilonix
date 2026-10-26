@@ -1,0 +1,1890 @@
+{
+  "package-lock.json": {
+    "mtime": 1788974902.852003,
+    "symbols": [],
+    "deps": [],
+    "summary": "\"name\": \"anvilonix-backups\","
+  },
+  "config.example.json": {
+    "mtime": 1788974902.8509398,
+    "symbols": [],
+    "deps": [],
+    "summary": "\"host\": \"0.0.0.0\","
+  },
+  "package.json": {
+    "mtime": 1788974902.852003,
+    "symbols": [],
+    "deps": [],
+    "summary": "\"name\": \"anvilonix-backups\","
+  },
+  "docker-compose.yml": {
+    "mtime": 1788974902.8509398,
+    "symbols": [],
+    "deps": [],
+    "summary": "anvilonix-backups:"
+  },
+  ".electra_session.json": {
+    "mtime": 1789063214.2656653,
+    "symbols": [],
+    "deps": [],
+    "summary": "\"conversation_id\": \"49a9824a-4c14-46ea-8ed8-ce33454d9267\","
+  },
+  "server.js": {
+    "mtime": 1788974902.8542762,
+    "symbols": [
+      [
+        "createApp",
+        "function",
+        35,
+        ""
+      ],
+      [
+        "getConfig",
+        "const->fn",
+        56,
+        ""
+      ],
+      [
+        "getUserStore",
+        "const->fn",
+        60,
+        ""
+      ],
+      [
+        "getSourceStore",
+        "const->fn",
+        64,
+        ""
+      ],
+      [
+        "getAnvilonixSecret",
+        "const->fn",
+        68,
+        ""
+      ],
+      [
+        "getAnvilonixStatusToken",
+        "const->fn",
+        69,
+        ""
+      ],
+      [
+        "getBackupStore",
+        "const->fn",
+        81,
+        ""
+      ],
+      [
+        "runScheduledBackup",
+        "const->fn",
+        88,
+        ""
+      ],
+      [
+        "notifyFailure",
+        "const->fn",
+        118,
+        ""
+      ]
+    ],
+    "deps": [
+      "lib/config.js",
+      "lib/userStore.js",
+      "lib/sourceStore.js",
+      "lib/backupStore.js",
+      "lib/backupScheduler.js",
+      "lib/performBackup.js",
+      "lib/dockerBackup.js",
+      "lib/backup.js",
+      "lib/incusClient.js",
+      "lib/dockerClient.js",
+      "lib/incusTransport.js",
+      "lib/storageTargets/local.js",
+      "lib/secretBox.js",
+      "lib/backupTargets/index.js",
+      "routes/auth.js",
+      "routes/me.js",
+      "routes/sources.js",
+      "routes/notifications.js",
+      "lib/backupWebhook.js",
+      "routes/instances.js",
+      "routes/backups.js",
+      "routes/backupTargets.js",
+      "routes/status.js",
+      "auth/auth.js"
+    ],
+    "summary": ""
+  },
+  "routes/me.js": {
+    "mtime": 1788974902.8542762,
+    "symbols": [
+      [
+        "meRoutes",
+        "function",
+        4,
+        ""
+      ]
+    ],
+    "deps": [
+      "lib/asyncHandler.js"
+    ],
+    "summary": "export function meRoutes({ appVersion }) {"
+  },
+  "routes/backupTargets.js": {
+    "mtime": 1788974902.8542762,
+    "symbols": [
+      [
+        "backupTargetRoutes",
+        "function",
+        6,
+        ""
+      ],
+      [
+        "needSecret",
+        "const->fn",
+        9,
+        ""
+      ]
+    ],
+    "deps": [
+      "lib/asyncHandler.js",
+      "auth/auth.js",
+      "lib/secretBox.js"
+    ],
+    "summary": "export function backupTargetRoutes({ getBackupStore, getAnvilonixSecret, makeUploader }) {"
+  },
+  "routes/sources.js": {
+    "mtime": 1788974902.8542762,
+    "symbols": [
+      [
+        "sourceRoutes",
+        "function",
+        6,
+        ""
+      ]
+    ],
+    "deps": [
+      "lib/asyncHandler.js",
+      "auth/auth.js",
+      "lib/secretBox.js"
+    ],
+    "summary": "export function sourceRoutes({ getSourceStore, getAnvilonixSecret }) {"
+  },
+  "routes/auth.js": {
+    "mtime": 1788974902.853973,
+    "symbols": [
+      [
+        "authRoutes",
+        "function",
+        9,
+        ""
+      ]
+    ],
+    "deps": [
+      "auth/auth.js",
+      "lib/asyncHandler.js"
+    ],
+    "summary": "Pre-computed placeholder hash so an unknown username still costs one bcrypt compare (constant time)."
+  },
+  "routes/status.js": {
+    "mtime": 1788974902.8542762,
+    "symbols": [
+      [
+        "tokensMatch",
+        "function",
+        6,
+        ""
+      ],
+      [
+        "statusRoutes",
+        "function",
+        15,
+        ""
+      ]
+    ],
+    "deps": [
+      "lib/asyncHandler.js",
+      "lib/remoteKey.js"
+    ],
+    "summary": "function tokensMatch(provided, expected) {"
+  },
+  "routes/instances.js": {
+    "mtime": 1788974902.8542762,
+    "symbols": [
+      [
+        "instanceRoutes",
+        "function",
+        11,
+        ""
+      ],
+      [
+        "client",
+        "const->fn",
+        21,
+        ""
+      ]
+    ],
+    "deps": [
+      "lib/asyncHandler.js",
+      "lib/secretBox.js",
+      "lib/instanceList.js"
+    ],
+    "summary": "Live, read-only inventory across every registered source \u2014 the point is"
+  },
+  "routes/notifications.js": {
+    "mtime": 1788974902.8542762,
+    "symbols": [
+      [
+        "notificationRoutes",
+        "function",
+        8,
+        ""
+      ],
+      [
+        "needSecret",
+        "const->fn",
+        11,
+        ""
+      ]
+    ],
+    "deps": [
+      "lib/asyncHandler.js",
+      "auth/auth.js",
+      "lib/secretBox.js"
+    ],
+    "summary": "Failure notifications, independent of incus-control \u2014 Anvilonix must work"
+  },
+  "routes/backups.js": {
+    "mtime": 1788974902.8542762,
+    "symbols": [
+      [
+        "backupRoutes",
+        "function",
+        14,
+        ""
+      ],
+      [
+        "clientFor",
+        "function",
+        18,
+        ""
+      ]
+    ],
+    "deps": [
+      "lib/asyncHandler.js",
+      "auth/auth.js",
+      "lib/backup.js",
+      "lib/performBackup.js",
+      "lib/restoreBackup.js",
+      "lib/dockerBackup.js",
+      "lib/dockerRestore.js",
+      "lib/backupSchedule.js",
+      "lib/secretBox.js",
+      "lib/remoteKey.js",
+      "lib/backupTargets/index.js"
+    ],
+    "summary": "export function backupRoutes({ getSourceStore, incusClientFactory, dockerClientFactory, openBackupSt"
+  },
+  "lib/backupStore.js": {
+    "mtime": 1788974902.851476,
+    "symbols": [
+      [
+        "stripTarget",
+        "const->fn",
+        5,
+        ""
+      ],
+      [
+        "stripSecretEnc",
+        "const->fn",
+        6,
+        ""
+      ],
+      [
+        "createBackupStore",
+        "function",
+        8,
+        ""
+      ],
+      [
+        "key",
+        "const->fn",
+        10,
+        ""
+      ],
+      [
+        "read",
+        "function",
+        12,
+        ""
+      ],
+      [
+        "write",
+        "function",
+        16,
+        ""
+      ],
+      [
+        "mutate",
+        "function",
+        22,
+        ""
+      ],
+      [
+        "t",
+        "const->fn",
+        67,
+        ""
+      ]
+    ],
+    "deps": [],
+    "summary": "const stripTarget = ({ secretEnc: _secretEnc, ...safe }) => safe;"
+  },
+  "lib/instanceList.js": {
+    "mtime": 1788974902.852003,
+    "symbols": [
+      [
+        "normalizeIncusInstance",
+        "function",
+        9,
+        ""
+      ],
+      [
+        "normalizeDockerContainer",
+        "function",
+        22,
+        ""
+      ],
+      [
+        "rawName",
+        "const->fn",
+        23,
+        ""
+      ]
+    ],
+    "deps": [],
+    "summary": "Normalizes each collector's raw instance-listing shape to one common view"
+  },
+  "lib/userStore.js": {
+    "mtime": 1788974902.852003,
+    "symbols": [
+      [
+        "norm",
+        "const->fn",
+        5,
+        ""
+      ],
+      [
+        "createUserStore",
+        "function",
+        10,
+        ""
+      ],
+      [
+        "read",
+        "function",
+        11,
+        ""
+      ],
+      [
+        "write",
+        "function",
+        15,
+        ""
+      ]
+    ],
+    "deps": [],
+    "summary": "const norm = (u) => String(u || '').trim().toLowerCase();"
+  },
+  "lib/asyncHandler.js": {
+    "mtime": 1788974902.8509398,
+    "symbols": [
+      [
+        "asyncHandler",
+        "const->fn",
+        1,
+        ""
+      ]
+    ],
+    "deps": [],
+    "summary": "export const asyncHandler = (fn) => (req, res, next) =>"
+  },
+  "lib/sourceStore.js": {
+    "mtime": 1788974902.852003,
+    "symbols": [
+      [
+        "strip",
+        "const->fn",
+        5,
+        ""
+      ],
+      [
+        "createSourceStore",
+        "function",
+        7,
+        ""
+      ],
+      [
+        "read",
+        "function",
+        9,
+        ""
+      ],
+      [
+        "write",
+        "function",
+        13,
+        ""
+      ],
+      [
+        "mutate",
+        "function",
+        19,
+        ""
+      ],
+      [
+        "s",
+        "const->fn",
+        34,
+        ""
+      ]
+    ],
+    "deps": [],
+    "summary": "const strip = ({ credEnc: _credEnc, ...safe }) => safe;"
+  },
+  "lib/performBackup.js": {
+    "mtime": 1788974902.852003,
+    "symbols": [
+      [
+        "performBackup",
+        "function",
+        8,
+        ""
+      ],
+      [
+        "copyToRemote",
+        "function",
+        28,
+        ""
+      ],
+      [
+        "pruneLocalRetention",
+        "function",
+        39,
+        ""
+      ],
+      [
+        "pruneRemoteRetention",
+        "function",
+        53,
+        ""
+      ]
+    ],
+    "deps": [
+      "lib/backup.js",
+      "lib/remoteKey.js",
+      "lib/backupRetention.js",
+      "lib/backupName.js"
+    ],
+    "summary": "Create \u2192 export \u2192 store \u2192 clean up the on-source copy. The one implementation"
+  },
+  "lib/backupSchedule.js": {
+    "mtime": 1788974902.851476,
+    "symbols": [
+      [
+        "clampInt",
+        "function",
+        3,
+        ""
+      ],
+      [
+        "parseSchedule",
+        "function",
+        9,
+        ""
+      ],
+      [
+        "nextDue",
+        "function",
+        27,
+        ""
+      ],
+      [
+        "dueSchedules",
+        "function",
+        47,
+        ""
+      ]
+    ],
+    "deps": [],
+    "summary": "Pure backup-schedule logic. Times are UTC. No I/O."
+  },
+  "lib/backupRetention.js": {
+    "mtime": 1788974902.851476,
+    "symbols": [
+      [
+        "toPrune",
+        "function",
+        4,
+        ""
+      ]
+    ],
+    "deps": [],
+    "summary": "Pure retention selection. Returns the names to delete. No I/O."
+  },
+  "lib/restoreBackup.js": {
+    "mtime": 1788974902.852003,
+    "symbols": [
+      [
+        "restoreBackup",
+        "function",
+        9,
+        ""
+      ]
+    ],
+    "deps": [
+      "lib/remoteKey.js"
+    ],
+    "summary": "Restores a stored backup onto its Incus source. Deliberately not folded"
+  },
+  "lib/config.js": {
+    "mtime": 1788974902.852003,
+    "symbols": [
+      [
+        "applyEnv",
+        "function",
+        8,
+        ""
+      ],
+      [
+        "loadConfig",
+        "function",
+        13,
+        ""
+      ],
+      [
+        "saveConfig",
+        "function",
+        18,
+        ""
+      ]
+    ],
+    "deps": [],
+    "summary": "const DEFAULTS = { host: '0.0.0.0', port: 8080, sessionSecret: '' };"
+  },
+  "lib/dockerBackup.js": {
+    "mtime": 1788974902.852003,
+    "symbols": [
+      [
+        "dockerBackup",
+        "function",
+        16,
+        ""
+      ],
+      [
+        "volumeMounts",
+        "const->fn",
+        18,
+        ""
+      ]
+    ],
+    "deps": [
+      "lib/remoteKey.js"
+    ],
+    "summary": "Tar requires an entry's size upfront (its header precedes the data) \u2014 a"
+  },
+  "lib/incusClient.js": {
+    "mtime": 1788974902.852003,
+    "symbols": [
+      [
+        "makeIncusClient",
+        "function",
+        12,
+        ""
+      ],
+      [
+        "createIncusClientFactory",
+        "function",
+        36,
+        ""
+      ]
+    ],
+    "deps": [
+      "lib/incusTransport.js"
+    ],
+    "summary": "const enc = encodeURIComponent;"
+  },
+  "lib/incusTransport.js": {
+    "mtime": 1788974902.852003,
+    "symbols": [
+      [
+        "normalizeFingerprint",
+        "function",
+        4,
+        ""
+      ],
+      [
+        "fetchServerFingerprint",
+        "function",
+        11,
+        ""
+      ],
+      [
+        "openPinnedStream",
+        "function",
+        35,
+        ""
+      ],
+      [
+        "createHttpsTransport",
+        "function",
+        71,
+        ""
+      ],
+      [
+        "request",
+        "function",
+        74,
+        ""
+      ],
+      [
+        "cleanup",
+        "const->fn",
+        83,
+        ""
+      ],
+      [
+        "settle",
+        "const->fn",
+        90,
+        ""
+      ],
+      [
+        "failRequest",
+        "const->fn",
+        97,
+        ""
+      ],
+      [
+        "failTimeout",
+        "const->fn",
+        103,
+        ""
+      ],
+      [
+        "createIncusCall",
+        "function",
+        174,
+        ""
+      ],
+      [
+        "call",
+        "function",
+        178,
+        ""
+      ],
+      [
+        "op",
+        "const->fn",
+        188,
+        ""
+      ]
+    ],
+    "deps": [],
+    "summary": "export function normalizeFingerprint(fp) {"
+  },
+  "lib/backupScheduler.js": {
+    "mtime": 1788974902.851476,
+    "symbols": [
+      [
+        "createBackupScheduler",
+        "function",
+        7,
+        ""
+      ],
+      [
+        "tick",
+        "function",
+        11,
+        ""
+      ]
+    ],
+    "deps": [
+      "lib/backupSchedule.js"
+    ],
+    "summary": "Single in-process scheduler. Runs due backups serialized (one at a time),"
+  },
+  "lib/backupWebhook.js": {
+    "mtime": 1788974902.852003,
+    "symbols": [
+      [
+        "formatWebhook",
+        "function",
+        7,
+        ""
+      ],
+      [
+        "sendJson",
+        "function",
+        16,
+        ""
+      ],
+      [
+        "postWebhook",
+        "function",
+        33,
+        ""
+      ]
+    ],
+    "deps": [],
+    "summary": "Near-verbatim port of incus-control's lib/alertWebhook.js, adapted to"
+  },
+  "lib/dockerRestore.js": {
+    "mtime": 1788974902.852003,
+    "symbols": [
+      [
+        "pick",
+        "function",
+        18,
+        ""
+      ],
+      [
+        "dockerRestore",
+        "function",
+        31,
+        ""
+      ],
+      [
+        "volumeMounts",
+        "const->fn",
+        74,
+        ""
+      ]
+    ],
+    "deps": [
+      "lib/remoteKey.js"
+    ],
+    "summary": "const VOLUME_ENTRY_RE = /^volumes\\/(.+)\\.tar$/;"
+  },
+  "lib/backupName.js": {
+    "mtime": 1788974902.851476,
+    "symbols": [
+      [
+        "backupCreatedAtFromName",
+        "function",
+        4,
+        ""
+      ]
+    ],
+    "deps": [],
+    "summary": "The inverse of lib/backup.js's backupName() \u2014 parses the UTC timestamp back"
+  },
+  "lib/secretBox.js": {
+    "mtime": 1788974902.852003,
+    "symbols": [
+      [
+        "keyFrom",
+        "function",
+        3,
+        ""
+      ],
+      [
+        "hasBackupSecret",
+        "function",
+        8,
+        ""
+      ],
+      [
+        "encryptSecret",
+        "function",
+        10,
+        ""
+      ],
+      [
+        "decryptSecret",
+        "function",
+        18,
+        ""
+      ]
+    ],
+    "deps": [],
+    "summary": "function keyFrom(secret) {"
+  },
+  "lib/remoteKey.js": {
+    "mtime": 1788974902.852003,
+    "symbols": [
+      [
+        "remoteDir",
+        "const->fn",
+        1,
+        ""
+      ],
+      [
+        "remoteKey",
+        "const->fn",
+        2,
+        ""
+      ],
+      [
+        "parseRemoteKey",
+        "function",
+        7,
+        ""
+      ]
+    ],
+    "deps": [],
+    "summary": "export const remoteDir = (sourceId, instance) => `${sourceId}/${instance}/`;"
+  },
+  "lib/backup.js": {
+    "mtime": 1788974902.851476,
+    "symbols": [
+      [
+        "backupName",
+        "function",
+        6,
+        ""
+      ],
+      [
+        "p",
+        "const->fn",
+        8,
+        ""
+      ],
+      [
+        "isValidBackupName",
+        "function",
+        12,
+        ""
+      ],
+      [
+        "backupFileName",
+        "function",
+        16,
+        ""
+      ],
+      [
+        "safe",
+        "const->fn",
+        17,
+        ""
+      ],
+      [
+        "normalizeBackup",
+        "function",
+        21,
+        ""
+      ],
+      [
+        "clean",
+        "const->fn",
+        22,
+        ""
+      ],
+      [
+        "buildBackupSpec",
+        "function",
+        32,
+        ""
+      ]
+    ],
+    "deps": [],
+    "summary": "Pure helpers for instance backups. No I/O."
+  },
+  "lib/dockerTransport.js": {
+    "mtime": 1788974902.852003,
+    "symbols": [
+      [
+        "createHttpsTransport",
+        "function",
+        14,
+        ""
+      ],
+      [
+        "request",
+        "function",
+        15,
+        ""
+      ],
+      [
+        "createDockerCall",
+        "function",
+        55,
+        ""
+      ],
+      [
+        "call",
+        "function",
+        56,
+        ""
+      ]
+    ],
+    "deps": [],
+    "summary": "Docker's own TLS convention (dockerd --tlsverify/--tlscacert/--tlscert/"
+  },
+  "lib/dockerClient.js": {
+    "mtime": 1788974902.852003,
+    "symbols": [
+      [
+        "tolerating304",
+        "function",
+        9,
+        ""
+      ],
+      [
+        "makeDockerClient",
+        "function",
+        14,
+        ""
+      ],
+      [
+        "createDockerClientFactory",
+        "function",
+        34,
+        ""
+      ]
+    ],
+    "deps": [
+      "lib/dockerTransport.js"
+    ],
+    "summary": "const enc = encodeURIComponent;"
+  },
+  "lib/storageTargets/local.js": {
+    "mtime": 1788974902.852003,
+    "symbols": [
+      [
+        "safeJoin",
+        "function",
+        7,
+        ""
+      ],
+      [
+        "target",
+        "class",
+        15,
+        ""
+      ],
+      [
+        "localTarget",
+        "function",
+        20,
+        ""
+      ],
+      [
+        "walk",
+        "function",
+        63,
+        ""
+      ]
+    ],
+    "deps": [],
+    "summary": "function safeJoin(root, key) {"
+  },
+  "lib/backupTargets/sftp.js": {
+    "mtime": 1788974902.852003,
+    "symbols": [
+      [
+        "sftpUploader",
+        "function",
+        4,
+        ""
+      ],
+      [
+        "withClient",
+        "function",
+        12,
+        ""
+      ]
+    ],
+    "deps": [],
+    "summary": "export function sftpUploader(config, secret) {"
+  },
+  "lib/backupTargets/s3.js": {
+    "mtime": 1788974902.852003,
+    "symbols": [
+      [
+        "s3Uploader",
+        "function",
+        3,
+        ""
+      ]
+    ],
+    "deps": [],
+    "summary": "export function s3Uploader(config, secret) {"
+  },
+  "lib/backupTargets/index.js": {
+    "mtime": 1788974902.851476,
+    "symbols": [
+      [
+        "makeUploader",
+        "function",
+        4,
+        ""
+      ]
+    ],
+    "deps": [
+      "lib/backupTargets/s3.js",
+      "lib/backupTargets/sftp.js"
+    ],
+    "summary": "export function makeUploader(target, secret) {"
+  },
+  "auth/auth.js": {
+    "mtime": 1788974902.8509398,
+    "symbols": [
+      [
+        "hashPassword",
+        "function",
+        3,
+        ""
+      ],
+      [
+        "verifyPassword",
+        "function",
+        7,
+        ""
+      ],
+      [
+        "requireAuth",
+        "function",
+        12,
+        ""
+      ],
+      [
+        "requireRole",
+        "function",
+        36,
+        ""
+      ]
+    ],
+    "deps": [],
+    "summary": "export function hashPassword(pw) {"
+  },
+  "bin/init.js": {
+    "mtime": 1788974902.8509398,
+    "symbols": [
+      [
+        "username",
+        "const->fn",
+        24,
+        ""
+      ]
+    ],
+    "deps": [
+      "lib/config.js",
+      "lib/userStore.js",
+      "auth/auth.js"
+    ],
+    "summary": "const configPath = process.env.CONFIG_PATH || 'config.json';"
+  },
+  "test/routes-instances.test.js": {
+    "mtime": 1788974902.8550038,
+    "symbols": [
+      [
+        "withApp",
+        "function",
+        8,
+        ""
+      ],
+      [
+        "incusSrc",
+        "const->fn",
+        33,
+        ""
+      ],
+      [
+        "dockerSrc",
+        "const->fn",
+        34,
+        ""
+      ],
+      [
+        "supertest",
+        "const->fn",
+        77,
+        ""
+      ]
+    ],
+    "deps": [
+      "test/_agent.js"
+    ],
+    "summary": "async function withApp(t, extra = {}) {"
+  },
+  "test/sourceStore.test.js": {
+    "mtime": 1788974902.8550038,
+    "symbols": [],
+    "deps": [
+      "lib/sourceStore.js"
+    ],
+    "summary": "test('add/list/get/update/delete a source; credentials never come back plain', async (t) => {"
+  },
+  "test/incusClient.test.js": {
+    "mtime": 1788974902.8550038,
+    "symbols": [
+      [
+        "fakeCall",
+        "const->fn",
+        7,
+        ""
+      ]
+    ],
+    "deps": [
+      "lib/incusClient.js"
+    ],
+    "summary": "test('createBackup posts the spec and waits on the operation', async () => {"
+  },
+  "test/restoreBackup.test.js": {
+    "mtime": 1788974902.8550038,
+    "symbols": [],
+    "deps": [
+      "lib/restoreBackup.js"
+    ],
+    "summary": "test('when the instance exists: stops it, deletes it, then imports the backup', async () => {"
+  },
+  "test/backupScheduler.test.js": {
+    "mtime": 1788974902.8550038,
+    "symbols": [
+      [
+        "withStore",
+        "function",
+        9,
+        ""
+      ]
+    ],
+    "deps": [
+      "lib/backupStore.js",
+      "lib/backupScheduler.js"
+    ],
+    "summary": "async function withStore(t) {"
+  },
+  "test/server.test.js": {
+    "mtime": 1788974902.8550038,
+    "symbols": [],
+    "deps": [
+      "server.js"
+    ],
+    "summary": "test('GET /healthz reports ok', async () => {"
+  },
+  "test/backupName.test.js": {
+    "mtime": 1788974902.8550038,
+    "symbols": [],
+    "deps": [
+      "lib/backupName.js",
+      "lib/backup.js"
+    ],
+    "summary": "test('parses the timestamp embedded in a backup-YYYYMMDD-HHMMSS name', () => {"
+  },
+  "test/bin-init.test.js": {
+    "mtime": 1788974902.8550038,
+    "symbols": [
+      [
+        "runInit",
+        "function",
+        16,
+        ""
+      ]
+    ],
+    "deps": [],
+    "summary": "const binInit = fileURLToPath(new URL('../bin/init.js', import.meta.url));"
+  },
+  "test/backupRetention.test.js": {
+    "mtime": 1788974902.8550038,
+    "symbols": [],
+    "deps": [
+      "lib/backupRetention.js"
+    ],
+    "summary": "const DAY = 86400000;"
+  },
+  "test/routes-backups.test.js": {
+    "mtime": 1788974902.8550038,
+    "symbols": [
+      [
+        "fakeIncusClientFactory",
+        "const->fn",
+        13,
+        ""
+      ],
+      [
+        "src",
+        "const->fn",
+        28,
+        ""
+      ],
+      [
+        "src",
+        "const->fn",
+        82,
+        ""
+      ],
+      [
+        "src",
+        "const->fn",
+        101,
+        ""
+      ],
+      [
+        "src",
+        "const->fn",
+        114,
+        ""
+      ],
+      [
+        "src",
+        "const->fn",
+        136,
+        ""
+      ],
+      [
+        "src",
+        "const->fn",
+        155,
+        ""
+      ],
+      [
+        "src",
+        "const->fn",
+        166,
+        ""
+      ],
+      [
+        "src",
+        "const->fn",
+        206,
+        ""
+      ],
+      [
+        "target",
+        "const->fn",
+        207,
+        ""
+      ],
+      [
+        "src",
+        "const->fn",
+        224,
+        ""
+      ],
+      [
+        "src",
+        "const->fn",
+        238,
+        ""
+      ],
+      [
+        "src",
+        "const->fn",
+        260,
+        ""
+      ],
+      [
+        "target",
+        "const->fn",
+        261,
+        ""
+      ],
+      [
+        "src",
+        "const->fn",
+        302,
+        ""
+      ],
+      [
+        "src",
+        "const->fn",
+        318,
+        ""
+      ],
+      [
+        "src",
+        "const->fn",
+        328,
+        ""
+      ],
+      [
+        "fakeDockerClientFactory",
+        "const->fn",
+        336,
+        ""
+      ],
+      [
+        "src",
+        "const->fn",
+        349,
+        ""
+      ],
+      [
+        "fakeDockerClientFactory",
+        "const->fn",
+        360,
+        ""
+      ],
+      [
+        "src",
+        "const->fn",
+        374,
+        ""
+      ],
+      [
+        "tar",
+        "const->fn",
+        380,
+        ""
+      ],
+      [
+        "src",
+        "const->fn",
+        407,
+        ""
+      ],
+      [
+        "src",
+        "const->fn",
+        433,
+        ""
+      ]
+    ],
+    "deps": [
+      "test/_agent.js"
+    ],
+    "summary": "test('create -> list -> download -> delete a backup, persisted to the local target', async (t) => {"
+  },
+  "test/routes-notifications.test.js": {
+    "mtime": 1788974902.8550038,
+    "symbols": [
+      [
+        "withApp",
+        "function",
+        8,
+        ""
+      ]
+    ],
+    "deps": [
+      "test/_agent.js"
+    ],
+    "summary": "async function withApp(t, extra = {}) {"
+  },
+  "test/_agent.js": {
+    "mtime": 1788974902.8542762,
+    "symbols": [
+      [
+        "makeApp",
+        "function",
+        14,
+        ""
+      ],
+      [
+        "loggedInAgent",
+        "function",
+        26,
+        ""
+      ]
+    ],
+    "deps": [
+      "lib/config.js",
+      "auth/auth.js",
+      "lib/userStore.js",
+      "server.js"
+    ],
+    "summary": "Foundation helper for route tests: a throwaway temp dir, a seeded 'admin'/'pw"
+  },
+  "test/remoteKey.test.js": {
+    "mtime": 1788974902.8550038,
+    "symbols": [],
+    "deps": [
+      "lib/remoteKey.js"
+    ],
+    "summary": "test('remoteDir/remoteKey match the established sourceId/instance/backup.tar.gz shape', () => {"
+  },
+  "test/backupSchedule.test.js": {
+    "mtime": 1788974902.8550038,
+    "symbols": [],
+    "deps": [
+      "lib/backupSchedule.js"
+    ],
+    "summary": "test('parseSchedule clamps fields and defaults kind to daily', () => {"
+  },
+  "test/config.test.js": {
+    "mtime": 1788974902.8550038,
+    "symbols": [],
+    "deps": [
+      "lib/config.js"
+    ],
+    "summary": "test('loadConfig returns defaults for a nonexistent file', async () => {"
+  },
+  "test/instanceList.test.js": {
+    "mtime": 1788974902.8550038,
+    "symbols": [],
+    "deps": [
+      "lib/instanceList.js"
+    ],
+    "summary": "test('normalizeIncusInstance maps name/type/status, member empty for a non-clustered instance', () ="
+  },
+  "test/routes-status.test.js": {
+    "mtime": 1788974902.8550038,
+    "symbols": [
+      [
+        "withApp",
+        "function",
+        9,
+        ""
+      ],
+      [
+        "request",
+        "function",
+        29,
+        ""
+      ],
+      [
+        "supertest",
+        "const->fn",
+        30,
+        ""
+      ],
+      [
+        "supertest",
+        "const->fn",
+        36,
+        ""
+      ],
+      [
+        "supertest",
+        "const->fn",
+        50,
+        ""
+      ],
+      [
+        "incusSrc",
+        "const->fn",
+        53,
+        ""
+      ],
+      [
+        "dockerSrc",
+        "const->fn",
+        54,
+        ""
+      ]
+    ],
+    "deps": [
+      "test/_agent.js"
+    ],
+    "summary": "async function withApp(t, extra = {}) {"
+  },
+  "test/backupWebhook.test.js": {
+    "mtime": 1788974902.8550038,
+    "symbols": [],
+    "deps": [
+      "lib/backupWebhook.js"
+    ],
+    "summary": "const failed = { status: 'failed', sourceName: 'lab-01', instance: 'web-01', name: '', error: 'conne"
+  },
+  "test/public-app.test.js": {
+    "mtime": 1788974902.8550038,
+    "symbols": [],
+    "deps": [],
+    "summary": "const html = readFileSync(new URL('../public/index.html', import.meta.url), 'utf8');"
+  },
+  "test/incusTransport.test.js": {
+    "mtime": 1788974902.8550038,
+    "symbols": [
+      [
+        "request",
+        "const->fn",
+        11,
+        ""
+      ],
+      [
+        "request",
+        "const->fn",
+        18,
+        ""
+      ],
+      [
+        "request",
+        "const->fn",
+        30,
+        ""
+      ],
+      [
+        "request",
+        "const->fn",
+        39,
+        ""
+      ],
+      [
+        "request",
+        "const->fn",
+        46,
+        ""
+      ]
+    ],
+    "deps": [
+      "lib/incusTransport.js"
+    ],
+    "summary": "test('normalizeFingerprint strips colons/whitespace and lowercases', () => {"
+  },
+  "test/dockerBackup.test.js": {
+    "mtime": 1788974902.8550038,
+    "symbols": [
+      [
+        "untarAll",
+        "function",
+        11,
+        ""
+      ]
+    ],
+    "deps": [
+      "lib/dockerBackup.js"
+    ],
+    "summary": "async function untarAll(gzStream) {"
+  },
+  "test/routes-sources.test.js": {
+    "mtime": 1788974902.8550038,
+    "symbols": [
+      [
+        "withApp",
+        "function",
+        8,
+        ""
+      ],
+      [
+        "created",
+        "const->fn",
+        70,
+        ""
+      ]
+    ],
+    "deps": [
+      "test/_agent.js"
+    ],
+    "summary": "async function withApp(t, extra = {}) {"
+  },
+  "test/routes-backupTargets.test.js": {
+    "mtime": 1788974902.8550038,
+    "symbols": [
+      [
+        "withApp",
+        "function",
+        8,
+        ""
+      ],
+      [
+        "added",
+        "const->fn",
+        56,
+        ""
+      ]
+    ],
+    "deps": [
+      "test/_agent.js"
+    ],
+    "summary": "async function withApp(t, extra = {}) {"
+  },
+  "test/dockerClient.test.js": {
+    "mtime": 1788974902.8550038,
+    "symbols": [
+      [
+        "call",
+        "const->fn",
+        36,
+        ""
+      ],
+      [
+        "call",
+        "const->fn",
+        43,
+        ""
+      ],
+      [
+        "request",
+        "const->fn",
+        65,
+        ""
+      ]
+    ],
+    "deps": [
+      "lib/dockerClient.js"
+    ],
+    "summary": "test('listContainers/inspectContainer/stop/remove/start hit the right paths', async () => {"
+  },
+  "test/backupStore.test.js": {
+    "mtime": 1788974902.8550038,
+    "symbols": [],
+    "deps": [
+      "lib/backupStore.js"
+    ],
+    "summary": "test('get/set/list schedules; markRun updates nextDueAt/lastRunAt in place', async (t) => {"
+  },
+  "test/auth.test.js": {
+    "mtime": 1788974902.8550038,
+    "symbols": [
+      [
+        "target",
+        "const->fn",
+        39,
+        ""
+      ]
+    ],
+    "deps": [
+      "test/_agent.js"
+    ],
+    "summary": "test('login rejects bad credentials, accepts good ones', async () => {"
+  },
+  "test/performBackup.test.js": {
+    "mtime": 1788974902.8550038,
+    "symbols": [],
+    "deps": [
+      "lib/performBackup.js"
+    ],
+    "summary": "test('creates on the source, uploads to storage, deletes the on-source copy, returns the name and by"
+  },
+  "test/userStore.test.js": {
+    "mtime": 1788974902.8550038,
+    "symbols": [],
+    "deps": [
+      "lib/userStore.js"
+    ],
+    "summary": "test('add/get/getByUsername/update/remove round-trip; username is case-insensitively unique', async "
+  },
+  "test/backup.test.js": {
+    "mtime": 1788974902.8550038,
+    "symbols": [],
+    "deps": [
+      "lib/backup.js"
+    ],
+    "summary": "test('backupName is a valid, timestamped, unique-ish name', () => {"
+  },
+  "test/secretBox.test.js": {
+    "mtime": 1788974902.8550038,
+    "symbols": [],
+    "deps": [
+      "lib/secretBox.js"
+    ],
+    "summary": "test('round-trips a plaintext object', () => {"
+  },
+  "test/dockerTransport.test.js": {
+    "mtime": 1788974902.8550038,
+    "symbols": [
+      [
+        "request",
+        "const->fn",
+        6,
+        ""
+      ],
+      [
+        "request",
+        "const->fn",
+        12,
+        ""
+      ],
+      [
+        "request",
+        "const->fn",
+        18,
+        ""
+      ],
+      [
+        "request",
+        "const->fn",
+        25,
+        ""
+      ]
+    ],
+    "deps": [
+      "lib/dockerTransport.js"
+    ],
+    "summary": "test('createDockerCall returns parsed JSON on 2xx', async () => {"
+  },
+  "test/dockerRestore.test.js": {
+    "mtime": 1788974902.8550038,
+    "symbols": [
+      [
+        "fakeBackupTar",
+        "function",
+        11,
+        ""
+      ]
+    ],
+    "deps": [
+      "lib/dockerRestore.js"
+    ],
+    "summary": "async function fakeBackupTar({ inspect, volumes }) {"
+  },
+  "test/storageTargets/local.test.js": {
+    "mtime": 1788974902.8550038,
+    "symbols": [],
+    "deps": [
+      "lib/storageTargets/local.js"
+    ],
+    "summary": "test('upload writes the stream under root/key; list/remove/test round-trip', async (t) => {"
+  },
+  "test/backupTargets/index.test.js": {
+    "mtime": 1788974902.8550038,
+    "symbols": [],
+    "deps": [
+      "lib/backupTargets/index.js"
+    ],
+    "summary": "test('makeUploader dispatches on target.type', () => {"
+  },
+  "public/styles.css": {
+    "mtime": 1788974902.853973,
+    "symbols": [],
+    "deps": [],
+    "summary": "/* Matches incus-control's \"Neon\" theme (public/styles.css's second :root"
+  },
+  "public/app.js": {
+    "mtime": 1788974902.852003,
+    "symbols": [
+      [
+        "show",
+        "const->fn",
+        6,
+        ""
+      ],
+      [
+        "withBusy",
+        "function",
+        12,
+        ""
+      ],
+      [
+        "api",
+        "function",
+        24,
+        ""
+      ],
+      [
+        "canOperate",
+        "function",
+        36,
+        ""
+      ],
+      [
+        "isAdmin",
+        "function",
+        37,
+        ""
+      ],
+      [
+        "checkSession",
+        "function",
+        39,
+        ""
+      ],
+      [
+        "showLogin",
+        "function",
+        49,
+        ""
+      ],
+      [
+        "showApp",
+        "function",
+        54,
+        ""
+      ],
+      [
+        "renderSources",
+        "function",
+        69,
+        ""
+      ],
+      [
+        "loadSources",
+        "function",
+        87,
+        ""
+      ],
+      [
+        "renderInstances",
+        "function",
+        92,
+        ""
+      ],
+      [
+        "loadInstances",
+        "function",
+        111,
+        ""
+      ],
+      [
+        "whereText",
+        "function",
+        122,
+        ""
+      ],
+      [
+        "renderTargets",
+        "function",
+        128,
+        ""
+      ],
+      [
+        "loadTargets",
+        "function",
+        144,
+        ""
+      ],
+      [
+        "loadNotificationConfig",
+        "function",
+        149,
+        ""
+      ],
+      [
+        "selectSource",
+        "function",
+        159,
+        ""
+      ],
+      [
+        "populateScheduleForm",
+        "function",
+        171,
+        ""
+      ],
+      [
+        "formatBytes",
+        "function",
+        184,
+        ""
+      ],
+      [
+        "renderRuns",
+        "function",
+        192,
+        ""
+      ],
+      [
+        "loadRuns",
+        "function",
+        205,
+        ""
+      ],
+      [
+        "renderBackups",
+        "function",
+        210,
+        ""
+      ],
+      [
+        "escapeHtml",
+        "function",
+        225,
+        ""
+      ]
+    ],
+    "deps": [],
+    "summary": "'use strict';"
+  },
+  "public/index.html": {
+    "mtime": 1788974902.853973,
+    "symbols": [],
+    "deps": [],
+    "summary": "<html lang=\"en\">"
+  },
+  ".electra_index.json": {
+    "mtime": 1789063214.3995004,
+    "symbols": [],
+    "deps": [],
+    "summary": "\"package-lock.json\": {"
+  }
+}

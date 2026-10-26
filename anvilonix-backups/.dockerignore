@@ -1,0 +1,16 @@
+node_modules
+data
+storage
+config.json
+.env
+.env.*
+!.env.example
+.git
+.electra*
+.claude
+test
+*.log
+*.pem
+*.key
+*.p12
+*.pfx

@@ -1,0 +1,5 @@
+import test from 'node:test';
+import assert from 'node:assert/strict';
+import {publicBackupRun} from '../lib/protectionView.js';
+test('read-only run projection excludes raw uploader errors, credentials and storage paths',()=>{const r=publicBackupRun({id:'run',sourceId:'s',instance:'web',status:'success',remoteStatus:'failed',bytes:12,error:'private-token',remoteError:'https://user:private-token@host',localLocation:'/private/storage',remoteDestination:'private-token',destination:{mode:'target',targetId:'target',secret:'private-token'}});assert.equal(r.status,'success');assert.equal(r.remoteStatus,'failed');assert.equal(r.destination.targetId,'target');assert.equal(JSON.stringify(r).includes('private'),false);});
+test('a running record from before this engine start is unconfirmed, without changing durable history',()=>{const r={status:'running',startedAt:'2026-10-02T14:00:00Z'};assert.equal(publicBackupRun(r,{engineStartedAt:Date.parse('2026-10-08T14:00:00Z')}).status,'needs-review');assert.equal(r.status,'running');assert.equal(publicBackupRun(r,{engineStartedAt:Date.parse('2026-10-01T14:00:00Z')}).status,'running');});

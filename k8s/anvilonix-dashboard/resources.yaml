@@ -1,0 +1,96 @@
+apiVersion: v1
+kind: Namespace
+metadata:
+  name: anvilonix-dashboard
+---
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: anvilonix-dashboard
+  namespace: anvilonix-dashboard
+spec:
+  replicas: 1
+  strategy: {type: Recreate}
+  selector:
+    matchLabels: {app: anvilonix-dashboard}
+  template:
+    metadata:
+      labels: {app: anvilonix-dashboard}
+    spec:
+      securityContext:
+        runAsNonRoot: true
+        runAsUser: 10001
+        runAsGroup: 10001
+        seccompProfile: {type: RuntimeDefault}
+      serviceAccountName: anvilonix-dashboard-status
+      volumes:
+        - name: data
+          persistentVolumeClaim: {claimName: anvilonix-workspace-data}
+        - name: backend-trust
+          configMap: {name: gateway-backend-trust-argocd-20261015}
+        - name: access-profiles
+          configMap: {name: gateway-access-longhorn-20261015}
+        - name: gateway-check-ca
+          configMap: {name: gateway-check-ca}
+      containers:
+        - name: app
+          image: anvilonix-dashboard
+          ports: [{containerPort: 8083, name: http}]
+          volumeMounts: [{name: data, mountPath: /data}, {name: access-profiles, mountPath: /etc/anvilonix-access, readOnly: true}, {name: backend-trust, mountPath: /etc/anvilonix-backend-trust, readOnly: true}, {name: gateway-check-ca, mountPath: /etc/anvilonix-gateway-ca, readOnly: true}]
+          envFrom:
+            - secretRef: {name: anvilonix-dashboard-config}
+          env:
+            - name: LONGHORN_NAMESPACE
+              value: longhorn-system
+            - name: STATE_BACKUP_NAMESPACE
+              value: anvilonix-dashboard
+            - {name: GATEWAY_ADMIN_URL, value: http://gateway-admin.anvilonix-gateway.svc.cluster.local:2019}
+            - {name: GATEWAY_HTTP_URL, value: http://gateway.anvilonix-gateway.svc.cluster.local:8080}
+            - {name: GATEWAY_HTTPS_URL, value: https://gateway.anvilonix-gateway.svc.cluster.local:8443}
+            - {name: GATEWAY_LAN_ADDRESS, value: "192.168.1.181"}
+            - {name: GATEWAY_DNS_ZONE, value: timsseclab.com}
+            - {name: GATEWAY_BACKEND_TRUST_FILE, value: /etc/anvilonix-backend-trust/profiles.json}
+            - {name: GATEWAY_ACCESS_FILE, value: /etc/anvilonix-access/profiles.json}
+            - {name: GATEWAY_CA_FILE, value: /etc/anvilonix-gateway-ca/root.crt}
+            - {name: NODE_ENV, value: production}
+          securityContext:
+            allowPrivilegeEscalation: false
+            readOnlyRootFilesystem: true
+            capabilities: {drop: [ALL]}
+          resources:
+            requests: {cpu: 50m, memory: 64Mi}
+            limits: {cpu: 500m, memory: 256Mi}
+          readinessProbe:
+            httpGet: {path: /healthz, port: http}
+            initialDelaySeconds: 2
+          livenessProbe:
+            httpGet: {path: /healthz, port: http}
+            initialDelaySeconds: 10
+---
+apiVersion: v1
+kind: Service
+metadata:
+  name: anvilonix-dashboard
+  namespace: anvilonix-dashboard
+spec:
+  type: LoadBalancer
+  selector: {app: anvilonix-dashboard}
+  ports: [{name: http, port: 8083, targetPort: http}]
+---
+apiVersion: networking.k8s.io/v1
+kind: Ingress
+metadata:
+  name: anvilonix-dashboard
+  namespace: anvilonix-dashboard
+spec:
+  ingressClassName: traefik
+  rules:
+    - host: dashboard.timsseclab.com
+      http:
+        paths:
+          - path: /
+            pathType: Prefix
+            backend:
+              service:
+                name: anvilonix-dashboard
+                port: {number: 8083}

@@ -1,0 +1,19 @@
+apiVersion: v1
+kind: Service
+metadata:
+  name: anvilonix-site
+  namespace: anvilonix-site
+  labels:
+    app: anvilonix-site
+spec:
+  # LoadBalancer, same as the other apps: Cilium L2 announcement assigns a LAN
+  # IP from the 192.168.1.170-185 pool. That assigned IP is the Gateway backend
+  # for this site (see the project README).
+  type: LoadBalancer
+  selector:
+    app: anvilonix-site
+  ports:
+    - name: http
+      port: 8080
+      targetPort: http
+      protocol: TCP

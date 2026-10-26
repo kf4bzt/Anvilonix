@@ -1,0 +1,30 @@
+[Unit]
+Description=Anvilonix read-only host resource collector
+After=network.target
+
+[Service]
+Type=simple
+User=anvilonix-host-agent
+Group=anvilonix-host-agent
+CPUQuota=5%
+MemoryMax=64M
+TasksMax=16
+LimitNOFILE=128
+TimeoutStopSec=10
+UMask=0077
+EnvironmentFile=/etc/anvilonix-host-agent.env
+ExecStart=/usr/bin/python3 /opt/anvilonix-monitoring/host_agent.py
+Restart=on-failure
+NoNewPrivileges=yes
+ProtectSystem=strict
+ProtectHome=yes
+PrivateTmp=yes
+PrivateDevices=yes
+ProtectKernelTunables=yes
+ProtectKernelModules=yes
+ProtectControlGroups=yes
+RestrictAddressFamilies=AF_INET AF_INET6
+CapabilityBoundingSet=
+
+[Install]
+WantedBy=multi-user.target
