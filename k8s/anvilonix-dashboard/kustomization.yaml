@@ -4,5 +4,5 @@ resources: [resources.yaml, longhorn-status-rbac.yaml]
 images:
   - name: anvilonix-dashboard
     newName: 192.168.1.174:5000/anvilonix-dashboard
-    newTag: hardening-20261022-r1
+    newTag: v2
     digest: sha256:2464066ef6f1f337cd551881dc1d2a268ab2d0f218f12c118ffb2d5cb77fa2f3
