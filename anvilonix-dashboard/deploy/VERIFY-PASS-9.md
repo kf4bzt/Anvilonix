@@ -69,3 +69,12 @@ Pre-flight: 0 active Dashboard operations. Pushed with `ctr`; all 13 blobs verif
 - Before-state: `/tmp/claude-1000/dashboard-deploy-before9.json`; previous image is in the table above.
 
 Browser steps (59–63 here, plus any earlier ones still open) are to do, signed in as you, on a disposable instance.
+
+## Verification result — Block F, 2026-10-23 (recorded 2026-10-26)
+
+- **Step 59 passed.** Eight power actions submitted through Dashboard after the rollout (starts and stops on `anvilonix-application-check-20261020` and `anvilonix-boot-check-20261020`) each recorded an intent containing only the action (`{"action":"start"}` or `{"action":"stop"}`): no names beyond the job's own fields, no credentials, no cloud-init.
+- **Step 60 accepted on automated-test coverage (administrator's decision).** Three live attempts did not produce an interrupted job. Two manual pod deletions landed after the Stop had finished. The third used a one-shot trigger (approved by the administrator) that deleted the Dashboard pod about a second after a Stop on `anvilonix-application-check-20261020` entered `running`; the Stop still completed and recorded `succeeded`, because a graceful `kubectl delete pod` sends SIGTERM, `server.js` has no signal handler, Node as the container's first process ignores SIGTERM without one, and Kubernetes only kills it after the 30-second grace period, so any job shorter than that finishes. What the live run did confirm: the restart created no needs-attention record and **nothing was replayed** (record count unchanged, no duplicate Stop). The reconciliation path itself (a job left needs-attention, then resolved or noted on the next sign-in) is covered by `test/reconcile.test.js` on Node 20 and 22, not observed live. A live check would need an immediate kill (`--grace-period=0 --force`, with a backup of `operations.json` first) or an operation longer than 30 seconds.
+- **Step 61:** not applicable without an interrupted job.
+- **Step 62 passed.** The six pre-existing needs-attention records are unchanged: none has an intent, a `reconciled` flag or an `observation`.
+- **Step 63:** not run (needs a non-administrator session).
+- State at recording: 154 records (148 succeeded, 6 needs-attention), 8 with an intent, 0 reconciled. The Dashboard pod had been recreated again at 2026-10-26 09:20:57 UTC, not by this session; its records were intact.
