@@ -260,3 +260,5 @@ Identity audit can create missing Deploy and Backups accounts (single-sign-on on
 Identity audit also resets passwords and deletes accounts in Deploy and Backups, with exact-username confirmation. See [account provisioning](docs/account-provisioning.md).
 
 Work interrupted by a restart is never replayed, but on the next administrator sign-in Dashboard checks it against live state and resolves jobs whose effect is visible. See [reconciliation](docs/reconciliation.md).
+
+Next milestone candidates: see the [Incus Control parity audit](docs/control-parity-audit.md) for what Control can do that Dashboard cannot, ranked.
