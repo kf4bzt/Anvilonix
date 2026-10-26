@@ -575,6 +575,105 @@ export function createNativeModule({dataDir,controlUrl,clock=Date.now}) {
   router.get('/servers/:serverId/instances/:name/backup-destinations',wrap(async(req,res)=>{res.json(await req.dashboard.control.request(`${path(req.params.serverId,req.params.name)}/anvilonix-backup`));}));
   router.post('/servers/:serverId/instances/:name/backup',wrap(async(req,res)=>{const {serverId,name}=req.params,destination=req.body?.destination;if(!destination||!['policy','local','target'].includes(destination.mode)||(destination.mode==='target'&&(!segment(destination.targetId))))fail('Choose a valid backup destination');if(req.body.confirmName!==name)fail('Confirm the exact instance name');res.status(202).json(await enqueue(req,{kind:'backup-request',serverId,instanceName:name,body:{destination}},async s=>{await s.control.request(`${path(serverId,name)}/anvilonix-backup`,{method:'POST',body:JSON.stringify({destination}),timeoutMs:45000});return {message:'Backup request accepted by the protection engine. Check backup status for its final result.'};}));}));
   router.post('/deploy/preview',wrap(async(req,res)=>{const t=await findTemplate(req.body?.templateId);if(!t)fail('Template not found',404);const spec=buildDeploySpec(t,req.body.instanceName,req.body.overrides,req.body.parameters);res.json({spec,notes:t.notes||''});}));
+
+// Cluster member evacuate/restore (Tier 2: host maintenance)
+const memberReview=new Map();
+router.get('/servers/:serverId/cluster/members/:member/evacuate/preview',wrap(async(req,res)=>{
+  const {serverId,member}=req.params;
+  for(const[id,r]of memberReview)if(r.expires<=clock())memberReview.delete(id);
+  if(memberReview.size>=50||[...memberReview.values()].filter(r=>r.session===req.dashboard).length>=5)fail('Too many pending member reviews; wait for an earlier review to expire',429);
+  const registry=await req.dashboard.control.request('/api/servers'),target=registry.find(s=>s.id===serverId);
+  if(!target)fail('Connection not found',404);
+  const cluster=await reviewedRequest(req.dashboard,`${path(serverId)}/cluster`,{timeoutMs:30000});
+  const targetMember=cluster.members?.find(m=>m.name===member);
+  if(!targetMember)fail('Member not found',404);
+  if(targetMember.status!=='Online')fail('Member must be online to evacuate',409);
+  const instances=await req.dashboard.control.request(`${path(serverId)}/instances`);
+  const memberInstances=instances.filter(i=>i.location===member);
+  const preview={member,status:targetMember.status,roles:targetMember.roles,instances:memberInstances.map(i=>({name:i.name,type:i.type,status:i.status}))};
+  const reviewId=randomUUID(),expires=clock()+300000;
+  memberReview.set(reviewId,{session:req.dashboard,serverId,member,action:'evacuate',preview,expires,connection:{apiUrl:target.apiUrl,fingerprint:target.fingerprint}});
+  res.json({...preview,reviewId,expiresAt:new Date(expires).toISOString()});
+}));
+router.post('/servers/:serverId/cluster/members/:member/evacuate',wrap(async(req,res)=>{
+  const {serverId,member}=req.params,ticket=memberReview.get(req.body?.reviewId);
+  if(!ticket||ticket.session!==req.dashboard||ticket.serverId!==serverId||ticket.member!==member||ticket.action!=='evacuate'||ticket.expires<=clock())fail('Member evacuate review expired or does not match; review again',409);
+  if(req.body.confirmName!==member)fail('Confirm the exact member name to evacuate');
+  if(ticket.requestId&&ticket.requestId!==req.body.requestId)fail('Review already submitted',409);
+  const registry=await req.dashboard.control.request('/api/servers'),target=registry.find(s=>s.id===serverId);
+  if(!target||target.apiUrl!==ticket.connection.apiUrl||target.fingerprint!==ticket.connection.fingerprint)fail('Connection changed; review again',409);
+  ticket.requestId=req.body.requestId;
+  res.status(202).json(await enqueue(req,{kind:'evacuate-member',serverId,resourceKey:'member:'+member,body:{member}},async s=>{
+    if(ticket.expires<=clock())fail('Member review expired before execution',409);
+    await reviewedRequest(s,`${path(serverId)}/cluster/members/${enc(member)}/evacuate`,{method:'POST',body:'{}',timeoutMs:600000});
+    return {message:`Member ${member} evacuated. Instances have been moved or stopped. Check the member state before restoring.`};
+  }));
+}));
+router.get('/servers/:serverId/cluster/members/:member/restore/preview',wrap(async(req,res)=>{
+  const {serverId,member}=req.params;
+  for(const[id,r]of memberReview)if(r.expires<=clock())memberReview.delete(id);
+  if(memberReview.size>=50||[...memberReview.values()].filter(r=>r.session===req.dashboard).length>=5)fail('Too many pending member reviews; wait for an earlier review to expire',429);
+  const registry=await req.dashboard.control.request('/api/servers'),target=registry.find(s=>s.id===serverId);
+  if(!target)fail('Connection not found',404);
+  const cluster=await reviewedRequest(req.dashboard,`${path(serverId)}/cluster`,{timeoutMs:30000});
+  const targetMember=cluster.members?.find(m=>m.name===member);
+  if(!targetMember)fail('Member not found',404);
+  const preview={member,status:targetMember.status,roles:targetMember.roles};
+  const reviewId=randomUUID(),expires=clock()+300000;
+  memberReview.set(reviewId,{session:req.dashboard,serverId,member,action:'restore',preview,expires,connection:{apiUrl:target.apiUrl,fingerprint:target.fingerprint}});
+  res.json({...preview,reviewId,expiresAt:new Date(expires).toISOString()});
+}));
+router.post('/servers/:serverId/cluster/members/:member/restore',wrap(async(req,res)=>{
+  const {serverId,member}=req.params,ticket=memberReview.get(req.body?.reviewId);
+  if(!ticket||ticket.session!==req.dashboard||ticket.serverId!==serverId||ticket.member!==member||ticket.action!=='restore'||ticket.expires<=clock())fail('Member restore review expired or does not match; review again',409);
+  if(req.body.confirmName!==member)fail('Confirm the exact member name to restore');
+  if(ticket.requestId&&ticket.requestId!==req.body.requestId)fail('Review already submitted',409);
+  const registry=await req.dashboard.control.request('/api/servers'),target=registry.find(s=>s.id===serverId);
+  if(!target||target.apiUrl!==ticket.connection.apiUrl||target.fingerprint!==ticket.connection.fingerprint)fail('Connection changed; review again',409);
+  ticket.requestId=req.body.requestId;
+  res.status(202).json(await enqueue(req,{kind:'restore-member',serverId,resourceKey:'member:'+member,body:{member}},async s=>{
+    if(ticket.expires<=clock())fail('Member review expired before execution',409);
+    await reviewedRequest(s,`${path(serverId)}/cluster/members/${enc(member)}/restore`,{method:'POST',body:'{}',timeoutMs:600000});
+    return {message:`Member ${member} restored. Instances may be moved back to this member.`};
+  }));
+}));
+
+// Instance move to another member (Tier 2: host maintenance)
+const moveReviews=new Map();
+router.get('/servers/:serverId/instances/:name/move/preview',wrap(async(req,res)=>{
+  const {serverId,name}=req.params;
+  for(const[id,r]of moveReviews)if(r.expires<=clock())moveReviews.delete(id);
+  if(moveReviews.size>=50||[...moveReviews.values()].filter(r=>r.session===req.dashboard).length>=5)fail('Too many pending move reviews; wait for an earlier review to expire',429);
+  const registry=await req.dashboard.control.request('/api/servers'),target=registry.find(s=>s.id===serverId);
+  if(!target)fail('Connection not found',404);
+  const instance=await reviewedRequest(req.dashboard,path(serverId,name),{timeoutMs:30000});
+  if(instance.config?.['volatile.uuid']===undefined)fail('Instance identity unavailable',503);
+  const cluster=await reviewedRequest(req.dashboard,`${path(serverId)}/cluster`,{timeoutMs:30000});
+  const onlineMembers=cluster.members?.filter(m=>m.status==='Online'&&m.name!==instance.location).map(m=>({name:m.name,status:m.status,roles:m.roles}))||[];
+  const preview={instanceName:name,currentMember:instance.location,type:instance.type,status:instance.status,uuid:instance.config['volatile.uuid'],targetMembers:onlineMembers};
+  if(!onlineMembers.length)fail('No other online members available for move',409);
+  const reviewId=randomUUID(),expires=clock()+300000;
+  moveReviews.set(reviewId,{session:req.dashboard,serverId,name,preview,expires,connection:{apiUrl:target.apiUrl,fingerprint:target.fingerprint}});
+  res.json({...preview,reviewId,expiresAt:new Date(expires).toISOString()});
+}));
+router.post('/servers/:serverId/instances/:name/move',wrap(async(req,res)=>{
+  const {serverId,name}=req.params,ticket=moveReviews.get(req.body?.reviewId);
+  if(!ticket||ticket.session!==req.dashboard||ticket.serverId!==serverId||ticket.name!==name||ticket.expires<=clock())fail('Instance move review expired or does not match; review again',409);
+  const {targetMember,mode,confirmName,expectedUuid}=req.body||{};
+  if(confirmName!==name)fail('Confirm the exact instance name');
+  if(typeof expectedUuid!=='string'||!expectedUuid||expectedUuid.length>128)fail('A verified instance UUID is required');
+  if(typeof targetMember!=='string'||!targetMember||!ticket.preview.targetMembers.some(m=>m.name===targetMember))fail('Select a valid target member from the review');
+  if(!['live','stopped'].includes(mode))fail('Move mode must be live or stopped');
+  if(ticket.requestId&&ticket.requestId!==req.body.requestId)fail('Review already submitted',409);
+  const registry=await req.dashboard.control.request('/api/servers'),target=registry.find(s=>s.id===serverId);
+  if(!target||target.apiUrl!==ticket.connection.apiUrl||target.fingerprint!==ticket.connection.fingerprint)fail('Connection changed; review again',409);
+  ticket.requestId=req.body.requestId;
+  res.status(202).json(await enqueue(req,{kind:'move-instance',serverId,instanceName:name,body:{targetMember,mode,expectedUuid},intent:{targetMember,mode,expectedUuid}},async s=>{
+    if(ticket.expires<=clock())fail('Move review expired before execution',409);
+    await reviewedRequest(s,path(serverId,name)+'/move',{method:'POST',body:JSON.stringify({targetMember,mode,expectedUuid,confirmName:name}),timeoutMs:600000});
+    return {message:`Instance ${name} moved to ${targetMember} (${mode}). The instance is now on the target member.`};
+  }));
+}));
   router.post('/deploy',wrap(async(req,res)=>{
     const {serverId,templateId,instanceName,parameters,overrides}=req.body||{};if(!segment(serverId))fail('Select a registered server');
     const t=await findTemplate(templateId);if(!t)fail('Template not found',404);const spec=buildDeploySpec(t,instanceName,overrides,parameters);

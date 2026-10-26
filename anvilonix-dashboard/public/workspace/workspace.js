@@ -30,6 +30,15 @@ const gateway=gatewayUI({api,getSnapshot:()=>snapshot,heading,panel,changed:()=>
 const monitor=monitoringUI({getSnapshot:()=>snapshot,heading,panel,metric,bytes,stamp,pill,esc,empty,source,appLink,alertList});
 const alertRules = alertRulesUI({ api, heading, panel, empty, source, rerender: () => render(), notify: text => { $('#notice').hidden = false; $('#notice').textContent = text; } });
 function evidence(d) { return d ? pill(readinessLabels[d.serviceStatus] || 'Not verified', d.serviceStatus==='ready'?'good':['setup-failed','timed-out'].includes(d.serviceStatus)?'bad':'warn') : pill('Not tracked'); }
+function canMoveInstance(instance,snapshot){
+  if(!snapshot.fleet.data)return false;
+  const server=snapshot.fleet.data.find(s=>s.id===instance.serverId);
+  if(!server||!server.clustered)return false;
+  const members=server.members||[];
+  const currentMember=members.find(m=>m.name===instance.host);
+  if(!currentMember)return false;
+  return members.some(m=>m.name!==currentMember.name&&m.status==='Online');
+}
 function table(items,limit=Infinity) {
   if (!items.length) return empty('No instances in this view','Register a cluster in Control, deploy a service, or adjust the filter.');
   return `<div class="table-wrap"><table><thead><tr><th>INSTANCE</th><th>STATE</th><th>SERVICE</th><th>CONNECTION / HOST</th><th></th></tr></thead><tbody>${items.slice(0,limit).map(i => { const d=deploymentFor(snapshot,i); return `<tr><td><button class="name-button" data-instance="${esc(i.serverId)}" data-name="${esc(i.name)}"><span class="instance-icon">${i.type==='virtual-machine'?'▣':'▥'}</span><span class="name-copy"><strong>${esc(i.name)}</strong><small>${i.type==='virtual-machine'?'Virtual machine':'Container'}</small></span></button></td><td>${pill(i.status,i.status==='Running'?'good':'')}</td><td>${evidence(d)}</td><td>${esc(i.serverName)}<small>${esc(i.host||'Host not reported')}</small></td><td class="table-actions"><button data-instance="${esc(i.serverId)}" data-name="${esc(i.name)}" aria-label="Inspect ${esc(i.name)}">Inspect →</button></td></tr>`; }).join('')}</tbody></table></div>`;
@@ -97,6 +106,7 @@ function render() {
 function bindContent() {
   document.querySelectorAll('[data-publish-deployment]').forEach(b=>b.onclick=()=>gateway.publish(b.dataset.publishDeployment));
   native.bind();
+  document.querySelectorAll('[data-native-move]').forEach(b=>b.onclick=()=>native.instanceMove(selected.serverId,selected.name));
   document.querySelectorAll('[data-alert-ack]').forEach(b=>b.onclick=async()=>{b.disabled=true;try{await api('/api/workspace/alerts/ack',{method:'POST',body:JSON.stringify({key:b.dataset.alertAck})});$('#notice').hidden=false;$('#notice').textContent='Alert cleared. Control raises it again on its next check if the condition continues.';await refresh();}catch(e){$('#notice').hidden=false;$('#notice').textContent=e.message;b.disabled=false;}});
   document.querySelector('[data-updates-rescan]')?.addEventListener('click',async e=>{e.target.disabled=true;e.target.textContent='Rescanning…';try{await api('/api/workspace/updates/rescan',{method:'POST',body:'{}',timeoutMs:190000});await refresh();}catch(err){$('#notice').hidden=false;$('#notice').textContent=err.message;e.target.disabled=false;e.target.textContent='Rescan';}});
   gateway.bind();
@@ -140,7 +150,7 @@ function renderInstance() {
   };
   $('#instance-body').innerHTML=sections[detailTab];
   const actionRoot=$('#instance-actions'),actionKey=JSON.stringify([instance.serverId,instance.name]),expanded=actionRoot.dataset.instanceKey===actionKey?[...actionRoot.querySelectorAll('details[open]')].map(d=>d.dataset.actionGroup):[];
-  actionRoot.innerHTML=renderInstanceActions(instance,{native:!!snapshot.capabilities?.native,expanded,advanced:appLink('control','Advanced tools')+appLink('backups','Open Backups'),launch:d?.appUrl?link(d.appUrl,'Open app','primary'):''});actionRoot.dataset.instanceKey=actionKey;
+  actionRoot.innerHTML=renderInstanceActions(instance,{native:!!snapshot.capabilities?.native,expanded,advanced:appLink('control','Advanced tools')+appLink('backups','Open Backups'),launch:d?.appUrl?link(d.appUrl,'Open app','primary'):'',canMove:canMoveInstance(instance,snapshot)});actionRoot.dataset.instanceKey=actionKey;
   $('[data-native-snapshots]')?.addEventListener('click',()=>native.snapshots(instance));
   $('[data-check-updates]')?.addEventListener('click',async e=>{if(!confirm(`Check ${instance.name} for package updates? This runs a read-only package-manager query inside the guest.`))return;e.target.disabled=true;e.target.textContent='Checking…';try{await api(`/api/workspace/servers/${encodeURIComponent(instance.serverId)}/instances/${encodeURIComponent(instance.name)}/check-updates`,{method:'POST',body:'{}',timeoutMs:130000});await refresh();}catch(err){$('#notice').hidden=false;$('#notice').textContent=err.message;e.target.disabled=false;e.target.textContent='Check for updates';}});
   $('#publish-instance-deployment')?.addEventListener('click',()=>{$('#instance-dialog').close();gateway.publish(d.id);});

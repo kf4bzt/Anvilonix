@@ -636,7 +636,66 @@ export function nativeUI({api,getSnapshot,refresh,notice}) {
       showInventory();
     }catch(e){if(version===workflowVersion&&dialog.open)error(e);}
   }
+
+  // Cluster member evacuate/restore (Tier 2: host maintenance)
+  async function memberEvacuate(serverId,member){
+    const connection=connections.find(c=>c.id===serverId);if(!connection)return;
+    open(`Evacuate member ${member}`,connection.name,'<p class="muted">Loading member details and instances…</p>');
+    const version=workflowVersion;
+    try{
+      const preview=await api(`/api/workspace/servers/${encodeURIComponent(serverId)}/cluster/members/${encodeURIComponent(member)}/evacuate/preview`);
+      if(version!==workflowVersion||!dialog.open)return;
+      const instancesHtml=preview.instances?.length?`<h3>Instances on ${esc(member)}</h3><div class="table-wrap"><table><thead><tr><th>NAME</th><th>TYPE</th><th>STATUS</th></tr></thead><tbody>${preview.instances.map(i=>`<tr><td>${esc(i.name)}</td><td>${esc(i.type)}</td><td>${esc(i.status)}</td></tr>`).join('')}</tbody></table></div>`:'<p class="muted">No instances currently on this member.</p>';
+      open(`Evacuate member ${member}`,connection.name,`<form class="workspace-form"><dl class="fact-list"><div><dt>MEMBER</dt><dd>${esc(preview.member)}</dd></div><div><dt>STATUS</dt><dd>${esc(preview.status)}</dd></div><div><dt>ROLES</dt><dd>${esc((preview.roles||[]).join(', ') || '—')}</dd></div></dl>${instancesHtml}<div class="callout">This will move or stop all instances on ${esc(member)}. The member will be marked as evacuated and will not receive new instances. This is a long-running operation. Review the affected instances above.</div>${field(`Type ${member} to confirm`,'confirmName','','required autocomplete="off"')}${buttons('Review evacuation →')}</form>`);
+      bindForm(async f=>{
+        if(f.get('confirmName')!==member)throw new Error('Member name does not match');
+        const requestId=crypto.randomUUID();
+        const result=await api(`/api/workspace/servers/${encodeURIComponent(serverId)}/cluster/members/${encodeURIComponent(member)}/evacuate`,{method:'POST',body:JSON.stringify({confirmName:member,requestId})});
+        notice(`Member evacuation started. Operation ID: ${result.id}`);
+        close();await refresh();
+      });
+    }catch(e){if(version===workflowVersion&&dialog.open)error(e);}
+  }
+
+  async function memberRestore(serverId,member){
+    const connection=connections.find(c=>c.id===serverId);if(!connection)return;
+    open(`Restore member ${member}`,connection.name,'<p class="muted">Loading member details…</p>');
+    const version=workflowVersion;
+    try{
+      const preview=await api(`/api/workspace/servers/${encodeURIComponent(serverId)}/cluster/members/${encodeURIComponent(member)}/restore/preview`);
+      if(version!==workflowVersion||!dialog.open)return;
+      open(`Restore member ${member}`,connection.name,`<form class="workspace-form"><dl class="fact-list"><div><dt>MEMBER</dt><dd>${esc(preview.member)}</dd></div><div><dt>STATUS</dt><dd>${esc(preview.status)}</dd></div><div><dt>ROLES</dt><dd>${esc((preview.roles||[]).join(', ') || '—')}</dd></div></dl><div class="callout">This will restore ${esc(member)} to active service. Instances may be moved back to this member by the cluster scheduler. The member must be online and healthy.</div>${field(`Type ${member} to confirm`,'confirmName','','required autocomplete="off"')}${buttons('Review restoration →')}</form>`);
+      bindForm(async f=>{
+        if(f.get('confirmName')!==member)throw new Error('Member name does not match');
+        const requestId=crypto.randomUUID();
+        const result=await api(`/api/workspace/servers/${encodeURIComponent(serverId)}/cluster/members/${encodeURIComponent(member)}/restore`,{method:'POST',body:JSON.stringify({confirmName:member,requestId})});
+        notice(`Member restoration started. Operation ID: ${result.id}`);
+        close();await refresh();
+      });
+    }catch(e){if(version===workflowVersion&&dialog.open)error(e);}
+  }
+
+  // Instance move to another member (Tier 2: host maintenance)
+  async function instanceMove(serverId,name){
+    const connection=connections.find(c=>c.id===serverId);if(!connection)return;
+    open(`Move instance ${name}`,connection.name,'<p class="muted">Loading instance and cluster details…</p>');
+    const version=workflowVersion;
+    try{
+      const preview=await api(`/api/workspace/servers/${encodeURIComponent(serverId)}/instances/${encodeURIComponent(name)}/move/preview`);
+      if(version!==workflowVersion||!dialog.open)return;
+      open(`Move instance ${name}`,connection.name,`<form class="workspace-form"><dl class="fact-list"><div><dt>INSTANCE</dt><dd>${esc(preview.instanceName)}</dd></div><div><dt>TYPE</dt><dd>${esc(preview.type)}</dd></div><div><dt>STATUS</dt><dd>${esc(preview.status)}</dd></div><div><dt>CURRENT MEMBER</dt><dd>${esc(preview.currentMember)}</dd></div><div><dt>UUID</dt><dd>${esc(preview.uuid)}</dd></div></dl><h3>Available target members</h3><div class="table-wrap"><table><thead><tr><th>MEMBER</th><th>STATUS</th><th>ROLES</th></tr></thead><tbody>${preview.targetMembers.map(m=>`<tr><td>${esc(m.name)}</td><td>${esc(m.status)}</td><td>${esc((m.roles||[]).join(', ') || '—')}</td></tr>`).join('')}</tbody></table></div><label>Target member<select name="targetMember" required>${preview.targetMembers.map(m=>`<option value="${esc(m.name)}">${esc(m.name)} (${esc(m.status)})</option>`).join('')}</select></label><label>Move mode<select name="mode" required><option value="live">Live migration (requires shared storage and running VM)</option><option value="stopped">Stopped migration (instance will be stopped, moved, and started)</option></select></label><div class="callout">Live migration requires the instance to be running, shared storage accessible by both members, and compatible CPU. Stopped migration stops the instance, moves it, and starts it on the target member. Choose based on your storage and downtime requirements.</div>${field(`Type ${name} to confirm the instance`,'confirmName','','required autocomplete="off"')}${field('Verified instance UUID','expectedUuid','','required autocomplete="off"')}${buttons('Review move →')}</form>`);
+      bindForm(async f=>{
+        if(f.get('confirmName')!==name)throw new Error('Instance name does not match');
+        if(f.get('expectedUuid')!==preview.uuid)throw new Error('Instance UUID does not match; refresh and try again');
+        const requestId=crypto.randomUUID();
+        const result=await api(`/api/workspace/servers/${encodeURIComponent(serverId)}/instances/${encodeURIComponent(name)}/move`,{method:'POST',body:JSON.stringify({targetMember:f.get('targetMember'),mode:f.get('mode'),confirmName:name,expectedUuid:preview.uuid,requestId})});
+        notice(`Instance move started. Operation ID: ${result.id}`);
+        close();await refresh();
+      });
+    }catch(e){if(version===workflowVersion&&dialog.open)error(e);}
+  }
+
   function connectionsPanel(){return `<section class="panel"><div class="panel-heading"><div><h2>Shared Incus connections</h2><p>One registry for native infrastructure and deployment workflows.</p></div><button class="secondary" data-connect>Add connection</button></div>${connections.map(s=>`<div class="mini-row"><span class="instance-icon">▦</span><div class="connection-copy"><strong>${esc(s.name)}</strong><small>${esc(s.apiUrl)}</small><small>SHA-256 ${esc(s.fingerprint)}</small></div><div class="connection-buttons push"><button class="secondary" data-resource-inventory="${esc(s.id)}">Resources</button><button class="secondary" data-edit-connection="${esc(s.id)}">Edit</button><button class="secondary" data-remove-connection="${esc(s.id)}">Unregister</button></div></div>`).join('')||'<div class="empty">Register an Incus server or cluster to start.</div>'}</section>`;}
-  function bind(root=document){root.querySelectorAll('[data-destinations]').forEach(b=>b.onclick=destinations);root.querySelectorAll('[data-manage-users]').forEach(b=>b.onclick=manageUsers);root.querySelectorAll('[data-connection-check]').forEach(b=>b.onclick=connectionCheck);root.querySelectorAll('[data-identity-audit]').forEach(b=>b.onclick=identityAudit);root.querySelectorAll('[data-policy-source]').forEach(b=>b.onclick=()=>sourcePolicy(b.dataset.policySource,b.dataset.policyServer));root.querySelectorAll('[data-import-template]').forEach(b=>b.onclick=importTemplate);root.querySelectorAll('[data-export-template]').forEach(b=>b.onclick=()=>exportTemplate(b.dataset.exportTemplate));root.querySelectorAll('[data-remove-template]').forEach(b=>b.onclick=()=>removeTemplate(b.dataset.removeTemplate));root.querySelectorAll('[data-database-backups]').forEach(b=>b.onclick=()=>databaseBackups());root.querySelectorAll('[data-recovery-checklist-source]').forEach(b=>b.onclick=()=>recoveryChecklist(b.dataset.recoveryChecklistSource,b.dataset.recoveryChecklistName));root.querySelectorAll('[data-volume-backups]').forEach(b=>b.onclick=()=>volumeBackups());root.querySelectorAll('[data-resource-inventory]').forEach(b=>b.onclick=()=>resourceInventory(b.dataset.resourceInventory));root.querySelectorAll('[data-host-collectors]').forEach(b=>b.onclick=hostCollectors);root.querySelectorAll('[data-backup-diagnostics]').forEach(b=>b.onclick=()=>backupDiagnostics(b.dataset.backupDiagnostics));root.querySelectorAll('[data-recovery-job]').forEach(b=>b.onclick=()=>recoveryJob(b.dataset.recoveryJob));root.querySelectorAll('[data-create-instance]').forEach(b=>b.onclick=()=>createInstance());root.querySelectorAll('[data-delete-deployment]').forEach(b=>b.onclick=()=>deleteDeployment(b.dataset.deleteDeployment));root.querySelectorAll('[data-connect]').forEach(b=>b.onclick=()=>connectionForm());root.querySelectorAll('[data-edit-connection]').forEach(b=>b.onclick=()=>connectionForm(b.dataset.editConnection));root.querySelectorAll('[data-remove-connection]').forEach(b=>b.onclick=()=>removeConnection(b.dataset.removeConnection));}
-  return {load,changePassword,importTemplate,databaseBackups,attachRecoveredDisk,recoveryAssembly,recoveryChecklist,volumeBackups,startupSettings,readings,guestNetwork,guestStorage,rootDisk,resourceProfiles,networkInterfaces,guestShutdown,snapshots,scheduleForm,recoveryPoints,chooseBackup,createInstance,deleteInstance,graphical,terminal,bootLog,deploy,power,resources,details,backup,operationsPanel,connectionsPanel,bind,watch,templates:()=>templates};
+  function bind(root=document){root.querySelectorAll('[data-destinations]').forEach(b=>b.onclick=destinations);root.querySelectorAll('[data-manage-users]').forEach(b=>b.onclick=manageUsers);root.querySelectorAll('[data-connection-check]').forEach(b=>b.onclick=connectionCheck);root.querySelectorAll('[data-identity-audit]').forEach(b=>b.onclick=identityAudit);root.querySelectorAll('[data-policy-source]').forEach(b=>b.onclick=()=>sourcePolicy(b.dataset.policySource,b.dataset.policyServer));root.querySelectorAll('[data-import-template]').forEach(b=>b.onclick=importTemplate);root.querySelectorAll('[data-export-template]').forEach(b=>b.onclick=()=>exportTemplate(b.dataset.exportTemplate));root.querySelectorAll('[data-remove-template]').forEach(b=>b.onclick=()=>removeTemplate(b.dataset.removeTemplate));root.querySelectorAll('[data-database-backups]').forEach(b=>b.onclick=()=>databaseBackups());root.querySelectorAll('[data-recovery-checklist-source]').forEach(b=>b.onclick=()=>recoveryChecklist(b.dataset.recoveryChecklistSource,b.dataset.recoveryChecklistName));root.querySelectorAll('[data-volume-backups]').forEach(b=>b.onclick=()=>volumeBackups());root.querySelectorAll('[data-resource-inventory]').forEach(b=>b.onclick=()=>resourceInventory(b.dataset.resourceInventory));root.querySelectorAll('[data-host-collectors]').forEach(b=>b.onclick=hostCollectors);root.querySelectorAll('[data-backup-diagnostics]').forEach(b=>b.onclick=()=>backupDiagnostics(b.dataset.backupDiagnostics));root.querySelectorAll('[data-recovery-job]').forEach(b=>b.onclick=()=>recoveryJob(b.dataset.recoveryJob));root.querySelectorAll('[data-create-instance]').forEach(b=>b.onclick=()=>createInstance());root.querySelectorAll('[data-delete-deployment]').forEach(b=>b.onclick=()=>deleteDeployment(b.dataset.deleteDeployment));root.querySelectorAll('[data-connect]').forEach(b=>b.onclick=()=>connectionForm());root.querySelectorAll('[data-edit-connection]').forEach(b=>b.onclick=()=>connectionForm(b.dataset.editConnection));root.querySelectorAll('[data-remove-connection]').forEach(b=>b.onclick=()=>removeConnection(b.dataset.removeConnection));root.querySelectorAll('[data-evacuate-member]').forEach(b=>b.onclick=()=>memberEvacuate(b.dataset.evacuateMember,b.dataset.member));root.querySelectorAll('[data-restore-member]').forEach(b=>b.onclick=()=>memberRestore(b.dataset.restoreMember,b.dataset.member));}
+  return {load,changePassword,importTemplate,databaseBackups,attachRecoveredDisk,recoveryAssembly,recoveryChecklist,volumeBackups,startupSettings,readings,guestNetwork,guestStorage,rootDisk,resourceProfiles,networkInterfaces,guestShutdown,snapshots,scheduleForm,recoveryPoints,chooseBackup,createInstance,deleteInstance,graphical,terminal,bootLog,deploy,power,resources,details,backup,operationsPanel,connectionsPanel,bind,watch,templates:()=>templates,memberEvacuate,memberRestore,instanceMove};
 }

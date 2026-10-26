@@ -7,6 +7,7 @@ export function renderInfrastructureInventory(data, expanded = ['networks']) {
   const available = data.resourcesStatus === 'connected';
   const unavailable = '<div class="callout">Resource inventory unavailable. This does not mean the server has no resources.</div>';
   const group = (id, title, subtitle, rows, content) => inventoryGroup(id, title, subtitle, available ? rows.length : 'Unavailable', available ? content : unavailable, expanded);
+  const memberActions = (serverId, member) => member.status === 'Online' ? `<button class="secondary" data-evacuate-member="${esc(serverId)}" data-member="${esc(member.name)}">Evacuate</button> <button class="secondary" data-restore-member="${esc(serverId)}" data-member="${esc(member.name)}">Restore</button>` : '<span class="muted">Offline</span>';
   return `<p class="muted">Checked ${esc(new Date(data.checkedAt).toLocaleString())}. Expand a section to inspect its resources.</p>` +
     group('networks', 'Networks', 'Managed networks and external host interfaces', data.networks,
       table(['NAME', 'TYPE', 'MANAGEMENT'], data.networks.map(n => [inspect('networks', n.name), esc(n.type || 'Not reported'), n.managed === true ? 'Incus managed' : n.managed === false ? 'External / host' : 'Not reported']))) +
@@ -15,7 +16,7 @@ export function renderInfrastructureInventory(data, expanded = ['networks']) {
     group('profiles', 'Profiles', 'Shared settings, devices and references', data.profiles,
       table(['NAME', 'DESCRIPTION', 'REFERENCES'], data.profiles.map(p => [inspect('profiles', p.name), esc(p.description || '—'), esc(p.usedByCount ?? 'Not reported')]))) +
     inventoryGroup('members', 'Cluster members', 'Node state, roles, resources and Incus versions', data.clusterStatus !== 'connected' ? 'Unavailable' : !data.clusterEnabled ? 'Standalone' : data.members.length,
-      data.clusterStatus !== 'connected' ? '<div class="callout">Cluster membership unavailable.</div>' : !data.clusterEnabled ? '<p class="muted">Clustering is disabled or was not reported by Control.</p>' : table(['MEMBER', 'STATE', 'ROLES', 'CPU / MEMORY', 'VERSION'], data.members.map(m => [esc(m.name), esc(m.status || 'Unknown'), esc(m.roles.join(', ') || '—'), `${esc(m.cpuThreads ?? 'Not reported')} threads / ${bytes(m.memoryTotal)}`, esc(m.incusVersion || 'Not reported')])), expanded);
+      data.clusterStatus !== 'connected' ? '<div class="callout">Cluster membership unavailable.</div>' : !data.clusterEnabled ? '<p class="muted">Clustering is disabled or was not reported by Control.</p>' : table(['MEMBER', 'STATE', 'ROLES', 'CPU / MEMORY', 'VERSION', 'ACTIONS'], data.members.map(m => [esc(m.name), esc(m.status || 'Unknown'), esc(m.roles.join(', ') || '—'), `${esc(m.cpuThreads ?? 'Not reported')} threads / ${bytes(m.memoryTotal)}`, esc(m.incusVersion || 'Not reported'), memberActions(data.serverId || '', m)])), expanded);
 }
 export function renderResourceDetail(kind, data) {
   const facts = Object.entries({Name:data.name, Description:data.description || '—', Type:data.type || data.driver || kind, State:data.status || 'Not reported', References:data.usedByCount ?? 'Not reported'});
