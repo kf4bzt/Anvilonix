@@ -3,7 +3,7 @@ import { $, api } from './core.js';
 import { openAlerts } from './alerts.js';
 import { closeConsole } from './actions.js';
 import { kvRow, newResource, renderDeviceCard, renderNetworkFields, renderPoolFields, renderResources, saveNetwork, savePool, saveProfile, saveResource, setRtab } from './resources.js';
-import { createUser, openUsers } from './workloadPorts.js';
+import { createUser, openUsers, openPorts } from './workloadPorts.js';
 import { loadLogs, stopFollow, toggleFollow } from './logs.js';
 import { addConfigRow, addNic, saveConfig, saveProfiles } from './instanceConfig.js';
 import { openCenter } from './fleet.js';
@@ -69,6 +69,10 @@ export function wireExplain() {
     $('#cfg-config-key').value = ''; $('#cfg-config-value').value = '';
   });
   $('#cfg-nic-add').addEventListener('submit', addNic);
+  $('#cfg-open-ports')?.addEventListener('click', () => {
+    if (!appState.configInstance) return;
+    openPorts(appState.configInstance);
+  });
 
   $('#health-btn').addEventListener('click', () => openCenter('health'));
   $('#resources-close').addEventListener('click', () => $('#resources-dialog').close());

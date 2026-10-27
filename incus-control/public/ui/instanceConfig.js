@@ -2,6 +2,7 @@ import { appState } from './state.js';
 import { $, alertDialog, api, confirmDialog } from './core.js';
 import { toast } from './feedback.js';
 import { dashboardPoller } from './widgets.js';
+import { openPorts } from './workloadPorts.js';
 
 export async function openConfig(name) {
   appState.configInstance = name;
