@@ -28,7 +28,7 @@ export function toggleRowMenu(inst, anchorBtn) {
   item('↻ Restart', () => openProtectedAction(inst.name, 'restart'));
   item('Recovery Center', () => openInstanceDrawer(inst) || setDrawerTab('snapshots'));
   item('⤓ Create Backup', () => createAnvilonixBackup(inst.name));
-  if (inst.category === 'oci') item('Ports', () => openPorts(inst.name));
+  if (inst.category === 'oci' || inst.category === 'container' || inst.category === 'vm' || inst.status === 'Stopped') item('Ports', () => openPorts(inst.name));
   item('Logs', () => openLogs(inst));
   item('Configure', () => openConfig(inst.name));
   if (appState.clusterMembers.length) item('Migrate…', () => openMove([inst.name]));
