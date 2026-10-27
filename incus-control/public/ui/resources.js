@@ -10,9 +10,15 @@ export async function openResources(tab = 'networks') {
   $('#resources-status').textContent = 'Loading…';
   try { appState.resourcesData = await api('GET', `/api/servers/${appState.currentServer}/resources`); $('#resources-status').textContent = ''; }
   catch (e) { $('#resources-status').textContent = `Error: ${e.message}`; appState.resourcesData = { networks: [], pools: [], profiles: [] }; }
+  if (tab === 'forwards') {
+    // Forwards tab uses its own renderer
+    const { openForwardsManager } = await import('./forwards.js');
+    openForwardsManager();
+    return;
+  }
   renderResources();
 }
-export function setRtab() { for (const t of ['networks', 'storage', 'profiles']) $(`#rtab-${t}`).classList.toggle('active', appState.rtab === t); }
+export function setRtab() { for (const t of ['networks', 'storage', 'profiles', 'forwards']) $(`#rtab-${t}`)?.classList.toggle('active', appState.rtab === t); }
 
 export function typeForTab(t) { return t === 'storage' ? 'storage-pools' : t; }
 const TYPE_LABEL = { profiles: 'profile', networks: 'network', 'storage-pools': 'pool' };
@@ -300,10 +306,11 @@ function openResourceEditor(type, mode, name, obj) {
   $('#reditor-error').textContent = '';
   $('#resource-editor-dialog').showModal();
 }
-export function newResource() {
+export async function newResource() {
   if (appState.rtab === 'storage') return openPoolEditor('new');
   if (appState.rtab === 'networks') return openNetworkEditor('new');
   if (appState.rtab === 'profiles') return openProfileEditor('new');
+  if (appState.rtab === 'forwards') { const { openForwardEditor } = await import('./forwards.js'); return openForwardEditor('new', appState.resourcesData.networks[0]?.name); }
   const type = typeForTab(appState.rtab); openResourceEditor(type, 'new', null, RESOURCE_TEMPLATES[type]);
 }
 export async function editResource(type, name) {

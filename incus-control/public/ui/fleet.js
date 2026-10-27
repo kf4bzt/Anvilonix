@@ -2,10 +2,11 @@ import { appState } from './state.js';
 import { $, alertDialog, api, escapeHtml, fmtBytes } from './core.js';
 import { loadRecommendationStates, switchDashboardServer } from './dashboard.js';
 import { dashboardPoller, refreshForServerChange } from './widgets.js';
-import { centerMeta, setActiveNav, showDashboard } from './nav.js';
+import { setActiveNav, showDashboard } from './nav.js';
+import { centerMeta } from './centerMeta.js';
 import { loadAuditCenter, renderOperationsCenter } from './operations.js';
 import { loadGitopsCenter, loadUpdatesCenter } from './updatesGitops.js';
-import { loadHealthCenter, loadImageCenter, loadResourceCenter, renderCenterActivity } from './centers.js';
+import { loadHealthCenter, loadImageCenter, loadResourceCenter, renderCenterActivity, loadLoadBalancersCenter, loadForwardsCenter } from './centers.js';
 
 export function showFleet() {
   appState.activeCenter = null;
@@ -154,6 +155,8 @@ export async function openCenter(kind) {
     else if (kind === 'audit') await loadAuditCenter();
     else if (kind === 'updates') await loadUpdatesCenter();
     else if (kind === 'gitops') await loadGitopsCenter();
+    else if (kind === 'loadbalancers') await loadLoadBalancersCenter();
+    else if (kind === 'forwards') await loadForwardsCenter();
     else await loadResourceCenter(kind);
   } catch (e) {
     ['center-overview','center-health','center-resources','center-jarvis'].forEach((id) => $('#'+id).innerHTML = `<div class="center-empty">Unable to load this workspace: ${escapeHtml(e.message)}</div>`);

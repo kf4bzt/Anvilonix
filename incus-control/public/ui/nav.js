@@ -9,6 +9,8 @@ import { openInstanceDrawer } from './drawer.js';
 import { dashboardPoller, stopAlertPolling } from './widgets.js';
 import { openResources } from './resources.js';
 import { restoreJarvisPanel } from './explain.js';
+import { openCenter } from './fleet.js';
+import { centerMeta } from './centerMeta.js';
 
 export function applySavedColumns() {
   applyColumnsForView(document.body.dataset.workload || 'dashboard');
@@ -30,17 +32,6 @@ function initializeNavigationGroups() {
     });
   });
 }
-export const centerMeta = {
-  images: { title: 'Image Center', eyebrow: 'Infrastructure workspace', description: 'Discover, evaluate, and launch trusted workload images.' },
-  networks: { title: 'Network Center', eyebrow: 'Connectivity workspace', description: 'Understand managed networks, connectivity, and configuration at a glance.' },
-  storage: { title: 'Storage Center', eyebrow: 'Capacity workspace', description: 'Review pools, utilization, capacity risk, and storage actions.' },
-  profiles: { title: 'Profile Center', eyebrow: 'Blueprint workspace', description: 'Manage reusable workload blueprints and understand where they are assigned.' },
-  health: { title: 'Host Health Center', eyebrow: 'Host workspace', description: 'Monitor compute, memory, and storage health for the selected environment.' },
-  operations: { title: 'Operations Center', eyebrow: 'Operational workspace', description: 'Review meaningful activity, prioritized recommendations, and the next best actions.' },
-  audit: { title: 'Audit Center', eyebrow: 'Administration workspace', description: 'Review recorded events across the environment — who did what, and the outcome.' },
-  updates: { title: 'Updates Center', eyebrow: 'Fleet workspace', description: 'Track Incus daemon versions and cluster-member consistency across every server.' },
-  gitops: { title: 'GitOps Center', eyebrow: 'Declarative workspace', description: 'Declare instances and profiles in a git repo, and review drift before it\'s applied.' },
-};
 export function setActiveNav(id) {
   const wasJarvis = document.getElementById('nav-jarvis')?.classList.contains('active');
   document.querySelectorAll('.side-nav .nav-item').forEach((el) => el.classList.toggle('active', el.id === id));
@@ -131,6 +122,21 @@ export function wireNav() {
   $('#today-focus-refresh')?.addEventListener('click', () => dashboardPoller.poke({ force: true }));
   document.querySelectorAll('#cat-tabs .tab').forEach((b) => b.addEventListener('click', () => setCategoryFilter(b.dataset.cat)));
   document.querySelectorAll('.nav-subitem').forEach((b) => b.addEventListener('click', () => setCategoryFilter(b.dataset.cat)));
+  document.querySelectorAll('[data-gateway-tab]').forEach((b) => b.addEventListener('click', () => {
+    const tab = b.dataset.gatewayTab;
+    if (tab === 'forwards') { appState.activeCenter = 'forwards'; openCenter('forwards'); }
+    else if (tab === 'loadbalancers') { appState.activeCenter = 'loadbalancers'; openCenter('loadbalancers'); }
+  }));
 
   initializeNavigationGroups();
+  // Toggle nav-expandable submenus (e.g., Gateways, Workloads)
+  document.querySelectorAll(".nav-expandable > .nav-item").forEach((btn) => {
+    btn.addEventListener("click", () => {
+      const expandable = btn.closest(".nav-expandable");
+      if (!expandable) return;
+      const next = expandable.dataset.open === "false";
+      expandable.dataset.open = String(next);
+      btn.setAttribute("aria-expanded", String(next));
+    });
+  });
 }

@@ -7,6 +7,7 @@ import { createNetworkWithRollback } from '../lib/createNetworkAction.js';
 import { createStoragePoolWithRollback } from '../lib/createStoragePoolAction.js';
 import { DEVICE_TYPES, deviceTypeSchema, buildDevices, validateProfile } from '../lib/profileForm.js';
 import { CURATED_KEYS, PROTECTED_PREFIXES, CLOUD_INIT_KEYS, validateConfigEdit, mergeConfig } from '../lib/instanceConfig.js';
+import { validateForwardForm, buildForwardConfig, FORWARD_PROTOCOLS } from '../lib/forwardForm.js';
 
 const TYPES = {
   profiles: { get: (c, n) => c.getProfile(n), create: (c, b) => c.createProfile(b), update: (c, n, b) => c.updateProfile(n, b), del: (c, n) => c.deleteProfile(n) },
@@ -172,6 +173,43 @@ export function resourceMgmtRoutes({ getServerStore, clientFactory, invalidateDa
     invalidateDashboard(req.params.serverId);
     res.json({ ok: true });
   }));
+
+  // Network Forwards
+  router.get('/api/servers/:serverId/networks/:name/forwards', admin, asyncHandler(async (req, res) => {
+    const c = await clientFor(req, res); if (!c) return;
+    const forwards = await c.listNetworkForwards(req.params.name);
+    res.json((Array.isArray(forwards) ? forwards : []).map(normalizeForward));
+  }));
+
+  router.get('/api/servers/:serverId/networks/:name/forward-schema', asyncHandler(async (_req, res) => {
+    res.json({ protocols: FORWARD_PROTOCOLS, schema: validateForwardForm({}) });
+  }));
+
+  router.post('/api/servers/:serverId/networks/:name/forwards', admin, asyncHandler(async (req, res) => {
+    const v = validateForwardForm(req.body || {});
+    if (!v.ok) return res.status(400).json({ error: v.errors.join('; ') });
+    const c = await clientFor(req, res); if (!c) return;
+    await c.createNetworkForward(req.params.name, buildForwardConfig(req.body));
+    invalidateDashboard(req.params.serverId);
+    res.status(201).json({ ok: true });
+  }));
+
+  router.delete('/api/servers/:serverId/networks/:name/forwards/:listenPort/:protocol', admin, asyncHandler(async (req, res) => {
+    const c = await clientFor(req, res); if (!c) return;
+    await c.deleteNetworkForward(req.params.name, req.params.listenPort, req.params.protocol);
+    invalidateDashboard(req.params.serverId);
+    res.json({ ok: true });
+  }));
+
+  function normalizeForward(f) {
+    return {
+      listenPort: f.listen_port || f.listenPort,
+      protocol: f.protocol,
+      targetAddress: f.target_address || f.targetAddress,
+      targetPort: f.target_port || f.targetPort,
+      description: f.description || '',
+    };
+  }
 
   return router;
 }

@@ -59,6 +59,7 @@ import { createAssistant } from './lib/assistant.js';
 import { buildSnapshot as buildFleetSnapshot } from './lib/assistantSnapshot.js';
 import { createAssistantConfigStore } from './lib/assistantConfigStore.js';
 import { createAssistantUsageStore } from './lib/assistantUsageStore.js';
+import { createLoadBalancerStore } from './lib/loadBalancerStore.js';
 import { assistantConfigRoutes } from './routes/assistantConfig.js';
 import { isAuditable, classifyAudit, auditActor, buildAuditEntry } from './lib/auditLog.js';
 import { buildDashboardSnapshot } from './lib/dashboardSnapshot.js';
@@ -67,6 +68,7 @@ import { summarizeServer } from './lib/overview.js';
 import { dashboardSnapshotRoutes } from './routes/dashboardSnapshot.js';
 import { fetchAnvilonixStatus as realFetchAnvilonixStatus, triggerAnvilonixBackup as realTriggerAnvilonixBackup, matchSourceForServer } from './lib/anvilonixStatus.js';
 import { backupStatusRoutes } from './routes/backupStatus.js';
+import { loadBalancerRoutes } from './routes/loadBalancers.js';
 
 const __dirname = dirname(fileURLToPath(import.meta.url));
 // APP_VERSION is set in the k8s manifest, bumped alongside the image tag on every deploy — the
@@ -152,6 +154,8 @@ export function createApp({ configPath, usersPath, serversPath, templatesPath, r
   const assistantConfigStore = createAssistantConfigStore(assistantConfigDataPath || join(__dirname, 'data', 'assistant-config.json'));
   const assistantUsageStore = createAssistantUsageStore(assistantUsageDataPath || join(__dirname, 'data', 'assistant-usage.json'));
   app.locals.assistantUsageStore = assistantUsageStore;
+  const loadBalancerStore = createLoadBalancerStore();
+  app.locals.loadBalancerStore = loadBalancerStore;
   const doResolveAssistant = resolveAssistant || (async () => {
     const cfg = await assistantConfigStore.getConfig();
     const apiKey = cfg.credentialEnc ? decryptSecret(cfg.credentialEnc, backupSecret) : undefined;
@@ -346,6 +350,7 @@ export function createApp({ configPath, usersPath, serversPath, templatesPath, r
   app.use(healthRoutes({ getServerStore, clientFactory: resolvedClientFactory }));
   app.use(cephRoutes({ getServerStore, cephClientFactory: resolvedCephClientFactory }));
   app.use(resourceMgmtRoutes({ getServerStore, clientFactory: resolvedClientFactory, invalidateDashboard }));
+  app.use(loadBalancerRoutes({ getServerStore, clientFactory: resolvedClientFactory, getLoadBalancerStore: () => app.locals.loadBalancerStore, invalidateDashboard }));
   app.use(imageRoutes({ getServerStore, clientFactory: resolvedClientFactory, fetchRemoteImages: resolvedFetchRemoteImages, invalidateDashboard }));
   app.use(consoleRoutes({ getServerStore, tickets: consoleTickets }));
   app.use(confidenceRoutes({ getServerStore, clientFactory: resolvedClientFactory, getUpdatesStore: () => updatesStore, getConfidenceCache: () => confidenceCache, fetchAnvilonixStatus, getAnvilonixUrl: () => anvilonixUrl, getAnvilonixStatusToken: () => anvilonixStatusToken }));
@@ -367,6 +372,14 @@ export function createApp({ configPath, usersPath, serversPath, templatesPath, r
   app.use((err, _req, res, _next) => {
     const code = err.statusCode && err.statusCode >= 400 && err.statusCode < 600 ? err.statusCode : 500;
     // Log genuine internal faults; upstream (Incus) errors are expected and carry a safe message.
+
+  // Serve lib/ for client-side ES module imports (e.g., loadBalancerTemplates)
+  app.use("/lib", express.static(join(__dirname, "lib"), {
+    setHeaders: (res, filePath) => {
+      if (/.(?:js)$/.test(filePath)) res.setHeader("Cache-Control", "no-cache");
+    },
+    index: false,
+  }));
     if (code >= 500 && !err.expose) console.error(err);
     res.status(code).json({ error: (code < 500 || err.expose) ? err.message : 'internal server error' });
   });

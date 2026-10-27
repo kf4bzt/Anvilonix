@@ -46,6 +46,62 @@ export async function loadResourceCenter(kind) {
   const resourceLabel = kind === 'storage' ? 'pool' : kind === 'networks' ? 'network' : 'profile';
   $('#center-actions').innerHTML = `<div class="center-card"><h3>Workspace actions</h3><div class="center-actions-list"><button class="primary admin-only" type="button" id="center-create-resource" data-resource-kind="${kind}">Create ${resourceLabel}</button><button class="ghost" type="button" id="center-refresh-resource" data-resource-kind="${kind}">Refresh workspace</button></div><p>Creation and editing remain focused dialogs so the operational workspace stays visible.</p></div>`;
 }
+export async function loadForwardsCenter() {
+  appState.resourcesData = await api('GET', `/api/servers/${appState.currentServer}/resources`);
+  const networks = appState.resourcesData.networks || [];
+  let totalForwards = 0;
+  const networkForwards = {};
+  for (const net of networks) {
+    if (!net.managed) continue;
+    try {
+      const forwards = await api('GET', `/api/servers/${appState.currentServer}/networks/${encodeURIComponent(net.name)}/forwards`);
+      networkForwards[net.name] = forwards;
+      totalForwards += forwards.length;
+    } catch { networkForwards[net.name] = []; }
+  }
+  $('#center-overview').innerHTML = `<div class="center-grid">${centerMetric('Networks with forwards',Object.keys(networkForwards).filter(k=>networkForwards[k].length).length,'Managed networks that have port forwards')}${centerMetric('Total forwards',totalForwards,'Port forwarding rules across all networks')}${centerMetric('Managed networks',networks.filter(n=>n.managed).length,'Networks that support forwards')}<article class="center-card center-wide"><h3>Network forwards overview</h3><p>${totalForwards ? 'Port forwards publish external ports to internal backends.' : 'No port forwards configured. Create forwards to expose services externally.'}</p></article></div>`;
+  $('#center-health-label').textContent = totalForwards ? 'Active' : 'Empty'; $('#center-health-score').textContent = totalForwards ? `${totalForwards} rules` : 'No forwards';
+  $('#center-recommendation-title').textContent = totalForwards ? 'Forwards are configured' : 'No forwards yet'; $('#center-recommendation-text').textContent = totalForwards ? `Review forward rules periodically to ensure they match current service topology.` : 'Create a forward on a managed network to publish a port to a backend.';
+  $('#center-health').innerHTML = `<div class="center-grid">${Object.entries(networkForwards).map(([netName, forwards]) => centerMetric(netName, `${forwards.length} forwards`, forwards.map(f=>`${f.protocol}:${f.listenPort}->${f.targetAddress}:${f.targetPort}`).join(', '))).join('') || '<div class="center-empty center-wide">No managed networks with forwards.</div>'}</div>`;
+  $('#center-resources').innerHTML = forwardsTable(networkForwards);
+  $('#center-actions').innerHTML = `<div class="center-card"><h3>Workspace actions</h3><div class="center-actions-list"><button class="primary op-only" type="button" id="center-create-forward">Create forward</button><button class="ghost" type="button" id="center-refresh-forwards">Refresh</button></div><p>Forwards are created on a specific managed network.</p></div>`;
+}
+
+export async function loadLoadBalancersCenter() {
+  const lbs = await api('GET', `/api/servers/${appState.currentServer}/loadbalancers`);
+  const active = lbs.filter(lb => lb.instanceStatus === 'Running').length;
+  const totalBackends = lbs.reduce((sum, lb) => sum + (lb.backends?.length || 0), 0);
+  $('#center-overview').innerHTML = `<div class="center-grid">${centerMetric('Load balancers',lbs.length,'Deployed LB instances')}${centerMetric('Active',active,'Currently running')}${centerMetric('Backend pools',totalBackends,'Total backend targets')}<article class="center-card center-wide"><h3>Load balancer fleet</h3><p>${lbs.length ? 'Each load balancer runs as a dedicated instance with proxy devices for backends.' : 'No load balancers deployed. Create one from a template (Traefik, NGINX, HAProxy, Caddy) or custom image.'}</p></article></div>`;
+  $('#center-health-label').textContent = lbs.length ? (active === lbs.length ? 'Healthy' : 'Degraded') : 'Empty'; $('#center-health-score').textContent = lbs.length ? `${active}/${lbs.length} running` : 'No LBs';
+  $('#center-recommendation-title').textContent = lbs.length ? (active < lbs.length ? 'Some LBs are stopped' : 'All load balancers running') : 'Deploy your first load balancer'; $('#center-recommendation-text').textContent = lbs.length ? (active < lbs.length ? 'Investigate stopped LB instances.' : 'All LBs operational. Monitor backend health.') : 'Choose a template and network to deploy a load balancer.';
+  $('#center-health').innerHTML = `<div class="center-grid">${lbs.map(lb => centerMetric(lb.name, lb.instanceStatus || 'Unknown', `${lb.template?.name || lb.templateId} · ${lb.backends?.length || 0} backends`)).join('') || '<div class="center-empty center-wide">No load balancers deployed.</div>'}</div>`;
+  $('#center-resources').innerHTML = loadBalancersTable(lbs);
+  $('#center-actions').innerHTML = `<div class="center-card"><h3>Workspace actions</h3><div class="center-actions-list"><button class="primary op-only" type="button" id="center-create-lb">Deploy load balancer</button><button class="ghost" type="button" id="center-refresh-lbs">Refresh</button></div><p>Deploy creates a new instance from the selected template.</p></div>`;
+}
+
+function forwardsTable(networkForwards) {
+  const rows = [];
+  for (const [netName, forwards] of Object.entries(networkForwards)) {
+    if (!forwards.length) {
+      rows.push(`<tr><td>${escapeHtml(netName)}</td><td colspan="4" class="muted">No forwards</td><td class="admin-only"></td></tr>`);
+      continue;
+    }
+    for (const f of forwards) {
+      const canEdit = document.body.dataset.role === 'admin';
+      rows.push(`<tr class="center-resource-row" data-center-view="${escapeHtml(netName)}" data-forward-port="${f.listenPort}" data-forward-proto="${f.protocol}"><td>${escapeHtml(netName)}</td><td>${f.protocol.toUpperCase()}</td><td>${f.listenPort}</td><td>${escapeHtml(f.targetAddress)}:${f.targetPort}</td><td>${escapeHtml(f.description || '—')}</td><td class="admin-only">${canEdit ? `<button type="button" class="ghost compact danger" data-center-delete-forward="${escapeHtml(netName)}" data-forward-port="${f.listenPort}" data-forward-proto="${f.protocol}">Delete</button>` : ''}</td></tr>`);
+    }
+  }
+  return `<div class="center-table-wrap"><table><thead><tr><th>Network</th><th>Protocol</th><th>Listen Port</th><th>Target</th><th>Description</th><th class="admin-only"></th></tr></thead><tbody>${rows.join('') || '<tr><td colspan="6" class="center-empty">No forwards configured.</td></tr>'}</tbody></table></div>`;
+}
+
+function loadBalancersTable(lbs) {
+  const isAdmin = document.body.dataset.role === 'admin';
+  const rows = lbs.map(lb => {
+    const statusClass = lb.instanceStatus === 'Running' ? 'status-running' : lb.instanceStatus === 'Stopped' ? 'status-stopped' : 'status-unknown';
+    return `<tr class="center-resource-row" data-center-view="${escapeHtml(lb.name)}"><td><strong>${escapeHtml(lb.name)}</strong></td><td>${lb.template?.icon || '⚙️'} ${escapeHtml(lb.template?.name || lb.templateId)}</td><td><span class="status-pill ${statusClass}">${escapeHtml(lb.instanceStatus || 'Unknown')}</td><td>${lb.network}</td><td>${lb.backends?.length || 0}</td><td>${lb.ports?.length || 0}</td><td class="admin-only">${isAdmin ? `<button type="button" class="ghost compact" data-center-edit-lb="${escapeHtml(lb.name)}">Edit</button><button type="button" class="ghost compact danger" data-center-delete-lb="${escapeHtml(lb.name)}">Delete</button>` : ''}</td></tr>`;
+  }).join('');
+  return `<div class="center-table-wrap"><table><thead><tr><th>Name</th><th>Type</th><th>Status</th><th>Network</th><th>Backends</th><th>Ports</th><th class="admin-only"></th></tr></thead><tbody>${rows || '<tr><td colspan="7" class="center-empty">No load balancers deployed.</td></tr>'}</tbody></table></div>`;
+}
 function resourceTable(kind,list) {
   // Rows are clickable (view/edit); Edit/Delete buttons are admin-only, matching the
   // existing Resources dialog's own gating (networks: managed only; storage/profiles: always).
@@ -256,7 +312,7 @@ export function wireCenters() {
   // Center action panels are rendered dynamically. Delegate their actions from the
   // stable Center container so Networks, Storage, and Profiles always retain working
   // controls after tab switches and workspace refreshes.
-  $('#operations-center')?.addEventListener('click', (event) => {
+  $('#operations-center')?.addEventListener('click', async (event) => {
     const createButton = event.target.closest('#center-create-resource');
     if (createButton) {
       event.preventDefault();
@@ -268,6 +324,42 @@ export function wireCenters() {
       event.preventDefault();
       openCenter(refreshButton.dataset.resourceKind || appState.activeCenter);
       return;
+    }
+    // Forwards center actions
+    if (appState.activeCenter === 'forwards') {
+      const createForwardBtn = event.target.closest('#center-create-forward');
+      if (createForwardBtn) {
+        event.preventDefault();
+        try {
+          const { openForwardEditor } = await import('./forwards.js');
+          const net = appState.resourcesData.networks?.find(n => n.managed)?.name;
+          if (net) openForwardEditor('new', net);
+          else alertDialog('No managed networks available for port forwards.');
+        } catch (e) {
+          console.error('Create forward failed:', e);
+          alertDialog(`Failed to open forward editor: ${e.message}`);
+        }
+        return;
+      }
+      const refreshForwardsBtn = event.target.closest('#center-refresh-forwards');
+      if (refreshForwardsBtn) { event.preventDefault(); openCenter('forwards'); return; }
+      const delForwardBtn = event.target.closest('[data-center-delete-forward]');
+      if (delForwardBtn) { event.preventDefault(); event.stopPropagation(); const { alertDialog, confirmDialog, api } = await import('./core.js'); const netName = delForwardBtn.dataset.centerDeleteForward; const port = delForwardBtn.dataset.forwardPort; const proto = delForwardBtn.dataset.forwardProto; if (await confirmDialog(`Delete forward ${proto}:${port} on ${netName}?`)) { try { await api('DELETE', `/api/servers/${appState.currentServer}/networks/${encodeURIComponent(netName)}/forwards/${port}/${proto}`); openCenter('forwards'); } catch (e) { alertDialog(e.message); } } return; }
+      const row = event.target.closest('[data-center-view]');
+      if (row) { /* click on row - could show details */ }
+    }
+    // LoadBalancers center actions
+    if (appState.activeCenter === 'loadbalancers') {
+      const createLbBtn = event.target.closest('#center-create-lb');
+      if (createLbBtn) { event.preventDefault(); const { openLBEditor } = await import('./loadBalancers.js'); openLBEditor('new'); return; }
+      const refreshLbsBtn = event.target.closest('#center-refresh-lbs');
+      if (refreshLbsBtn) { event.preventDefault(); openCenter('loadbalancers'); return; }
+      const editLbBtn = event.target.closest('[data-center-edit-lb]');
+      if (editLbBtn) { event.preventDefault(); event.stopPropagation(); const { openLBEditor } = await import('./loadBalancers.js'); openLBEditor('edit', editLbBtn.dataset.centerEditLb); return; }
+      const delLbBtn = event.target.closest('[data-center-delete-lb]');
+      if (delLbBtn) { event.preventDefault(); event.stopPropagation(); const { alertDialog, confirmDialog, api } = await import('./core.js'); const name = delLbBtn.dataset.centerDeleteLb; if (await confirmDialog(`Delete load balancer "${name}"?`)) { try { await api('DELETE', `/api/servers/${appState.currentServer}/loadbalancers/${encodeURIComponent(name)}`); openCenter('loadbalancers'); } catch (e) { alertDialog(e.message); } } return; }
+      const row = event.target.closest('[data-center-view]');
+      if (row) { /* click on row */ }
     }
     if (!['networks', 'storage', 'profiles'].includes(appState.activeCenter)) return;
     const editBtn = event.target.closest('[data-center-edit]');

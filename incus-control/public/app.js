@@ -10,6 +10,8 @@ import { wireCreate } from './ui/create.js';
 import { wireExplain } from './ui/explain.js';
 import { wireJarvis } from './ui/jarvis.js';
 import { wireWiring } from './ui/wiring.js';
+import { wireForwards } from './ui/forwards.js';
+import { wireLoadBalancers } from './ui/loadBalancers.js';
 
 wireCore();
 wireActions();
@@ -20,3 +22,5 @@ wireCreate();
 wireExplain();
 wireJarvis();
 wireWiring();
+wireForwards();
+wireLoadBalancers();
