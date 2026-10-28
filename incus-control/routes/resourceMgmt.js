@@ -211,5 +211,25 @@ export function resourceMgmtRoutes({ getServerStore, clientFactory, invalidateDa
     };
   }
 
+  // Global list endpoints (for topology dashboard)
+  router.get('/api/servers/:serverId/networks', asyncHandler(async (req, res) => {
+    const c = await clientFor(req, res); if (!c) return;
+    const networks = await c.listNetworks();
+    res.json(Array.isArray(networks) ? networks : []);
+  }));
+
+  router.get('/api/servers/:serverId/forwards', asyncHandler(async (req, res) => {
+    const c = await clientFor(req, res); if (!c) return;
+    const networks = await c.listNetworks();
+    let allForwards = [];
+    for (const n of networks) {
+      const fwds = await c.listNetworkForwards(n.name).catch(() => []);
+      if (Array.isArray(fwds)) {
+        allForwards.push(...fwds.map(f => ({ ...normalizeForward(f), network: n.name })));
+      }
+    }
+    res.json(allForwards);
+  }));
+
   return router;
 }
