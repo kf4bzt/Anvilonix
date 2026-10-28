@@ -1,0 +1,52 @@
+# GitLab CI/CD pipeline for incus-control
+# Docker-based GitOps: build → push → ArgoCD sync
+
+stages:
+  - test
+  - build
+  - deploy
+
+variables:
+  REGISTRY: 192.168.1.174:5000
+  IMAGE: $REGISTRY/incus-control
+  DOCKER_TLS_CERTDIR: ""
+
+test:
+  stage: test
+  image: python:3.12-slim
+  before_script:
+    - cd ansible-watcher
+    - pip install -r requirements.txt
+  script:
+    - pytest -q
+  rules:
+    - if: $CI_COMMIT_BRANCH == "main"
+
+build:
+  stage: build
+  image: docker:24
+  services:
+    - name: docker:24-dind
+      alias: docker
+  before_script:
+    - docker login -u "$CI_REGISTRY_USER" -p "$CI_REGISTRY_PASSWORD" $REGISTRY
+  script:
+    - docker build -t $IMAGE:$CI_COMMIT_SHORT_SHA .
+    - docker push $IMAGE:$CI_COMMIT_SHORT_SHA
+  rules:
+    - if: $CI_COMMIT_BRANCH == "main"
+
+deploy:
+  stage: deploy
+  image: bitnami/kubectl:latest
+  before_script:
+    - echo "$KUBECONFIG_B64" | base64 -d > /tmp/kubeconfig
+    - export KUBECONFIG=/tmp/kubeconfig
+  script:
+    - cd k8s/incus-control
+    - sed -i "s|newTag: .*|newTag: $CI_COMMIT_SHORT_SHA|" kustomization.yaml
+    - kubectl kustomize . | kubectl apply -f -
+  environment:
+    name: production
+  rules:
+    - if: $CI_COMMIT_BRANCH == "main"
