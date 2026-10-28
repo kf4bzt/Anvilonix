@@ -6,6 +6,7 @@
   <title>Anvilonix</title>
   <link rel="stylesheet" href="/styles.css" />
   <link rel="stylesheet" href="/vendor/xterm/xterm.css" />
+  <link rel="stylesheet" href="/ui/commandPalette.css" />
 </head>
 <body data-role="" data-theme="standard">
   <section id="login" class="panel hidden">
@@ -1149,6 +1150,14 @@ incus start &lt;name&gt;</pre>
   <dialog id="lb-backends-dialog">
     <div class="images-head"><h2 id="lb-backends-title">Backends</h2><span class="spacer"></span><button type="button" class="primary" id="lb-backends-add">Add backend</button><button type="button" id="lb-backends-close">Close</button></div>
     <div class="images-table-wrap"><table id="lb-backends-table"><thead><tr><th>Name</th><th>Targets</th><th>Port</th><th>Health Check</th><th class="admin-only"></th></tr></thead><tbody></tbody></table></div>
+  </dialog>
+
+  <dialog id="cmd-palette">
+    <div id="cmd-header">
+      <kbd>⌘K</kbd>
+      <input id="cmd-input" type="search" placeholder="Type a command…" aria-label="Command search" autocomplete="off" />
+    </div>
+    <div id="cmd-list" role="listbox"></div>
   </dialog>
 
   <script src="/vendor/xterm/xterm.js"></script>

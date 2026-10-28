@@ -12,6 +12,7 @@ import { wireJarvis } from './ui/jarvis.js';
 import { wireWiring } from './ui/wiring.js';
 import { wireForwards } from './ui/forwards.js';
 import { wireLoadBalancers } from './ui/loadBalancers.js';
+import { wireCommandPalette, registerDefaultCommands } from './ui/commandPalette.js';
 
 wireCore();
 wireActions();
@@ -24,3 +25,5 @@ wireJarvis();
 wireWiring();
 wireForwards();
 wireLoadBalancers();
+wireCommandPalette();
+registerDefaultCommands();

@@ -103,7 +103,14 @@ export async function openLBEditor(mode, name = null) {
   let existing = null;
   if (mode === 'edit') existing = lbCache.find(lb => lb.name === name);
 
-  const template = existing?.templateId ? getTemplate(existing.templateId) : templates[0];
+  // Preserve template selection if dialog is already open (template change)
+  const currentTemplateSelect = document.getElementById('lb-template');
+  let template;
+  if (currentTemplateSelect && currentTemplateSelect.value) {
+    template = getTemplate(currentTemplateSelect.value) || (existing?.templateId ? getTemplate(existing.templateId) : templates[0]);
+  } else {
+    template = existing?.templateId ? getTemplate(existing.templateId) : templates[0];
+  }
 
   $('#lb-editor-title').textContent = mode === 'edit' ? `Edit Load Balancer: ${name}` : 'Deploy Load Balancer';
   $('#lb-editor-error').textContent = '';
@@ -309,7 +316,8 @@ export async function openLBEditor(mode, name = null) {
     } catch (e) { $('#lb-editor-error').textContent = e.message; }
   };
 
-  $('#lb-editor-dialog').showModal();
+  const dialog = $('#lb-editor-dialog');
+  if (!dialog.open) dialog.showModal();
 }
 
 export async function openLBBackends(name) {
