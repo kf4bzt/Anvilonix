@@ -7,6 +7,7 @@
   <link rel="stylesheet" href="/styles.css" />
   <link rel="stylesheet" href="/vendor/xterm/xterm.css" />
   <link rel="stylesheet" href="/ui/commandPalette.css" />
+  <link rel="stylesheet" href="/ui/topology.css" />
 </head>
 <body data-role="" data-theme="standard">
   <section id="login" class="panel hidden">
@@ -1158,6 +1159,26 @@ incus start &lt;name&gt;</pre>
       <input id="cmd-input" type="search" placeholder="Type a command…" aria-label="Command search" autocomplete="off" />
     </div>
     <div id="cmd-list" role="listbox"></div>
+  </dialog>
+
+  <dialog id="topo-dialog">
+    <div id="topo-header">
+      <h2 id="topo-title">Infrastructure Topology</h2>
+      <div id="topo-actions">
+        <button id="topo-refresh" class="ghost" type="button" title="Refresh topology">↻</button>
+        <button id="topo-reset" class="ghost" type="button" title="Reset view (0 or R)">⌂</button>
+        <button id="topo-close" type="button">Close</button>
+      </div>
+    </div>
+    <div id="topo-main">
+      <div id="topo-container">
+        <svg id="topo-svg" viewBox="0 0 1 1" preserveAspectRatio="none" aria-label="Infrastructure topology graph"></svg>
+        <div id="topo-loading" class="hidden">Loading topology…</div>
+      </div>
+      <aside id="topo-sidebar" aria-label="Node details">
+        <p class="topo-sidebar-empty">Click a node to see details</p>
+      </aside>
+    </div>
   </dialog>
 
   <script src="/vendor/xterm/xterm.js"></script>

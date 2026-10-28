@@ -13,6 +13,7 @@ import { wireWiring } from './ui/wiring.js';
 import { wireForwards } from './ui/forwards.js';
 import { wireLoadBalancers } from './ui/loadBalancers.js';
 import { wireCommandPalette, registerDefaultCommands } from './ui/commandPalette.js';
+import { wireTopology, registerTopologyCommand } from './ui/topology.js';
 
 wireCore();
 wireActions();
@@ -26,4 +27,6 @@ wireWiring();
 wireForwards();
 wireLoadBalancers();
 wireCommandPalette();
+wireTopology();
 registerDefaultCommands();
+registerTopologyCommand();
