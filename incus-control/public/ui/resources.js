@@ -154,6 +154,22 @@ export async function savePool() {
   } catch (e) { $('#pool-ed-error').textContent = e.message; }
 }
 
+export function exportPoolToYaml() {
+  const { mode, name } = appState.poolEditState;
+  const driver = $('#pool-ed-driver').value;
+  const values = {};
+  document.querySelectorAll('#pool-ed-fields [data-pk]').forEach((el) => { values[el.dataset.pk] = el.type === 'checkbox' ? el.checked : el.value; });
+  const description = $('#pool-ed-desc').value;
+  const perMember = [];
+  document.querySelectorAll('#pool-ed-permember .pm-row').forEach((row) => {
+    const mv = {}; row.querySelectorAll('[data-pm]').forEach((el) => { mv[el.dataset.pm] = el.value; });
+    if (Object.keys(mv).length) perMember.push({ target: row.dataset.member, values: mv });
+  });
+  const yaml = buildGitopsYaml('storage-pool', name || $('#pool-ed-name').value, { driver, description, ...values, perMember });
+  copyToClipboard(yaml);
+  toast('Storage pool YAML copied to clipboard — paste into your GitOps repo.', 'success');
+}
+
 async function ensureNetSchemas() { if (!appState.netSchemas) appState.netSchemas = await api('GET', '/api/network-schemas'); return appState.netSchemas; }
 
 export async function openNetworkEditor(mode, name = null) {
@@ -211,6 +227,22 @@ export async function saveNetwork() {
     $('#network-editor-dialog').close();
     await reloadResources();
   } catch (e) { $('#net-ed-error').textContent = e.message; }
+}
+
+export function exportNetworkToYaml() {
+  const { mode, name, existing } = appState.netEditState;
+  const type = $('#net-ed-type').value;
+  const values = {};
+  document.querySelectorAll('#net-ed-fields [data-nk]').forEach((el) => { values[el.dataset.nk] = el.type === 'checkbox' ? el.checked : el.value; });
+  const description = $('#net-ed-desc').value;
+  const perMember = [];
+  document.querySelectorAll('#net-ed-permember .pm-row').forEach((row) => {
+    const mv = {}; row.querySelectorAll('[data-pm]').forEach((el) => { mv[el.dataset.pm] = el.value; });
+    if (Object.keys(mv).length) perMember.push({ target: row.dataset.member, values: mv });
+  });
+  const yaml = buildGitopsYaml('network', name || $('#net-ed-name').value, { type, description, ...values, perMember });
+  copyToClipboard(yaml);
+  toast('Network YAML copied to clipboard — paste into your GitOps repo.', 'success');
 }
 
 async function ensureProfileSchema() { if (!appState.profileSchema) appState.profileSchema = await api('GET', '/api/profile-schema'); return appState.profileSchema; }
@@ -299,6 +331,21 @@ export async function saveProfile() {
     await reloadResources();
   } catch (e) { $('#prof-ed-error').textContent = e.message; }
 }
+
+export function exportProfileToYaml() {
+  const { mode, name } = appState.profEditState;
+  const config = {};
+  document.querySelectorAll('#prof-ed-config .kv-row').forEach((r) => { const k = r.querySelector('.kv-k').value.trim(); const v = r.querySelector('.kv-v').value; if (k) config[k] = v; });
+  const body = {
+    description: $('#prof-ed-desc').value, cpu: $('#prof-ed-cpu').value, memory: $('#prof-ed-mem').value,
+    cloudInitUserData: $('#prof-ed-ci-userdata').value, cloudInitVendorData: $('#prof-ed-ci-vendordata').value, cloudInitNetworkConfig: $('#prof-ed-ci-networkconfig').value,
+    config, devices: collectDevices(),
+  };
+  const yaml = buildGitopsYaml('profile', name || $('#prof-ed-name').value, body);
+  copyToClipboard(yaml);
+  toast('Profile YAML copied to clipboard — paste into your GitOps repo.', 'success');
+}
+
 function openResourceEditor(type, mode, name, obj) {
   appState.editorState = { type, mode, name };
   $('#reditor-title').textContent = `${mode === 'new' ? 'New' : 'Edit'} ${TYPE_LABEL[type]}`;
@@ -368,4 +415,53 @@ export function renderResources() {
     thead.innerHTML = '<tr><th>Name</th><th>Description</th><th>Used by</th><th class="admin-only"></th></tr>';
     for (const p of appState.resourcesData.profiles) { const tr = document.createElement('tr'); tr.append(cell(p.name), cell(p.description), cell(String(p.usedBy))); tr.append(actionCell(true, p.name)); tbody.append(tr); }
   }
+}
+
+function buildGitopsYaml(kind, name, body) {
+  const lines = [`apiVersion: incus.io/v1`, `kind: ${capitalize(kind)}`, `metadata:`, `  name: ${name}`, `spec:`];
+  for (const [key, value] of Object.entries(body)) {
+    if (value === '' || value === null || value === undefined) continue;
+    if (Array.isArray(value)) {
+      if (value.length === 0) continue;
+      lines.push(`  ${key}:`);
+      for (const item of value) {
+        if (typeof item === 'object') {
+          lines.push(`    -`);
+          for (const [k, v] of Object.entries(item)) {
+            lines.push(`      ${k}: ${yamlValue(v)}`);
+          }
+        } else {
+          lines.push(`    - ${yamlValue(item)}`);
+        }
+      }
+    } else if (typeof value === 'object') {
+      lines.push(`  ${key}:`);
+      for (const [k, v] of Object.entries(value)) {
+        lines.push(`    ${k}: ${yamlValue(v)}`);
+      }
+    } else {
+      lines.push(`  ${key}: ${yamlValue(value)}`);
+    }
+  }
+  return lines.join('\n');
+}
+
+function capitalize(s) {
+  return s.charAt(0).toUpperCase() + s.slice(1).replace('-', ' ');
+}
+
+function yamlValue(v) {
+  if (typeof v === 'boolean') return v ? 'true' : 'false';
+  if (typeof v === 'number') return String(v);
+  if (typeof v === 'string') {
+    if (/^[0-9]+$/.test(v) || v === 'true' || v === 'false') return `"${v}"`;
+    if (v.includes(':') || v.includes('#') || v.includes('"') || v.includes("'")) return `"${v.replace(/"/g, '\\"')}"`;
+    return v;
+  }
+  return String(v);
+}
+
+async function copyToClipboard(text) {
+  try { await navigator.clipboard.writeText(text); }
+  catch { prompt('Copy to clipboard:', text); }
 }

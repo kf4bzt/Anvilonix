@@ -708,7 +708,7 @@
     <p class="pool-ed-devwarn muted">⚠ A <code>source</code> starting with <code>/dev/</code> will <strong>erase and reformat</strong> that whole device. Leave <code>source</code> blank for a loop file, or point at an existing pool/VG/dataset/dir to reuse it.</p>
     <details id="pool-ed-raw-wrap" class="pool-ed-raw"><summary>Raw config (advanced)</summary><textarea id="pool-ed-raw" spellcheck="false" rows="5"></textarea></details>
     <p id="pool-ed-error" class="error"></p>
-    <menu><button type="button" id="pool-ed-cancel">Cancel</button><button type="button" id="pool-ed-save">Save</button></menu>
+    <menu><button type="button" id="pool-ed-cancel">Cancel</button><button type="button" class="ghost" id="pool-ed-export">Export to Git</button><button type="button" id="pool-ed-save">Save</button></menu>
   </dialog>
 
   <dialog id="profile-editor-dialog">
@@ -741,7 +741,7 @@
     <div id="prof-ed-devices"></div>
     <button type="button" id="prof-ed-add-device" class="ghost">+ Add device</button>
     <p id="prof-ed-error" class="error"></p>
-    <menu><button type="button" id="prof-ed-cancel">Cancel</button><button type="button" id="prof-ed-save">Save</button></menu>
+    <menu><button type="button" id="prof-ed-cancel">Cancel</button><button type="button" class="ghost" id="prof-ed-export">Export to Git</button><button type="button" id="prof-ed-save">Save</button></menu>
   </dialog>
 
   <dialog id="network-editor-dialog">
@@ -755,7 +755,7 @@
     <div id="net-ed-permember" class="pool-ed-permember"></div>
     <details id="net-ed-raw-wrap" class="pool-ed-raw"><summary>Raw config (advanced)</summary><textarea id="net-ed-raw" spellcheck="false" rows="5"></textarea></details>
     <p id="net-ed-error" class="error"></p>
-    <menu><button type="button" id="net-ed-cancel">Cancel</button><button type="button" id="net-ed-save">Save</button></menu>
+    <menu><button type="button" id="net-ed-cancel">Cancel</button><button type="button" class="ghost" id="net-ed-export">Export to Git</button><button type="button" id="net-ed-save">Save</button></menu>
   </dialog>
 
   <dialog id="resource-quickview-dialog">
