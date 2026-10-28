@@ -12,5 +12,5 @@ resources:
 
 images:
   - name: 192.168.1.174:5000/incus-control
-    newTag: gateway-20261028-r12
+    newTag: gateway-20261028-r13
     newName: 192.168.1.174:5000/incus-control
