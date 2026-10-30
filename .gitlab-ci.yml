@@ -56,9 +56,6 @@ stages:
 test:incus-control:
   extends: .node-test
   variables: {APP: incus-control, RELEASE_TAG: '/^incus-control-v/'}
-  # Temporary: commit b6b6648 added new files without the edits that wire them
-  # in, so 25 tests fail until those edits are recovered. Remove once green.
-  allow_failure: true
 
 image:incus-control:
   extends: .image
@@ -70,8 +67,6 @@ image:incus-control:
 test:anvilonix-backups:
   extends: .node-test
   variables: {APP: anvilonix-backups, RELEASE_TAG: '/^anvilonix-backups-v/'}
-  # Temporary, same cause as test:incus-control (93 failing). Remove once green.
-  allow_failure: true
 
 image:anvilonix-backups:
   extends: .image
