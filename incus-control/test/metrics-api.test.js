@@ -2,8 +2,12 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import request from 'supertest';
 import { writeFile } from 'node:fs/promises';
+import { readFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { makeApp, loggedInAgent } from './_agent.js';
+
+const { version } = JSON.parse(readFileSync(new URL('../package.json', import.meta.url), 'utf8'));
+const escapeRe = (s) => s.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
 
 test('GET /metrics is unauthenticated and reports servers + up, with no active alerts', async () => {
   const { app } = await makeApp();
@@ -14,7 +18,7 @@ test('GET /metrics is unauthenticated and reports servers + up, with no active a
   assert.equal(res.status, 200);
   assert.match(res.headers['content-type'], /text\/plain/);
   assert.match(res.text, /^incus_control_up 1$/m);
-  assert.match(res.text, /^incus_control_build_info\{version="0\.2\.0-alpha\.31",node_version="[^"]+"\} 1$/m);
+  assert.match(res.text, new RegExp(`^incus_control_build_info\\{version="${escapeRe(version)}",node_version="[^"]+"\\} 1$`, 'm'));
   assert.match(res.text, /^incus_control_servers_total 1$/m);
   assert.match(res.text, /incus_control_server_reachable\{server="tardis-lab",server_id="[^"]+"\} 1/);
   assert.match(res.text, /^incus_control_alerts_active\{severity="critical"\} 0$/m);

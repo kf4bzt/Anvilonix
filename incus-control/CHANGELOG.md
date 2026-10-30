@@ -1,4 +1,4 @@
-## v0.2.0-alpha.32 — Published images
+## v0.2.0-alpha.33 — Published images
 
 - Ships as a published image (`registry.timsseclab.com/kf4bzt/homelab/incus-control`) that `docker-compose.yml` pulls at a pinned version; building from source moves to `docker-compose.build.yml`.
 - Includes the network forward, load balancer and topology changes that were already running in production but had not been committed.
