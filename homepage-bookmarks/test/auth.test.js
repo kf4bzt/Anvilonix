@@ -50,11 +50,12 @@ test('testSessionExpiryCheck', async () => {
   // Sign the session
   const cookieValue = signSession(username, secret);
 
-  // Add a small delay to ensure the session is definitely expired
-  await new Promise(resolve => setTimeout(resolve, 2));
+  // Wait well past the expiry. Timers and Date.now() use different clocks, so
+  // a 2ms wait against a 1ms expiry sometimes measured as 1ms and passed.
+  await new Promise(resolve => setTimeout(resolve, 25));
 
-  // Verify with very short expiry (1ms) - should be expired
-  const sessionData = verifySession(cookieValue, secret, 1);
+  // Verify with a short expiry (5ms) - should be expired
+  const sessionData = verifySession(cookieValue, secret, 5);
 
   // Should return null because it's expired
   assert.strictEqual(sessionData, null);

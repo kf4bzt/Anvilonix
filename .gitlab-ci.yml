@@ -35,6 +35,10 @@ stages:
   extends: .per-app-rules
   stage: test
   image: node:22-bookworm-slim
+  # Some suites (incus-control, anvilonix-dashboard) generate test certificates
+  # with the openssl CLI, which the slim image doesn't include.
+  before_script:
+    - apt-get update -qq && apt-get install -y -qq --no-install-recommends openssl >/dev/null
   script:
     - cd "$APP"
     - if [ -f package-lock.json ]; then npm ci --no-audit --no-fund; else npm install --no-audit --no-fund; fi
@@ -78,9 +82,6 @@ image:anvilonix-backups:
 test:anvilonix-dashboard:
   extends: .node-test
   variables: {APP: anvilonix-dashboard, RELEASE_TAG: '/^anvilonix-dashboard-v/'}
-  # test/gateway.test.js generates certificates with the openssl CLI.
-  before_script:
-    - apt-get update -qq && apt-get install -y -qq --no-install-recommends openssl >/dev/null
 
 image:anvilonix-dashboard:
   extends: .image
