@@ -1,0 +1,118 @@
+# Move off K3s: Docker Compose and bare metal — plan, 2026-10-30
+
+Goal: run every app the way users will run it. Users will install with **Docker Compose** or on **bare metal** (Node + systemd); there will be no Helm chart and no Kubernetes support. Production moves from K3s + ArgoCD to the existing `docker-host`, deployed from git, and each app gains a documented bare-metal install. When nothing is left on K3s, the cluster and its manifests are retired.
+
+## Ground rules
+
+- **One copy per app.** Before an app starts on `docker-host`, scale its K3s Deployment to 0 and remove it from ArgoCD sync. Two copies of anvilonix-backups would both run scheduled backups; two copies of incus-control would both write `data/`.
+- **The compose file we run is the compose file we ship.** No homelab-only overrides in the committed `docker-compose.yml`; site-specific values live in an ignored `.env` and config files derived from the committed `*.example` files.
+- **Data moves before traffic moves.** Copy each Longhorn PVC to the app's Docker volume, start the container, verify, then repoint NPM. Keep the PVC until the app has run cleanly on Docker for a week.
+- **No secrets in git.** Secrets come out of Kubernetes Secrets into each app's ignored `.env` or config file.
+- Conventional Commits, one app per commit series, so a single app can be rolled back on its own.
+
+## Current state
+
+| App | K3s today | Compose file today | Data to migrate |
+|---|---|---|---|
+| incus-control | ArgoCD, tag `gateway-20261028-r14` | `build:` + `image: incus-control:v183`, port 8080 | `incus-control-data` (1Gi), mTLS material in Secret `incus-control-tls` |
+| anvilonix-backups | ArgoCD, `anvilonix-backups:v2` | `build:` + `image: anvilonix-backups:v19`, port 8081 | `anvilonix-backups-state` (1Gi), `anvilonix-backups-storage` (100Gi) |
+| anvilonix-dashboard | ArgoCD, `v2` | `build: .`, port 8083, `.env` | none persistent on K3s found; compose uses `workspace-data` volume |
+| anvilonix-monitoring | ArgoCD, `v1` | `build: .`, `127.0.0.1:8090`, `.env` | none |
+| anvilonix-site | manifests in `k8s/`, `0.1.0` | `build: .`, `127.0.0.1:8084` | none |
+| anvilonix-deploy | ArgoCD, `0.1.0` | **no source in repo** | `anvilonix-deploy-data` (1Gi) |
+| anvilonix-gateway | Caddy (Cloudflare DNS) + access sidecar | none | `gateway-state` (2Gi) |
+| dashboard | ArgoCD, `v1` | `build:`, port **8080** (clashes with incus-control) | none |
+| homepage-bookmarks | manifests in `k8s/`, `v1` | `build:`, port 3000 | `homepage-bookmarks-data` (1Gi) |
+| ansible-incus | not on K3s | `build:`, port 8082 | already on `docker-host` |
+| registry | `registry:2` at `192.168.1.174:5000` | n/a | `registry-storage` (20Gi) — replaced, not migrated |
+
+Other findings:
+- `.gitlab-ci.yml` builds only incus-control, pushes to the K3s-hosted registry, and deploys with `kubectl`.
+- `deploy/docker/gitops-poll.sh` already redeploys incus-control and anvilonix-backups on `docker-host` by rebuilding from source.
+- `deploy/docker/gitops-poll.sh` mentions `export-from-k8s.sh`, which is not in the repo.
+- Compose files use two different networks: `anvilonix-net` and `homelab`.
+
+## Phase 0 — Decisions and prep
+
+- [ ] **Locate anvilonix-deploy's source.** The directory is empty but an image and PVC exist. Either add the source to this repo or record where it lives.
+- [ ] **Gateway decision.** NPM at `192.168.1.17` already terminates HTTPS for GitLab. Decide whether anvilonix-gateway (Caddy + access sidecar) is still needed or NPM replaces it. If kept, write a compose file for it and move `gateway-state`.
+- [ ] **Port map** for `docker-host`, fixing the 8080 clash (move `dashboard` to another port).
+- [ ] **One shared network.** Settle on `anvilonix-net` for all apps; `homelab` goes away.
+- [ ] Recreate the missing `export-from-k8s.sh` (or replace it with the copy steps in Phase 3) to pull Secrets into `.env` files.
+- [ ] Confirm `docker-host` disk can hold `anvilonix-backups/storage` (100Gi today, grows with retention).
+
+## Phase 1 — CI and registry
+
+Move images to GitLab's built-in container registry, so the images we deploy are the images users pull.
+
+- [ ] Enable the container registry on `gitlab.timsseclab.com` (served through NPM; needs its own hostname or path and HTTPS).
+- [ ] Rewrite `.gitlab-ci.yml`:
+  - `test` stage: existing ansible-watcher pytest, plus each Node app's tests where they exist (`anvilonix-site/test`, etc.).
+  - `build` stage: one job per app, `rules: changes: [<app>/**]`, pushing `$CI_REGISTRY_IMAGE/<app>:<version>` and `:latest`. Version comes from each app's `package.json`; also push `:sha-$CI_COMMIT_SHORT_SHA`.
+  - Remove the `kubectl` `deploy` stage.
+- [ ] Tag releases `<app>-v<version>`; a tag push builds that version.
+
+## Phase 2 — Make each compose file the user install
+
+For every app:
+
+- [ ] `image: ${REGISTRY:-registry.gitlab.timsseclab.com/kf4bzt/homelab}/<app>:${<APP>_VERSION:-<pinned>}`; keep `build: .` in a separate `docker-compose.build.yml` for development.
+- [ ] `.env.example` covering every variable the app reads; config files keep their `*.example` counterparts.
+- [ ] Named volumes or `./data` binds documented, with file ownership that matches the container user.
+- [ ] Healthcheck, `restart: unless-stopped`, `anvilonix-net`.
+- [ ] README "Install with Docker" section: copy example files, `docker compose up -d`, upgrade (`docker compose pull && docker compose up -d`), back up data.
+- [ ] Remove "Production runs on K3s" wording.
+
+Update `deploy/docker/gitops-poll.sh` to deploy by **pulling** instead of building: when `<app>/` changes on `main`, run `docker compose pull && docker compose up -d` in that app's directory. Extend it from two apps to all of them (a list at the top of the script).
+
+## Phase 3 — Migrate apps one at a time
+
+Order, lowest risk first:
+
+1. anvilonix-site (no data)
+2. dashboard (no data; new port)
+3. homepage-bookmarks (1Gi)
+4. anvilonix-monitoring (no data; depends on incus-control's API, which stays reachable)
+5. anvilonix-dashboard (depends on the others' URLs; update them as each moves)
+6. incus-control (data + mTLS; every other Anvilonix app depends on it)
+7. anvilonix-deploy (after Phase 0 source decision)
+8. anvilonix-backups (100Gi; move last, during a window with no scheduled backup)
+9. anvilonix-gateway (only if kept)
+
+Per app:
+
+- [ ] Write `.env` / config on `docker-host` from the Kubernetes Secret and ConfigMap.
+- [ ] Scale the K3s Deployment to 0 and disable its ArgoCD auto-sync (otherwise ArgoCD scales it back up).
+- [ ] Copy the PVC contents to the Docker data directory (`kubectl cp`, or a one-off pod with `tar` piped through `kubectl exec`). Check file counts and sizes match.
+- [ ] `docker compose up -d`; healthcheck goes healthy.
+- [ ] Repoint the app's NPM proxy host to `docker-host:<port>`; update any app that calls it by URL.
+- [ ] Browser check of the main pages; for backups, run one manual backup and one test restore.
+- [ ] Remove the app from `argocd/applications.yaml`.
+
+Rollback for any app: stop the compose stack, scale the K3s Deployment back to 1, revert the NPM proxy host. The PVC is untouched until Phase 5.
+
+## Phase 4 — Bare-metal install path
+
+For each app that users install (incus-control, anvilonix-backups, anvilonix-dashboard, anvilonix-monitoring, homepage-bookmarks, ansible-incus):
+
+- [ ] `deploy/systemd/<app>.service`: dedicated system user, `WorkingDirectory=/opt/<app>`, `EnvironmentFile=/etc/<app>/<app>.env`, `StateDirectory=<app>`, `Restart=on-failure`, basic hardening (`NoNewPrivileges`, `ProtectSystem=strict`, `ReadWritePaths` for data).
+- [ ] README "Install on bare metal": supported Node version, `npm ci --omit=dev`, file layout, env file, enabling the unit, upgrading, backing up.
+- [ ] Extra notes for incus-control (where mTLS client cert/key and pinned server certs live, permissions) and anvilonix-backups (storage path, S3 credentials).
+- [ ] Test each install in a fresh Incus container (Ubuntu 26.04 and Debian), following only the README.
+
+## Phase 5 — Retire K3s
+
+After every app has run on `docker-host` for a week without rollback:
+
+- [ ] Final copy of anything still on Longhorn that matters; snapshot or export PVCs for safekeeping.
+- [ ] Delete ArgoCD applications, then ArgoCD itself.
+- [ ] Remove `k8s/`, `argocd/`, `talos/`, and Kubernetes sections of READMEs and `AGENTS.md`.
+- [ ] Mark `docs/superpowers/plans/2026-09-29-k3s-cluster-rebuild-runbook.md` as superseded.
+- [ ] Decommission the cluster nodes or return them to the Incus pool.
+
+## Open questions
+
+- Where is anvilonix-deploy's source?
+- Is anvilonix-gateway still needed now that NPM terminates HTTPS?
+- Should published images be public (users pull without logging in) or private for now?
+- Does `docker-host` need its own backup (host-level) beyond what anvilonix-backups covers for the apps?
