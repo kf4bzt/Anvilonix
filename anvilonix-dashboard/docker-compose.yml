@@ -1,13 +1,19 @@
 services:
-  dashboard:
+  anvilonix-dashboard:
     build: .
-    ports: ["8083:8083"]
+    container_name: anvilonix-dashboard
+    ports: ["${PUBLISH_PORT:-8083}:8083"]
     volumes: ["workspace-data:/data"]
     env_file: .env
     restart: unless-stopped
     read_only: true
     cap_drop: [ALL]
     security_opt: [no-new-privileges:true]
+    networks: [anvilonix-net]
 
 volumes:
   workspace-data:
+
+networks:
+  anvilonix-net:
+    external: true

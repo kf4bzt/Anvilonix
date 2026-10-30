@@ -36,8 +36,8 @@ Other findings:
 
 - [ ] **Locate anvilonix-deploy's source.** The directory is empty but an image and PVC exist. Either add the source to this repo or record where it lives.
 - [ ] **Gateway decision.** NPM at `192.168.1.17` already terminates HTTPS for GitLab. Decide whether anvilonix-gateway (Caddy + access sidecar) is still needed or NPM replaces it. If kept, write a compose file for it and move `gateway-state`.
-- [ ] **Port map** for `docker-host`, fixing the 8080 clash (move `dashboard` to another port).
-- [ ] **One shared network.** Settle on `anvilonix-net` for all apps; `homelab` goes away.
+- [x] **Port map** for `docker-host`, fixing the 8080 clash (move `dashboard` to another port). Done: `dashboard` → 8086, 8085 reserved for anvilonix-deploy, ports overridable with `PUBLISH_PORT`; see `deploy/docker/README.md#port-map`.
+- [x] **One shared network.** Settle on `anvilonix-net` for all apps; `homelab` goes away. Done for all compose files except incus-control and anvilonix-backups, which already used it.
 - [ ] Recreate the missing `export-from-k8s.sh` (or replace it with the copy steps in Phase 3) to pull Secrets into `.env` files.
 - [ ] Confirm `docker-host` disk can hold `anvilonix-backups/storage` (100Gi today, grows with retention).
 

@@ -3,12 +3,19 @@ services:
     build: .
     image: anvilonix-site:local
     restart: unless-stopped
-    # Loopback-only by default; put a reverse proxy (or the Gateway) in front
-    # for LAN access. The container listens on 8080.
+    # Loopback-only by default; put a reverse proxy in front for LAN access,
+    # or set PUBLISH_ADDRESS=0.0.0.0 in .env when the proxy is on another host.
+    # The container listens on 8080.
     ports:
-      - "127.0.0.1:8084:8080"
+      - "${PUBLISH_ADDRESS:-127.0.0.1}:${PUBLISH_PORT:-8084}:8080"
     healthcheck:
       test: ["CMD", "node", "-e", "fetch('http://127.0.0.1:8080/healthz').then(r=>process.exit(r.ok?0:1)).catch(()=>process.exit(1))"]
       interval: 30s
       timeout: 5s
       retries: 3
+    networks:
+      - anvilonix-net
+
+networks:
+  anvilonix-net:
+    external: true

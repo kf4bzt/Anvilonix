@@ -32,9 +32,36 @@ just the auto-deploy piece that ties them together. `homepage-bookmarks` and
 ## One-time setup
 
 ```bash
-# The network anvilonix-backups' and incus-control's compose files expect:
+# The shared network every app's compose file expects:
 docker network create anvilonix-net
 ```
+
+Every app joins `anvilonix-net` as an external network, so apps reach each
+other by container name (for example `http://incus-control:8080`,
+`http://anvilonix-backups:8080`) no matter which compose project started them.
+
+## Port map
+
+Host ports published on `docker-host`. Each compose file reads `PUBLISH_PORT`
+(and, where noted, `PUBLISH_ADDRESS`) from the app's own `.env`, so a user can
+move an app without editing the compose file. The defaults below are what
+ships.
+
+| App | Container name | Host port | Container port | Default bind |
+|---|---|---|---|---|
+| incus-control | `incus-control` | 8080 | 8080 | all interfaces |
+| anvilonix-backups | `anvilonix-backups` | 8081 | 8080 | all interfaces |
+| ansible-incus | `ansible-control-panel` | 8082 | 8080 | all interfaces |
+| anvilonix-dashboard | `anvilonix-dashboard` | 8083 | 8083 | all interfaces |
+| anvilonix-site | `anvilonix-site` | 8084 | 8080 | `127.0.0.1` (`PUBLISH_ADDRESS`) |
+| anvilonix-deploy | — | 8085 (reserved) | — | — |
+| dashboard | `dashboard` | 8086 | 80 | all interfaces |
+| anvilonix-monitoring | `anvilonix-monitoring` | 8090 | 8090 | `127.0.0.1` (`PUBLISH_ADDRESS`) |
+| homepage-bookmarks | `homepage-bookmarks` | 3000 | 3000 | all interfaces |
+
+NGINX Proxy Manager runs on a different host (`192.168.1.17`), so apps that
+default to loopback need `PUBLISH_ADDRESS=0.0.0.0` in their `.env` on
+`docker-host` to be reachable from it.
 
 ## Starting an app
 

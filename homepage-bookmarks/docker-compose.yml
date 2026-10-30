@@ -1,5 +1,3 @@
-version: '3.8'
-
 services:
   homepage-bookmarks:
     build:
@@ -7,7 +5,7 @@ services:
       dockerfile: Dockerfile
     container_name: homepage-bookmarks
     ports:
-      - "3000:3000"
+      - "${PUBLISH_PORT:-3000}:3000"
     volumes:
       - ./data:/app/data
       - ./config.json:/app/config.json:ro
@@ -25,11 +23,11 @@ services:
       retries: 3
       start_period: 10s
     networks:
-      - homelab
+      - anvilonix-net
     labels:
       - "com.example.description=Homepage Bookmarks Dashboard"
       - "com.example.version=1.0"
 
 networks:
-  homelab:
-    driver: bridge
+  anvilonix-net:
+    external: true
