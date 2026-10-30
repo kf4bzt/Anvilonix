@@ -103,6 +103,13 @@ Per app:
 
 Rollback for any app: stop the compose stack, scale the K3s Deployment back to 1, revert the NPM proxy host. The PVC is untouched until Phase 5.
 
+### Progress
+
+- **anvilonix-backups** (2026-10-30): was running on both K3s and docker-host. K3s copy scaled to 0 with ArgoCD auto-sync disabled; docker-host (`v19`) is the only copy. K3s volumes kept.
+- **incus-control** (2026-10-30): production was the K3s copy (`gateway-20261029-r26`), which carried uncommitted changes; recovered into the repo (5d529fc) and released as `0.2.0-alpha.33`. Data and secrets moved with `deploy/docker/export-incus-control-from-k3s.sh` / `import-incus-control.sh` (the export needs `kubectl exec`, which the Rancher proxy breaks; use a direct K3s kubeconfig). docker-host now runs it; K3s deployment scaled to 0, ArgoCD auto-sync off. The K3s Service `incus-control/incus-control` has no selector and a hand-made EndpointSlice (`incus-control-docker-host` → `192.168.1.223:8080`), so `192.168.1.177:8080` and in-cluster clients still work. Remove both when the last in-cluster client (anvilonix-monitoring, anvilonix-dashboard) has moved and nobody uses `.177`. Rollback: delete the EndpointSlice, restore the selector `app: incus-control`, scale to 1.
+- **anvilonix-site**: not on K3s at all (manifests only); migrating means starting it on docker-host.
+- **dashboard**: K3s copy broken since 2026-10-27 (`ImagePullBackOff`, image gone from the K3s registry); its ingress shares `dashboard.timsseclab.com` with anvilonix-dashboard.
+
 ## Phase 4 — Bare-metal install path
 
 For each app that users install (incus-control, anvilonix-backups, anvilonix-dashboard, anvilonix-monitoring, homepage-bookmarks, ansible-incus):
