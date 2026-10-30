@@ -18,7 +18,7 @@ metadata:
 spec:
   project: default
   source:
-    repoURL: http://gitlab.timsseclab.com/kf4bzt/homelab.git
+    repoURL: https://gitlab.timsseclab.com/kf4bzt/homelab.git
     targetRevision: main
     path: k8s/anvilonix-backups
   destination:
@@ -39,7 +39,7 @@ metadata:
 spec:
   project: default
   source:
-    repoURL: http://gitlab.timsseclab.com/kf4bzt/homelab.git
+    repoURL: https://gitlab.timsseclab.com/kf4bzt/homelab.git
     targetRevision: main
     path: k8s/incus-control
   destination:
@@ -60,7 +60,7 @@ metadata:
 spec:
   project: default
   source:
-    repoURL: http://gitlab.timsseclab.com/kf4bzt/homelab.git
+    repoURL: https://gitlab.timsseclab.com/kf4bzt/homelab.git
     targetRevision: main
     path: k8s/anvilonix-monitoring
   destination:
@@ -81,7 +81,7 @@ metadata:
 spec:
   project: default
   source:
-    repoURL: http://gitlab.timsseclab.com/kf4bzt/homelab.git
+    repoURL: https://gitlab.timsseclab.com/kf4bzt/homelab.git
     targetRevision: main
     path: k8s/anvilonix-deploy
   destination:
@@ -102,7 +102,7 @@ metadata:
 spec:
   project: default
   source:
-    repoURL: http://gitlab.timsseclab.com/kf4bzt/homelab.git
+    repoURL: https://gitlab.timsseclab.com/kf4bzt/homelab.git
     targetRevision: main
     path: k8s/anvilonix-dashboard
   destination:
@@ -123,7 +123,7 @@ metadata:
 spec:
   project: default
   source:
-    repoURL: http://gitlab.timsseclab.com/kf4bzt/homelab.git
+    repoURL: https://gitlab.timsseclab.com/kf4bzt/homelab.git
     targetRevision: main
     path: k8s/dashboard
   destination:
