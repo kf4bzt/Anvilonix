@@ -19,3 +19,6 @@ deploy-argocd.sh
 *.key
 *.crt
 *.pem
+
+# Local coding-assistant state
+.electra_*
