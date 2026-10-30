@@ -22,3 +22,6 @@ deploy-argocd.sh
 
 # Local coding-assistant state
 .electra_*
+
+# Per-app runtime settings and secrets; each app ships a .env.example instead
+.env

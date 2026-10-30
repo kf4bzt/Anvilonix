@@ -1,8 +1,10 @@
+# Runs the published image. To build from this directory instead:
+#   docker compose -f docker-compose.yml -f docker-compose.build.yml up -d --build
+# Settings (IMAGE_TAG, PUBLISH_PORT, ...) go in .env; see .env.example.
+
 services:
   homepage-bookmarks:
-    build:
-      context: .
-      dockerfile: Dockerfile
+    image: ${IMAGE_REGISTRY:-registry.timsseclab.com/kf4bzt/homelab}/homepage-bookmarks:${IMAGE_TAG:-1.0.0}
     container_name: homepage-bookmarks
     ports:
       - "${PUBLISH_PORT:-3000}:3000"

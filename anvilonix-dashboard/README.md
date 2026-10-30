@@ -74,7 +74,26 @@ A standalone, live-data workspace for Incus Control, Deploy, Monitoring, and Bac
 
 ## Run
 
-Requires Node 22+. `npm ci`, copy `.env.example` to `.env`, set a random 32+ character SESSION_SECRET and your integration URLs/credentials, then `node --env-file=.env server.js`. Or run `docker compose up --build -d`. Dashboard listens on 8083.
+Requires Node 22+. `npm ci`, copy `.env.example` to `.env`, set a random 32+ character SESSION_SECRET and your integration URLs/credentials, then `node --env-file=.env server.js`. Or run it with Docker (below). Dashboard listens on 8083.
+
+### Install with Docker
+
+Needs Docker Engine with the Compose plugin.
+
+```bash
+docker network create anvilonix-net  # once per host; shared by the Anvilonix apps
+cp .env.example .env                 # then set SESSION_SECRET and the integration URLs
+docker compose up -d
+```
+
+This runs the published image `registry.timsseclab.com/kf4bzt/homelab/anvilonix-dashboard`, at the version pinned in
+`docker-compose.yml`. To run another version, set `IMAGE_TAG` in `.env`; to upgrade,
+`docker compose pull && docker compose up -d`. It listens on port 8083 (`PUBLISH_PORT`).
+
+Workspace data is stored in the `workspace-data` Docker volume; back it up.
+
+To build from source instead:
+`docker compose -f docker-compose.yml -f docker-compose.build.yml up -d --build`.
 
 Sign in with an existing **Incus Control administrator** account. Dashboard verifies it against Control and retains only the upstream session cookies in server memory; passwords are not persisted. Control identity and role are checked again on authenticated requests. Initial release is administrator-only because the other apps expose installation-wide data through integration accounts. Restarting Dashboard signs users out. This release uses one replica; sessions and pending sign-in codes are intentionally not shared across replicas.
 

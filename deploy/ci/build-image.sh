@@ -23,6 +23,13 @@ if [ -n "${CI_COMMIT_TAG:-}" ]; then
       exit 1
     fi
   fi
+  # docker-compose.yml pins the version users get by default; a release must
+  # ship with that pin pointing at itself.
+  PINNED=$(sed -nE 's/.*\$\{IMAGE_TAG:-([^}]+)\}.*/\1/p' "$APP/docker-compose.yml" | head -1)
+  if [ -n "$PINNED" ] && [ "$PINNED" != "$VERSION" ]; then
+    echo "Tag $CI_COMMIT_TAG says $VERSION but $APP/docker-compose.yml pins IMAGE_TAG to $PINNED" >&2
+    exit 1
+  fi
   TAGS="$VERSION latest"
 elif [ "${CI_PIPELINE_SOURCE:-}" != "merge_request_event" ] && [ "${CI_COMMIT_BRANCH:-}" = "${CI_DEFAULT_BRANCH:-}" ]; then
   TAGS="edge sha-$CI_COMMIT_SHORT_SHA"

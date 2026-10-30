@@ -26,8 +26,8 @@ always binds to loopback and never connects to the control panel.
 3. Copy `.env.example` to `.env`. Set `INCUS_CONTROL_URL` to the panel's origin,
    `MONITOR_USERNAME`, and a separate `MONITOR_PASSWORD` of at least 16 characters.
    For native development use `http://127.0.0.1:8080` if the panel runs locally.
-4. Native: `npm start`. Compose: `docker compose up -d --build`. Compose joins the
-   existing external `anvilonix-net` network and connects to `http://incus-control:8080`.
+4. Native: `npm start`. Docker: `docker compose up -d` (see [Install with Docker](#install-with-docker)).
+   Compose joins the external `anvilonix-net` network and connects to `http://incus-control:8080`.
 5. Open http://127.0.0.1:8090 and use the configured dashboard login. To serve remotely,
    put it behind an HTTPS reverse proxy. The supplied Compose mapping is loopback-only;
    do not send Basic Auth credentials over untrusted HTTP networks. For a self-signed
@@ -38,6 +38,26 @@ never in browser JavaScript. `/healthz` is an unauthenticated process-liveness c
 authenticated `/api/snapshot` includes collection health and last successful timestamps.
 Polling defaults to 15 seconds (10–300 configurable); the panel caches for 10 seconds
 and coalesces concurrent reads. No fleet collection runs unless monitoring requests it.
+
+## Install with Docker
+
+Needs Docker Engine with the Compose plugin.
+
+```bash
+docker network create anvilonix-net  # once per host; shared by the Anvilonix apps
+cp .env.example .env                 # then set MONITORING_TOKEN and the MONITOR_* login
+docker compose up -d
+```
+
+This runs the published image `registry.timsseclab.com/kf4bzt/homelab/anvilonix-monitoring`, at the version pinned in
+`docker-compose.yml`. To run another version, set `IMAGE_TAG` in `.env`; to upgrade,
+`docker compose pull && docker compose up -d`. It listens on port 8090 (`PUBLISH_PORT`), bound to `127.0.0.1` by default; set
+`PUBLISH_ADDRESS=0.0.0.0` when your reverse proxy runs on another host.
+
+It keeps no data.
+
+To build from source instead:
+`docker compose -f docker-compose.yml -f docker-compose.build.yml up -d --build`.
 
 ## Whole-node CPU and host filesystems
 

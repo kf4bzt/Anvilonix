@@ -54,16 +54,28 @@ Move images to GitLab's built-in container registry, so the images we deploy are
 
 ## Phase 2 — Make each compose file the user install
 
+Done for anvilonix-site, dashboard, homepage-bookmarks, anvilonix-monitoring, anvilonix-dashboard and ansible-incus. **incus-control and anvilonix-backups are deferred to their Phase 3 step**: they are live on `docker-host`, so changing their compose files makes the poller redeploy them, and that switch from local builds to published images should happen as part of their migration.
+
 For every app:
 
-- [ ] `image: ${REGISTRY:-registry.gitlab.timsseclab.com/kf4bzt/homelab}/<app>:${<APP>_VERSION:-<pinned>}`; keep `build: .` in a separate `docker-compose.build.yml` for development.
-- [ ] `.env.example` covering every variable the app reads; config files keep their `*.example` counterparts.
-- [ ] Named volumes or `./data` binds documented, with file ownership that matches the container user.
-- [ ] Healthcheck, `restart: unless-stopped`, `anvilonix-net`.
-- [ ] README "Install with Docker" section: copy example files, `docker compose up -d`, upgrade (`docker compose pull && docker compose up -d`), back up data.
-- [ ] Remove "Production runs on K3s" wording.
+- [x] `image: ${IMAGE_REGISTRY:-registry.timsseclab.com/kf4bzt/homelab}/<app>:${IMAGE_TAG:-<pinned version>}`; `build: .` moved to `docker-compose.build.yml` for development. (Six apps.)
+- [x] `.env.example` with a Docker Compose section (`IMAGE_TAG`, `IMAGE_REGISTRY`, `PUBLISH_PORT`, `PUBLISH_ADDRESS` where relevant) ahead of each app's own settings. (Six apps.)
+- [x] Data location documented in each README (`./data` binds or the `workspace-data` volume). (Six apps.)
+- [x] Healthcheck, `restart: unless-stopped`, `anvilonix-net`. (Already true, or fixed in the port-map change.)
+- [x] README "Install with Docker" section: copy example files, `docker compose up -d`, choosing a version, upgrading, data, building from source. (Six apps.)
+- [ ] Remove "Production runs on K3s" wording — per app, as each one migrates in Phase 3 (until then K3s really is where it runs).
+- [x] `.env` ignored repo-wide.
+- [x] CI refuses a release tag unless the app's `docker-compose.yml` pins `IMAGE_TAG` to that version.
+- [ ] Push the first release tags so the pinned versions exist in the registry: `anvilonix-site-v0.1.0`, `dashboard-v1.0.0`, `homepage-bookmarks-v1.0.0`, `anvilonix-monitoring-v0.1.0`, `anvilonix-dashboard-v0.13.0`, `ansible-incus-v0.1.0`.
 
-Update `deploy/docker/gitops-poll.sh` to deploy by **pulling** instead of building: when `<app>/` changes on `main`, run `docker compose pull && docker compose up -d` in that app's directory. Extend it from two apps to all of them (a list at the top of the script).
+Poller (`deploy/docker/gitops-poll.sh`):
+
+- [x] Covers all apps (list at the top of the script).
+- [x] Deploys by `docker compose pull && up -d`, or `build && up -d` for a compose file that still has `build:`.
+- [x] Only touches apps already deployed on the host (never starts a second copy); one app failing doesn't stop the others, and the run exits non-zero.
+- [x] Removes the previous image after a redeploy.
+
+Release process: bump `version` in the app's `package.json` (if it has one) and the `IMAGE_TAG` default in its `docker-compose.yml`, commit, then push the tag `<app>-v<version>`.
 
 ## Phase 3 — Migrate apps one at a time
 

@@ -29,6 +29,26 @@ npm test           # node --test
 Override the bind with `PORT` / `HOST` (defaults `8080` / `0.0.0.0`) and the
 document root with `PUBLIC_DIR`.
 
+## Install with Docker
+
+Needs Docker Engine with the Compose plugin.
+
+```bash
+docker network create anvilonix-net  # once per host; shared by the Anvilonix apps
+cp .env.example .env                 # optional; defaults work
+docker compose up -d
+```
+
+This runs the published image `registry.timsseclab.com/kf4bzt/homelab/anvilonix-site`, at the version pinned in
+`docker-compose.yml`. To run another version, set `IMAGE_TAG` in `.env`; to upgrade,
+`docker compose pull && docker compose up -d`. It listens on port 8084 (`PUBLISH_PORT`), bound to `127.0.0.1` by default; set
+`PUBLISH_ADDRESS=0.0.0.0` when your reverse proxy runs on another host.
+
+It keeps no data.
+
+To build from source instead:
+`docker compose -f docker-compose.yml -f docker-compose.build.yml up -d --build`.
+
 ## Deploy
 
 The site is deployed like the rest of the suite. Manifests live in the monorepo

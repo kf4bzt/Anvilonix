@@ -110,14 +110,23 @@ plaintext (`ansible-vault view`); saving with *save encrypted* checked re-encryp
 
 ## Docker
 
+Needs Docker Engine with the Compose plugin.
+
 ```bash
-cd ansible-incus
-docker build -t ansible-control-panel .
-docker run -d --name acp -p 8080:8080 \
-  -v "$PWD/config.json:/app/config.json" -v "$PWD/data:/app/data" \
-  ansible-control-panel
+docker network create anvilonix-net                         # once per host; shared by the Anvilonix apps
+cp config.example.json config.json
+cp .env.example .env                                        # optional; defaults work
+docker compose run --rm ansible-control-panel npm run init  # create the first admin
+docker compose up -d
 ```
 
-Run `npm run init` on the host first (or mount a prepared `config.json` and `data/users.json`) to
-create the first admin account.
+This runs the published image `registry.timsseclab.com/kf4bzt/homelab/ansible-incus`, at the version pinned in
+`docker-compose.yml`. To run another version, set `IMAGE_TAG` in `.env`; to upgrade,
+`docker compose pull && docker compose up -d`. It listens on port 8082 (`PUBLISH_PORT`).
+
+Accounts, schedules and run history are stored in `./data`; back that folder up.
+
+To build from source instead:
+`docker compose -f docker-compose.yml -f docker-compose.build.yml up -d --build`.
+
 Mount your inventory / playbook folders as volumes as needed. Keep it on the LAN.

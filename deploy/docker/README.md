@@ -1,19 +1,13 @@
-# Docker-centric deployment: anvilonix-backups + incus-control
+# Docker deployment on docker-host
 
-Both apps run as plain Docker Compose services on a single host
-(`docker-host`), with a small git-polling script standing in for ArgoCD's
-auto-sync. Both apps ship their own `docker-compose.yml`
-([anvilonix-backups](../../anvilonix-backups/docker-compose.yml),
-[incus-control](../../incus-control/docker-compose.yml)) — this directory is
-just the auto-deploy piece that ties them together. `homepage-bookmarks` and
-`ansible-incus` followed the same pattern later and also run here.
+Every app runs as a plain Docker Compose project on a single host
+(`docker-host`), using the same `docker-compose.yml` it ships to users, with a
+small git-polling script standing in for ArgoCD's auto-sync. This directory is
+just the auto-deploy piece that ties them together.
 
-> **Status: fallback path, not production.** Production runs on the K3s cluster, deployed by
-> ArgoCD from [`k8s/`](../../k8s) (see
-> [the K3s runbook](../../docs/superpowers/plans/2026-09-29-k3s-cluster-rebuild-runbook.md)).
-> The Talos/Omni cluster that preceded it was decommissioned on 2026-09-21; this Compose setup
-> bridged the gap, and the K3s rebuild followed. Use this directory for a standalone host or as
-> a stopgap.
+> **Status: becoming production.** Apps are moving here from the K3s cluster one at a time
+> (see [the migration plan](../../docs/superpowers/plans/2026-10-30-docker-and-bare-metal-migration.md)).
+> Until an app has moved, its K3s copy is the live one.
 >
 > **Don't run both for the same app.** If an app is served from K3s, stop its Compose copy on
 > `docker-host` and make sure the poller below no longer redeploys it — two live copies of
@@ -65,14 +59,32 @@ default to loopback need `PUBLISH_ADDRESS=0.0.0.0` in their `.env` on
 
 ## Starting an app
 
+Each app's README has an **Install with Docker** section. In short:
+
 ```bash
-cd <app-dir> && docker compose up -d --build
+cd <app-dir>
+cp .env.example .env         # and any config.example.json the README mentions
+docker compose up -d         # pulls the published image pinned in docker-compose.yml
 ```
+
+Starting an app once like this is also what opts it in to the poller below.
+
+`incus-control` and `anvilonix-backups` still build from source
+(`docker compose up -d --build`) until their migration step switches them to
+published images.
 
 ## GitOps-style auto-deploy (the ArgoCD equivalent)
 
-`gitops-poll.sh` polls `origin/main`, and if any app's directory changed,
-rebuilds and restarts just that app:
+`gitops-poll.sh` polls `origin/main`. For each app whose directory changed
+**and that is already deployed on this host**, it runs `docker compose pull`
+and `docker compose up -d` (or `build` instead of `pull` for an app whose
+compose file still has a `build:` section), then removes the image the app
+used before. It never starts an app that isn't running here, so it can't
+create a second copy of something still served from K3s. If one app fails
+(say, an `IMAGE_TAG` that doesn't exist), the rest still deploy and the run is
+marked failed in the journal.
+
+Install it:
 
 ```bash
 cp deploy/docker/homelab-gitops-poll.service deploy/docker/homelab-gitops-poll.timer \

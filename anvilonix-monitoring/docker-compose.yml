@@ -1,6 +1,10 @@
+# Runs the published image. To build from this directory instead:
+#   docker compose -f docker-compose.yml -f docker-compose.build.yml up -d --build
+# Settings (IMAGE_TAG, PUBLISH_PORT, ...) go in .env; see .env.example.
+
 services:
   anvilonix-monitoring:
-    build: .
+    image: ${IMAGE_REGISTRY:-registry.timsseclab.com/kf4bzt/homelab}/anvilonix-monitoring:${IMAGE_TAG:-0.1.0}
     container_name: anvilonix-monitoring
     restart: unless-stopped
     env_file: .env

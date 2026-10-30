@@ -1,7 +1,11 @@
+# Runs the published image. To build from this directory instead:
+#   docker compose -f docker-compose.yml -f docker-compose.build.yml up -d --build
+# Settings (IMAGE_TAG, PUBLISH_PORT, ...) go in .env; see .env.example.
+
 services:
   anvilonix-site:
-    build: .
-    image: anvilonix-site:local
+    image: ${IMAGE_REGISTRY:-registry.timsseclab.com/kf4bzt/homelab}/anvilonix-site:${IMAGE_TAG:-0.1.0}
+    container_name: anvilonix-site
     restart: unless-stopped
     # Loopback-only by default; put a reverse proxy in front for LAN access,
     # or set PUBLISH_ADDRESS=0.0.0.0 in .env when the proxy is on another host.

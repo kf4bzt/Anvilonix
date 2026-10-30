@@ -25,15 +25,28 @@ Perfect for homelab enthusiasts who want a beautiful, lightweight bookmark manag
 
 ## 🚀 Quick Start
 
-### Option 1: Docker (Easiest - Recommended)
+### Option 1: Docker (recommended)
+
+Needs Docker Engine with the Compose plugin.
 
 ```bash
-git clone <repository-url>
-cd homepage-bookmarks
-docker-compose up -d
+docker network create anvilonix-net  # once per host; shared by the Anvilonix apps
+cp config.example.json config.json
+cp .env.example .env                 # optional; defaults work
+docker compose up -d
 ```
 
-Then open: **http://localhost:3000**
+This runs the published image `registry.timsseclab.com/kf4bzt/homelab/homepage-bookmarks`, at the version pinned in
+`docker-compose.yml`. To run another version, set `IMAGE_TAG` in `.env`; to upgrade,
+`docker compose pull && docker compose up -d`. It listens on port 3000 (`PUBLISH_PORT`).
+
+Then open **http://localhost:3000**.
+
+Bookmarks and accounts are stored in `./data`; back that folder up.
+
+To build from source instead:
+`docker compose -f docker-compose.yml -f docker-compose.build.yml up -d --build`.
+
 
 ### Option 2: Node.js
 
