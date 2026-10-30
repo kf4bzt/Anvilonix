@@ -1,5 +1,5 @@
 [Unit]
-Description=Poll homelab git repo and redeploy anvilonix-backups/incus-control on change
+Description=Poll homelab git repo and redeploy changed apps on this Docker host
 After=docker.service
 Requires=docker.service
 
