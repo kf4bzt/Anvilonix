@@ -66,7 +66,7 @@ For every app:
 - [ ] Remove "Production runs on K3s" wording — per app, as each one migrates in Phase 3 (until then K3s really is where it runs).
 - [x] `.env` ignored repo-wide.
 - [x] CI refuses a release tag unless the app's `docker-compose.yml` pins `IMAGE_TAG` to that version.
-- [ ] Push the first release tags so the pinned versions exist in the registry: `anvilonix-site-v0.1.0`, `dashboard-v1.0.0`, `homepage-bookmarks-v1.0.0`, `anvilonix-monitoring-v0.1.0`, `anvilonix-dashboard-v0.13.0`, `ansible-incus-v0.1.0`.
+- [x] Push the first release tags so the pinned versions exist in the registry (2026-10-30; GitLab only creates pipelines for the first four tags in one push, so push at most four at a time): `anvilonix-site-v0.1.0`, `dashboard-v1.0.0`, `homepage-bookmarks-v1.0.0`, `anvilonix-monitoring-v0.1.0`, `anvilonix-dashboard-v0.13.0`, `ansible-incus-v0.1.0`.
 
 Poller (`deploy/docker/gitops-poll.sh`):
 

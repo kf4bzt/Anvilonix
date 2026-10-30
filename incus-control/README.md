@@ -56,15 +56,30 @@ openssl s_client -connect <host>:8443 </dev/null 2>/dev/null \
   | openssl x509 -noout -fingerprint -sha256
 ```
 
-## Client credential and session secret
+## Install with Docker
 
-Production runs on the K3s cluster, deployed by ArgoCD from
-[`k8s/incus-control`](../k8s/incus-control) — `client.crt`/`client.key` and
-`SESSION_SECRET` come from Kubernetes Secrets (`incus-control-tls`,
-`incus-control-session`). See [deploy/DEPLOYMENT.md](deploy/DEPLOYMENT.md) for the
-deploy and rollback procedure. [docker-compose.yml](docker-compose.yml) remains for
-standalone and local use, where the same values come from the bind-mounted `data/tls`
-directory and `.env`. The app refuses to start if `SESSION_SECRET` is unset.
+Needs Docker Engine with the Compose plugin, and a client certificate trusted by
+each Incus server (see the prerequisites above).
+
+```bash
+docker network create anvilonix-net                    # once per host; shared by the Anvilonix apps
+cp .env.example .env                                   # then set SESSION_SECRET and the other secrets
+cp config.production.example.json config.production.json
+mkdir -p data/tls && cp client.crt client.key data/tls/   # the panel's Incus client credential
+docker compose up -d
+```
+
+This runs the published image `registry.timsseclab.com/kf4bzt/homelab/incus-control`, at the
+version pinned in `docker-compose.yml`. To run another version, set `IMAGE_TAG` in `.env`; to
+upgrade, `docker compose pull && docker compose up -d`. It listens on port 8080 (`PUBLISH_PORT`).
+
+Users, servers, alerts, operations history and the `tls/` credential live in `./data`; back
+that folder up. `BACKUP_SECRET` encrypts the webhook, GitOps and assistant secrets stored
+there, so keep it with the backup: data restored under a different `BACKUP_SECRET` can't
+decrypt them. The app refuses to start if `SESSION_SECRET` is unset.
+
+To build from source instead:
+`docker compose -f docker-compose.yml -f docker-compose.build.yml up -d --build`.
 
 ## Architecture
 

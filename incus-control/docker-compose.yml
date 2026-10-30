@@ -1,13 +1,14 @@
+# Runs the published image. To build from this directory instead:
+#   docker compose -f docker-compose.yml -f docker-compose.build.yml up -d --build
+# Settings (IMAGE_TAG, PUBLISH_PORT, secrets) go in .env; see .env.example.
+
 services:
   incus-control:
-    build:
-      context: .
-      dockerfile: Dockerfile
-    image: incus-control:v183
+    image: ${IMAGE_REGISTRY:-registry.timsseclab.com/kf4bzt/homelab}/incus-control:${IMAGE_TAG:-0.2.0-alpha.32}
     container_name: incus-control
     restart: unless-stopped
     ports:
-      - "8080:8080"
+      - "${PUBLISH_PORT:-8080}:8080"
     environment:
       CONFIG_PATH: /app/config.json
       USERS_PATH: /app/data/users.json
