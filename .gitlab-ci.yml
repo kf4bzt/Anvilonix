@@ -83,6 +83,9 @@ image:anvilonix-backups:
 test:anvilonix-dashboard:
   extends: .node-test
   variables: {APP: anvilonix-dashboard, RELEASE_TAG: '/^anvilonix-dashboard-v/'}
+  # test/gateway.test.js generates certificates with the openssl CLI.
+  before_script:
+    - apt-get update -qq && apt-get install -y -qq --no-install-recommends openssl >/dev/null
 
 image:anvilonix-dashboard:
   extends: .image
