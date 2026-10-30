@@ -79,6 +79,15 @@ export async function loadLoadBalancersCenter() {
   $('#center-actions').innerHTML = `<div class="center-card"><h3>Workspace actions</h3><div class="center-actions-list"><button class="primary op-only" type="button" id="center-create-lb">Deploy load balancer</button><button class="ghost" type="button" id="center-refresh-lbs">Refresh</button></div><p>Deploy creates a new instance from the selected template.</p></div>`;
 }
 
+export async function loadTopologyCenter() {
+  $('#center-overview').innerHTML = `<div class="center-grid">${centerMetric('Visualization', 'Force-directed', 'Interactive graph layout')}${centerMetric('Data source', 'Live API', 'Real-time infrastructure data')}<article class="center-card center-wide"><h3>Infrastructure Topology</h3><p>Visualize your entire infrastructure as an interactive force-directed graph. Networks act as central hubs connecting instances, load balancers, and port forwards.</p></article></div>`;
+  $('#center-health-label').textContent = 'Ready'; $('#center-health-score').textContent = 'Graph view';
+  $('#center-recommendation-title').textContent = 'Explore your topology'; $('#center-recommendation-text').textContent = 'Click "Open Topology" to launch the interactive graph with pan, zoom, and node details.';
+  $('#center-health').innerHTML = `<div class="center-grid"><div class="center-empty center-wide">The topology graph opens in a dedicated dialog for full-screen interaction.</div></div>`;
+  $('#center-resources').innerHTML = `<div class="center-card center-wide"><p class="muted">Use the button below to open the topology visualization.</p></div>`;
+  $('#center-actions').innerHTML = `<div class="center-card"><h3>Workspace actions</h3><div class="center-actions-list"><button class="primary op-only" type="button" id="center-open-topology">Open Topology</button><button class="ghost" type="button" id="center-refresh-topology">Refresh</button></div><p>Opens a full-screen interactive topology graph with pan/zoom and node details.</p></div>`;
+}
+
 function forwardsTable(networkForwards) {
   const rows = [];
   for (const [netName, forwards] of Object.entries(networkForwards)) {
@@ -361,6 +370,13 @@ export function wireCenters() {
       const row = event.target.closest('[data-center-view]');
       if (row) { /* click on row */ }
     }
+    // Topology center actions
+    if (appState.activeCenter === 'topology') {
+      const openTopologyBtn = event.target.closest('#center-open-topology');
+      if (openTopologyBtn) { event.preventDefault(); const { openTopology } = await import('./topology.js'); openTopology(); return; }
+      const refreshTopologyBtn = event.target.closest('#center-refresh-topology');
+      if (refreshTopologyBtn) { event.preventDefault(); openCenter('topology'); return; }
+    }
     if (!['networks', 'storage', 'profiles'].includes(appState.activeCenter)) return;
     const editBtn = event.target.closest('[data-center-edit]');
     if (editBtn) { event.stopPropagation(); editResource(typeForTab(appState.activeCenter), editBtn.dataset.centerEdit); return; }
@@ -385,6 +401,7 @@ export function wireCenters() {
     showWorkloadCenter('all');
   });
   $('#nav-networks').addEventListener('click', () => openCenter('networks'));
+  $('#nav-topology').addEventListener('click', () => openCenter('topology'));
   $('#nav-audit').addEventListener('click', () => openCenter('audit'));
   $('#nav-updates').addEventListener('click', () => openCenter('updates'));
   $('#nav-gitops').addEventListener('click', () => openCenter('gitops'));

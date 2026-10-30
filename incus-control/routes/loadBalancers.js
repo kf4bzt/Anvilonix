@@ -277,7 +277,17 @@ function buildLBInstanceSpec({ name, template, network, ip, ports, backends, con
   return {
     name,
     type: 'container',
-    source: { type: 'image', alias: template.recommendedImage, mode: 'pull' },
+    source: (() => {
+      // For Docker Hub images, specify the 'docker' remote to avoid
+      // "No fingerprint prefix specified for the image" error
+      const isDockerImage = ['traefik', 'caddy', 'haproxy', 'nginx'].includes(template.id);
+      return {
+        type: 'image',
+        alias: template.recommendedImage,
+        mode: 'pull',
+        ...(isDockerImage ? { server: 'docker' } : {}),
+      };
+    })(),
     config: {
       'limits.cpu': config?.cpu || template.defaultConfig.cpu,
       'limits.memory': config?.memory || template.defaultConfig.memory,

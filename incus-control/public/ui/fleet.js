@@ -6,7 +6,7 @@ import { setActiveNav, showDashboard } from './nav.js';
 import { centerMeta } from './centerMeta.js';
 import { loadAuditCenter, renderOperationsCenter } from './operations.js';
 import { loadGitopsCenter, loadUpdatesCenter } from './updatesGitops.js';
-import { loadHealthCenter, loadImageCenter, loadResourceCenter, renderCenterActivity, loadLoadBalancersCenter, loadForwardsCenter } from './centers.js';
+import { loadHealthCenter, loadImageCenter, loadResourceCenter, renderCenterActivity, loadLoadBalancersCenter, loadForwardsCenter, loadTopologyCenter } from './centers.js';
 
 export function showFleet() {
   appState.activeCenter = null;
@@ -155,6 +155,7 @@ export async function openCenter(kind) {
     else if (kind === 'audit') await loadAuditCenter();
     else if (kind === 'updates') await loadUpdatesCenter();
     else if (kind === 'gitops') await loadGitopsCenter();
+    else if (kind === 'topology') await loadTopologyCenter();
     else if (kind === 'loadbalancers') await loadLoadBalancersCenter();
     else if (kind === 'forwards') await loadForwardsCenter();
     else await loadResourceCenter(kind);

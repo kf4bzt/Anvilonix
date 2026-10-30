@@ -7,7 +7,7 @@ export const LOAD_BALANCER_TEMPLATES = [
     description: 'Modern reverse proxy with automatic HTTPS (Let\'s Encrypt), Docker/Incus provider, dashboard',
     icon: '🔷',
     category: 'L7 (HTTP/HTTPS)',
-    recommendedImage: 'docker.io/traefik:latest',
+    recommendedImage: 'traefik:latest',
     defaultPorts: [
       { hostPort: 80, containerPort: 80, protocol: 'tcp', description: 'HTTP' },
       { hostPort: 443, containerPort: 443, protocol: 'tcp', description: 'HTTPS' },
@@ -44,7 +44,7 @@ export const LOAD_BALANCER_TEMPLATES = [
     description: 'High-performance web server and reverse proxy, battle-tested, extensive module ecosystem',
     icon: '🟢',
     category: 'L7 (HTTP/HTTPS)',
-    recommendedImage: 'docker.io/nginx:alpine',
+    recommendedImage: 'nginx:alpine',
     defaultPorts: [
       { hostPort: 80, containerPort: 80, protocol: 'tcp', description: 'HTTP' },
       { hostPort: 443, containerPort: 443, protocol: 'tcp', description: 'HTTPS' },
@@ -70,7 +70,7 @@ export const LOAD_BALANCER_TEMPLATES = [
     description: 'Fast, reliable L4/L7 load balancer with advanced health checks, stick tables, and runtime API',
     icon: '🟠',
     category: 'L4/L7 (TCP/HTTP)',
-    recommendedImage: 'docker.io/haproxy:latest',
+    recommendedImage: 'haproxy:latest',
     defaultPorts: [
       { hostPort: 80, containerPort: 80, protocol: 'tcp', description: 'HTTP' },
       { hostPort: 443, containerPort: 443, protocol: 'tcp', description: 'HTTPS' },
@@ -96,7 +96,7 @@ export const LOAD_BALANCER_TEMPLATES = [
     description: 'Automatic HTTPS with zero config, simple Caddyfile, great for small-to-medium deployments',
     icon: '🔵',
     category: 'L7 (HTTP/HTTPS)',
-    recommendedImage: 'docker.io/caddy:latest',
+    recommendedImage: 'caddy:latest',
     defaultPorts: [
       { hostPort: 80, containerPort: 80, protocol: 'tcp', description: 'HTTP' },
       { hostPort: 443, containerPort: 443, protocol: 'tcp', description: 'HTTPS' },

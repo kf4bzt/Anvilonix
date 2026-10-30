@@ -1,5 +1,5 @@
 import { appState } from './state.js';
-import { $, alertDialog, api, confirmDialog, escapeHtml, fmtDate, useBtn } from './core.js';
+import { $, $$, alertDialog, api, confirmDialog, escapeHtml, fmtDate, useBtn } from './core.js';
 import { openCenter } from './fleet.js';
 import { LOAD_BALANCER_TEMPLATES, getTemplate } from '../lib/loadBalancerTemplates.js';
 
@@ -268,7 +268,7 @@ export async function openLBEditor(mode, name = null) {
 
     // Collect ports
     const ports = [];
-    $('#lb-ports-list .lb-port-row').forEach(row => {
+    $$('#lb-ports-list .lb-port-row').forEach(row => {
       const host = row.querySelector('.lb-p-host').value;
       const container = row.querySelector('.lb-p-container').value;
       const proto = row.querySelector('.lb-p-proto').value;
@@ -278,7 +278,7 @@ export async function openLBEditor(mode, name = null) {
 
     // Collect backends
     const backends = [];
-    $('#lb-backends-list .lb-backend-row').forEach(row => {
+    $$('#lb-backends-list .lb-backend-row').forEach(row => {
       const bname = row.querySelector('.lb-b-name')?.value?.trim();
       const targets = row.querySelector('.lb-b-targets').value.split(',').map(s => s.trim()).filter(Boolean);
       const port = row.querySelector('.lb-b-port').value;
@@ -288,7 +288,7 @@ export async function openLBEditor(mode, name = null) {
 
     // Collect env vars
     const envVars = [];
-    $('#lb-env-list .snap-row').forEach(row => {
+    $$('#lb-env-list .snap-row').forEach(row => {
       const key = row.querySelector('.lb-env-key').value.trim();
       const val = row.querySelector('.lb-env-val').value;
       const desc = row.querySelector('.lb-env-desc').value.trim();
@@ -297,7 +297,7 @@ export async function openLBEditor(mode, name = null) {
 
     // Collect volumes
     const volumes = [];
-    $('#lb-vol-list .snap-row').forEach(row => {
+    $$('#lb-vol-list .snap-row').forEach(row => {
       const host = row.querySelector('.lb-vol-host').value.trim();
       const container = row.querySelector('.lb-vol-container').value.trim();
       const desc = row.querySelector('.lb-vol-desc').value.trim();

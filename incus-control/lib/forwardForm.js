@@ -30,5 +30,6 @@ export function buildForwardConfig(values) {
     target_port: String(values.targetPort),
   };
   if (values.description) config.description = String(values.description);
+  if (values.listenAddress) config.listen_address = String(values.listenAddress);
   return config;
 }

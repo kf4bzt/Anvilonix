@@ -1,4 +1,5 @@
 export const $ = (s) => document.querySelector(s);
+export const $$ = (s) => Array.from(document.querySelectorAll(s));
 export const api = async (method, path, body, { signal } = {}) => {
   const res = await fetch(path, {
     method,

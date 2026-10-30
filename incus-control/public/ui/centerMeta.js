@@ -10,4 +10,5 @@ export const centerMeta = {
   gitops: { title: 'GitOps Center', eyebrow: 'Declarative workspace', description: 'Declare instances and profiles in a git repo, and review drift before it\'s applied.' },
   forwards: { title: 'Network Forwards', eyebrow: 'Gateway workspace', description: 'Manage port forwards on networks — publish external ports to internal backends.' },
   loadbalancers: { title: 'Load Balancers', eyebrow: 'Gateway workspace', description: 'Deploy and manage L4/L7 load balancers (Traefik, NGINX, HAProxy) with backend pools and health checks.' },
+  topology: { title: 'Infrastructure Topology', eyebrow: 'Gateway workspace', description: 'Visualize network topology, instances, load balancers, and forwards in a force-directed graph.' },
 };

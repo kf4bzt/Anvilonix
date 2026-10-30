@@ -417,6 +417,7 @@ export async function openTopology() {
 
   await fetchTopology();
   renderTopology();
+  updateSidebar();  // reset sidebar to empty state
   $('#topo-loading').classList.add('hidden');
   $('#topo-dialog').showModal();
 
@@ -432,7 +433,7 @@ export function closeTopology() {
   $('#topo-dialog').close();
 }
 
-export function registerTopologyCommand() {
+export async function registerTopologyCommand() {
   // Will be called from commandPalette.js
   const { registerCommand } = await import('./commandPalette.js');
   registerCommand({

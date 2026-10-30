@@ -105,6 +105,7 @@ export async function openForwardEditor(mode, networkName, forward = null) {
   const fieldsHtml = `
     <label>Protocol <select id="fwd-proto">${protocols.map(p => `<option value="${p}" ${isEdit && forward.protocol === p ? 'selected' : ''}>${p.toUpperCase()}</option>`).join('')}</select></label>
     <label>Listen Port <input id="fwd-listen-port" type="number" min="1" max="65535" value="${isEdit ? forward.listenPort : ''}" ${isEdit ? 'disabled' : ''} required /></label>
+    <label>Listen Address <input id="fwd-listen-addr" type="text" value="${isEdit && forward.listenAddress ? forward.listenAddress : ''}" placeholder="optional, e.g. 192.168.1.100 (empty = all addresses)" /></label>
     <label>Target Address <input id="fwd-target-addr" type="text" value="${isEdit ? forward.targetAddress : ''}" placeholder="e.g. 10.0.0.5" required /></label>
     <label>Target Port <input id="fwd-target-port" type="number" min="1" max="65535" value="${isEdit ? forward.targetPort : ''}" required /></label>
     <label>Description <input id="fwd-desc" type="text" value="${isEdit ? forward.description : ''}" placeholder="optional" /></label>
@@ -120,6 +121,7 @@ export async function openForwardEditor(mode, networkName, forward = null) {
   newSaveBtn.onclick = async () => {
     const protocol = $('#fwd-proto').value;
     const listenPort = $('#fwd-listen-port').value;
+    const listenAddress = $('#fwd-listen-addr').value;
     const targetAddress = $('#fwd-target-addr').value;
     const targetPort = $('#fwd-target-port').value;
     const description = $('#fwd-desc').value;
@@ -134,9 +136,9 @@ export async function openForwardEditor(mode, networkName, forward = null) {
         // Delete old, create new (Incus doesn't support forward update)
         await api('DELETE', `/api/servers/${appState.currentServer}/networks/${encodeURIComponent(networkName)}/forwards/${forward.listenPort}/${forward.protocol}`);
       }
-      await api('POST', `/api/servers/${appState.currentServer}/networks/${encodeURIComponent(networkName)}/forwards`, {
-        protocol, listenPort: Number(listenPort), targetAddress, targetPort: Number(targetPort), description
-      });
+      const body = { protocol, listenPort: Number(listenPort), targetAddress, targetPort: Number(targetPort), description };
+      if (listenAddress) body.listen_address = listenAddress;
+      await api('POST', `/api/servers/${appState.currentServer}/networks/${encodeURIComponent(networkName)}/forwards`, body);
       $('#network-editor-dialog').close();
       delete forwardsCache[networkName];
       renderForwardsTab(networkName);
