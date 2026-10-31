@@ -37,3 +37,11 @@ test('dashboard HTTP auth, read-only methods, health and strict static allowlist
   assert.equal((await fetch(base+'/api/snapshot',{headers,method:'POST'})).status,405);
   const html=await fetch(base+'/',{headers});assert.equal(html.status,200);assert.match(html.headers.get('content-security-policy'),/frame-ancestors 'none'/);
 });
+test('the image copies every module server.js imports',async()=>{
+  const {readFile}=await import('node:fs/promises');const root=new URL('../',import.meta.url);
+  const copied=(await readFile(new URL('Dockerfile',root),'utf8')).split('\n').filter(l=>l.startsWith('COPY')).flatMap(l=>l.split(/\s+/).slice(1,-1));
+  const seen=new Set(),queue=['server.js'];
+  while(queue.length){const file=queue.pop();if(seen.has(file))continue;seen.add(file);
+    for(const [,dep] of (await readFile(new URL(file,root),'utf8')).matchAll(/from\s+'\.\/([^']+)'/g))queue.push(dep);}
+  for(const file of seen)assert.ok(copied.includes(file)||copied.includes('*.js'),`Dockerfile does not copy ${file}`);
+});
