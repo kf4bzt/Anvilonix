@@ -98,7 +98,12 @@ For each node:
    Each entry's `tokenEnv` names an environment variable in the monitoring service.
    A separate variable/token can be used per node.
 5. Set `HOST_AGENTS_FILE` and token variables in the monitor's `.env`; for Docker,
-   enable the commented volume mount in Compose. Restart the monitoring service.
+   enable the commented volume mount in Compose. Alternatively put the JSON array
+   inline in `HOST_AGENTS_JSON`, which needs no mount. Restart the monitoring service.
+
+   An entry may also set `fingerprint` (the SHA-256 of the collector's TLS
+   certificate, 64 hex characters; requires an `https://` URL) to pin the
+   collector's certificate, and `hostname` to reject samples from any other host.
 
 Host CPU appears after two successful samples. The agent has no installation or
 deployment side effects until you explicitly install/start it on a node.

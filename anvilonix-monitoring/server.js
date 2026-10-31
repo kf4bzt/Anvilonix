@@ -1,10 +1,12 @@
+import {fetchCollector,deriveHostMetrics} from './hostCollector.js';
+import { createSsoClient } from './sso-client.js';
 import http from 'node:http';
 import { readFile } from 'node:fs/promises';
 import { fileURLToPath } from 'node:url';
 import { equalSecret, fetchJson, createSampler, createHostSampler, validateSnapshot, validateUrl } from './lib.js';
 import { demoSnapshot } from './demo.js';
 
-export function createHandler({ getState, username, password, demo = false }) {
+export function createHandler({ getState, username, password, demo = false, sso = null }) {
   const assets = new Map([['/',['index.html','text/html']],['/app.js',['app.js','text/javascript']],['/style.css',['style.css','text/css']]]);
   return async (req,res) => {
     res.setHeader('Cache-Control','no-store');
@@ -13,12 +15,13 @@ export function createHandler({ getState, username, password, demo = false }) {
     res.setHeader('Content-Security-Policy', "default-src 'self'; script-src 'self'; style-src 'self'; object-src 'none'; base-uri 'none'; frame-ancestors 'none'");
     const path = new URL(req.url,'http://localhost').pathname;
     const json = (status,data) => { res.writeHead(status,{'content-type':'application/json'});res.end(JSON.stringify(data)); };
+    if (sso && await sso.handle(req,res)) return;
     if (req.method !== 'GET') { res.setHeader('Allow','GET'); return json(405,{error:'Method not allowed'}); }
     if (path === '/healthz') return json(200,{ok:true});
     if (!demo) {
       const auth = req.headers.authorization || '';
       const decoded = auth.startsWith('Basic ') ? Buffer.from(auth.slice(6),'base64').toString() : '';
-      if (!equalSecret(decoded,`${username}:${password}`)) {
+      if (!sso?.identity(req) && !equalSecret(decoded,`${username}:${password}`)) {
         res.setHeader('WWW-Authenticate','Basic realm="Anvilonix Monitoring", charset="UTF-8"');
         return json(401,{error:'Authentication required'});
       }
@@ -42,15 +45,16 @@ export async function start(env = process.env) {
   const panel = demo ? null : validateUrl(env.INCUS_CONTROL_URL);
   if (panel && panel.pathname !== '/') throw new Error('INCUS_CONTROL_URL must be the panel origin, without a path');
   let agents = [];
-  if (!demo && env.HOST_AGENTS_FILE) {
-    agents = JSON.parse(await readFile(env.HOST_AGENTS_FILE,'utf8'));
+  if (!demo && (env.HOST_AGENTS_JSON || env.HOST_AGENTS_FILE)) {
+    agents = env.HOST_AGENTS_JSON ? JSON.parse(env.HOST_AGENTS_JSON) : JSON.parse(await readFile(env.HOST_AGENTS_FILE,'utf8'));
     if (!Array.isArray(agents) || agents.length > 100) throw new Error('Host agents must be an array of at most 100 entries');
     for (const agent of agents) {
-      validateUrl(agent.url);
+      const url=validateUrl(agent.url);
+      if(agent.fingerprint&&(url.protocol!=='https:'||!/^[a-f0-9]{64}$/i.test(agent.fingerprint)))throw Error('Invalid collector certificate pin');
       if (!agent.nodeId || !agent.tokenEnv || (env[agent.tokenEnv] || '').length < 32) throw new Error('Each host agent requires nodeId, URL, and tokenEnv naming a 32+ character secret');
     }
   }
-  const sample = createSampler(), hostSample = createHostSampler();
+  const sample = createSampler(), hostSample = createHostSampler(), previousHost=new Map();
   const state = {demo, snapshot:null, lastSuccess:null, error:null, collecting:false, pollSeconds:interval/1000};
   let stopped = false, timer;
   async function poll() {
@@ -67,12 +71,14 @@ export async function start(env = process.env) {
             const node = fresh.nodes.find(n => n.id === agent.nodeId);
             if (!node) continue;
             try {
-              const host = await fetchJson(agent.url,env[agent.tokenEnv]);
+              const host = agent.fingerprint?await fetchCollector({url:agent.url,token:env[agent.tokenEnv],fingerprint:agent.fingerprint}):await fetchJson(agent.url,env[agent.tokenEnv]);
+              if(agent.hostname&&host.hostname!==agent.hostname)throw Error('Collector identity mismatch');
               if (host.schemaVersion !== 1 || !Number.isFinite(host.cpuTotal) || !Number.isFinite(host.cpuIdle) || host.cpuTotal < 0 || host.cpuIdle < 0 || host.cpuIdle > host.cpuTotal || typeof host.bootId !== 'string') throw new Error('Invalid host sample');
-              node.cpuPercent = hostSample(node.id,host);
+              node.hostMetrics=deriveHostMetrics(previousHost.get(node.id),host);previousHost.set(node.id,host);
+              node.cpuPercent = Number.isFinite(host.uptimeSeconds)?node.hostMetrics.cpuPercent:hostSample(node.id,host);
               node.hostCollector = 'connected';
               node.filesystems = Array.isArray(host.filesystems) ? host.filesystems : [];
-            } catch { node.hostCollector = 'unavailable'; node.cpuPercent = null; }
+            } catch { previousHost.delete(node.id);node.hostCollector = 'unavailable'; node.cpuPercent = null;node.hostMetrics=null; }
           }
         }));
         state.snapshot = fresh;
@@ -81,7 +87,7 @@ export async function start(env = process.env) {
     } catch (error) { state.error = error.message.startsWith('Upstream returned HTTP') ? error.message : 'Cannot collect monitoring data. Check the panel connection and configuration.'; }
     finally { state.collecting = false; if (!stopped) timer = setTimeout(poll,interval); }
   }
-  const server = http.createServer(createHandler({getState:()=>state,username,password,demo}));
+  const server = http.createServer(createHandler({getState:()=>state,username,password,demo,sso:createSsoClient({env})}));
   const port = Number(env.PORT || 8090);
   // Demo never listens on the LAN, regardless of HOST.
   await new Promise((resolve,reject) => { server.once('error',reject); server.listen(port,demo ? '127.0.0.1' : env.HOST || '127.0.0.1',resolve); });
