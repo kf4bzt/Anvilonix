@@ -12,6 +12,10 @@
 # is updated with `docker compose pull && up -d`; the version comes from
 # IMAGE_TAG in its .env, or the default pinned in the compose file. An app
 # whose compose file still has a `build:` section is rebuilt from source.
+#
+# An app that fails to redeploy (say, its new image tag isn't built yet) is
+# remembered in .git/gitops-poll-retry and tried again on every run until it
+# succeeds, even when main hasn't moved since.
 set -euo pipefail
 
 APPS=(
@@ -28,18 +32,25 @@ APPS=(
 REPO_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")/../.." && pwd)"
 cd "$REPO_DIR"
 
+RETRY_FILE="$REPO_DIR/.git/gitops-poll-retry"
+RETRY=$(cat "$RETRY_FILE" 2>/dev/null || true)
+
 BEFORE=$(git rev-parse HEAD)
 git fetch origin main --quiet
 git merge --ff-only origin/main --quiet
 
 AFTER=$(git rev-parse HEAD)
 if [ "$BEFORE" = "$AFTER" ]; then
-  echo "$(date -Is) no change ($AFTER)"
-  exit 0
+  if [ -z "$RETRY" ]; then
+    echo "$(date -Is) no change ($AFTER)"
+    exit 0
+  fi
+  echo "$(date -Is) no change ($AFTER); retrying: $(echo $RETRY)"
+  CHANGED=""
+else
+  echo "$(date -Is) $BEFORE -> $AFTER"
+  CHANGED=$(git diff --name-only "$BEFORE" "$AFTER")
 fi
-echo "$(date -Is) $BEFORE -> $AFTER"
-
-CHANGED=$(git diff --name-only "$BEFORE" "$AFTER")
 
 redeploy() {
   local app="$1" old_images
@@ -69,10 +80,17 @@ redeploy() {
 }
 
 STATUS=0
+FAILED=()
 for app in "${APPS[@]}"; do
-  if echo "$CHANGED" | grep -q "^$app/"; then
+  if echo "$CHANGED" | grep -q "^$app/" || echo "$RETRY" | grep -qx "$app"; then
     # One app failing (a missing image tag, a bad .env) must not stop the rest.
-    ( redeploy "$app" ) || { echo "!! $app redeploy failed" >&2; STATUS=1; }
+    ( redeploy "$app" ) || { echo "!! $app redeploy failed; will retry next run" >&2; FAILED+=("$app"); STATUS=1; }
   fi
 done
+
+if [ "${#FAILED[@]}" -gt 0 ]; then
+  printf '%s\n' "${FAILED[@]}" > "$RETRY_FILE"
+else
+  rm -f "$RETRY_FILE"
+fi
 exit "$STATUS"

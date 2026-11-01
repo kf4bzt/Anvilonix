@@ -81,8 +81,9 @@ and `docker compose up -d` (or `build` instead of `pull` for an app whose
 compose file still has a `build:` section), then removes the image the app
 used before. It never starts an app that isn't running here, so it can't
 create a second copy of something still served from K3s. If one app fails
-(say, an `IMAGE_TAG` that doesn't exist), the rest still deploy and the run is
-marked failed in the journal.
+(say, an `IMAGE_TAG` that CI hasn't built yet), the rest still deploy, the run
+is marked failed in the journal, and the app is retried on every run until it
+deploys. The retry list is `.git/gitops-poll-retry`.
 
 Install it:
 
