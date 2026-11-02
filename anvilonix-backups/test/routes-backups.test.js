@@ -4,18 +4,18 @@ import { mkdtemp, rm } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { Readable } from 'node:stream';
-import { makeApp, loggedInAgent } from './_agent.js';
+import { makeApp, loggedInAgent, healthyHost } from './_agent.js';
 
 // The manual "Back up now" route responds as soon as the run is recorded
 // (fire-and-poll, see routes/backups.js), not once it finishes — tests that
-// care about the outcome have to poll for the run to leave 'running' rather
+// care about the outcome have to poll for the run to leave 'queued'/'running' rather
 // than assume it's done by the time the HTTP response arrives. Mirrors the
 // identical helper in test/routes-trigger.test.js.
 async function waitForRunDone(agent, { timeoutMs = 2000 } = {}) {
   const deadline = Date.now() + timeoutMs;
   for (;;) {
     const runs = (await agent.get('/api/backup-runs')).body.runs;
-    if (runs[0] && runs[0].status !== 'running') return runs;
+    if (runs[0] && !['queued', 'running'].includes(runs[0].status)) return runs;
     if (Date.now() > deadline) throw new Error('timed out waiting for manual backup run to finish');
     await new Promise((r) => setTimeout(r, 10));
   }
@@ -45,7 +45,7 @@ test('create -> list -> download -> delete a backup, persisted to the local targ
 
   const created = await agent.post(`/api/sources/${src.id}/instances/web-01/backups`);
   assert.equal(created.status, 200);
-  assert.equal(created.body.status, 'running');
+  assert.equal(created.body.status, 'queued');
   assert.ok(created.body.runId);
 
   const runs = await waitForRunDone(agent);
@@ -321,12 +321,18 @@ test('POST .../backups/:backup/restore deletes the existing instance and imports
   const dir = await mkdtemp(join(tmpdir(), 'anv-bk-restore-'));
   t.after(() => rm(dir, { recursive: true, force: true }));
   const calls = [];
+  // The instance exists while it is backed up (the safety preflight looks it
+  // up), then is gone by the time of the restore, which imports it fresh.
+  let restoring = false;
   const { app } = await makeApp({
     sourcesPath: join(dir, 'sources.json'), storageRoot: join(dir, 'storage'), backupStorePath: join(dir, 'backups.json'),
     anvilonixSecret: 'x',
     incusClientFactory: () => ({
       createBackup: async () => {}, deleteBackup: async () => {},
-      getInstance: async () => { const e = new Error('not found'); e.statusCode = 404; throw e; },
+      getInstance: async () => {
+        if (!restoring) return healthyHost.getInstance();
+        const e = new Error('not found'); e.statusCode = 404; throw e;
+      },
       restoreFromBackup: async (name) => { calls.push(`restore ${name}`); },
     }),
     openBackupStream: async () => Readable.from(['bytes']),
@@ -337,6 +343,7 @@ test('POST .../backups/:backup/restore deletes the existing instance and imports
   const runs = await waitForRunDone(agent);
   assert.equal(runs[0].status, 'success');
 
+  restoring = true;
   const restored = await agent.post(`/api/sources/${src.id}/instances/web-01/backups/${runs[0].name}/restore`);
   assert.equal(restored.status, 200);
   assert.deepEqual(calls, ['restore web-01']);

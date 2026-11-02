@@ -98,7 +98,7 @@
           <option value="sftp">SFTP</option>
         </select>
         <span data-target-fields="s3">
-          <input name="s3_endpoint" placeholder="Endpoint (s3.example.com)">
+          <p class="muted">Use the S3 API hostname and port from Garage, Unraid/TrueNAS object storage, AWS or another S3-compatible service. NAS management and object-browser URLs are separate. Bucket read testing does not prove upload permissions or free capacity.</p><input name="s3_endpoint" placeholder="S3 API hostname (no https:// or path)">
           <input name="s3_port" placeholder="Port" style="width:6em">
           <input name="s3_bucket" placeholder="Bucket">
           <input name="s3_region" placeholder="Region (default us-east-1)">

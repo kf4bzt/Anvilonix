@@ -24,7 +24,7 @@ function tokensMatch(provided, expected) {
 // else as read-only (status polling, Prometheus scraping, Jarvis snapshots).
 // Silently letting it also kick off real backup work would be a meaningful,
 // unannounced widening of what a leaked status token can do.
-export function triggerRoutes({ getSourceStore, incusClientFactory, dockerClientFactory, openBackupStream, storageTarget, getAnvilonixSecret, getBackupStore, makeUploader = realMakeUploader, tmpDir, getAnvilonixTriggerToken }) {
+export function triggerRoutes({ getSourceStore, incusClientFactory, dockerClientFactory, openBackupStream, storageTarget, getAnvilonixSecret, getBackupStore, makeUploader = realMakeUploader, tmpDir, getAnvilonixTriggerToken, runExport }) {
   const router = Router();
 
   router.post('/api/trigger/sources/:sourceId/instances/:name/backup', asyncHandler(async (req, res) => {
@@ -53,8 +53,8 @@ export function triggerRoutes({ getSourceStore, incusClientFactory, dockerClient
     // Control's "Create Backup" button, or a poll of /api/status) see the real
     // outcome without holding the connection open for it.
     const startedAt = new Date().toISOString();
-    const run = await getBackupStore().recordRun({ sourceId: source.id, instance, startedAt, status: 'running', destination: { mode: destination.mode, ...(targetId ? { targetId } : {}) }, bytes: 0, name: '', error: '', remoteStatus: '', remoteError: '' });
-    res.json({ ok: true, runId: run.id, status: 'running' });
+    const run = await getBackupStore().recordRun({ sourceId: source.id, instance, startedAt, status: runExport ? 'queued' : 'running', destination: { mode: destination.mode, ...(targetId ? { targetId } : {}) }, bytes: 0, name: '', error: '', remoteStatus: '', remoteError: '' });
+    res.json({ ok: true, runId: run.id, status: runExport ? 'queued' : 'running' });
 
     let localLocation;
     let status = 'success'; let bytes = 0; let name = ''; let error = ''; let remoteStatus = ''; let remoteError = ''; let remoteDestination = '';
@@ -65,7 +65,7 @@ export function triggerRoutes({ getSourceStore, incusClientFactory, dockerClient
       const factory = source.type === 'docker' ? dockerClientFactory : incusClientFactory;
       const client = factory(sourceWithCred);
 
-      const result = source.type === 'docker'
+      const result = runExport ? await runExport({runId:run.id,source:sourceWithCred,instance,client:client,storageTarget,openBackupStream,portable:!!schedule?.portable,onStart:()=>getBackupStore().updateRun(run.id,{status:'running'})}) : source.type === 'docker'
         ? await dockerBackup({ source: sourceWithCred, instance, backupName: generateBackupName(), client, storageTarget, tmpDir })
         : await performBackup({ source: sourceWithCred, instance, client, storageTarget, openBackupStream });
       name = result.name; bytes = result.bytes; localLocation = result.localLocation;
@@ -82,19 +82,22 @@ export function triggerRoutes({ getSourceStore, incusClientFactory, dockerClient
             remoteDestination = remoteLocation(target, source.id, instance, name);
             const secret = decryptSecret(target.secretEnc, getAnvilonixSecret());
             const remoteUploader = makeUploader(target, secret);
+            await getBackupStore().appendBackupDiagnostic(run.id,{kind:'phase',phase:'offsite-copy'}).catch(()=>{});
             await copyToRemote({ sourceId: source.id, instance, backupName: name, storageTarget, remoteUploader });
             if (destination.mode === 'policy' && schedule) await pruneRemoteRetention({ sourceId: source.id, instance, remoteUploader, retention: schedule.retention });
             remoteStatus = 'success';
+            await getBackupStore().appendBackupDiagnostic(run.id,{kind:'phase',phase:'offsite-copied'}).catch(()=>{});
           }
         } catch (err) {
           remoteStatus = 'failed';
+          await getBackupStore().appendBackupDiagnostic(run.id,{kind:'phase',phase:'offsite-failed'}).catch(()=>{});
           remoteError = err.message || String(err);
           console.error(`[anvilonix-backups] triggered backup: remote copy to target ${targetId} failed for ${source.id}/${instance}: ${remoteError}`);
         }
       }
       if (schedule) await pruneLocalRetention({ sourceId: source.id, instance, storageTarget, retention: schedule.retention });
     } catch (err) {
-      status = 'failed';
+      status = err.backupDeferred ? 'deferred' : err.backupUncertain ? 'needs-review' : 'failed';
       error = err.message || String(err);
       console.error(`[anvilonix-backups] triggered backup failed for ${source.id}/${instance}: ${error}`);
     }
@@ -106,7 +109,7 @@ export function triggerRoutes({ getSourceStore, incusClientFactory, dockerClient
     // sent above, so a failure here must not reach asyncHandler's next() —
     // there'd be no way to report it to a client that's already moved on.
     try {
-      await getBackupStore().updateRun(run.id, { finishedAt: new Date().toISOString(), status, bytes, name, error, remoteStatus, remoteError, localLocation, remoteDestination });
+      await getBackupStore().updateRun(run.id, { finishedAt: new Date().toISOString(), status, safetyReason: ['deferred','needs-review'].includes(status)?error:null, bytes, name, error, remoteStatus, remoteError, localLocation, remoteDestination });
     } catch (err) {
       console.error(`[anvilonix-backups] triggered backup: failed to record final status for run ${run.id} (${source.id}/${instance}): ${err.message || err}`);
     }

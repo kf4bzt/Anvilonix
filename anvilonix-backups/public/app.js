@@ -171,7 +171,7 @@ function renderTargets() {
   for (const t of state.targets) {
     const tr = document.createElement('tr');
     tr.innerHTML = `<td>${escapeHtml(t.name)}</td><td>${escapeHtml(t.type)}</td><td class="muted">${escapeHtml(whereText(t))}</td>
-      <td><button type="button" data-test-target="${t.id}">Test</button> <button type="button" class="danger" data-delete-target="${t.id}">Delete</button></td>`;
+      <td><button type="button" data-test-target="${t.id}">Test</button> ${t.type==='s3'?`<button type="button" data-discover-target="${t.id}">Discover S3 archives</button>`:''} <button type="button" class="danger" data-delete-target="${t.id}">Delete</button></td>`;
     tbody.appendChild(tr);
   }
   for (const sel of [$('#schedule-target-select'), $('#manual-target-select'), $('#policy-target-select')]) {
@@ -212,6 +212,8 @@ function selectSource(id) {
 function populateScheduleForm(schedule) {
   const form = $('#schedule-form');
   const s = schedule || { enabled: false, kind: 'daily', hour: 3, minute: 0, weekday: 0, retention: { keepLast: 0, keepDays: 0 } };
+  const submit=form.querySelector('button[type=submit],button:not([type])');if(submit)submit.disabled=s.destinationMode==='s3';
+  if(s.destinationMode==='s3'){ $('#schedule-error').textContent='This S3-only schedule is managed in Dashboard Protection. Use its reviewed workflow to change destinations.';show($('#schedule-error'),true);}
   form.elements.enabled.checked = !!s.enabled;
   form.elements.kind.value = s.kind || 'daily';
   form.elements.hour.value = s.hour ?? 3;
@@ -276,7 +278,7 @@ async function pollRunUntilDone(runId, { sourceId, instance }) {
     await new Promise((r) => setTimeout(r, 3000));
     const runs = await loadRuns();
     const run = runs.find((r) => r.id === runId);
-    if (!run || run.status !== 'running') break;
+    if (!run || !['running','queued'].includes(run.status)) break;
   }
   if (state.selectedSource?.id === sourceId && state.selectedInstance === instance) {
     const { backups } = await api('GET', `/api/sources/${sourceId}/instances/${encodeURIComponent(instance)}/backups`);
@@ -580,6 +582,8 @@ $('#add-target-form').addEventListener('submit', async (e) => {
 });
 
 $('#targets-table').addEventListener('click', async (e) => {
+  const discoverId=e.target.getAttribute?.('data-discover-target');
+  if(discoverId){await withBusy(e.target,'Scanning…',async()=>{try{const result=await api('POST',`/api/backup-targets/${discoverId}/archives/discover`);alert(`${result.imported} archive records imported. Refresh Dashboard Protection to view them.`);}catch(err){alert(err.message);}});return;}
   const testId = e.target.getAttribute?.('data-test-target');
   if (testId) {
     await withBusy(e.target, 'Testing…', async () => {

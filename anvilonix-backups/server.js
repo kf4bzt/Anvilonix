@@ -1,3 +1,22 @@
+import {reviewPairedBackup,performPairedBackup} from './lib/pairedBackup.js';
+import {runVolumeExport} from './lib/runVolumeExport.js';
+import {reviewVolume} from './lib/volumeS3.js';
+import http from 'node:http';
+import {workspaceVolumes} from './routes/workspaceVolumes.js';
+import {backupCoverage} from './lib/backupCoverage.js';
+import {workspaceBackups} from './routes/workspaceBackups.js';
+import {collectorConfig,createHostCollectors} from './lib/hostCollector.js';
+import {createRunDiagnostics} from './lib/backupDiagnostics.js';
+import {createBackupSafety,deferred} from './lib/backupSafety.js';
+import {statfs} from 'node:fs/promises';
+import {workspaceRecovery} from './routes/workspaceRecovery.js';
+import {workspaceSchedules} from './routes/workspaceSchedules.js';
+import {workspacePolicies} from './routes/workspacePolicies.js';
+import {workspaceIdentity} from './routes/workspaceIdentity.js';
+import {workspaceTargets} from './routes/workspaceTargets.js';
+import {workspaceAccounts} from './routes/workspaceAccounts.js';
+import {workspaceBackupDeletion} from './routes/workspaceBackupDeletion.js';
+import { createSsoClient } from './sso-client.js';
 import { remoteLocation } from './lib/runLocations.js';
 import express from 'express';
 import cookieSession from 'cookie-session';
@@ -19,6 +38,8 @@ import { performSnapshot as incusPerformSnapshot, pruneSnapshotRetention as prun
 import { performSnapshot as dockerPerformSnapshot, pruneSnapshotRetention as pruneDockerSnapshotRetention } from './lib/dockerSnapshot.js';
 import { createIncusClientFactory } from './lib/incusClient.js';
 import { createDockerClientFactory } from './lib/dockerClient.js';
+import {performDirectS3Backup} from './lib/directS3Backup.js';
+import {s3Storage,s3Identity} from './lib/storageTargets/s3.js';
 import { openPinnedStream } from './lib/incusTransport.js';
 import { localTarget } from './lib/storageTargets/local.js';
 import { decryptSecret } from './lib/secretBox.js';
@@ -56,11 +77,14 @@ export function createApp({
   anvilonixTriggerToken = process.env.ANVILONIX_TRIGGER_TOKEN || '',
   appVersion = process.env.APP_VERSION || packageJsonVersion,
   tmpDir = tmpdir(),
+  backupCooldownMs=60000,
+  schedulersPaused=process.env.ANVILONIX_SCHEDULERS_PAUSED==='true',
 } = {}) {
   const app = express();
   app.use(express.json());
   app.set('trust proxy', true);
   app.locals.appVersion = appVersion;
+  app.locals.schedulersPaused = schedulersPaused;
 
   const getConfig = () => loadConfig(configPath || process.env.CONFIG_PATH || join(__dirname, 'config.json'));
   app.locals.getConfig = getConfig;
@@ -91,20 +115,74 @@ export function createApp({
   const getBackupStore = () => backupStore;
   app.locals.backupStore = backupStore;
 
+  const reviewCoverage=args=>backupCoverage({...args,resolveSource:id=>sourceStore.get(id),destinationCapacity:async()=>{const fs=await statfs(storageTarget.location(''));return {available:Number(fs.bavail)*Number(fs.bsize),total:Number(fs.blocks)*Number(fs.bsize)};}});
+  const backupSafety=createBackupSafety({store:backupStore,reviewCoverage,cooldownMs:backupCooldownMs,checkStorage:async()=>{
+    try{
+      await storageTarget.test();
+      const fs=await statfs(storageTarget.location(''));
+      if(fs.bavail*fs.bsize<Math.max(2*1024**3,fs.blocks*fs.bsize*0.05))throw deferred('Backup storage below 5% or 2 GiB reserve; export not started');
+    }catch(e){if(e.backupDeferred)throw e;throw deferred('Backup storage headroom unavailable; export not started');}
+  }});
+  app.locals.backupSafety=backupSafety;
+  const collectorEntries=collectorConfig(process.env.ANVILONIX_HOST_COLLECTORS||'[]'),collectorBefore=new Map();
+  const collectHost=createHostCollectors(collectorEntries);
+  async function getHostCollectorStatus(){
+    const rows=[];
+    for(const c of collectorEntries){
+      const source=await sourceStore.get(c.sourceId);
+      if(!source||source.type!=='incus'){rows.push({host:c.host,state:'source-missing',metrics:null});continue;}
+      const key=c.sourceId+' '+c.host,result=await collectHost({source,host:c.host,before:collectorBefore.get(key)});
+      collectorBefore.set(key,result.before||null);rows.push({host:c.host,sourceId:c.sourceId,state:result.collectorState,metrics:result.metrics||null});
+    }
+    return {checkedAt:new Date().toISOString(),collectors:rows};
+  }
+  const runExport=async args=>{
+    const diagnostics=createRunDiagnostics({store:backupStore,runId:args.runId,collectHost});
+    if(args.destinationMode==='s3'){const current=await backupStore.getRawTarget(args.target.id);if(!current||s3Identity(current)!==s3Identity(args.target))throw deferred('S3 destination changed; review again');}
+    try{return await backupSafety.run({...args,onPhase:diagnostics.phase,onHost:async observation=>diagnostics.start({...args,host:observation.host})},()=>args.source.type==='docker'
+      ?dockerBackup({...args,backupName:generateBackupName(),tmpDir})
+      :args.destinationMode==='s3'?performDirectS3Backup({...args,store:backupStore,onPhase:diagnostics.phase})
+      :performBackup({...args,onPhase:diagnostics.phase}));}
+    finally{await diagnostics.stop();}
+  };
+
   // What the scheduler actually runs on each due tick: the same performBackup()
   // the HTTP "Back up now" route uses, plus retention pruning against Anvilonix's
   // own storage afterward — never against the source, which never accumulates
   // backups in the first place (performBackup deletes the on-source copy).
-  const runScheduledBackup = async ({ sourceId, instance, schedule }) => {
+  const runScheduledBackup = async ({ sourceId, instance, schedule, onStart, runId }) => {
     const source = await sourceStore.get(sourceId);
     if (!source) throw new Error('unknown source');
     const raw = await sourceStore.getRaw(sourceId);
     const cred = decryptSecret(raw.credEnc, anvilonixSecret);
     const sourceWithCred = { ...source, ...cred };
     const client = source.type === 'docker' ? dockerClientFactory(sourceWithCred) : incusClientFactory(sourceWithCred);
-    const result = source.type === 'docker'
-      ? await dockerBackup({ source: sourceWithCred, instance, backupName: generateBackupName(), client, storageTarget, tmpDir })
-      : await performBackup({ source: sourceWithCred, instance, client, storageTarget, openBackupStream: resolvedOpenBackupStream, portable: !!schedule.portable });
+    if(schedule.destinationMode==='s3'){
+      if(source.type!=='incus')throw deferred('S3 streaming currently supports Incus sources only');
+      const target=await backupStore.getRawTarget(schedule.targetId);
+      if(!target||target.type!=='s3')throw deferred('S3 destination is unavailable');
+      const secret=decryptSecret(target.secretEnc,anvilonixSecret),probe=s3Storage(target,secret);
+      try{await probe.test();}finally{probe.close();}
+      if(schedule.pairIndependentData){
+        if(!schedule.pairedIdentity||!schedule.pairedVolumes?.length)throw deferred('Paired schedule requires a current identity review');
+        const intent={source:sourceWithCred,client,instance,schedule,reviewCoverage},plan=await reviewPairedBackup(intent),targetIdentity=s3Identity(target);
+        const verify=async()=>{const currentSource=await sourceStore.get(sourceId),currentTarget=await backupStore.getRawTarget(target.id);if(!currentSource||currentSource.apiUrl!==source.apiUrl||currentSource.fingerprint!==source.fingerprint||!currentTarget||s3Identity(currentTarget)!==targetIdentity)throw deferred('Paired source or destination changed');return reviewPairedBackup(intent);};
+        return performPairedBackup({plan,verify,
+          persist:pairedComponents=>backupStore.updateRun(runId,{pairedComponents}),
+          runSystem:()=>runExport({source:sourceWithCred,instance,client,target,secret,runId,onStart,scheduled:true,portable:!!schedule.portable,destinationMode:'s3',coverageReview:{scope:'system',includeSnapshots:schedule.includeSnapshots!==false,archiveLimitGiB:schedule.archiveLimitGiB??null,revision:plan.system.revision,boundBytes:plan.system.boundBytes}}),
+          runVolume:async index=>{
+            const v=(await verify()).volumes[index];
+            const child=await backupStore.recordRun({resourceKind:'custom-volume',pairParentId:runId,sourceId,instance:'volume-'+v.plan.resource.name,resource:v.plan.resource,startedAt:new Date().toISOString(),status:'queued',destination:{mode:'s3',targetId:target.id}});
+            return runVolumeExport({store:backupStore,runId:child.id,collectHost,backupSafety,scheduled:true,source:sourceWithCred,client,plan:v.plan,intent:v.options,target,secret,verify:async()=>{await verify();if((await reviewVolume(v.options)).revision!==v.plan.revision)throw deferred('Paired volume changed while queued');}});
+          }});
+      }
+      const options={scope:schedule.scope||'full',includeSnapshots:schedule.includeSnapshots!==false,archiveLimitGiB:schedule.archiveLimitGiB??null,destinationMode:'s3'};
+      const review=await reviewCoverage({source:sourceWithCred,instance,client,...options});
+      if(!review.canStart)throw deferred(review.blockers.join(' '));
+      const result=await runExport({source:sourceWithCred,instance,client,target,secret,runId,onStart,scheduled:true,portable:!!schedule.portable,destinationMode:'s3',coverageReview:{...options,revision:review.revision,boundBytes:review.boundBytes}});
+      return result;
+    }
+    const result=await runExport({source:sourceWithCred,instance,client,storageTarget,openBackupStream:resolvedOpenBackupStream,portable:!!schedule.portable,onStart,runId});
     await pruneLocalRetention({ sourceId, instance, storageTarget, retention: schedule.retention });
 
     // Additional off-site copy, best-effort: an unreachable/misconfigured
@@ -120,12 +198,15 @@ export function createApp({
             remoteDestination = remoteLocation(target, source.id, instance, result.name);
           const secret = decryptSecret(target.secretEnc, anvilonixSecret);
           const remoteUploader = makeUploader(target, secret);
+          await backupStore.appendBackupDiagnostic(runId,{kind:'phase',phase:'offsite-copy'}).catch(()=>{});
           await copyToRemote({ sourceId, instance, backupName: result.name, storageTarget, remoteUploader });
           await pruneRemoteRetention({ sourceId, instance, remoteUploader, retention: schedule.retention });
           remoteStatus = 'success';
+          await backupStore.appendBackupDiagnostic(runId,{kind:'phase',phase:'offsite-copied'}).catch(()=>{});
         }
       } catch (err) {
         remoteStatus = 'failed';
+        await backupStore.appendBackupDiagnostic(runId,{kind:'phase',phase:'offsite-failed'}).catch(()=>{});
         remoteError = err.message || String(err);
         console.error(`[anvilonix-backups] remote copy to target ${schedule.targetId} failed for ${sourceId}/${instance}: ${remoteError}`);
       }
@@ -154,7 +235,7 @@ export function createApp({
       await ensurePolicySchedules(backupStore, sourceId, policy, names, Date.now());
     }
   };
-  const backupScheduler = createBackupScheduler({ store: backupStore, runBackup: runScheduledBackup, notifyFailure, beforeTick: syncClusterPolicies });
+  const backupScheduler = createBackupScheduler({ store: backupStore, runBackup: runScheduledBackup, notifyFailure, beforeTick: syncClusterPolicies, paused:schedulersPaused });
   app.locals.backupScheduler = backupScheduler;
   if (process.env.NODE_ENV !== 'test') backupScheduler.start();
 
@@ -186,18 +267,27 @@ export function createApp({
     const authValue = cfg.secretEnc && anvilonixSecret ? decryptSecret(cfg.secretEnc, anvilonixSecret).token : undefined;
     await postWebhook({ url: cfg.url, flavor: cfg.flavor, authHeader: cfg.authHeader, authValue }, { status: 'failed', kind: 'snapshot', sourceId, sourceName: (source && source.name) || sourceId, instance, name: '', error });
   };
-  const snapshotScheduler = createBackupScheduler({ store: snapshotStore, runBackup: runScheduledSnapshot, notifyFailure: notifySnapshotFailure });
+  const snapshotScheduler = createBackupScheduler({ store: snapshotStore, runBackup: runScheduledSnapshot, notifyFailure: notifySnapshotFailure, paused:schedulersPaused });
   app.locals.snapshotScheduler = snapshotScheduler;
   if (process.env.NODE_ENV !== 'test') snapshotScheduler.start();
 
   app.get('/healthz', (_req, res) => res.json({ status: 'ok', service: 'anvilonix-backups' }));
   // Token-gated, not session-cookie-gated — mounted ahead of the session/auth
   // middleware below so it never depends on a browser login.
-  app.use(statusRoutes({ getSourceStore, getBackupStore, storageTarget, getAnvilonixStatusToken }));
+  app.use(statusRoutes({ getSchedulersPaused:()=>schedulersPaused, getHostCollectorStatus, getBackupSafety:()=>backupSafety.status(), getSourceStore, getBackupStore, storageTarget, getAnvilonixStatusToken }));
   app.use(triggerRoutes({
     getSourceStore, incusClientFactory, dockerClientFactory, openBackupStream: resolvedOpenBackupStream,
-    storageTarget, getAnvilonixSecret, getBackupStore, makeUploader, tmpDir, getAnvilonixTriggerToken,
+    storageTarget, getAnvilonixSecret, getBackupStore, makeUploader, tmpDir, getAnvilonixTriggerToken, runExport,
   }));
+  app.use(workspaceRecovery({getSourceStore,getBackupStore,getUserStore,getAnvilonixSecret,incusClientFactory,storageTarget}));
+  app.use(workspaceVolumes({getSourceStore,getBackupStore,getUserStore,getAnvilonixSecret,incusClientFactory,backupSafety,collectHost}));
+  app.use(workspaceBackups({getSourceStore,getBackupStore,getUserStore,getAnvilonixSecret,incusClientFactory,storageTarget,openBackupStream:resolvedOpenBackupStream,runExport,reviewCoverage}));
+  app.use(workspaceSchedules({getSourceStore,getBackupStore,getUserStore,getAnvilonixSecret,incusClientFactory}));
+  app.use(workspacePolicies({getSourceStore,getBackupStore,getUserStore,getAnvilonixSecret,incusClientFactory}));
+  app.use(workspaceIdentity({listUsers:()=>getUserStore().list(),findUser:u=>getUserStore().getByUsername(u)}));
+  app.use(workspaceBackupDeletion({getSourceStore,getBackupStore,getUserStore,storageTarget}));
+  app.use(workspaceTargets({getBackupStore,getUserStore,getAnvilonixSecret}));
+  app.use(workspaceAccounts({getUserStore}));
   app.use(express.static(join(__dirname, 'public')));
 
   // Session cookie, keyed lazily off config.sessionSecret so the app can boot and
@@ -211,13 +301,19 @@ export function createApp({
     return app.locals._session(req, res, next);
   });
 
+  const workspaceSso = createSsoClient({
+    findUser: username => getUserStore().getByUsername(username),
+    establishSession: (req, user) => { req.session = { userId: user.id, username: user.username, role: user.role }; },
+  });
+  app.use((req, res, next) => { workspaceSso.handle(req, res).then(handled => { if (!handled) next(); }).catch(next); });
+
   app.use(authRoutes({ getUserStore }));
   app.use('/api', requireAuth({ getUserStore }));
   app.use(meRoutes({ appVersion }));
   app.use(sourceRoutes({ getSourceStore, getAnvilonixSecret }));
   app.use(instanceRoutes({ getSourceStore, incusClientFactory, dockerClientFactory, getAnvilonixSecret, getBackupStore }));
   app.use(notificationRoutes({ getBackupStore, getAnvilonixSecret, postWebhook }));
-  app.use(backupRoutes({ getSourceStore, incusClientFactory, dockerClientFactory, openBackupStream: resolvedOpenBackupStream, storageTarget, getAnvilonixSecret, getBackupStore, makeUploader, tmpDir }));
+  app.use(backupRoutes({ getSourceStore, incusClientFactory, dockerClientFactory, openBackupStream: resolvedOpenBackupStream, storageTarget, getAnvilonixSecret, getBackupStore, makeUploader, tmpDir, runExport }));
   app.use(snapshotRoutes({ getSourceStore, incusClientFactory, dockerClientFactory, getAnvilonixSecret, getSnapshotStore }));
   app.use(backupTargetRoutes({ getBackupStore, getAnvilonixSecret, makeUploader }));
 
@@ -227,5 +323,6 @@ export function createApp({
 if (process.env.NODE_ENV !== 'test' && import.meta.url === `file://${process.argv[1]}`) {
   const app = createApp({});
   const cfg = await loadConfig(process.env.CONFIG_PATH || join(__dirname, 'config.json'));
-  app.listen(cfg.port, cfg.host, () => console.log(`anvilonix-backups on ${cfg.host}:${cfg.port}`));
+  const server = http.createServer(app);
+  server.listen(cfg.port, cfg.host, () => console.log(`anvilonix-backups on ${cfg.host}:${cfg.port}`));
 }

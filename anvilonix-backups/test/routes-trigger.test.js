@@ -36,7 +36,7 @@ async function waitForRunDone(admin, { timeoutMs = 2000 } = {}) {
   const deadline = Date.now() + timeoutMs;
   for (;;) {
     const runs = (await admin.get('/api/backup-runs')).body.runs;
-    if (runs[0] && runs[0].status !== 'running') return runs;
+    if (runs[0] && !['queued', 'running'].includes(runs[0].status)) return runs;
     if (Date.now() > deadline) throw new Error('timed out waiting for triggered backup run to finish');
     await new Promise((r) => setTimeout(r, 10));
   }
@@ -68,7 +68,7 @@ test('POST /api/trigger/.../backup responds immediately (before the backup finis
   const res = await post(app, `/api/trigger/sources/${source.id}/instances/web-01/backup`, 'test-trigger-token');
   assert.equal(res.status, 200);
   assert.equal(res.body.ok, true);
-  assert.equal(res.body.status, 'running');
+  assert.equal(res.body.status, 'queued');
   assert.ok(res.body.runId);
 
   const runs = await waitForRunDone(admin);
@@ -93,7 +93,7 @@ test('POST /api/trigger/.../backup also copies off-site when the instance has a 
 
   const res = await post(app, `/api/trigger/sources/${source.id}/instances/web-01/backup`, 'test-trigger-token');
   assert.equal(res.status, 200);
-  assert.equal(res.body.status, 'running');
+  assert.equal(res.body.status, 'queued');
 
   const runs = await waitForRunDone(admin);
   assert.equal(runs[0].status, 'success');
@@ -101,7 +101,9 @@ test('POST /api/trigger/.../backup also copies off-site when the instance has a 
   assert.equal(runs[0].remoteDestination, `S3 x / b/${source.id}/web-01/${runs[0].name}.tar.gz`);
 });
 
-test('POST /api/trigger/.../backup records a failed run when the local backup itself fails', async (t) => {
+// Once an export is dispatched, an error is not proof Incus stopped working on
+// it, so the run needs review and further exports stay blocked (backupSafety.js).
+test('POST /api/trigger/.../backup marks a run for review and blocks exports when the export fails', async (t) => {
   const app = await withApp(t, {
     incusClientFactory: () => ({ createBackup: async () => { throw new Error('incus unreachable'); }, deleteBackup: async () => ({}) }),
   });
@@ -112,11 +114,16 @@ test('POST /api/trigger/.../backup records a failed run when the local backup it
   // The response reports the backup as started, not its (not-yet-known) outcome —
   // the request that queues the work has already succeeded at this point.
   assert.equal(res.status, 200);
-  assert.equal(res.body.status, 'running');
+  assert.equal(res.body.status, 'queued');
 
   const runs = await waitForRunDone(admin);
-  assert.equal(runs[0].status, 'failed');
-  assert.match(runs[0].error, /incus unreachable/);
+  assert.equal(runs[0].status, 'needs-review');
+
+  // A second export is refused until an operator inspects the first.
+  await post(app, `/api/trigger/sources/${source.id}/instances/web-01/backup`, 'test-trigger-token');
+  const after = await waitForRunDone(admin);
+  assert.equal(after[0].status, 'deferred');
+  assert.match(after[0].error, /needs operator inspection/);
 });
 
 test('one-time destination overrides policy without changing the schedule; invalid targets never start', async t => {

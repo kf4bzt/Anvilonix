@@ -12,7 +12,7 @@ async function waitForRunDone(agent, { timeoutMs = 2000 } = {}) {
   const deadline = Date.now() + timeoutMs;
   for (;;) {
     const runs = (await agent.get('/api/backup-runs')).body.runs;
-    if (runs[0] && runs[0].status !== 'running') return runs;
+    if (runs[0] && !['queued', 'running'].includes(runs[0].status)) return runs;
     if (Date.now() > deadline) throw new Error('timed out waiting for manual backup run to finish');
     await new Promise((r) => setTimeout(r, 10));
   }

@@ -1,0 +1,17 @@
+import test from 'node:test';
+import assert from 'node:assert/strict';
+import express from 'express';
+import request from 'supertest';
+import {Readable} from 'node:stream';
+import {backupTargetRoutes} from '../routes/backupTargets.js';
+import {s3Identity} from '../lib/storageTargets/s3.js';
+import {encryptSecret} from '../lib/secretBox.js';
+const target={id:'target',type:'s3',config:{endpoint:'s3.example.test',bucket:'backups'},secretEnc:encryptSecret({accessKey:'key',secretKey:'secret'},'test-key')};
+function fixture(){let role='admin',imports=0,closed=0;
+const row={schemaVersion:1,status:'completed',id:'aaaaaaaa-aaaa-aaaa-aaaa-aaaaaaaaaaaa',sourceId:'removed-source',instance:'web',name:'backup-20261019-120000-test',targetId:'original-target',targetIdentity:s3Identity(target),key:'anvilonix/v1/removed-source/web/backup-20261019-120000-test/archive.tar.gz',manifestKey:'anvilonix/v1/removed-source/web/backup-20261019-120000-test/manifest.json',bytes:4,sha256:'a'.repeat(64),createdAt:'2026-10-19T12:00:00Z',verification:'sha256-gzip-metadata',etag:'etag',versionId:null};
+const rows=[],store={getTarget:async()=>target,getRawTarget:async()=>target,listS3Archives:async()=>rows,saveS3Archive:async r=>{imports++;rows.push(r);}};
+const storage={listManifests:async()=>[row.manifestKey],readManifest:async()=>row,stat:async()=>({size:4,etag:'etag',versionId:null}),close:()=>closed++};
+const app=express();app.use(express.json());app.use((req,res,next)=>{req.session={role};next();});app.use(backupTargetRoutes({getBackupStore:()=>store,getAnvilonixSecret:()=> 'test-key',makeS3Storage:()=>storage,resolveRemote:async()=>({storage:{download:async()=>Readable.from([Buffer.from('data')])},close:()=>closed++})}));app.use((e,req,res,next)=>res.status(e.statusCode||500).json({error:'operation unavailable'}));return {app,row,rows,role:v=>role=v,imports:()=>imports,closed:()=>closed};}
+test('remote catalog discovery requires admin, accepts matching destination on a new installation, and is idempotent',async()=>{const f=fixture();f.role('operator');await request(f.app).post('/api/backup-targets/target/archives/discover').expect(403);assert.equal(f.imports(),0);f.role('admin');let r=await request(f.app).post('/api/backup-targets/target/archives/discover').expect(200);assert.equal(r.body.imported,1);assert.equal(f.rows[0].targetId,'target');assert.equal(f.rows[0].secretEnc,undefined);r=await request(f.app).post('/api/backup-targets/target/archives/discover').expect(200);assert.equal(r.body.imported,0);assert.equal(f.closed(),2);});
+test('discovery rejects different destinations and malformed owned keys',async()=>{for(const change of [{targetIdentity:'other'},{key:'arbitrary/archive.tar.gz'},{sha256:'invalid'}]){const f=fixture();Object.assign(f.row,change);const r=await request(f.app).post('/api/backup-targets/target/archives/discover').expect(200);assert.equal(r.body.imported,0);}});
+test('archive download is admin-only and streams with no-store headers',async()=>{const f=fixture();await request(f.app).post('/api/backup-targets/target/archives/discover').expect(200);f.role('viewer');await request(f.app).get('/api/backup-targets/target/archives/'+f.row.id+'/download').expect(403);f.role('admin');const r=await request(f.app).get('/api/backup-targets/target/archives/'+f.row.id+'/download').expect(200);assert.equal(r.headers['content-length'],'4');assert.equal(r.headers['cache-control'],'no-store');assert.equal(r.body.toString(),'data');});

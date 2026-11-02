@@ -1,3 +1,4 @@
+import {archiveLimitGiB} from './archiveLimit.js';
 // Pure backup-schedule logic. Times are UTC. No I/O.
 
 function clampInt(value, min, max, dflt) {
@@ -8,7 +9,17 @@ function clampInt(value, min, max, dflt) {
 
 export function parseSchedule(body = {}) {
   const kind = ['hourly', 'daily', 'weekly'].includes(body.kind) ? body.kind : 'daily';
+  const destinationMode = body.destinationMode ?? (body.targetId ? 'target' : 'local');
+  if (!['local','target','s3'].includes(destinationMode)) throw Object.assign(new Error('Invalid backup destination mode'), {statusCode:400,expose:true});
+  if (destinationMode === 's3' && !body.targetId) throw Object.assign(new Error('S3 only requires a target'), {statusCode:400,expose:true});
+  const limit=archiveLimitGiB(body.archiveLimitGiB,destinationMode);
+  if(body.pairIndependentData!==undefined&&typeof body.pairIndependentData!=='boolean')throw Object.assign(Error('Invalid data pairing selection'),{statusCode:400,expose:true});
+  if(body.pairIndependentData&&(destinationMode!=='s3'||archiveLimitGiB(body.dataArchiveLimitGiB,'s3')===null))throw Object.assign(Error('Pairing requires S3 only and an explicit data transfer ceiling'),{statusCode:400,expose:true});
   return {
+    ...(body.pairIndependentData!==undefined?{pairIndependentData:body.pairIndependentData,...(body.pairIndependentData?{dataArchiveLimitGiB:body.dataArchiveLimitGiB}:{})}:{}),
+    ...(limit!==null?{archiveLimitGiB:limit}:{}),
+    destinationMode,
+    ...(destinationMode==='s3'?{scope:'full',includeSnapshots:body.includeSnapshots!==false}:{}),
     enabled: !!body.enabled,
     kind,
     minute: clampInt(body.minute, 0, 59, 0),
@@ -17,7 +28,7 @@ export function parseSchedule(body = {}) {
     retention: { keepLast: clampInt(body.keepLast, 0, 1000, 0), keepDays: clampInt(body.keepDays, 0, 3650, 0) },
     // null = local only. A remote copy is additive (Phase 3) — local always
     // remains the canonical copy list/download/delete read from.
-    targetId: body.targetId ? String(body.targetId).slice(0, 64) : null,
+    targetId: destinationMode!=='local' && body.targetId ? String(body.targetId).slice(0, 64) : null,
     // A portable export can be imported onto a rebuilt cluster. The fast
     // export (optimized storage) only restores onto the same storage driver.
     portable: !!body.portable,

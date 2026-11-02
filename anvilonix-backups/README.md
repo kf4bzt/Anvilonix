@@ -77,3 +77,22 @@ npm test
 
 See [.env.example](.env.example) / [config.example.json](config.example.json) for required
 config (`SESSION_SECRET`, `ANVILONIX_SECRET`).
+
+
+### Hold automatic jobs during recovery
+
+Set `ANVILONIX_SCHEDULERS_PAUSED=true` and restart the application to hold both
+instance backup and snapshot schedulers, including immediate missed-job catch-up
+and automatic policy synchronization. Stored schedule settings are retained.
+Manual workflows still use the normal authorization and safety checks. The
+read-only status API reports `schedulersPaused`; a healthy API alone does not
+mean automatic jobs are enabled. Remove the hold only after validating restored
+settings, histories, destinations and host safeguards. This does not control the
+separate Kubernetes application-state checkpoint CronJob.
+
+## S3-only destination mode
+
+Dashboard Protection supports explicit Local, Local + target, and S3 only modes.
+See [DIRECT-S3.md](DIRECT-S3.md) for endpoint configuration, verification, recovery,
+capacity limits and the initial remote-retention hold. Existing schedules retain
+their storage behavior. This feature does not lift an existing scheduler pause.

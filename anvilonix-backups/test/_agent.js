@@ -13,6 +13,13 @@ import { createApp } from '../server.js';
 // ./data and ./storage, which parallel test files would then share and corrupt. Tests can still
 // override any path (or inject collector factories) through `extra`, same shape as
 // incus-control's test/_agent.js.
+// A host with plenty of headroom, for the backup safety preflight (getInstance
+// and getResources), added to any fake Incus client that doesn't define them.
+export const healthyHost = {
+  getInstance: async () => ({ location: 'node-1', devices: {} }),
+  getResources: async () => ({ memory: { total: 64 * 1024 ** 3, used: 8 * 1024 ** 3 }, cpu: { total: 16 }, load: { Average1Min: 1 } }),
+};
+
 export async function makeApp({ users = [], appVersion, ...extra } = {}) {
   const dir = await mkdtemp(join(tmpdir(), 'anv-'));
   const configPath = join(dir, 'config.json');
@@ -29,7 +36,12 @@ export async function makeApp({ users = [], appVersion, ...extra } = {}) {
     snapshotStorePath: join(dir, 'snapshots.json'),
     storageRoot: join(dir, 'storage'),
     appVersion,
+    // No 60-second pause between exports in tests.
+    backupCooldownMs: 0,
     ...extra,
+    ...(extra.incusClientFactory && {
+      incusClientFactory: (...args) => ({ ...healthyHost, ...extra.incusClientFactory(...args) }),
+    }),
   });
   return { app, appLocals: app.locals, configPath, usersPath, dir };
 }

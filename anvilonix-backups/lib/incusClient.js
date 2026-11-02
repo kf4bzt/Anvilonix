@@ -11,7 +11,23 @@ const enc = encodeURIComponent;
 // request-shaping, independently testable with a fake `call`.
 export function makeIncusClient({ call }) {
   return {
-    testConnection: () => call('GET', '/1.0'),
+    restoreVolumeFromBackup:(pool,name,stream,target)=>call('POST',`/1.0/storage-pools/${enc(pool)}/volumes/custom${target?'?target='+enc(target):''}`,undefined,{headerTimeoutMs:3600000,totalTimeoutMs:21660000},{stream,waitTimeoutMs:3600000,contentType:'application/octet-stream',headers:{'X-Incus-name':name}}),
+    getVolumeRecoveryReview:(pool,name,target)=>call('GET',`/1.0/storage-pools/${enc(pool)}/volumes/custom/${enc(name)}${target?'?target='+enc(target):''}`,undefined,undefined,{returnETag:true}),
+    markRecoveredVolume:(pool,name,target,{etag,description,recoveryId})=>call('PATCH',`/1.0/storage-pools/${enc(pool)}/volumes/custom/${enc(name)}${target?'?target='+enc(target):''}`,{description:description||'',config:{'user.anvilonix.recovery':recoveryId}},undefined,{headers:{'If-Match':etag}}),
+    getInstanceRecoveryReview:name=>call('GET',`/1.0/instances/${enc(name)}`,undefined,undefined,{returnETag:true}),
+    attachRecoveryDisk:(name,binding,etag)=>call('PATCH',`/1.0/instances/${enc(name)}`,{devices:{[binding.device]:binding.config}},undefined,{headers:{'If-Match':etag}}),
+    getOperations:()=>call('GET','/1.0/operations?recursion=1'),
+    getStorageVolume:(pool,type,name,target)=>call('GET',`/1.0/storage-pools/${enc(pool)}/volumes/${enc(type)}/${enc(name)}${target?'?target='+enc(target):''}`),
+    listStorageVolumeSnapshots:(pool,type,name,target)=>call('GET',`/1.0/storage-pools/${enc(pool)}/volumes/${enc(type)}/${enc(name)}/snapshots?recursion=1${target?'&target='+enc(target):''}`),
+    getStorageVolumeState:(pool,type,name,target)=>call('GET',`/1.0/storage-pools/${enc(pool)}/volumes/${enc(type)}/${enc(name)}/state${target?'?target='+enc(target):''}`),
+    getStoragePoolResources:(pool,target)=>call('GET',`/1.0/storage-pools/${enc(pool)}/resources${target?'?target='+enc(target):''}`),
+    getResources: (target) => call('GET', `/1.0/resources${target ? `?target=${enc(target)}` : ''}`),
+    testConnection: (deadlines) => call('GET', '/1.0', undefined, deadlines),
+    getServerInfo: (target) => call('GET', `/1.0?target=${enc(target)}`),
+    getStoragePool: (name,target) => call('GET', `/1.0/storage-pools/${enc(name)}${target ? `?target=${enc(target)}` : ''}`),
+    listProfiles: () => call('GET', '/1.0/profiles?recursion=1'),
+    listStoragePools: () => call('GET', '/1.0/storage-pools?recursion=1'),
+    listMembers: () => call('GET', '/1.0/cluster/members?recursion=1'),
     listInstances: () => call('GET', '/1.0/instances?recursion=1'),
     createBackup: (name, spec) => call('POST', `/1.0/instances/${enc(name)}/backups`, spec),
     listBackups: (name) => call('GET', `/1.0/instances/${enc(name)}/backups?recursion=1`),
@@ -35,9 +51,9 @@ export function makeIncusClient({ call }) {
     // Incus API: POST /1.0/instances, octet-stream body, X-Incus-name header
     // overrides whatever name is embedded in the backup's own index.yaml —
     // Anvilonix always names the target explicitly rather than trusting that.
-    restoreFromBackup: (name, stream, { target } = {}) => {
+    restoreFromBackup: (name, stream, { target, pool, recoveryId, deviceOverrides } = {}) => {
       const query = target ? `?target=${enc(target)}` : '';
-      return call('POST', `/1.0/instances${query}`, undefined, undefined, { stream, contentType: 'application/octet-stream', headers: { 'X-Incus-name': name } });
+      return call('POST', `/1.0/instances${query}`, undefined, recoveryId ? {headerTimeoutMs: 3600000, totalTimeoutMs: 3605000} : undefined, { stream, ...(recoveryId ? {waitTimeoutMs:3600000} : {}), contentType: 'application/octet-stream', headers: { 'X-Incus-name': name, ...(pool ? {'X-Incus-pool':pool} : {}),...(recoveryId&&deviceOverrides?.length?{'X-Incus-devices':deviceOverrides.join(' ')}:{}), ...(recoveryId ? {'X-Incus-config':`boot.autostart=false volatile.uuid=${recoveryId} volatile.uuid.generation=${recoveryId} user.anvilonix.recovery=${recoveryId}`} : {}) } });
     },
   };
 }

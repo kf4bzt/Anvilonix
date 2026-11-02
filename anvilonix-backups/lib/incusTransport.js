@@ -16,6 +16,7 @@ export function fetchServerFingerprint({ apiUrl, clientCert, clientKey }) {
       path: '/1.0', method: 'GET', cert: clientCert, key: clientKey,
       rejectUnauthorized: false, agent: false,
     }, (res) => {
+      req.setTimeout(600000);
       const peer = res.socket.getPeerCertificate();
       const fp = normalizeFingerprint(peer && peer.fingerprint256);
       res.destroy();
@@ -32,13 +33,14 @@ export function fetchServerFingerprint({ apiUrl, clientCert, clientKey }) {
 // Open a pinned HTTPS GET and resolve with the raw response STREAM (not buffered),
 // for large binary transfers like backup exports. Verifies the cert fingerprint
 // before resolving; the caller pipes the stream onward.
-export function openPinnedStream({ apiUrl, fingerprint, clientCert, clientKey, path }) {
+export function openPinnedStream({ apiUrl, fingerprint, clientCert, clientKey, path, method="GET", body, accept, signal, preparationTimeoutMs=600000 }) {
   const base = new URL(apiUrl);
   const want = normalizeFingerprint(fingerprint);
   return new Promise((resolve, reject) => {
     const req = https.request({
       protocol: base.protocol, hostname: base.hostname, port: base.port || 8443,
-      path, method: 'GET', cert: clientCert, key: clientKey,
+      path, method, signal, cert: clientCert, key: clientKey,
+      ...(body?{headers:{'content-type':'application/json',accept:accept||'application/octet-stream','content-length':Buffer.byteLength(JSON.stringify(body))}}:{}),
       rejectUnauthorized: false, agent: false,
     }, (res) => {
       const peer = res.socket.getPeerCertificate();
@@ -48,7 +50,7 @@ export function openPinnedStream({ apiUrl, fingerprint, clientCert, clientKey, p
         const e = new Error('server certificate fingerprint mismatch'); e.statusCode = 502; e.expose = true;
         return reject(e);
       }
-      if (res.statusCode >= 400) {
+      if (res.statusCode !== 200) {
         res.destroy();
         const e = new Error(`incus error ${res.statusCode}`); e.statusCode = 502; e.expose = true;
         return reject(e);
@@ -56,8 +58,8 @@ export function openPinnedStream({ apiUrl, fingerprint, clientCert, clientKey, p
       resolve(res);
     });
     req.on('error', (err) => { err.statusCode = 502; err.expose = true; err.message = `cannot reach Incus server: ${err.message}`; reject(err); });
-    req.setTimeout(600000, () => req.destroy(new Error('backup export timed out')));
-    req.end();
+    req.setTimeout(preparationTimeoutMs, () => req.destroy(new Error('backup export timed out')));
+    req.end(body?JSON.stringify(body):undefined);
   });
 }
 
@@ -176,7 +178,8 @@ export function createIncusCall({ request }) {
   const createDeadlines = { headerTimeoutMs: 60_000, totalTimeoutMs: 65_000 };
 
   return async function call(method, path, body, deadlines = method === 'POST' ? createDeadlines : undefined, extra = {}) {
-    const { statusCode, json } = await request({ method, path, body, ...extra, ...deadlines });
+    const {returnETag,...requestExtra}=extra;
+    const { statusCode, json, headers } = await request({ method, path, body, ...requestExtra, ...deadlines });
     if (json.type === 'error') {
       const e = new Error(json.error || `incus error ${statusCode}`);
       e.statusCode = json.error_code || statusCode || 500;
@@ -184,7 +187,7 @@ export function createIncusCall({ request }) {
       throw e;
     }
     if (json.type === 'async' && json.operation) {
-      const wait = await request({ method: 'GET', path: `${json.operation}/wait`, ...operationWaitDeadlines });
+      const wait = await request({ method: 'GET', path: `${json.operation}/wait`, ...(extra.waitTimeoutMs ? {headerTimeoutMs:extra.waitTimeoutMs,totalTimeoutMs:extra.waitTimeoutMs+5000} : operationWaitDeadlines) });
       const op = (wait.json && wait.json.metadata) || {};
       if (op.err || (op.status_code && op.status_code >= 400)) {
         // Incus operation status codes: 200 Success, 400 Failure, 401 Cancelled.
@@ -195,6 +198,6 @@ export function createIncusCall({ request }) {
       }
       return op;
     }
-    return json.metadata;
+    return returnETag?{metadata:json.metadata,etag:headers?.etag}:json.metadata;
   };
 }
