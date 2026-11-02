@@ -63,6 +63,36 @@ subjects:
 - {kind: ServiceAccount, name: docker-host-migration, namespace: kube-system}
 roleRef: {apiGroup: rbac.authorization.k8s.io, kind: ClusterRole, name: docker-host-migration-export}
 ---
+apiVersion: rbac.authorization.k8s.io/v1
+kind: RoleBinding
+metadata:
+  name: docker-host-migration
+  namespace: anvilonix-gateway
+subjects:
+- {kind: ServiceAccount, name: docker-host-migration, namespace: kube-system}
+roleRef: {apiGroup: rbac.authorization.k8s.io, kind: ClusterRole, name: docker-host-migration-export}
+---
+# The gateway's private CA, which the dashboard used to check it.
+apiVersion: rbac.authorization.k8s.io/v1
+kind: Role
+metadata:
+  name: docker-host-migration-gateway-ca
+  namespace: anvilonix-dashboard
+rules:
+- apiGroups: [""]
+  resources: [configmaps]
+  resourceNames: [gateway-check-ca]
+  verbs: [get]
+---
+apiVersion: rbac.authorization.k8s.io/v1
+kind: RoleBinding
+metadata:
+  name: docker-host-migration-gateway-ca
+  namespace: anvilonix-dashboard
+subjects:
+- {kind: ServiceAccount, name: docker-host-migration, namespace: kube-system}
+roleRef: {apiGroup: rbac.authorization.k8s.io, kind: Role, name: docker-host-migration-gateway-ca}
+---
 # Turn off ArgoCD auto-sync, for these two applications only.
 apiVersion: rbac.authorization.k8s.io/v1
 kind: Role

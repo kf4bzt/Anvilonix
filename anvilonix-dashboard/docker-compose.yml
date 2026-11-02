@@ -7,7 +7,13 @@ services:
     image: ${IMAGE_REGISTRY:-registry.timsseclab.com/kf4bzt/homelab}/anvilonix-dashboard:${IMAGE_TAG:-0.13.0}
     container_name: anvilonix-dashboard
     ports: ["${PUBLISH_PORT:-8083}:8083"]
-    volumes: ["workspace-data:/data"]
+    volumes:
+      - workspace-data:/data
+      # Anvilonix Gateway's trust and access profiles and its private CA, at the
+      # paths its profiles name (shared with the gateway's own containers).
+      - ${GATEWAY_CONFIG_DIR:-../anvilonix-gateway/config}/backend-trust:/etc/anvilonix-backend-trust:ro
+      - ${GATEWAY_CONFIG_DIR:-../anvilonix-gateway/config}/access:/etc/anvilonix-access:ro
+      - ${GATEWAY_CONFIG_DIR:-../anvilonix-gateway/config}/ca:/etc/anvilonix-gateway-ca:ro
     env_file: .env
     restart: unless-stopped
     read_only: true
