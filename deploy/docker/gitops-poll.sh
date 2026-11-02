@@ -22,6 +22,7 @@ APPS=(
   incus-control
   anvilonix-backups
   anvilonix-dashboard
+  anvilonix-deploy
   anvilonix-monitoring
   anvilonix-site
   homepage-bookmarks

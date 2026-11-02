@@ -1,0 +1,33 @@
+# Runs the published image. To build from this directory instead:
+#   docker compose -f docker-compose.yml -f docker-compose.build.yml up -d --build
+# Settings (IMAGE_TAG, PUBLISH_PORT, ...) go in .env; see .env.example.
+
+services:
+  anvilonix-deploy:
+    image: ${IMAGE_REGISTRY:-registry.timsseclab.com/kf4bzt/homelab}/anvilonix-deploy:${IMAGE_TAG:-0.5.0}
+    container_name: anvilonix-deploy
+    restart: unless-stopped
+    env_file: .env
+    environment:
+      NODE_ENV: production
+      HOST: 0.0.0.0
+      PORT: 8082
+    ports:
+      - "${PUBLISH_PORT:-8085}:8082"
+    volumes:
+      - ./data:/app/data
+    read_only: true
+    tmpfs: [/tmp]
+    cap_drop: [ALL]
+    security_opt: ["no-new-privileges:true"]
+    healthcheck:
+      test: ["CMD", "node", "-e", "fetch('http://127.0.0.1:8082/healthz').then(r=>{if(!r.ok)process.exit(1)}).catch(()=>process.exit(1))"]
+      interval: 30s
+      timeout: 5s
+      retries: 3
+      start_period: 10s
+    networks: [anvilonix-net]
+
+networks:
+  anvilonix-net:
+    external: true

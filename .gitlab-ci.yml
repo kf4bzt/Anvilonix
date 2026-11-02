@@ -77,6 +77,17 @@ image:anvilonix-backups:
   variables: {APP: anvilonix-backups, RELEASE_TAG: '/^anvilonix-backups-v/'}
   needs: [test:anvilonix-backups]
 
+# --- anvilonix-deploy ------------------------------------------------------
+
+test:anvilonix-deploy:
+  extends: .node-test
+  variables: {APP: anvilonix-deploy, RELEASE_TAG: '/^anvilonix-deploy-v/'}
+
+image:anvilonix-deploy:
+  extends: .image
+  variables: {APP: anvilonix-deploy, RELEASE_TAG: '/^anvilonix-deploy-v/'}
+  needs: [test:anvilonix-deploy]
+
 # --- anvilonix-dashboard ---------------------------------------------------
 
 test:anvilonix-dashboard:

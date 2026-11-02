@@ -1,0 +1,225 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Anvilonix · Deploy</title>
+<link rel="stylesheet" href="/style.css?v=0.5.0">
+</head>
+<body>
+
+<!-- ═══ SIDEBAR ═══ -->
+<aside>
+  <a class="brand" href="/" aria-label="Anvilonix Deploy home">
+    <span class="mark">A</span>
+    <span>ANVILONIX<small>DEPLOY GALLERY</small></span>
+  </a>
+  <div class="workspace">
+    WORKSPACE
+    <strong>Template Gallery</strong>
+    <span>One-click service deployment</span>
+  </div>
+  <nav aria-label="Sections">
+    <a href="#gallery" class="active">🚀 &nbsp; Templates</a>
+    <a href="#filter-chips">📂 &nbsp; Categories</a>
+    <a href="#history">📋 &nbsp; Deployments</a>
+    <a href="#settings">⚙️ &nbsp; Settings</a>
+  </nav>
+  <div class="sidebar-foot">
+    <span class="dot" id="conn-dot"></span>
+    <span id="conn-text">Checking Incus Control…</span>
+    <small>Powered by Incus Control API</small>
+  </div>
+</aside>
+
+<!-- ═══ MAIN ═══ -->
+<main>
+  <!-- LOGIN OVERLAY -->
+  <div id="login-overlay" class="login-overlay">
+    <div class="login-card">
+      <div class="login-logo">🚀 Anvilonix Deploy</div>
+      <form id="login-form">
+        <input type="text" id="login-user" placeholder="Username" autocomplete="username" required>
+        <input type="password" id="login-pass" placeholder="Password" autocomplete="current-password" required>
+        <button type="submit" class="btn-neon">Sign In</button>
+        <p id="login-error" class="login-error"></p>
+      </form>
+    </div>
+  </div>
+
+  <!-- HEADER -->
+  <header>
+    <div class="breadcrumb">WORKSPACE <span>/</span> Template Gallery</div>
+    <div class="header-right">
+      <span id="user-badge" class="user-badge"></span>
+      <button id="logout-btn" class="btn-sm">Logout</button>
+    </div>
+  </header>
+
+  <!-- HERO -->
+  <section class="hero" id="gallery">
+    <h1>Deploy Services <span class="neon-text">Instantly</span></h1>
+    <p>Browse pre-built templates and deploy to any Incus server with a single click.</p>
+    <div class="stat-strip" id="stat-strip">
+      <div class="stat"><span class="stat-num neon-cyan" id="stat-templates">—</span><span class="stat-label">Templates</span></div>
+      <div class="stat"><span class="stat-num neon-pink" id="stat-deployed">—</span><span class="stat-label">Created</span></div>
+      <div class="stat"><span class="stat-num neon-green" id="stat-servers">—</span><span class="stat-label">Servers</span></div>
+      <div class="stat"><span class="stat-num neon-purple" id="stat-categories">—</span><span class="stat-label">Categories</span></div>
+    </div>
+  </section>
+
+  <div class="gallery-tools">
+    <p>Curated specs. Your infrastructure. <span class="muted">Review, configure, deploy.</span></p>
+    <button id="import-open" class="btn-deploy">＋ Import template</button>
+  </div>
+  <div id="notice" role="status" aria-live="polite" class="notice hidden"></div>
+  <!-- FILTER BAR -->
+  <section class="filter-bar">
+    <input type="text" id="search-input" placeholder="Search templates…" class="search-input">
+    <div class="filter-chips" id="filter-chips"></div>
+    <select id="difficulty-filter" class="filter-select">
+      <option value="">All Levels</option>
+      <option value="beginner">Beginner</option>
+      <option value="intermediate">Intermediate</option>
+      <option value="advanced">Advanced</option>
+    </select>
+  </section>
+
+  <!-- TEMPLATE GRID -->
+  <section class="template-grid" id="template-grid">
+    <p class="loading-text">Loading templates…</p>
+  </section>
+
+  <!-- DEPLOYMENT HISTORY -->
+  <section class="section" id="history">
+    <div class="section-heading"><h2>📋 Deployment History</h2><button id="refresh-history" class="btn-sm">Refresh instance status</button></div>
+    <p class="muted">Created means Incus Control confirmed creation. Running describes the instance; service setup must be checked separately.</p>
+    <p class="muted">Readiness is checked automatically after creation. Ready means cloud-init completed and the web endpoint responded inside the guest; an initial setup wizard may still be required. Service details explain failures and the next troubleshooting step.</p>
+    <div id="deployments-table"></div>
+  </section>
+
+  <!-- SETTINGS -->
+  <section class="section" id="settings">
+    <h2>⚙️ Incus Control Connection</h2>
+    <div class="settings-card" id="settings-card">
+      <p id="connection-status" role="status">Checking connection status…</p>
+      <p class="muted">Connect this Deploy installation to your Incus Control app. Its registered servers and clusters become deployment targets.</p>
+      <p id="connection-readonly" class="muted">An administrator can manage this connection.</p>
+      <form id="connection-form" class="hidden">
+        <fieldset id="connection-fields" disabled>
+          <label for="control-url">Incus Control URL</label>
+          <input id="control-url" type="url" required placeholder="https://control.example.com:8080" autocomplete="url">
+          <p class="muted">Use the Control dashboard address, including its port if needed. The Deploy server must be able to reach it.</p>
+          <label for="control-user">Control username</label>
+          <input id="control-user" required maxlength="200" autocomplete="username">
+          <label for="control-password">Control password</label>
+          <input id="control-password" type="password" maxlength="4096" autocomplete="new-password">
+          <p id="connection-password-hint" class="muted">Enter an operator or administrator account from Incus Control.</p>
+          <div class="connection-actions">
+            <button id="connection-test" type="button" class="btn-sm">Test connection</button>
+            <button type="submit" class="btn-deploy">Save connection</button>
+            <button id="connection-disconnect" type="button" class="btn-cancel">Disconnect</button>
+          </div>
+        </fieldset>
+        <p id="connection-result" role="status" aria-live="polite"></p>
+        <p class="muted">This connection is shared by all Deploy users. Disconnecting does not delete deployed instances. Manage individual cluster registrations in Incus Control.</p>
+      </form>
+    </div>
+  </section>
+
+  <!-- FOOTER -->
+  <footer>
+    <span>ANVILONIX DEPLOY · v0.5.0</span>
+    <span>Part of the Anvilonix Homelab Suite</span>
+  </footer>
+</main>
+
+<!-- ═══ DEPLOY MODAL ═══ -->
+<div id="deploy-modal" class="modal-overlay hidden" role="dialog" aria-modal="true" aria-labelledby="modal-title">
+  <div class="modal-card">
+    <div class="modal-header">
+      <span id="modal-icon" class="modal-icon"></span>
+      <h2 id="modal-title"></h2>
+      <button class="modal-close" id="deploy-close" aria-label="Close deployment">✕</button>
+    </div>
+    <div class="modal-body">
+      <p id="modal-desc" class="modal-desc"></p>
+      <div id="modal-tags" class="modal-tags"></div>
+
+      <div class="spec-grid" id="modal-specs"></div>
+
+      <div class="deploy-form">
+        <h3>Deploy Configuration</h3>
+        <label>Instance Name
+          <input type="text" id="deploy-name" placeholder="my-nginx-01">
+        </label>
+        <label>Target Server
+          <select id="deploy-server"></select>
+        </label>
+        <label>CPU cores (override)
+          <input type="number" id="deploy-cpu" min="1" max="256" placeholder="from template">
+        </label>
+        <label>Memory (override)
+          <input type="text" id="deploy-memory" placeholder="e.g. 1GiB">
+        </label>
+        <label>Disk size (override)
+          <input type="text" id="deploy-disk" placeholder="e.g. 10GiB">
+        </label>
+      </div>
+
+      <div class="deploy-form hidden" id="template-inputs"></div>
+      <div class="port-list" id="modal-ports"></div>
+
+      <p id="modal-notes" class="template-notes"></p>
+      <details class="spec-preview"><summary>Read installation commands</summary><pre id="cloud-init-source"></pre></details>
+      <details class="spec-preview"><summary>Inspect template and cloud-init</summary><pre id="template-source"></pre></details>
+      <button id="export-template" class="btn-sm">↓ Export template JSON</button>
+      <button id="preview-button" class="btn-sm">Review deployment request</button>
+      <pre id="deploy-preview" class="hidden spec-preview"></pre>
+      <p id="deploy-error" role="alert" class="login-error"></p>
+      <p class="muted">Host ports listen on all interfaces. Installation continues inside the guest after creation. Check <code>cloud-init status --long</code> in its console before opening the setup wizard.</p>
+      <div class="modal-actions">
+        <button class="btn-cancel" id="deploy-cancel">Cancel</button>
+        <button class="btn-neon" id="deploy-confirm">🚀 Deploy Now</button>
+      </div>
+    </div>
+  </div>
+</div>
+
+<div id="import-modal" class="modal-overlay hidden" role="dialog" aria-modal="true" aria-labelledby="import-title">
+  <div class="modal-card">
+    <div class="modal-header"><h2 id="import-title">Bring your own template</h2><button id="import-close" class="modal-close" aria-label="Close import">✕</button></div>
+    <div class="modal-body">
+      <p class="muted">Import a shared JSON file, or export an existing template and edit it here. Give variants a unique id.</p>
+      <label class="file-label">Choose JSON file <input id="import-file" type="file" accept=".json,application/json"></label>
+      <label for="import-json">Template JSON</label>
+      <textarea id="import-json" spellcheck="false" rows="16" placeholder='{"schemaVersion": 1, "id": "my-service", ...}'></textarea>
+      <label class="review-label"><input id="import-reviewed" type="checkbox"> I reviewed the instance spec and cloud-init commands. Deploying this template runs these commands inside the guest and publishes its host ports.</label>
+      <p id="import-error" class="login-error" role="alert"></p>
+      <button id="import-save" class="btn-neon">Add to gallery</button>
+    </div>
+  </div>
+</div>
+<div id="delete-modal" class="modal-overlay hidden" role="dialog" aria-modal="true" aria-labelledby="delete-title">
+  <div class="modal-card">
+    <div class="modal-header"><h2 id="delete-title">Delete deployment</h2><button id="delete-close" class="modal-close" aria-label="Close deletion">✕</button></div>
+    <div class="modal-body">
+      <p id="delete-target" class="template-notes"></p>
+      <form id="delete-form" class="deploy-form">
+        <label for="delete-mode">Action</label>
+        <select id="delete-mode">
+          <option value="instance">Delete instance and its data</option>
+          <option value="history">Remove history entry only</option>
+        </select>
+        <p id="delete-description"></p>
+        <label for="delete-name">Type the exact instance name to confirm</label>
+        <input id="delete-name" required autocomplete="off" spellcheck="false">
+        <p id="delete-error" role="alert" class="login-error"></p>
+        <div class="modal-actions"><button id="delete-cancel" type="button" class="btn-cancel">Cancel</button><button id="delete-confirm" type="submit" class="btn-danger" disabled>Delete instance</button></div>
+      </form>
+    </div>
+  </div>
+</div>
+<script type="module" src="/app.js?v=0.5.0"></script>
+</body>
+</html>
