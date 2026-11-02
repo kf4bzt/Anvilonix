@@ -1,0 +1,9 @@
+# Build the images from source instead of pulling the published ones:
+#   docker compose -f docker-compose.yml -f docker-compose.build.yml up -d --build
+services:
+  anvilonix-gateway:
+    build: .
+    image: anvilonix-gateway:local
+  anvilonix-gateway-access:
+    build: ../anvilonix-gateway-access
+    image: anvilonix-gateway-access:local

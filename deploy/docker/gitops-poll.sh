@@ -23,6 +23,7 @@ APPS=(
   anvilonix-backups
   anvilonix-dashboard
   anvilonix-deploy
+  anvilonix-gateway
   anvilonix-monitoring
   anvilonix-site
   homepage-bookmarks

@@ -51,6 +51,7 @@ ships.
 | anvilonix-deploy | `anvilonix-deploy` | 8085 | 8082 | all interfaces |
 | dashboard | `dashboard` | 8086 | 80 | all interfaces |
 | anvilonix-monitoring | `anvilonix-monitoring` | 8090 | 8090 | `127.0.0.1` (`PUBLISH_ADDRESS`) |
+| anvilonix-gateway | `anvilonix-gateway` | 80, 443 | 8080, 8443 | all interfaces (`PUBLISH_ADDRESS`) |
 | homepage-bookmarks | `homepage-bookmarks` | 3000 | 3000 | all interfaces |
 
 NGINX Proxy Manager runs on a different host (`192.168.1.17`), so apps that

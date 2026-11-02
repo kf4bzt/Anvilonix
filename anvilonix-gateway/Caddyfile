@@ -1,0 +1,18 @@
+# First-start configuration. Anvilonix Dashboard replaces it through the
+# admin API when routes are applied; Caddy then resumes from its autosave.
+{
+ admin :2019 {
+  origins {$GATEWAY_ADMIN_ORIGIN:http://anvilonix-gateway:2019}
+  enforce_origin
+ }
+ servers {
+  protocols h1 h2
+ }
+ http_port 8080
+ https_port 8443
+ auto_https disable_redirects
+ skip_install_trust
+}
+:8080 {
+ respond "No matching Anvilonix Gateway route" 404
+}

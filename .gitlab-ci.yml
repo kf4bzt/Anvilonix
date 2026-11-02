@@ -99,6 +99,21 @@ image:anvilonix-dashboard:
   variables: {APP: anvilonix-dashboard, RELEASE_TAG: '/^anvilonix-dashboard-v/'}
   needs: [test:anvilonix-dashboard]
 
+# --- anvilonix-gateway -----------------------------------------------------
+
+image:anvilonix-gateway:
+  extends: .image
+  variables: {APP: anvilonix-gateway, RELEASE_TAG: '/^anvilonix-gateway-v/'}
+
+test:anvilonix-gateway-access:
+  extends: .node-test
+  variables: {APP: anvilonix-gateway-access, RELEASE_TAG: '/^anvilonix-gateway-access-v/'}
+
+image:anvilonix-gateway-access:
+  extends: .image
+  variables: {APP: anvilonix-gateway-access, RELEASE_TAG: '/^anvilonix-gateway-access-v/'}
+  needs: [test:anvilonix-gateway-access]
+
 # --- anvilonix-monitoring --------------------------------------------------
 
 test:anvilonix-monitoring:

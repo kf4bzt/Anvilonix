@@ -1,0 +1,6 @@
+.env
+state
+config
+config.example
+docker-compose*.yml
+*.md
