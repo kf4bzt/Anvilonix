@@ -1,0 +1,85 @@
+# Temporary access for docker-host to move apps off K3s (export scripts run
+# there instead of on a workstation). Grants only what an export needs, in
+# the namespaces of the apps still to move. Apply with an admin kubeconfig:
+#
+#   kubectl apply -f deploy/docker/k3s-migration-access.yaml
+#   kubectl -n kube-system create token docker-host-migration --duration=48h
+#
+# Remove when the migration is done (tokens already issued stop working):
+#
+#   kubectl delete -f deploy/docker/k3s-migration-access.yaml
+apiVersion: v1
+kind: ServiceAccount
+metadata:
+  name: docker-host-migration
+  namespace: kube-system
+---
+apiVersion: rbac.authorization.k8s.io/v1
+kind: ClusterRole
+metadata:
+  name: docker-host-migration-export
+rules:
+# Settings: read the app's Secrets.
+- apiGroups: [""]
+  resources: [secrets, configmaps, persistentvolumeclaims]
+  verbs: [get, list]
+# Stop the K3s copy.
+- apiGroups: [apps]
+  resources: [deployments]
+  verbs: [get, list, patch]
+- apiGroups: [apps]
+  resources: [deployments/scale]
+  verbs: [get, patch, update]
+# Copy volumes through a short-lived helper pod.
+- apiGroups: [""]
+  resources: [pods]
+  verbs: [get, list, watch, create, delete, patch]
+- apiGroups: [""]
+  resources: [pods/exec]
+  verbs: [create]
+# Point the K3s Service at docker-host.
+- apiGroups: [""]
+  resources: [services]
+  verbs: [get, list, patch]
+- apiGroups: [discovery.k8s.io]
+  resources: [endpointslices]
+  verbs: [get, list, create, patch, update, delete]
+---
+apiVersion: rbac.authorization.k8s.io/v1
+kind: RoleBinding
+metadata:
+  name: docker-host-migration
+  namespace: anvilonix-backups
+subjects:
+- {kind: ServiceAccount, name: docker-host-migration, namespace: kube-system}
+roleRef: {apiGroup: rbac.authorization.k8s.io, kind: ClusterRole, name: docker-host-migration-export}
+---
+apiVersion: rbac.authorization.k8s.io/v1
+kind: RoleBinding
+metadata:
+  name: docker-host-migration
+  namespace: anvilonix-deploy
+subjects:
+- {kind: ServiceAccount, name: docker-host-migration, namespace: kube-system}
+roleRef: {apiGroup: rbac.authorization.k8s.io, kind: ClusterRole, name: docker-host-migration-export}
+---
+# Turn off ArgoCD auto-sync, for these two applications only.
+apiVersion: rbac.authorization.k8s.io/v1
+kind: Role
+metadata:
+  name: docker-host-migration-argocd
+  namespace: argocd
+rules:
+- apiGroups: [argoproj.io]
+  resources: [applications]
+  resourceNames: [anvilonix-backups, anvilonix-deploy]
+  verbs: [get, patch]
+---
+apiVersion: rbac.authorization.k8s.io/v1
+kind: RoleBinding
+metadata:
+  name: docker-host-migration
+  namespace: argocd
+subjects:
+- {kind: ServiceAccount, name: docker-host-migration, namespace: kube-system}
+roleRef: {apiGroup: rbac.authorization.k8s.io, kind: Role, name: docker-host-migration-argocd}
