@@ -1,38 +1,32 @@
 # Anvilonix Backups
 
 Backup, snapshot, and restore tool for Incus VMs/containers and Docker
-containers — a small self-hosted Node/Express app (see [server.js](server.js)),
-deployed on the K3s cluster by ArgoCD.
+containers — a small self-hosted Node/Express app (see [server.js](server.js)).
 
-## Deploying
+## Install with Docker
 
-Production runs on K3s, synced by ArgoCD from [`k8s/anvilonix-backups`](../k8s/anvilonix-backups).
-ArgoCD syncs manifests only; the image is built and pushed by hand to the cluster's registry:
+Needs Docker Engine with the Compose plugin.
 
 ```bash
-cd anvilonix-backups
-docker build -t 192.168.1.174:5000/anvilonix-backups:vN .
-docker push 192.168.1.174:5000/anvilonix-backups:vN
+docker network create anvilonix-net  # once per host; shared by the Anvilonix apps
+cp .env.example .env                 # then set SESSION_SECRET, ANVILONIX_SECRET and both tokens
+docker compose up -d
 ```
 
-Then set the new tag (on both the initContainer and the `app` container) and `APP_VERSION` in
-`k8s/anvilonix-backups/deployment.yaml`, commit, and push to `main`. To roll back, revert that
-commit — old tags stay in the registry.
+This runs the published image `registry.timsseclab.com/kf4bzt/homelab/anvilonix-backups`, at the
+version pinned in `docker-compose.yml`. To run another version, set `IMAGE_TAG` in `.env`; to
+upgrade, `docker compose pull && docker compose up -d`. It listens on port 8081 (`PUBLISH_PORT`).
 
-### Standalone with Docker Compose
+Data lives next to the compose file: `./data` (users, sources, schedules, run history; source
+credentials are encrypted with `ANVILONIX_SECRET`) and `./storage` (local backup archives, which
+grow with retention). Back up `./data` and keep `ANVILONIX_SECRET`: a new one makes every stored
+credential undecryptable.
 
-The Compose setup remains for standalone hosts and local testing, but it is not the production
-path — don't run it alongside the K3s deployment, or two copies will run scheduled backups. If
-used, a [systemd timer](../deploy/docker/README.md) on the host can poll `origin/main` and
-rebuild this app whenever this directory changes.
+Production runs this compose file on `docker-host`, where a [git poller](../deploy/docker/README.md)
+pulls and restarts the app when `docker-compose.yml` changes on `main`.
 
-To deploy manually:
-
-```bash
-cd anvilonix-backups
-git pull
-docker compose up -d --build
-```
+To build from source instead:
+`docker compose -f docker-compose.yml -f docker-compose.build.yml up -d --build`.
 
 Verify with:
 
@@ -42,8 +36,9 @@ curl http://localhost:8081/healthz
 
 ### Rolling back (Compose)
 
-`git revert`/`git reset` to the last-known-good commit on `main`, push, then
-either wait for the poller or run `docker compose up -d --build` again.
+Set `IMAGE_TAG` in `.env` to the previous version and run
+`docker compose pull && docker compose up -d`. Releases before 0.2.0 were built locally and
+are not in the registry.
 
 ## Deploying to an Incus container
 

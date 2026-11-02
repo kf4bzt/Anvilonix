@@ -1,13 +1,16 @@
+# Runs the published image. To build from this directory instead:
+#   docker compose -f docker-compose.yml -f docker-compose.build.yml up -d --build
+# Settings (IMAGE_TAG, PUBLISH_PORT, ...) go in .env; see .env.example.
+
 services:
   anvilonix-backups:
-    build:
-      context: .
-      dockerfile: Dockerfile
-    image: anvilonix-backups:v19
+    image: ${IMAGE_REGISTRY:-registry.timsseclab.com/kf4bzt/homelab}/anvilonix-backups:${IMAGE_TAG:-0.2.0}
     container_name: anvilonix-backups
     restart: unless-stopped
     ports:
-      - "8081:8080"
+      - "${PUBLISH_PORT:-8081}:8080"
+    # Workspace sign-in, host collectors and the scheduler hold come from here.
+    env_file: .env
     environment:
       CONFIG_PATH: /app/config.json
       USERS_PATH: /app/data/users.json
