@@ -34,7 +34,7 @@ Other findings:
 
 ## Phase 0 — Decisions and prep
 
-- [ ] **Locate anvilonix-deploy's source.** The directory is empty but an image and PVC exist. Either add the source to this repo or record where it lives.
+- [x] **Locate anvilonix-deploy's source.** It was a gitlink to commit `7d6d367` of a repository that can't be found; recovered from the last production image instead (2026-11-02, see Progress).
 - [ ] **Gateway decision.** NPM at `192.168.1.17` already terminates HTTPS for GitLab. Decide whether anvilonix-gateway (Caddy + access sidecar) is still needed or NPM replaces it. If kept, write a compose file for it and move `gateway-state`.
 - [x] **Port map** for `docker-host`, fixing the 8080 clash (move `dashboard` to another port). Done: `dashboard` → 8086, 8085 reserved for anvilonix-deploy, ports overridable with `PUBLISH_PORT`; see `deploy/docker/README.md#port-map`.
 - [x] **One shared network.** Settle on `anvilonix-net` for all apps; `homelab` goes away. Done for all compose files except incus-control and anvilonix-backups, which already used it.
@@ -111,6 +111,7 @@ Rollback for any app: stop the compose stack, scale the K3s Deployment back to 1
 - **anvilonix-site** (2026-10-30): was not on K3s at all (manifests only). Started on docker-host from `0.1.0` with `PUBLISH_ADDRESS=0.0.0.0`; serves on `192.168.1.223:8084`. No hostname yet.
 - **homepage-bookmarks** (2026-10-30): ran on both; the docker-host copy holds the real bookmarks. K3s copy scaled to 0, ArgoCD auto-sync off, volume kept. Its Service (`192.168.1.175:3000`) has no selector and an EndpointSlice `homepage-bookmarks-docker-host` → `192.168.1.223:3000`. docker-host switched from a local build to the published `1.0.0` (data kept; a copy is in `data.pre-1.0.0-20261030`).
 - **anvilonix-monitoring** (2026-10-31): the live K3s pod read workspace sign-in and `HOST_AGENTS_JSON` (HTTPS collectors for lab03/lab04 with certificate pins) from Secrets through `envFrom`, which `k8s/anvilonix-monitoring` doesn't show. Moved with `deploy/docker/export-anvilonix-monitoring-from-k3s.sh` → `import-anvilonix-monitoring.sh` → `switch-anvilonix-monitoring-to-docker-host.sh`. The `0.1.1` image crashed on start (Dockerfile left out `hostCollector.js` and `sso-client.js`); fixed in `0.1.2`, which docker-host runs. K3s deployment scaled to 0, ArgoCD auto-sync off. Its Service (`192.168.1.178:8090`) has no selector and an EndpointSlice `anvilonix-monitoring-docker-host` → `192.168.1.223:8090`, which keeps anvilonix-dashboard's cluster-DNS `MONITORING_URL` working. On docker-host, `SSO_DASHBOARD_INTERNAL_URL` points at `http://192.168.1.180:8083` until anvilonix-dashboard moves. Rollback steps are in the switch script's header.
+- **anvilonix-deploy** (2026-11-02): the repo held only a gitlink (added by b6b6648, no `.gitmodules`) to commit `7d6d367` of a repository that can't be found. Production had been hand-deployed up to `hardening-20261022-r1` (0.5.0) on 10-23, but on 10-26 ArgoCD replaced it within a minute with the manifest's `0.1.0` when b6b6648 added the Application, so it ran without workspace sign-in, account admin, settings or readiness checks until this move. The 0.5.0 code was recovered from that image (491a78a), the Dockerfile rebuilt from its build history, and released as published image `0.5.0`. `deploy/docker/migrate-anvilonix-deploy-from-k3s.sh` (run on docker-host) moved its settings and data volume; 0.5.0 reads 0.1.0's data files unchanged. Runs on docker-host port 8085. K3s deployment scaled to 0, ArgoCD auto-sync off; its Service (`192.168.1.179:8082`) has no selector and an EndpointSlice `anvilonix-deploy-docker-host` → `192.168.1.223:8085`.
 - **dashboard**: K3s copy broken since 2026-10-27 (`ImagePullBackOff`, image gone from the K3s registry); its ingress shares `dashboard.timsseclab.com` with anvilonix-dashboard.
 
 ### Follow-ups found during Phase 3
@@ -120,7 +121,9 @@ Rollback for any app: stop the compose stack, scale the K3s Deployment back to 1
 - [ ] Wire incus-control's rename route (from `wip/unwired-features`) so Restore in place works; make the dashboard report the real error when a job fails instead of "Completion could not be confirmed".
 - [ ] anvilonix-dashboard `/healthz` reports a hard-coded `0.10.0`.
 - [ ] Repoint NPM `monitor.timsseclab.com` → `192.168.1.223:8090` and `dashboard.timsseclab.com` → `192.168.1.223:8083`; point monitoring's `SSO_DASHBOARD_INTERNAL_URL` at `http://anvilonix-dashboard:8083`.
-- [ ] Remove `deploy/docker/k3s-migration-access.yaml` from the cluster after anvilonix-deploy moves (its token expires 2026-11-04 regardless).
+- [ ] Point anvilonix-dashboard's `DEPLOY_URL` at `http://anvilonix-deploy:8082` and NPM `deploy.timsseclab.com` → `192.168.1.223:8085`.
+- [ ] Once NPM and every app use docker-host addresses, remove the K3s forwarding (the selector-less Services and `*-docker-host` EndpointSlices for incus-control, anvilonix-backups, anvilonix-dashboard, anvilonix-monitoring, homepage-bookmarks, anvilonix-deploy).
+- [ ] Remove `deploy/docker/k3s-migration-access.yaml` from the cluster (every app that needed it has moved; its token expires 2026-11-04 regardless).
 
 ## Phase 4 — Bare-metal install path
 
@@ -143,7 +146,6 @@ After every app has run on `docker-host` for a week without rollback:
 
 ## Open questions
 
-- Where is anvilonix-deploy's source?
 - Is anvilonix-gateway still needed now that NPM terminates HTTPS?
 - Should published images be public (users pull without logging in) or private for now?
 - Does `docker-host` need its own backup (host-level) beyond what anvilonix-backups covers for the apps?
