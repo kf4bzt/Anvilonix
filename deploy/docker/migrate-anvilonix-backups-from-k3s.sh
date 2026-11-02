@@ -118,7 +118,7 @@ EOF
 kubectl -n "$NS" wait --for=condition=Ready "pod/$HELPER" --timeout=300s >/dev/null
 
 # file count and total bytes, the same way on both ends
-k3s_storage=$(kubectl -n "$NS" exec "$HELPER" -- sh -c 'cd /storage && find . -type f ! -path "./lost+found/*" -exec stat -c %s {} + | awk "{n++; b+=\$1} END {print n+0, b+0}"')
+k3s_storage=$(kubectl -n "$NS" exec "$HELPER" -- sh -c 'cd /storage && find . -type f ! -path "./lost+found/*" -exec stat -c %s {} + | awk "{n++; b+=\$1} END {printf \"%.0f %.0f\\n\", n, b}"')
 need=$(( ${k3s_storage#* } / 1024 + 1048576 ))   # KiB, plus 1 GiB spare
 free=$(df -Pk storage | awk 'NR==2 {print $4}')
 [ "$free" -gt "$need" ] || { echo "storage has ${free} KiB free; need ${need}" >&2; exit 1; }
@@ -126,8 +126,8 @@ free=$(df -Pk storage | awk 'NR==2 {print $4}')
 say "Copying K3s archives into ./storage ($k3s_storage files/bytes); the current app keeps running"
 kubectl -n "$NS" exec "$HELPER" -- tar -C /storage --exclude=./lost+found -cf - . | tar -C storage -xf -
 for dir in $(kubectl -n "$NS" exec "$HELPER" -- sh -c 'cd /storage && find . -mindepth 1 -maxdepth 1 -type d ! -name lost+found'); do
-  local_count=$(find "storage/$dir" -type f -exec stat -c %s {} + | awk '{n++; b+=$1} END {print n+0, b+0}')
-  remote_count=$(kubectl -n "$NS" exec "$HELPER" -- sh -c "cd /storage && find '$dir' -type f -exec stat -c %s {} + | awk '{n++; b+=\$1} END {print n+0, b+0}'")
+  local_count=$(find "storage/$dir" -type f -exec stat -c %s {} + | awk '{n++; b+=$1} END {printf "%.0f %.0f\n", n, b}')
+  remote_count=$(kubectl -n "$NS" exec "$HELPER" -- sh -c "cd /storage && find '$dir' -type f -exec stat -c %s {} + | awk '{n++; b+=\$1} END {printf \"%.0f %.0f\\n\", n, b}'")
   [ "$local_count" = "$remote_count" ] || { echo "storage/$dir: K3s has $remote_count, copy has $local_count" >&2; exit 1; }
 done
 echo "    archives match K3s"
