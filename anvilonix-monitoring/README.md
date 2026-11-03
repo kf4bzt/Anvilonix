@@ -93,6 +93,8 @@ For each node:
    ```
 
    Without `HOST_AGENT_TLS_CERT` and `HOST_AGENT_TLS_KEY` the agent serves plain HTTP.
+   If you set `HOST_AGENT_ALLOWED_IPS`, include the node's own address, or
+   `agent/check-local.py` (which connects from the node) is refused.
 
    `HOST_AGENT_ALLOWED_IPS` is optional defense-in-depth on top of the bearer token --
    e.g. `192.168.1.136,192.168.1.0/24` accepts a mix of exact addresses and subnets.

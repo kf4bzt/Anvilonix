@@ -87,7 +87,8 @@ This checklist moves incus-lab02's host collector from the old plain-HTTP agent 
   HOST_AGENT_TLS_CERT=/etc/anvilonix-host-agent/server.crt
   HOST_AGENT_TLS_KEY=/etc/anvilonix-host-agent/server.key
   HOST_FILESYSTEMS='["/", "/var/lib/incus"]'
-  HOST_AGENT_ALLOWED_IPS=192.168.1.223
+  # lab02's own address is needed for check-local.py, which connects from the host itself.
+  HOST_AGENT_ALLOWED_IPS=192.168.1.223,192.168.1.214
   EOF
   ```
 - [ ] Adjust `HOST_FILESYSTEMS` if lab02's mount points differ.
