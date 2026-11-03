@@ -121,8 +121,9 @@ Rollback for any app: stop the compose stack, scale the K3s Deployment back to 1
 - [ ] Add `192.168.1.223` to `HOST_AGENT_ALLOWED_IPS` on incus-lab03/lab04 (collectors refuse docker-host); move lab02 to the TLS collector (`checklists/incus-lab02-tls-host-collector.md`); commit the TLS `host_agent.py`, which is only on lab03/lab04.
 - [ ] Wire incus-control's rename route (from `wip/unwired-features`) so Restore in place works; make the dashboard report the real error when a job fails instead of "Completion could not be confirmed".
 - [ ] anvilonix-dashboard `/healthz` reports a hard-coded `0.10.0`.
-- [ ] Repoint NPM `monitor.timsseclab.com` → `192.168.1.223:8090` and `dashboard.timsseclab.com` → `192.168.1.223:8083`; point monitoring's `SSO_DASHBOARD_INTERNAL_URL` at `http://anvilonix-dashboard:8083`.
-- [ ] Point anvilonix-dashboard's `DEPLOY_URL` at `http://anvilonix-deploy:8082` and NPM `deploy.timsseclab.com` → `192.168.1.223:8085`.
+- [x] Repoint NPM `monitor.timsseclab.com` → `192.168.1.223:8090` and `dashboard.timsseclab.com` → `192.168.1.223:8083`; point monitoring's `SSO_DASHBOARD_INTERNAL_URL` at `http://anvilonix-dashboard:8083`. Done 2026-11-03; monitoring sign-in through the dashboard checked.
+- [x] Point anvilonix-dashboard's `DEPLOY_URL` at `http://anvilonix-deploy:8082` and NPM `deploy.timsseclab.com` → `192.168.1.223:8085`. Done 2026-11-03 (`DEPLOY_URL` was already set by the dashboard import).
+- [x] incus-control's `ANVILONIX_PUBLIC_URL` (its link to Anvilonix Backups) pointed at `http://192.168.1.227:8081`, not a migration host; set to `https://incus-backups.timsseclab.com` (2026-11-03). On docker-host every app's internal URLs now use container names on `anvilonix-net`.
 - [ ] Once NPM and every app use docker-host addresses, remove the K3s forwarding (the selector-less Services and `*-docker-host` EndpointSlices for incus-control, anvilonix-backups, anvilonix-dashboard, anvilonix-monitoring, homepage-bookmarks, anvilonix-deploy).
 - [ ] Gateway: route hostnames don't resolve to `192.168.1.223`; to use it for LAN access, add local DNS records or point NPM/the router at it. HTTP/3 is off (compose publishes TCP only).
 - [ ] Remove `deploy/docker/k3s-migration-access.yaml` from the cluster (every app that needed it has moved; its token expires 2026-11-04 regardless).
