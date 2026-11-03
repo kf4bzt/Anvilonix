@@ -8,13 +8,21 @@ Disabling/removing a route affects traffic only after apply. Removal is reversib
 through configuration history. Restore draft restores settings, not traffic;
 review and apply the restored draft separately.
 
-Current LAN endpoint: **192.168.1.181**, TCP 80 and 443. `deploy.timsseclab.com`
-uses private HTTPS to `192.168.1.179:8082`; `deploy.gateway.test` is the HTTP diagnostic
-route to the same backend. Public DNS, UniFi forwarding and NPM routes are unchanged.
-Tests use request-only hostname overrides. This is private-CA testing, not public
-ACME issuance. Browser and OS trust stores are unchanged.
+Current LAN endpoint: **192.168.1.223** (`docker-host`), TCP 80 and 443, since
+2026-11-02. The gateway runs from [`anvilonix-gateway/`](../../anvilonix-gateway)
+(Docker Compose); its routes point at docker-host addresses and each app's
+published port. NGINX Proxy Manager remains the front door: no public DNS
+record or UniFi forward points at the gateway. To test a route, override the
+hostname for one request, for example
+`curl --resolve <host>:443:192.168.1.223 https://<host>/`.
+
+The sections below are the pilot's history on K3s (2026-10-15 to 10-16), where
+the LAN endpoint was `192.168.1.181`; that deployment is scaled to 0.
 
 ## Installation and isolation
+
+Current installation: see [`anvilonix-gateway/README.md`](../../anvilonix-gateway/README.md).
+The rest of this section describes the K3s pilot.
 
 Kubernetes resources: k8s/anvilonix-gateway/resources.yaml. The Caddy image is pinned
 by digest; its unnecessary privileged-port file capability is removed so it runs
@@ -36,11 +44,19 @@ Cilium routing/L2 settings and other services were not changed.
 
 Dashboard configuration (server-side environment):
 
-- GATEWAY_ADMIN_URL=http://gateway-admin.anvilonix-gateway.svc.cluster.local:2019
-- GATEWAY_HTTP_URL=http://gateway.anvilonix-gateway.svc.cluster.local:8080
-- GATEWAY_HTTPS_URL=https://gateway.anvilonix-gateway.svc.cluster.local:8443
-- GATEWAY_LAN_ADDRESS=192.168.1.181
+- GATEWAY_ADMIN_URL=http://anvilonix-gateway:2019
+- GATEWAY_HTTP_URL=http://anvilonix-gateway:8080
+- GATEWAY_HTTPS_URL=https://anvilonix-gateway:8443
+- GATEWAY_LAN_ADDRESS=192.168.1.223
+- GATEWAY_DNS_ZONE=timsseclab.com
+- GATEWAY_BACKEND_TRUST_FILE=/etc/anvilonix-backend-trust/profiles.json
+- GATEWAY_ACCESS_FILE=/etc/anvilonix-access/profiles.json
 - GATEWAY_CA_FILE=/etc/anvilonix-gateway-ca/root.crt
+
+These are the docker-host values; the dashboard reaches the gateway by container
+name on `anvilonix-net` and mounts the gateway's `config/` directory (see the
+dashboard's `.env.example`). On K3s they were the `*.svc.cluster.local` names
+and `192.168.1.181`.
 
 For another installation, change the service addresses and bootstrap allowed
 origin together. The engine must be dedicated to Anvilonix; it is not an adapter

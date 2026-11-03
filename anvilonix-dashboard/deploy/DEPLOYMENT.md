@@ -1,5 +1,12 @@
 # Lab deployment — 2026-10-08
 
+> **Historical.** This records the first deployment, on K3s. Since 2026-11-02 the
+> dashboard runs on `docker-host` (`192.168.1.223:8083`) from its Docker Compose
+> file, and NPM forwards `dashboard.timsseclab.com` there. The K3s Service
+> (`192.168.1.180`) and Traefik ingress were removed on 2026-11-03. See
+> [`deploy/docker/README.md`](../../deploy/docker/README.md) and the
+> [migration plan](../../docs/superpowers/plans/2026-10-30-docker-and-bare-metal-migration.md).
+
 Dashboard is live at **https://dashboard.timsseclab.com** in namespace `anvilonix-dashboard`, service `192.168.1.180:8083`. Sign in with your existing Incus Control administrator account.
 
 The four data integrations have been verified against the live K3S services. Workspace sign-in was verified in the browser for Control, Deploy, Monitoring, and Backups. Control/Backups use the existing `kf4bzt` account. Deploy has a newly approved matching administrator; its generated fallback credentials are stored in `anvilonix-deploy/.env.dashboard-user` (0600, ignored). Existing logins remain available.

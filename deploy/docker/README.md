@@ -5,19 +5,19 @@ Every app runs as a plain Docker Compose project on a single host
 small git-polling script standing in for ArgoCD's auto-sync. This directory is
 just the auto-deploy piece that ties them together.
 
-> **Status: becoming production.** Apps are moving here from the K3s cluster one at a time
-> (see [the migration plan](../../docs/superpowers/plans/2026-10-30-docker-and-bare-metal-migration.md)).
-> Until an app has moved, its K3s copy is the live one.
+> **Status: production.** Every app moved here from the K3s cluster by 2026-11-02 (see
+> [the migration plan](../../docs/superpowers/plans/2026-10-30-docker-and-bare-metal-migration.md));
+> the K3s copies are scaled to 0 and their LoadBalancer addresses were removed on 2026-11-03.
+> NGINX Proxy Manager (`192.168.1.17`) forwards each public hostname to this host.
 >
-> **Don't run both for the same app.** If an app is served from K3s, stop its Compose copy on
-> `docker-host` and make sure the poller below no longer redeploys it — two live copies of
-> anvilonix-backups would both run scheduled backups against the same sources.
+> **Don't run two copies of an app.** Two live copies of anvilonix-backups, for example, would
+> both run scheduled backups against the same sources.
 
 ## Host requirements
 
 - Docker Engine + the Compose plugin (`docker compose version` should work)
-- On the same LAN segment as the Incus cluster API (`192.168.1.136:8443`)
-  and the Garage S3 endpoint (`192.168.1.222:9000`)
+- On the same LAN segment as the Incus cluster API and the Garage S3
+  endpoint (`192.168.1.222:9000`)
 - `git` installed, with this repo cloned (for the GitOps-style auto-deploy
   poller)
 - Enough disk for each app's own `data`/`storage` directories —
@@ -70,18 +70,13 @@ docker compose up -d         # pulls the published image pinned in docker-compos
 
 Starting an app once like this is also what opts it in to the poller below.
 
-`incus-control` and `anvilonix-backups` still build from source
-(`docker compose up -d --build`) until their migration step switches them to
-published images.
-
 ## GitOps-style auto-deploy (the ArgoCD equivalent)
 
 `gitops-poll.sh` polls `origin/main`. For each app whose directory changed
 **and that is already deployed on this host**, it runs `docker compose pull`
 and `docker compose up -d` (or `build` instead of `pull` for an app whose
 compose file still has a `build:` section), then removes the image the app
-used before. It never starts an app that isn't running here, so it can't
-create a second copy of something still served from K3s. If one app fails
+used before. It never starts an app that isn't running here. If one app fails
 (say, an `IMAGE_TAG` that CI hasn't built yet), the rest still deploy, the run
 is marked failed in the journal, and the app is retried on every run until it
 deploys. The retry list is `.git/gitops-poll-retry`.

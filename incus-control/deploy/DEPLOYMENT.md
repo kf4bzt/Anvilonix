@@ -2,49 +2,42 @@
 
 This release keeps the tested application behavior intact and adds a repeatable deployment workflow.
 
-## Production: K3s via ArgoCD
+## Production: docker-host
 
-Production runs on the K3s cluster. ArgoCD (`argocd/applications.yaml`) auto-syncs
-[`k8s/incus-control`](../../k8s/incus-control) from `main` with `prune` and `selfHeal`, so the
-manifests in git are the source of truth — don't edit live objects.
+Since 2026-10-30 production runs on `docker-host` (`192.168.1.223:8080`) from this directory's
+`docker-compose.yml`, using the published image
+`registry.timsseclab.com/kf4bzt/homelab/incus-control`. NPM forwards
+`incus-lab.timsseclab.com` there. Settings and secrets are in `.env` and the mTLS material in
+`data/tls/` on that host; none of it is committed. The poller in
+[`deploy/docker`](../../deploy/docker/README.md) redeploys it when `main` changes this
+directory. (It ran on K3s via ArgoCD before; that copy is scaled to 0.)
 
-The image is built and pushed by hand to the cluster's private registry; ArgoCD only syncs
-manifests, it does not build images.
+### Releasing a change
 
-### Deploying a change
-
-1. From a checkout on `docker-host` (its Docker daemon trusts the registry), build and push a new
-   tag, e.g. `v184`:
-
-   ```bash
-   cd incus-control
-   docker build -t 192.168.1.174:5000/incus-control:v184 .
-   docker push 192.168.1.174:5000/incus-control:v184
-   ```
-
-2. In `k8s/incus-control/deployment.yaml`, set the new tag on **both** the `fix-data-perms`
-   initContainer and the `app` container, and set `APP_VERSION` to match.
-3. Commit and push to `main`. ArgoCD syncs; the Deployment uses `Recreate` (the data volume is
-   ReadWriteOnce), so expect a brief outage while the pod restarts.
-4. Verify: `kubectl -n incus-control rollout status deploy/incus-control`, then sign in and confirm `/api/me` reports the new version.
+1. Set the new version in `package.json` and in the `${IMAGE_TAG:-…}` default in
+   `docker-compose.yml`; they must match.
+2. Commit, push `main`, and push the tag `incus-control-v<version>`. CI runs the tests, then
+   builds and pushes `incus-control:<version>`; the build fails if the tag, `package.json` and
+   the compose pin disagree.
+3. The poller pulls and restarts the container within a few minutes of the image existing (it
+   retries until then). Verify: `docker ps` shows it `(healthy)`, then sign in and confirm
+   `/api/me` reports the new version.
 
 ### Rolling back
 
-Revert the tag/`APP_VERSION` commit and push. Old tags stay in the registry, so the previous image
-is still there — keep every deployed `vN` rather than pruning.
+Revert the version commit and push; the poller goes back to the previous image, which stays in
+the registry. Or set `IMAGE_TAG=<old version>` in `.env` and run `docker compose up -d`.
 
-### Configuration specific to K3s
+### Configuration specific to production
 
-- `SESSION_SECRET`, `BACKUP_SECRET`, the Anvilonix tokens, `MONITORING_TOKEN` and the Incus client
-  certificate are Kubernetes Secrets, created by hand and never committed.
-- `TRUST_PROXY=1` is set because traffic arrives through Nginx Proxy Manager. The login rate
+- Set `TRUST_PROXY=1` in `.env`, because traffic arrives through Nginx Proxy Manager. The login rate
   limiter keys on the client IP; without this it would see only the proxy's address.
-- Registry data lives on a Longhorn volume — see the K3s runbook
-  (`docs/superpowers/plans/2026-09-29-k3s-cluster-rebuild-runbook.md`) before touching nodes.
 
-## Alternative: Docker Compose
+## Install with Docker Compose
 
-Use this for a standalone host or local testing; it is not the production path.
+The steps below are for a new host. `docker-compose.yml` pulls the published image, so the
+`docker compose build` steps are only needed to build from source; for that, add
+`-f docker-compose.yml -f docker-compose.build.yml` to each `docker compose` command.
 
 ### 1. Prepare the host
 
