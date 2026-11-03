@@ -70,16 +70,29 @@ allocations, with host CPU correctly labeled "Host collector not configured".
 For each node:
 
 1. Install `agent/host_agent.py` at `/opt/anvilonix-monitoring/host_agent.py` and
-   `agent/anvilonix-host-agent.service` in `/etc/systemd/system/`.
-2. Create `/etc/anvilonix-host-agent.env` with mode 0600 containing:
+   `agent/anvilonix-host-agent-tls.service` as
+   `/etc/systemd/system/anvilonix-host-agent.service`. That unit runs the agent as the
+   system user `anvilonix-host-agent` (create it with `useradd --system --user-group
+   --no-create-home --shell /usr/sbin/nologin anvilonix-host-agent`), so it can read a
+   group-readable key. (`agent/anvilonix-host-agent.service` is the older plain-HTTP
+   unit, with a dynamic user that cannot read the key.)
+2. Create a certificate for the node's address in `/etc/anvilonix-host-agent/`
+   (directory `root:anvilonix-host-agent` 0750, `server.crt` and `server.key` 0640), for
+   example `openssl req -x509 -newkey ec -pkeyopt ec_paramgen_curve:P-256 -nodes -days 825
+   -subj /CN=<host> -addext "subjectAltName=IP:<address>,DNS:<host>" -keyout server.key
+   -out server.crt`. Then create `/etc/anvilonix-host-agent.env` with mode 0600 containing:
 
    ```ini
    HOST_AGENT_TOKEN=<a separately generated token of at least 32 characters>
    HOST_AGENT_BIND=<the node's private management IP>
    HOST_AGENT_PORT=9108
+   HOST_AGENT_TLS_CERT=/etc/anvilonix-host-agent/server.crt
+   HOST_AGENT_TLS_KEY=/etc/anvilonix-host-agent/server.key
    HOST_FILESYSTEMS='["/", "/var/lib/incus"]'
    HOST_AGENT_ALLOWED_IPS=<optional: comma-separated single IPs and/or CIDR networks>
    ```
+
+   Without `HOST_AGENT_TLS_CERT` and `HOST_AGENT_TLS_KEY` the agent serves plain HTTP.
 
    `HOST_AGENT_ALLOWED_IPS` is optional defense-in-depth on top of the bearer token --
    e.g. `192.168.1.136,192.168.1.0/24` accepts a mix of exact addresses and subnets.
@@ -92,7 +105,8 @@ For each node:
    Use actual mountpoints of interest. Overlapping paths can describe the same filesystem
    and are intentionally never summed. Restrict port 9108 to the monitoring service on
    the management network, or use a TLS proxy for transport across untrusted networks.
-3. Run `systemctl daemon-reload` and `systemctl enable --now anvilonix-host-agent`.
+3. Run `systemctl daemon-reload` and `systemctl enable --now anvilonix-host-agent`, then
+   `python3 agent/check-local.py` on the node to confirm the authenticated TLS endpoint.
 4. Open the dashboard's **View node** details and copy its node ID. Copy
    `host-agents.example.json` to `host-agents.json` and configure one entry per node.
    Each entry's `tokenEnv` names an environment variable in the monitoring service.

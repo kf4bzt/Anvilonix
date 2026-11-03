@@ -10,28 +10,21 @@ This checklist moves incus-lab02's host collector from the old plain-HTTP agent 
 - `<FINGERPRINT>` — SHA-256 of lab02's new collector certificate (Phase 5).
 - `<TOKEN>` — lab02's new collector token (Phase 4).
 
-**Why the agent comes from lab03:** the TLS `host_agent.py` is not in git. `anvilonix-monitoring/agent/host_agent.py` is the older plain-HTTP agent, and the bundles that installed lab03/lab04 (built under `~/.local/share/anvilonix-host-collectors/20261012/`) no longer exist. What is known about the TLS agent: it reads `/etc/anvilonix-host-agent.env`, serves the certificate in `/etc/anvilonix-host-agent/server.{crt,key}`, runs as `anvilonix-host-agent`, and its certificate must be valid for `HOST_AGENT_BIND` (`agent/check-local.py` verifies that).
+**Where the agent comes from:** the TLS agent that lab03 and lab04 run was copied from lab03 into the repo on 2026-11-03 as `anvilonix-monitoring/agent/host_agent.py`; its unit is `agent/anvilonix-host-agent-tls.service` (identical to lab03's). It reads `/etc/anvilonix-host-agent.env`, runs as `anvilonix-host-agent`, and serves TLS only when `HOST_AGENT_TLS_CERT` and `HOST_AGENT_TLS_KEY` are set; the certificate must be valid for `HOST_AGENT_BIND` (`agent/check-local.py` verifies that).
 
 **Prerequisite:** lab03 and lab04 allow docker-host. `HOST_AGENT_ALLOWED_IPS` in their `/etc/anvilonix-host-agent.env` must include `192.168.1.223`, followed by a restart of `anvilonix-host-agent`. Without it, Monitoring and anvilonix-backups on docker-host show those collectors as unavailable.
 
 ---
 
-## Phase 1: Inspect the Reference Collector (incus-lab03)
+## Phase 1: Copy the Agent to lab02
 
-- [ ] List the setting names lab03 uses (names only, no values):
+- [ ] From a checkout of this repo, copy the agent, its unit and the check to lab02's `/root/`:
   ```bash
-  grep -o '^[A-Z_]*=' /etc/anvilonix-host-agent.env
+  cd anvilonix-monitoring/agent
+  scp host_agent.py check-local.py <user>@192.168.1.214:/tmp/
+  scp anvilonix-host-agent-tls.service <user>@192.168.1.214:/tmp/anvilonix-host-agent.service
+  # then on lab02, as root: mv /tmp/host_agent.py /tmp/check-local.py /tmp/anvilonix-host-agent.service /root/
   ```
-- [ ] Find how the agent loads TLS and which settings it reads:
-  ```bash
-  grep -n -i 'ssl\|cert\|environ' /opt/anvilonix-monitoring/host_agent.py
-  systemctl cat anvilonix-host-agent
-  ```
-- [ ] Record any setting names beyond `HOST_AGENT_TOKEN`, `HOST_AGENT_BIND`, `HOST_AGENT_PORT`, `HOST_FILESYSTEMS` and `HOST_AGENT_ALLOWED_IPS`; lab02 needs them too (Phase 4).
-- [ ] Copy the agent and its unit to lab02's `/root/`:
-  - `/opt/anvilonix-monitoring/host_agent.py`
-  - `/etc/systemd/system/anvilonix-host-agent.service`
-- [ ] Copy `anvilonix-monitoring/agent/check-local.py` from this repo to lab02's `/root/`.
 
 ---
 
@@ -91,11 +84,12 @@ This checklist moves incus-lab02's host collector from the old plain-HTTP agent 
   HOST_AGENT_TOKEN=$(openssl rand -hex 32)
   HOST_AGENT_BIND=192.168.1.214
   HOST_AGENT_PORT=9108
+  HOST_AGENT_TLS_CERT=/etc/anvilonix-host-agent/server.crt
+  HOST_AGENT_TLS_KEY=/etc/anvilonix-host-agent/server.key
   HOST_FILESYSTEMS='["/", "/var/lib/incus"]'
   HOST_AGENT_ALLOWED_IPS=192.168.1.223
   EOF
   ```
-- [ ] Add any extra settings recorded in Phase 1, using lab03's values where they are not host-specific.
 - [ ] Adjust `HOST_FILESYSTEMS` if lab02's mount points differ.
 
 ---
@@ -169,4 +163,3 @@ systemctl start anvilonix-host-agent
 
 - [ ] Register lab02 with anvilonix-backups too: add an entry to its `ANVILONIX_HOST_COLLECTORS` (sourceId + Incus member name, the same HTTPS URL, `<FINGERPRINT>` and `<TOKEN>`).
 - [ ] Delete `/root/host_agent.py`, `/root/anvilonix-host-agent.service` and `/root/check-local.py` on lab02. Keep `/root/host-agent-before-tls.tar` until the collector has run cleanly for a while, then delete it (it holds the old token).
-- [ ] Commit lab03's TLS `host_agent.py` and unit into `anvilonix-monitoring/agent/`, so future installs don't depend on copying from a host.
