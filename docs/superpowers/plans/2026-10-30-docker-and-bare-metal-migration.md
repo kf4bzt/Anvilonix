@@ -117,7 +117,8 @@ Rollback for any app: stop the compose stack, scale the K3s Deployment back to 1
 
 ### Follow-ups found during Phase 3
 
-- [ ] Resume anvilonix-backups schedulers after checking them (remove `ANVILONIX_SCHEDULERS_PAUSED`, `docker compose up -d`).
+- [x] Resume anvilonix-backups schedulers after checking them (remove `ANVILONIX_SCHEDULERS_PAUSED`, `docker compose up -d`). Checked 2026-11-03: not paused after all (`.env` has no `ANVILONIX_SCHEDULERS_PAUSED`; the running container's is empty), but nothing ran because every schedule and the one cluster policy are disabled. No snapshot schedules exist.
+- [ ] Choose which anvilonix-backups schedules to enable (Protection UI). The one source is `d9f1ad16` (incus-lab); its S3-only schedules (docker-host daily 02:00, five others weekly 03:00) have never run. The seven local schedules under `3988b48e` belong to a source that no longer exists (last ran 10-11 to 10-16); delete them. The backup disk is 91% full (45 GB free), so prefer S3-only; S3-only retention deletion isn't implemented (`DIRECT-S3.md` requires keep limits of 0), so cap growth with a bucket lifecycle rule on Garage. The cluster policy (off) writes to local disk.
 - [ ] Add `192.168.1.223` to `HOST_AGENT_ALLOWED_IPS` on incus-lab03/lab04 (collectors refuse docker-host); move lab02 to the TLS collector (`checklists/incus-lab02-tls-host-collector.md`); commit the TLS `host_agent.py`, which is only on lab03/lab04.
 - [ ] Wire incus-control's rename route (from `wip/unwired-features`) so Restore in place works; make the dashboard report the real error when a job fails instead of "Completion could not be confirmed".
 - [ ] anvilonix-dashboard `/healthz` reports a hard-coded `0.10.0`.
