@@ -81,6 +81,66 @@ decrypt them. The app refuses to start if `SESSION_SECRET` is unset.
 To build from source instead:
 `docker compose -f docker-compose.yml -f docker-compose.build.yml up -d --build`.
 
+## Install on bare metal
+
+Runs from systemd as an unprivileged user, with the code read-only in `/opt/incus-control`,
+settings in `/etc/incus-control` and data in `/var/lib/incus-control`. Needs Node.js 22 or
+newer at `/usr/bin/node`, npm, `git` (the GitOps feature clones repositories), `openssl`, and
+a client certificate trusted by each Incus server (see the prerequisites above). Run as root,
+from the directory holding `client.crt` and `client.key`:
+
+```bash
+# 1. Code and dependencies (a release tag; bare metal needs 0.2.0-alpha.34 or later).
+git clone --depth 1 --branch incus-control-v0.2.0-alpha.34 \
+  https://gitlab.timsseclab.com/kf4bzt/homelab.git /root/homelab-src
+cp -a /root/homelab-src/incus-control /opt/incus-control && rm -rf /root/homelab-src
+(cd /opt/incus-control && npm ci --omit=dev)
+chown -R root:root /opt/incus-control && chmod -R a+rX,go-w /opt/incus-control
+
+# 2. Service user, settings and the Incus client credential.
+useradd --system --user-group --no-create-home --home-dir /nonexistent \
+  --shell /usr/sbin/nologin incus-control
+install -d -m 0750 -o root -g incus-control /etc/incus-control /etc/incus-control/tls
+install -m 0640 -o root -g incus-control client.crt client.key /etc/incus-control/tls/
+printf '%s\n' '{ "host": "0.0.0.0", "port": 8080, "incus": {' \
+  '  "clientCertPath": "/etc/incus-control/tls/client.crt",' \
+  '  "clientKeyPath": "/etc/incus-control/tls/client.key" } }' > /etc/incus-control/config.json
+chown root:incus-control /etc/incus-control/config.json && chmod 0640 /etc/incus-control/config.json
+install -m 0600 /dev/null /etc/incus-control/incus-control.env
+printf 'SESSION_SECRET=%s\nBACKUP_SECRET=%s\n' "$(openssl rand -hex 32)" "$(openssl rand -hex 32)" \
+  > /etc/incus-control/incus-control.env
+# Add any other settings from .env.example's "App settings" (ANVILONIX_*, MONITORING_TOKEN,
+# TRUST_PROXY). With anvilonix-backups, also set ANVILONIX_URL to its address.
+
+# 3. Data directory and the first administrator.
+install -d -m 0700 -o incus-control -g incus-control /var/lib/incus-control
+(set -a; . /etc/incus-control/incus-control.env; set +a; cd /opt/incus-control
+ CONFIG_PATH=/etc/incus-control/config.json DATA_DIR=/var/lib/incus-control \
+   runuser -u incus-control -- node bin/init.js)
+
+# 4. Start it.
+install -m 0644 /opt/incus-control/systemd/incus-control.service /etc/systemd/system/
+systemctl daemon-reload
+systemctl enable --now incus-control
+curl -fsS http://127.0.0.1:8080/healthz
+```
+
+The service can write only `/var/lib/incus-control`; logs go to the journal
+(`journalctl -u incus-control`).
+
+**Upgrade:** `systemctl stop incus-control`, replace `/opt/incus-control` with the new release
+(step 1), then `systemctl start incus-control`. Settings and data live outside the code
+directory, so they carry over.
+
+**Back up** `/var/lib/incus-control` and `/etc/incus-control` together. As with Docker, data
+restored under a different `BACKUP_SECRET` can't decrypt the stored webhook, GitOps and
+assistant secrets.
+
+**Moving from Docker:** stop the container; copy the contents of its `data/` (except `tls/`)
+into `/var/lib/incus-control` and `chown -R incus-control:incus-control` them; put
+`data/tls/client.{crt,key}` in `/etc/incus-control/tls/` and the `.env` app settings in
+`incus-control.env`.
+
 ## Architecture
 
 The control panel communicates with Incus servers via mTLS:

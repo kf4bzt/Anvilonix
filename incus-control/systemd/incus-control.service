@@ -1,13 +1,35 @@
+# Incus Control on bare metal. Install steps: README.md, "Install on bare metal".
 [Unit]
 Description=Incus Control
 After=network-online.target
 Wants=network-online.target
 
 [Service]
+Type=simple
+User=incus-control
+Group=incus-control
 WorkingDirectory=/opt/incus-control
+EnvironmentFile=/etc/incus-control/incus-control.env
+Environment=NODE_ENV=production
+Environment=CONFIG_PATH=/etc/incus-control/config.json
+Environment=DATA_DIR=/var/lib/incus-control
 ExecStart=/usr/bin/node server.js
 Restart=on-failure
-Environment=CONFIG_PATH=/opt/incus-control/config.json
+RestartSec=5
+# /var/lib/incus-control, owned by the service user; the only writable path.
+StateDirectory=incus-control
+StateDirectoryMode=0700
+UMask=0077
+NoNewPrivileges=yes
+ProtectSystem=strict
+ProtectHome=yes
+PrivateTmp=yes
+PrivateDevices=yes
+ProtectKernelTunables=yes
+ProtectKernelModules=yes
+ProtectControlGroups=yes
+RestrictAddressFamilies=AF_INET AF_INET6 AF_UNIX
+CapabilityBoundingSet=
 
 [Install]
 WantedBy=multi-user.target

@@ -1,11 +1,8 @@
 import { readFileSync, writeFileSync, existsSync, mkdirSync } from 'node:fs';
-import { dirname, join } from 'node:path';
-import { fileURLToPath } from 'node:url';
+import { dirname } from 'node:path';
+import { dataPath as defaultDataPath } from './dataDir.js';
 
-const __dirname = dirname(fileURLToPath(import.meta.url));
-const DEFAULT_PATH = join(__dirname, '..', 'data', 'loadbalancers.json');
-
-export function createLoadBalancerStore(dataPath = DEFAULT_PATH) {
+export function createLoadBalancerStore(dataPath = defaultDataPath('loadbalancers.json')) {
   function ensureFile() {
     const dir = dirname(dataPath);
     if (!existsSync(dir)) mkdirSync(dir, { recursive: true });

@@ -4,9 +4,10 @@ import { stdin, stdout } from 'node:process';
 import { loadConfig, saveConfig } from '../lib/config.js';
 import { createUserStore, USERNAME_RE } from '../lib/userStore.js';
 import { hashPassword } from '../auth/auth.js';
+import { dataPath } from '../lib/dataDir.js';
 
 const configPath = process.env.CONFIG_PATH || 'config.json';
-const usersPath = process.env.USERS_PATH || 'data/users.json';
+const usersPath = process.env.USERS_PATH || dataPath('users.json');
 const rl = createInterface({ input: stdin, output: stdout });
 const username = (await rl.question('Admin username: ')).trim();
 const pw = await rl.question('Admin password: ');

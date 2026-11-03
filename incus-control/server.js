@@ -60,6 +60,7 @@ import { buildSnapshot as buildFleetSnapshot } from './lib/assistantSnapshot.js'
 import { createAssistantConfigStore } from './lib/assistantConfigStore.js';
 import { createAssistantUsageStore } from './lib/assistantUsageStore.js';
 import { createLoadBalancerStore } from './lib/loadBalancerStore.js';
+import { dataPath } from './lib/dataDir.js';
 import { assistantConfigRoutes } from './routes/assistantConfig.js';
 import { isAuditable, classifyAudit, auditActor, buildAuditEntry } from './lib/auditLog.js';
 import { buildDashboardSnapshot } from './lib/dashboardSnapshot.js';
@@ -109,21 +110,21 @@ export function createApp({ configPath, usersPath, serversPath, templatesPath, r
   const getConfig = () => loadConfig(configPath);
   app.locals.getConfig = getConfig;
 
-  const userStore = createUserStore(usersPath || join(__dirname, 'data', 'users.json'));
+  const userStore = createUserStore(usersPath || dataPath('users.json'));
   const getUserStore = () => userStore;
   app.locals.userStore = userStore;
 
-  const serverStore = createServerStore(serversPath || join(__dirname, 'data', 'servers.json'));
+  const serverStore = createServerStore(serversPath || dataPath('servers.json'));
   const getServerStore = () => serverStore;
   app.locals.serverStore = serverStore;
 
-  const templateStore = createTemplateStore(templatesPath || join(__dirname, 'data', 'templates.json'));
+  const templateStore = createTemplateStore(templatesPath || dataPath('templates.json'));
   const getTemplateStore = () => templateStore;
 
-  const recoveryMetadataStore = createRecoveryMetadataStore(recoveryMetadataPath || join(__dirname, 'data', 'recovery-metadata.json'));
+  const recoveryMetadataStore = createRecoveryMetadataStore(recoveryMetadataPath || dataPath('recovery-metadata.json'));
   app.locals.recoveryMetadataStore = recoveryMetadataStore;
 
-  const operationalStore = createOperationalStore(operationalDataPath || join(__dirname, 'data', 'operations.json'));
+  const operationalStore = createOperationalStore(operationalDataPath || dataPath('operations.json'));
   app.locals.operationalStore = operationalStore;
 
   const consoleTickets = createTicketStore();
@@ -140,7 +141,7 @@ export function createApp({ configPath, usersPath, serversPath, templatesPath, r
     const { cert, key } = await discoverCredsLoader();
     return fetchServerFingerprint({ apiUrl, clientCert: cert, clientKey: key });
   });
-  const gitopsStore = createGitopsStore(gitopsDataPath || join(__dirname, 'data', 'gitops.json'));
+  const gitopsStore = createGitopsStore(gitopsDataPath || dataPath('gitops.json'));
   app.locals.gitopsStore = gitopsStore;
   const gitopsReconciler = createGitopsReconciler({
     getServerStore, clientFactory: resolvedClientFactory, gitopsStore, getBackupSecret: () => backupSecret,
@@ -151,8 +152,8 @@ export function createApp({ configPath, usersPath, serversPath, templatesPath, r
   // In-memory only (see lib/confidenceCache.js) — never persisted, reset on restart.
   const confidenceCache = createConfidenceCache();
 
-  const assistantConfigStore = createAssistantConfigStore(assistantConfigDataPath || join(__dirname, 'data', 'assistant-config.json'));
-  const assistantUsageStore = createAssistantUsageStore(assistantUsageDataPath || join(__dirname, 'data', 'assistant-usage.json'));
+  const assistantConfigStore = createAssistantConfigStore(assistantConfigDataPath || dataPath('assistant-config.json'));
+  const assistantUsageStore = createAssistantUsageStore(assistantUsageDataPath || dataPath('assistant-usage.json'));
   app.locals.assistantUsageStore = assistantUsageStore;
   const loadBalancerStore = createLoadBalancerStore();
   app.locals.loadBalancerStore = loadBalancerStore;
@@ -161,7 +162,7 @@ export function createApp({ configPath, usersPath, serversPath, templatesPath, r
     const apiKey = cfg.credentialEnc ? decryptSecret(cfg.credentialEnc, backupSecret) : undefined;
     return createAssistant({ provider: cfg.provider, apiKey, baseUrl: cfg.baseUrl, model: cfg.model });
   });
-  const alertStore = createAlertStore(alertDataPath || join(__dirname, 'data', 'alerts.json'));
+  const alertStore = createAlertStore(alertDataPath || dataPath('alerts.json'));
   app.locals.alertStore = alertStore;
   const alertPost = (webhook, event) => {
     const authValue = webhook.secretEnc && backupSecret ? decryptSecret(webhook.secretEnc, backupSecret).token : undefined;
@@ -180,7 +181,7 @@ export function createApp({ configPath, usersPath, serversPath, templatesPath, r
   });
   app.locals.alertEvaluator = alertEvaluator;
 
-  const updatesStore = createUpdatesStore(updatesDataPath || join(__dirname, 'data', 'updates.json'));
+  const updatesStore = createUpdatesStore(updatesDataPath || dataPath('updates.json'));
   app.locals.updatesStore = updatesStore;
   const digestPost = (webhook, digest) => {
     const authValue = webhook.secretEnc && backupSecret ? decryptSecret(webhook.secretEnc, backupSecret).token : undefined;
@@ -389,8 +390,8 @@ export function createApp({ configPath, usersPath, serversPath, templatesPath, r
 
 if (import.meta.url === `file://${process.argv[1]}`) {
   const configPath = process.env.CONFIG_PATH || 'config.json';
-  const usersPath = process.env.USERS_PATH || join(__dirname, 'data', 'users.json');
-  const serversPath = process.env.SERVERS_PATH || join(__dirname, 'data', 'servers.json');
+  const usersPath = process.env.USERS_PATH || dataPath('users.json');
+  const serversPath = process.env.SERVERS_PATH || dataPath('servers.json');
   const app = createApp({ configPath, usersPath, serversPath });
   const cfg = await loadConfig(configPath);
   if (!cfg.sessionSecret) {

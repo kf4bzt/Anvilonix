@@ -176,18 +176,7 @@ Suggested controls:
 
 ## systemd alternative
 
-The supplied `systemd/incus-control.service` expects the project at `/opt/incus-control`, Node at `/usr/bin/node`, and configuration at `/opt/incus-control/config.json`.
-
-Install production dependencies and initialize once:
-
-```bash
-cd /opt/incus-control
-npm ci --omit=dev
-npm run init
-sudo cp systemd/incus-control.service /etc/systemd/system/
-sudo systemctl daemon-reload
-sudo systemctl enable --now incus-control
-sudo systemctl status incus-control
-```
-
-For systemd production use, protect `config.json`, `data/users.json`, and `data/tls/client.key` with restrictive filesystem permissions.
+See **Install on bare metal** in the [README](../README.md#install-on-bare-metal). The unit,
+`systemd/incus-control.service`, runs as the `incus-control` user with the code in
+`/opt/incus-control`, settings in `/etc/incus-control` and data in `/var/lib/incus-control`
+(`DATA_DIR`).
