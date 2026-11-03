@@ -38,13 +38,16 @@ incus exec "$CONTAINER" -- bash -c "
   rm -rf /opt/anvilonix-backups
   mkdir -p /opt/anvilonix-backups
   tar -xzf '$REMOTE_TARBALL' -C /opt/anvilonix-backups
-  chown -R anvilonix:anvilonix /opt/anvilonix-backups
 "
 
 echo "==> Installing dependencies"
 incus exec "$CONTAINER" -- bash -c "
+  set -euo pipefail
   cd /opt/anvilonix-backups
-  sudo -u anvilonix npm ci --omit=dev
+  npm ci --omit=dev
+  # Code is root-owned and read-only to the service (README, Install on bare metal).
+  chown -R root:root /opt/anvilonix-backups
+  chmod -R a+rX,go-w /opt/anvilonix-backups
 "
 
 echo "==> Starting service"

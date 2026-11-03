@@ -40,26 +40,77 @@ Set `IMAGE_TAG` in `.env` to the previous version and run
 `docker compose pull && docker compose up -d`. Releases before 0.2.0 were built locally and
 are not in the registry.
 
-## Deploying to an Incus container
+## Install on bare metal
 
-For a standalone instance running directly on an Incus host (outside the
-Docker Compose setup above) — native Node.js + systemd inside a Debian
-container, no Docker involved. One-time container setup (Node.js install,
-system user, `/etc/anvilonix-backups/config.json` + secrets, the systemd
-unit) isn't scripted here; do that once by hand when the container is first
-created.
-
-Once the container exists and the service is enabled, redeploy with:
+Runs from systemd as an unprivileged user, with the code read-only in
+`/opt/anvilonix-backups`, settings in `/etc/anvilonix-backups`, data and local archives in
+`/var/lib/anvilonix-backups`, and Docker-source staging files in
+`/var/cache/anvilonix-backups`. Needs Node.js 20 or newer at `/usr/bin/node` (the
+distribution package is fine), npm, `git` and `openssl`. Run as root:
 
 ```bash
-deploy/incus-redeploy.sh [container-name]   # defaults to "anvilonix-backups"
+# 1. Code and dependencies (a release tag; bare metal needs 0.2.1 or later).
+git clone --depth 1 --branch anvilonix-backups-v0.2.1 \
+  https://gitlab.timsseclab.com/kf4bzt/homelab.git /root/homelab-src
+cp -a /root/homelab-src/anvilonix-backups /opt/anvilonix-backups && rm -rf /root/homelab-src
+(cd /opt/anvilonix-backups && npm ci --omit=dev)
+chown -R root:root /opt/anvilonix-backups && chmod -R a+rX,go-w /opt/anvilonix-backups
+
+# 2. Service user and settings.
+useradd --system --user-group --no-create-home --home-dir /nonexistent \
+  --shell /usr/sbin/nologin anvilonix-backups
+install -d -m 0750 -o root -g anvilonix-backups /etc/anvilonix-backups
+printf '%s\n' '{ "host": "0.0.0.0", "port": 8081 }' > /etc/anvilonix-backups/config.json
+chown root:anvilonix-backups /etc/anvilonix-backups/config.json
+chmod 0640 /etc/anvilonix-backups/config.json
+install -m 0600 /dev/null /etc/anvilonix-backups/anvilonix-backups.env
+printf '%s=%s\n' SESSION_SECRET "$(openssl rand -hex 32)" ANVILONIX_SECRET "$(openssl rand -hex 32)" \
+  ANVILONIX_STATUS_TOKEN "$(openssl rand -hex 32)" ANVILONIX_TRIGGER_TOKEN "$(openssl rand -hex 32)" \
+  > /etc/anvilonix-backups/anvilonix-backups.env
+# Optional settings (workspace sign-in, host collectors, the scheduler hold) are in
+# .env.example's "App settings" and below; add them to this file the same way.
+
+# 3. Data directories and the first administrator (asks for a username and password).
+install -d -m 0700 -o anvilonix-backups -g anvilonix-backups \
+  /var/lib/anvilonix-backups /var/lib/anvilonix-backups/storage /var/cache/anvilonix-backups
+(umask 077; set -a; . /etc/anvilonix-backups/anvilonix-backups.env; set +a
+ cd /opt/anvilonix-backups
+ CONFIG_PATH=/etc/anvilonix-backups/config.json USERS_PATH=/var/lib/anvilonix-backups/users.json \
+   runuser -u anvilonix-backups -- node bin/init.js)
+
+# 4. Start it.
+install -m 0644 /opt/anvilonix-backups/systemd/anvilonix-backups.service /etc/systemd/system/
+systemctl daemon-reload
+systemctl enable --now anvilonix-backups
+sleep 3; curl -fsS http://127.0.0.1:8081/healthz
 ```
 
-This packages the current working tree, pushes it into the container,
-replaces `/opt/anvilonix-backups` (app code only — config in
-`/etc/anvilonix-backups` and data in `/var/lib/anvilonix-backups` are
-untouched), reinstalls dependencies, restarts the service, and checks
-`/healthz`.
+The service can write only `/var/lib/anvilonix-backups` and `/var/cache/anvilonix-backups`;
+logs go to the journal (`journalctl -u anvilonix-backups`).
+
+**Storage.** Local archives go to `/var/lib/anvilonix-backups/storage` and grow with
+retention; the app defers a backup when free space drops below 5% or 2 GiB. To use another
+disk, mount it at that path (owned by `anvilonix-backups`, mode 0700) before starting the
+service. For S3 destinations, add the target in the app (**Protection**); its access keys
+are stored encrypted with `ANVILONIX_SECRET` in `backups.json`, never in the env file.
+
+**Sources.** Incus and Docker sources are added in the app; their client certificates are
+stored encrypted the same way, so no credential files live on disk.
+
+**Upgrade:** `systemctl stop anvilonix-backups`, replace `/opt/anvilonix-backups` with the
+new release (step 1), then `systemctl start anvilonix-backups`. For an Incus container,
+`deploy/incus-redeploy.sh [container-name]` does this from a workstation with the current
+working tree.
+
+**Back up** `/var/lib/anvilonix-backups` (without `storage/` if the archives are copied
+elsewhere) and `/etc/anvilonix-backups` together. Keep `ANVILONIX_SECRET`: a new one makes
+every stored credential undecryptable.
+
+**Moving from Docker:** stop the container; copy `data/` into `/var/lib/anvilonix-backups`
+and `storage/` into `/var/lib/anvilonix-backups/storage`, then
+`chown -R anvilonix-backups:anvilonix-backups /var/lib/anvilonix-backups`; put the `.env` app
+settings (with the same `ANVILONIX_SECRET`) in `anvilonix-backups.env`. If incus-control
+uses this app, point its `ANVILONIX_URL` at the new address.
 
 ## Local development
 

@@ -1,0 +1,46 @@
+# Anvilonix Backups on bare metal. Install steps: README.md, "Install on bare metal".
+[Unit]
+Description=Anvilonix Backups
+After=network-online.target
+Wants=network-online.target
+
+[Service]
+Type=simple
+User=anvilonix-backups
+Group=anvilonix-backups
+WorkingDirectory=/opt/anvilonix-backups
+EnvironmentFile=/etc/anvilonix-backups/anvilonix-backups.env
+Environment=NODE_ENV=production
+Environment=CONFIG_PATH=/etc/anvilonix-backups/config.json
+Environment=USERS_PATH=/var/lib/anvilonix-backups/users.json
+Environment=SOURCES_PATH=/var/lib/anvilonix-backups/sources.json
+Environment=BACKUP_STORE_PATH=/var/lib/anvilonix-backups/backups.json
+Environment=SNAPSHOT_STORE_PATH=/var/lib/anvilonix-backups/snapshots.json
+Environment=STORAGE_ROOT=/var/lib/anvilonix-backups/storage
+# Docker-source backups stage volume and image tarballs here; on disk, not a
+# RAM-backed /tmp.
+Environment=TMPDIR=/var/cache/anvilonix-backups
+ExecStart=/usr/bin/node server.js
+Restart=on-failure
+RestartSec=5
+# /var/lib/anvilonix-backups and /var/cache/anvilonix-backups, owned by the
+# service user; the only writable paths. To keep archives on another disk,
+# mount it at /var/lib/anvilonix-backups/storage.
+StateDirectory=anvilonix-backups
+StateDirectoryMode=0700
+CacheDirectory=anvilonix-backups
+CacheDirectoryMode=0700
+UMask=0077
+NoNewPrivileges=yes
+ProtectSystem=strict
+ProtectHome=yes
+PrivateTmp=yes
+PrivateDevices=yes
+ProtectKernelTunables=yes
+ProtectKernelModules=yes
+ProtectControlGroups=yes
+RestrictAddressFamilies=AF_INET AF_INET6 AF_UNIX
+CapabilityBoundingSet=
+
+[Install]
+WantedBy=multi-user.target
