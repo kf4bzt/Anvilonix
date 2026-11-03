@@ -139,6 +139,10 @@ For each app that users install (incus-control, anvilonix-backups, anvilonix-das
 - [ ] Extra notes for incus-control (where mTLS client cert/key and pinned server certs live, permissions) and anvilonix-backups (storage path, S3 credentials).
 - [ ] Test each install in a fresh Incus container (Ubuntu 26.04 and Debian), following only the README.
 
+Progress:
+
+- **incus-control** (2026-11-03, `0.2.0-alpha.34`): done. New `DATA_DIR` setting moves every data file (unset in Docker, so nothing changes there). The unit is the app's own `systemd/incus-control.service` rather than `deploy/systemd/` (it ships with the app); user `incus-control`, code in `/opt/incus-control`, settings and the mTLS client credential in `/etc/incus-control`, data in `/var/lib/incus-control` (`StateDirectory`), the usual sandboxing. README "Install on bare metal" covers install, upgrade, backup and moving from Docker. Tested by following only the README in fresh containers: Debian 13 (Node 20.19) and Ubuntu 26.04 (Node 22.22): service up, sign-in, data written only to `/var/lib/incus-control`. The test found `users.json` world-readable (created by `bin/init.js` under the shell's umask); the README now runs it under `umask 077`.
+
 ## Phase 5 — Retire K3s
 
 After every app has run on `docker-host` for a week without rollback:
