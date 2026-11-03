@@ -84,8 +84,8 @@ To build from source instead:
 ## Install on bare metal
 
 Runs from systemd as an unprivileged user, with the code read-only in `/opt/incus-control`,
-settings in `/etc/incus-control` and data in `/var/lib/incus-control`. Needs Node.js 22 or
-newer at `/usr/bin/node`, npm, `git` (the GitOps feature clones repositories), `openssl`, and
+settings in `/etc/incus-control` and data in `/var/lib/incus-control`. Needs Node.js 20 or
+newer at `/usr/bin/node` (the distribution package is fine; tested on Debian 13's Node 20), npm, `git` (the GitOps feature clones repositories), `openssl`, and
 a client certificate trusted by each Incus server (see the prerequisites above). Run as root,
 from the directory holding `client.crt` and `client.key`:
 
@@ -114,7 +114,7 @@ printf 'SESSION_SECRET=%s\nBACKUP_SECRET=%s\n' "$(openssl rand -hex 32)" "$(open
 
 # 3. Data directory and the first administrator.
 install -d -m 0700 -o incus-control -g incus-control /var/lib/incus-control
-(set -a; . /etc/incus-control/incus-control.env; set +a; cd /opt/incus-control
+(umask 077; set -a; . /etc/incus-control/incus-control.env; set +a; cd /opt/incus-control
  CONFIG_PATH=/etc/incus-control/config.json DATA_DIR=/var/lib/incus-control \
    runuser -u incus-control -- node bin/init.js)
 
@@ -122,7 +122,7 @@ install -d -m 0700 -o incus-control -g incus-control /var/lib/incus-control
 install -m 0644 /opt/incus-control/systemd/incus-control.service /etc/systemd/system/
 systemctl daemon-reload
 systemctl enable --now incus-control
-curl -fsS http://127.0.0.1:8080/healthz
+sleep 3; curl -fsS http://127.0.0.1:8080/healthz
 ```
 
 The service can write only `/var/lib/incus-control`; logs go to the journal

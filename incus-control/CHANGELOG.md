@@ -1,3 +1,8 @@
+## v0.2.0-alpha.34 — Bare-metal install
+
+- New `DATA_DIR` setting moves every data file (default: the app's `data/` directory, as before, so Docker installs are unchanged).
+- `systemd/incus-control.service` runs it as a dedicated `incus-control` user with the code read-only in `/opt/incus-control`, settings in `/etc/incus-control` and data in `/var/lib/incus-control`; the README's "Install on bare metal" covers install, upgrade, backup and moving from Docker. Tested on Debian 13 (Node 20) and Ubuntu 26.04 (Node 22).
+
 ## v0.2.0-alpha.33 — Published images
 
 - Ships as a published image (`registry.timsseclab.com/kf4bzt/homelab/incus-control`) that `docker-compose.yml` pulls at a pinned version; building from source moves to `docker-compose.build.yml`.
