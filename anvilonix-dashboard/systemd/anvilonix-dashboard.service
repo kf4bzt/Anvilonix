@@ -1,0 +1,34 @@
+# Anvilonix Dashboard on bare metal. Install steps: README.md, "Install on bare metal".
+[Unit]
+Description=Anvilonix Dashboard
+After=network-online.target
+Wants=network-online.target
+
+[Service]
+Type=simple
+User=anvilonix-dashboard
+Group=anvilonix-dashboard
+WorkingDirectory=/opt/anvilonix-dashboard
+EnvironmentFile=/etc/anvilonix-dashboard/anvilonix-dashboard.env
+Environment=NODE_ENV=production
+Environment=DATA_DIR=/var/lib/anvilonix-dashboard
+ExecStart=/usr/bin/node server.js
+Restart=on-failure
+RestartSec=5
+# /var/lib/anvilonix-dashboard, owned by the service user; the only writable path.
+StateDirectory=anvilonix-dashboard
+StateDirectoryMode=0700
+UMask=0077
+NoNewPrivileges=yes
+ProtectSystem=strict
+ProtectHome=yes
+PrivateTmp=yes
+PrivateDevices=yes
+ProtectKernelTunables=yes
+ProtectKernelModules=yes
+ProtectControlGroups=yes
+RestrictAddressFamilies=AF_INET AF_INET6 AF_UNIX
+CapabilityBoundingSet=
+
+[Install]
+WantedBy=multi-user.target

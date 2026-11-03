@@ -95,6 +95,59 @@ Workspace data is stored in the `workspace-data` Docker volume; back it up.
 To build from source instead:
 `docker compose -f docker-compose.yml -f docker-compose.build.yml up -d --build`.
 
+### Install on bare metal
+
+Runs from systemd as an unprivileged user, with the code read-only in
+`/opt/anvilonix-dashboard`, settings in `/etc/anvilonix-dashboard` and data in
+`/var/lib/anvilonix-dashboard`. Needs Node.js 22 or newer at `/usr/bin/node`, npm, `git`,
+`openssl`, and a reachable Incus Control (you sign in with its administrator accounts, so
+there is no separate admin to create). Run as root:
+
+```bash
+# 1. Code and dependencies (a release tag; bare metal needs 0.13.1 or later).
+git clone --depth 1 --branch anvilonix-dashboard-v0.13.1 \
+  https://gitlab.timsseclab.com/kf4bzt/homelab.git /root/homelab-src
+cp -a /root/homelab-src/anvilonix-dashboard /opt/anvilonix-dashboard && rm -rf /root/homelab-src
+(cd /opt/anvilonix-dashboard && npm ci --omit=dev)
+chown -R root:root /opt/anvilonix-dashboard && chmod -R a+rX,go-w /opt/anvilonix-dashboard
+
+# 2. Service user and settings. Set INCUS_CONTROL_URL to your Incus Control.
+useradd --system --user-group --no-create-home --home-dir /nonexistent \
+  --shell /usr/sbin/nologin anvilonix-dashboard
+install -d -m 0750 -o root -g anvilonix-dashboard /etc/anvilonix-dashboard
+install -m 0600 /dev/null /etc/anvilonix-dashboard/anvilonix-dashboard.env
+printf '%s=%s\n' PORT 8083 HOST 0.0.0.0 SESSION_SECRET "$(openssl rand -hex 32)" \
+  INCUS_CONTROL_URL http://127.0.0.1:8080 > /etc/anvilonix-dashboard/anvilonix-dashboard.env
+# The other integrations (Deploy, Monitoring, Backups, workspace sign-in, Gateway) are
+# optional; copy the ones you use from .env.example's "App settings" into this file.
+
+# 3. Start it.
+install -m 0644 /opt/anvilonix-dashboard/systemd/anvilonix-dashboard.service /etc/systemd/system/
+systemctl daemon-reload
+systemctl enable --now anvilonix-dashboard
+sleep 3; curl -fsS http://127.0.0.1:8083/healthz
+```
+
+The service can write only `/var/lib/anvilonix-dashboard`; logs go to the journal
+(`journalctl -u anvilonix-dashboard`). For the Gateway panel, put the gateway's trust and
+access profiles and its CA anywhere readable by the `anvilonix-dashboard` group (for example
+under `/etc/anvilonix-dashboard/gateway/`) and point `GATEWAY_BACKEND_TRUST_FILE`,
+`GATEWAY_ACCESS_FILE` and `GATEWAY_CA_FILE` at them.
+
+**Upgrade:** `systemctl stop anvilonix-dashboard`, replace `/opt/anvilonix-dashboard` with the
+new release (step 1), then `systemctl start anvilonix-dashboard`.
+
+**Back up** `/var/lib/anvilonix-dashboard` (deployments, operations, gateway routes and
+history) and `/etc/anvilonix-dashboard`.
+
+**Moving from Docker:** stop the container; copy the contents of the `workspace-data`
+volume (`docker run --rm -v anvilonix-dashboard_workspace-data:/data -v "$PWD":/out alpine
+cp -a /data/. /out/workspace-data/`) into `/var/lib/anvilonix-dashboard` and
+`chown -R anvilonix-dashboard:anvilonix-dashboard` it; put the `.env` app settings in
+`anvilonix-dashboard.env`.
+
+### Sign in
+
 Sign in with an existing **Incus Control administrator** account. Dashboard verifies it against Control and retains only the upstream session cookies in server memory; passwords are not persisted. Control identity and role are checked again on authenticated requests. Initial release is administrator-only because the other apps expose installation-wide data through integration accounts. Restarting Dashboard signs users out. This release uses one replica; sessions and pending sign-in codes are intentionally not shared across replicas.
 
 ## Connections
