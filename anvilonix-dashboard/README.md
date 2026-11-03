@@ -74,7 +74,7 @@ A standalone, live-data workspace for Incus Control, Deploy, Monitoring, and Bac
 
 ## Run
 
-Requires Node 22+. `npm ci`, copy `.env.example` to `.env`, set a random 32+ character SESSION_SECRET and your integration URLs/credentials, then `node --env-file=.env server.js`. Or run it with Docker (below). Dashboard listens on 8083.
+Requires Node 20+ (22.5+ for the optional `WORKSPACE_STORE=sqlite`). `npm ci`, copy `.env.example` to `.env`, set a random 32+ character SESSION_SECRET and your integration URLs/credentials, then `node --env-file=.env server.js`. Or run it with Docker (below). Dashboard listens on 8083.
 
 ### Install with Docker
 
@@ -99,7 +99,7 @@ To build from source instead:
 
 Runs from systemd as an unprivileged user, with the code read-only in
 `/opt/anvilonix-dashboard`, settings in `/etc/anvilonix-dashboard` and data in
-`/var/lib/anvilonix-dashboard`. Needs Node.js 22 or newer at `/usr/bin/node`, npm, `git`,
+`/var/lib/anvilonix-dashboard`. Needs Node.js 20 or newer at `/usr/bin/node` (the distribution package is fine), npm, `git`,
 `openssl`, and a reachable Incus Control (you sign in with its administrator accounts, so
 there is no separate admin to create). Run as root:
 

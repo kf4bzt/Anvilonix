@@ -10,6 +10,7 @@ import { createConsoleGateway } from './lib/consoleGateway.js';
 import { createNativeModule } from './lib/native.js';
 import cookieSession from 'cookie-session';
 import { fileURLToPath } from 'node:url';
+const packageVersion=JSON.parse(readFileSync(fileURLToPath(new URL('./package.json',import.meta.url)),'utf8')).version;
 import { createClient } from './lib/client.js';
 import { collect } from './lib/aggregate.js';
 import { createTickets,randomToken,equal } from './lib/sso.js';
@@ -52,7 +53,7 @@ export function createApp(config, {clientFactory=createClient,clock=Date.now,lon
   const gateway=config.dataDir?createGateway({dataDir:config.dataDir,adminUrl:config.gatewayAdminUrl,httpUrl:config.gatewayHttpUrl,httpsUrl:config.gatewayHttpsUrl,caFile:config.gatewayCAFile,lanAddress:config.gatewayLanAddress,dnsZone:config.gatewayDNSZone,accessProfilesFile:config.gatewayAccessProfilesFile,backendTrustFile:config.gatewayBackendTrustFile,clock}):null;
   if(gateway)app.use('/api/workspace/gateway',auth,gateway.router);
   app.locals.gateway=gateway;
-  app.get('/healthz',(req,res)=>res.json({ok:true,app:'anvilonix-dashboard',version:'0.10.0'}));
+  app.get('/healthz',(req,res)=>res.json({ok:true,app:'anvilonix-dashboard',version:packageVersion}));
   app.post('/api/auth/login',async(req,res,next)=>{
     clean(); const key=req.ip;
     if(failures.get(key)?.count>=8)return res.status(429).json({error:'Too many sign-in attempts. Try again in 15 minutes.'});

@@ -1,10 +1,10 @@
 {
   "name": "anvilonix-dashboard",
-  "version": "0.13.0",
+  "version": "0.13.1",
   "private": true,
   "type": "module",
   "engines": {
-    "node": ">=22"
+    "node": ">=20"
   },
   "scripts": {
     "start": "node server.js",
