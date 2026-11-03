@@ -114,24 +114,3 @@ spec:
       selfHeal: true
     syncOptions:
       - CreateNamespace=true
----
-apiVersion: argoproj.io/v1alpha1
-kind: Application
-metadata:
-  name: dashboard
-  namespace: argocd
-spec:
-  project: default
-  source:
-    repoURL: https://gitlab.timsseclab.com/kf4bzt/homelab.git
-    targetRevision: main
-    path: k8s/dashboard
-  destination:
-    server: https://kubernetes.default.svc
-    namespace: dashboard
-  syncPolicy:
-    automated:
-      prune: true
-      selfHeal: true
-    syncOptions:
-      - CreateNamespace=true

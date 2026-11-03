@@ -158,13 +158,6 @@ image:ansible-incus:
   variables: {APP: ansible-incus, RELEASE_TAG: '/^ansible-incus-v/'}
   needs: [test:ansible-incus]
 
-# --- dashboard (static nginx; no tests) ------------------------------------
-
-image:dashboard:
-  extends: .image
-  variables: {APP: dashboard, RELEASE_TAG: '/^dashboard-v/'}
-  needs: []
-
 # --- ansible-watcher (Python; tested, not shipped as an image) -------------
 
 test:ansible-watcher:

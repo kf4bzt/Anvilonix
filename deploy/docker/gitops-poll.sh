@@ -27,7 +27,6 @@ APPS=(
   anvilonix-monitoring
   anvilonix-site
   homepage-bookmarks
-  dashboard
   ansible-incus
 )
 
