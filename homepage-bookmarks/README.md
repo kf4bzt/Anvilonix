@@ -48,22 +48,60 @@ To build from source instead:
 `docker compose -f docker-compose.yml -f docker-compose.build.yml up -d --build`.
 
 
-### Option 2: Node.js
+### Option 2: bare metal
+
+Runs from systemd as an unprivileged user, with the code read-only in
+`/opt/homepage-bookmarks`, the config in `/etc/homepage-bookmarks` and data in
+`/var/lib/homepage-bookmarks`. Needs Node.js 20 or newer at `/usr/bin/node` (the distribution
+package is fine), npm, `git` and `openssl`. Run as root:
 
 ```bash
-git clone <repository-url>
-cd homepage-bookmarks
-npm install
-npm start
+# 1. Code and dependencies (a release tag; bare metal needs 1.0.1 or later).
+git clone --depth 1 --branch homepage-bookmarks-v1.0.1 \
+  https://gitlab.timsseclab.com/kf4bzt/homelab.git /root/homelab-src
+cp -a /root/homelab-src/homepage-bookmarks /opt/homepage-bookmarks && rm -rf /root/homelab-src
+(cd /opt/homepage-bookmarks && npm ci --omit=dev)
+chown -R root:root /opt/homepage-bookmarks && chmod -R a+rX,go-w /opt/homepage-bookmarks
+
+# 2. Service user and config (the session secret lives in the config file).
+useradd --system --user-group --no-create-home --home-dir /nonexistent \
+  --shell /usr/sbin/nologin homepage-bookmarks
+install -d -m 0750 -o root -g homepage-bookmarks /etc/homepage-bookmarks
+install -m 0640 -o root -g homepage-bookmarks /dev/null /etc/homepage-bookmarks/config.json
+printf '{ "port": 3000, "sessionSecret": "%s", "dataDir": "/var/lib/homepage-bookmarks", "sessionExpiry": 604800000 }\n' \
+  "$(openssl rand -hex 32)" > /etc/homepage-bookmarks/config.json
+
+# 3. Data directory and the first account (asks for a username and password).
+install -d -m 0700 -o homepage-bookmarks -g homepage-bookmarks /var/lib/homepage-bookmarks
+(umask 077; cd /opt/homepage-bookmarks
+ CONFIG_PATH=/etc/homepage-bookmarks/config.json runuser -u homepage-bookmarks -- node bin/init.js)
+
+# 4. Start it.
+install -m 0644 /opt/homepage-bookmarks/systemd/homepage-bookmarks.service /etc/systemd/system/
+systemctl daemon-reload
+systemctl enable --now homepage-bookmarks
+sleep 3; curl -fsS -o /dev/null -w '%{http_code}\n' http://127.0.0.1:3000/
 ```
 
-Then open: **http://localhost:3000**
+Then open **http://\<host\>:3000**. The service can write only `/var/lib/homepage-bookmarks`;
+logs go to the journal (`journalctl -u homepage-bookmarks`). `CONFIG_PATH` selects the
+config file, and `dataDir` may be absolute or relative to the app directory.
 
-### Default Credentials
-- **Username:** `admin`
-- **Password:** `password`
+**Upgrade:** `systemctl stop homepage-bookmarks`, replace `/opt/homepage-bookmarks` with the
+new release (step 1), then `systemctl start homepage-bookmarks`. **Back up**
+`/var/lib/homepage-bookmarks` and `/etc/homepage-bookmarks`. **Moving from Docker:** stop the
+container, copy `data/` into `/var/lib/homepage-bookmarks` and
+`chown -R homepage-bookmarks:homepage-bookmarks` it; the Docker `config.json`'s
+`sessionSecret` can be reused so existing sessions stay valid.
 
-⚠️ **Change the password immediately after first login!**
+To run it from a checkout instead: `npm install`, `cp config.example.json config.json`,
+`npm run init`, `npm start`.
+
+### First account
+
+There is no default login: create the first account with `npm run init` (bare metal: step 3
+above; Docker: `docker compose run --rm homepage-bookmarks npm run init`). It does nothing if
+`users.json` already exists.
 
 ---
 

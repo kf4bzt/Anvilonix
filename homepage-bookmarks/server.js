@@ -1,9 +1,9 @@
 import express from 'express';
 import cookieParser from 'cookie-parser';
-import fs from 'fs/promises';
 import path from 'path';
 import { fileURLToPath } from 'url';
 import { verifySession } from './lib/auth.js';
+import { loadConfig } from './lib/config.js';
 import apiRouter from './routes/api.js';
 
 const __dirname = path.dirname(fileURLToPath(import.meta.url));
@@ -11,9 +11,7 @@ const __dirname = path.dirname(fileURLToPath(import.meta.url));
 // Load configuration
 let config;
 try {
-  const configPath = path.join(__dirname, 'config.json');
-  const configData = await fs.readFile(configPath, 'utf-8');
-  config = JSON.parse(configData);
+  config = await loadConfig();
 } catch (err) {
   console.error('Failed to load config.json:', err.message);
   process.exit(1);

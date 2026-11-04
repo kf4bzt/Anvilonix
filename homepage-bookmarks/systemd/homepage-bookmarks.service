@@ -1,14 +1,34 @@
+# Homepage Bookmarks on bare metal. Install steps: README.md, "Option 2: bare metal".
 [Unit]
 Description=Homepage Bookmarks
-After=network.target
+After=network-online.target
+Wants=network-online.target
 
 [Service]
 Type=simple
-User=homelab
+User=homepage-bookmarks
+Group=homepage-bookmarks
 WorkingDirectory=/opt/homepage-bookmarks
+Environment=NODE_ENV=production
+# Its dataDir is /var/lib/homepage-bookmarks.
+Environment=CONFIG_PATH=/etc/homepage-bookmarks/config.json
 ExecStart=/usr/bin/node server.js
 Restart=on-failure
 RestartSec=10
+# /var/lib/homepage-bookmarks, owned by the service user; the only writable path.
+StateDirectory=homepage-bookmarks
+StateDirectoryMode=0700
+UMask=0077
+NoNewPrivileges=yes
+ProtectSystem=strict
+ProtectHome=yes
+PrivateTmp=yes
+PrivateDevices=yes
+ProtectKernelTunables=yes
+ProtectKernelModules=yes
+ProtectControlGroups=yes
+RestrictAddressFamilies=AF_INET AF_INET6 AF_UNIX
+CapabilityBoundingSet=
 
 [Install]
 WantedBy=multi-user.target

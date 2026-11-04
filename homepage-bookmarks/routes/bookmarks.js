@@ -1,9 +1,7 @@
 import express from 'express';
-import path from 'path';
-import { fileURLToPath } from 'url';
-import fs from 'fs/promises';
 import { v4 as uuidv4 } from 'uuid';
 import { readJSON, writeJSON } from '../lib/storage.js';
+import { loadConfig, dataPath } from '../lib/config.js';
 import {
   getAllVisible,
   search,
@@ -11,21 +9,18 @@ import {
   validateBookmark
 } from '../lib/bookmarks.js';
 
-const __dirname = path.dirname(fileURLToPath(import.meta.url));
 const router = express.Router();
 
 // Load configuration once at module load
 let config;
 try {
-  const configPath = path.join(__dirname, '..', 'config.json');
-  const configData = await fs.readFile(configPath, 'utf-8');
-  config = JSON.parse(configData);
+  config = await loadConfig();
 } catch (err) {
   console.error('Failed to load config.json in bookmarks router:', err.message);
   config = { dataDir: './data' };
 }
 
-const getBookmarksPath = () => path.join(__dirname, '..', config.dataDir || './data', 'bookmarks.json');
+const getBookmarksPath = () => dataPath(config, 'bookmarks.json');
 
 /**
  * GET /
