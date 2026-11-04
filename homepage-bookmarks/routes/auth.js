@@ -1,14 +1,19 @@
 import express from 'express';
+import path from 'path';
+import { fileURLToPath } from 'url';
+import fs from 'fs/promises';
 import { verifyPassword, signSession } from '../lib/auth.js';
 import { readJSON } from '../lib/storage.js';
-import { loadConfig, dataPath } from '../lib/config.js';
 
+const __dirname = path.dirname(fileURLToPath(import.meta.url));
 const router = express.Router();
 
 // Load configuration once at module load
 let config;
 try {
-  config = await loadConfig();
+  const configPath = path.join(__dirname, '..', 'config.json');
+  const configData = await fs.readFile(configPath, 'utf-8');
+  config = JSON.parse(configData);
 } catch (err) {
   console.error('Failed to load config.json in auth router:', err.message);
   config = { sessionSecret: '', sessionExpiry: 604800000 };
@@ -31,7 +36,7 @@ router.post('/login', async (req, res) => {
     }
 
     // Load users.json
-    const usersPath = dataPath(config, 'users.json');
+    const usersPath = path.join(__dirname, '..', config.dataDir || './data', 'users.json');
     let users;
     try {
       users = await readJSON(usersPath);

@@ -1,13 +1,15 @@
 #!/usr/bin/env node
 
 import readline from 'readline';
+import path from 'path';
+import { fileURLToPath } from 'url';
 import { hashPassword } from '../lib/auth.js';
 import { readJSON, writeJSON } from '../lib/storage.js';
-import { loadConfig, dataPath } from '../lib/config.js';
 import fs from 'fs/promises';
 
-// The same users.json the server reads (config's dataDir); ./data without a config.
-const usersFile = dataPath(await loadConfig().catch(() => ({})), 'users.json');
+const __dirname = path.dirname(fileURLToPath(import.meta.url));
+const dataDir = path.join(__dirname, '../data');
+const usersFile = path.join(dataDir, 'users.json');
 
 const rl = readline.createInterface({
   input: process.stdin,
