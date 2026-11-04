@@ -107,3 +107,10 @@ integration('PostgreSQL exports use fresh backup scope, verified source mapping 
  await a.post(url).send(b).expect(401);await a.post('/api/auth/login').send({username:'alice',password:'pw'}).expect(200);await a.post(url).send({...b,serverId:'b'}).expect(409);await a.post(url).send(b).expect(200);assert.equal(forwarded.path,'/api/workspace-volumes/database-preview');assert.equal(forwarded.body.database,'joplin');assert.equal(forwarded.body.command,undefined);assert.equal(forwarded.body.password,undefined);assert.equal(forwarded.body.expectedSource.apiUrl,raw.sources[0].apiUrl);
  const identity=await request(app).post('/internal/sso/redeem').set('Authorization','Bearer '+'s'.repeat(48)).send({app:'backups',code:forwarded.body.code}).expect(200);assert.equal(identity.body.scope,'backup-management');role='viewer';await a.post(url).send(b).expect(403);
 });
+
+integration('schedule coverage is projected as full unless explicitly system disk only',()=>{
+ const withScope=scope=>protectionView({...raw,schedules:[{sourceId:'src',instance:'web',schedule:{...raw.schedules[0].schedule,destinationMode:'s3',...(scope===undefined?{}:{scope})}}]},servers,fleet).schedules[0].scope;
+ assert.equal(withScope(undefined),'full');
+ assert.equal(withScope('system'),'system');
+ assert.equal(withScope('anything-else'),'full');
+});
