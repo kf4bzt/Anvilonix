@@ -1,0 +1,38 @@
+# Anvilonix Deploy on bare metal. Install steps: README.md, "Install on bare metal".
+[Unit]
+Description=Anvilonix Deploy
+After=network-online.target
+Wants=network-online.target
+
+[Service]
+Type=simple
+User=anvilonix-deploy
+Group=anvilonix-deploy
+WorkingDirectory=/opt/anvilonix-deploy
+EnvironmentFile=/etc/anvilonix-deploy/anvilonix-deploy.env
+Environment=NODE_ENV=production
+Environment=CONFIG_PATH=/etc/anvilonix-deploy/config.json
+Environment=USERS_PATH=/var/lib/anvilonix-deploy/users.json
+Environment=DEPLOYMENTS_PATH=/var/lib/anvilonix-deploy/deployments.json
+Environment=TEMPLATES_PATH=/var/lib/anvilonix-deploy/custom-templates.json
+Environment=CONNECTION_SETTINGS_PATH=/var/lib/anvilonix-deploy/connection-settings.json
+ExecStart=/usr/bin/node server.js
+Restart=on-failure
+RestartSec=5
+# /var/lib/anvilonix-deploy, owned by the service user; the only writable path.
+StateDirectory=anvilonix-deploy
+StateDirectoryMode=0700
+UMask=0077
+NoNewPrivileges=yes
+ProtectSystem=strict
+ProtectHome=yes
+PrivateTmp=yes
+PrivateDevices=yes
+ProtectKernelTunables=yes
+ProtectKernelModules=yes
+ProtectControlGroups=yes
+RestrictAddressFamilies=AF_INET AF_INET6 AF_UNIX
+CapabilityBoundingSet=
+
+[Install]
+WantedBy=multi-user.target

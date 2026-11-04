@@ -30,6 +30,61 @@ templates, connection settings), owned by uid 10001. Back it up.
 To build from source instead:
 `docker compose -f docker-compose.yml -f docker-compose.build.yml up -d --build`.
 
+## Install on bare metal
+
+Runs from systemd as an unprivileged user, with the code read-only in `/opt/anvilonix-deploy`,
+settings in `/etc/anvilonix-deploy` and data in `/var/lib/anvilonix-deploy`. Needs Node.js 20
+or newer at `/usr/bin/node` (the distribution package is fine), npm, `git`, `openssl`, and a
+reachable Incus Control with an account for Deploy to use. Run as root:
+
+```bash
+# 1. Code and dependencies (a release tag; bare metal needs 0.5.1 or later).
+git clone --depth 1 --branch anvilonix-deploy-v0.5.1 \
+  https://gitlab.timsseclab.com/kf4bzt/homelab.git /root/homelab-src
+cp -a /root/homelab-src/anvilonix-deploy /opt/anvilonix-deploy && rm -rf /root/homelab-src
+(cd /opt/anvilonix-deploy && npm ci --omit=dev)
+chown -R root:root /opt/anvilonix-deploy && chmod -R a+rX,go-w /opt/anvilonix-deploy
+
+# 2. Service user and settings. Set INCUS_CONTROL_URL to your Incus Control.
+useradd --system --user-group --no-create-home --home-dir /nonexistent \
+  --shell /usr/sbin/nologin anvilonix-deploy
+install -d -m 0750 -o root -g anvilonix-deploy /etc/anvilonix-deploy
+printf '%s\n' '{ "host": "0.0.0.0", "port": 8085 }' > /etc/anvilonix-deploy/config.json
+chown root:anvilonix-deploy /etc/anvilonix-deploy/config.json
+chmod 0640 /etc/anvilonix-deploy/config.json
+install -m 0600 /dev/null /etc/anvilonix-deploy/anvilonix-deploy.env
+printf '%s=%s\n' SESSION_SECRET "$(openssl rand -hex 32)" \
+  INCUS_CONTROL_URL http://127.0.0.1:8080 > /etc/anvilonix-deploy/anvilonix-deploy.env
+# Add INCUS_CONTROL_USERNAME and INCUS_CONTROL_PASSWORD (or INCUS_CONTROL_TOKEN) for the
+# account Deploy uses, or enter the connection in the app's settings. Proxy and workspace
+# sign-in settings are in .env.example.
+
+# 3. Data directory and the first administrator (asks for a username and password).
+install -d -m 0700 -o anvilonix-deploy -g anvilonix-deploy /var/lib/anvilonix-deploy
+(umask 077; cd /opt/anvilonix-deploy
+ USERS_PATH=/var/lib/anvilonix-deploy/users.json runuser -u anvilonix-deploy -- node bin/init.js)
+
+# 4. Start it.
+install -m 0644 /opt/anvilonix-deploy/systemd/anvilonix-deploy.service /etc/systemd/system/
+systemctl daemon-reload
+systemctl enable --now anvilonix-deploy
+sleep 3; curl -fsS http://127.0.0.1:8085/healthz
+```
+
+The service can write only `/var/lib/anvilonix-deploy`; logs go to the journal
+(`journalctl -u anvilonix-deploy`).
+
+**Upgrade:** `systemctl stop anvilonix-deploy`, replace `/opt/anvilonix-deploy` with the new
+release (step 1), then `systemctl start anvilonix-deploy`.
+
+**Back up** `/var/lib/anvilonix-deploy` (users, deployment records, custom templates,
+connection settings) and `/etc/anvilonix-deploy`.
+
+**Moving from Docker:** stop the container; copy the contents of `data/` into
+`/var/lib/anvilonix-deploy` and `chown -R anvilonix-deploy:anvilonix-deploy` them; put the
+`.env` app settings in `anvilonix-deploy.env`, with `INCUS_CONTROL_URL` pointing at an
+address this host can reach (not the `incus-control` container name).
+
 ## Local development
 
 ```bash
