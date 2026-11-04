@@ -54,6 +54,7 @@ export function createBackupStore(path) {
     async listS3VolumeArchives(){return (await read()).s3VolumeArchives||[];},
     async saveS3VolumeArchive(entry){return mutate(data=>{data.s3VolumeArchives||=[];const i=data.s3VolumeArchives.findIndex(r=>r.id===entry.id);if(i>=0)data.s3VolumeArchives[i]=entry;else{if(data.s3VolumeArchives.length>=10000)throw Error('Volume archive catalog capacity reached');data.s3VolumeArchives.unshift(entry);}return entry;});},
     async listS3Archives(){return (await read()).s3Archives||[];},
+    async removeS3Archive(id){return mutate(data=>{const before=(data.s3Archives||[]).length;data.s3Archives=(data.s3Archives||[]).filter(r=>r.id!==id);return before!==data.s3Archives.length;});},
     async saveS3Archive(entry){return mutate(data=>{data.s3Archives||=[];const index=data.s3Archives.findIndex(r=>r.id===entry.id);if(index>=0)data.s3Archives[index]=entry;else{if(data.s3Archives.length>=10000)throw Error('Remote archive catalog capacity reached');data.s3Archives.unshift(entry);}return entry;});},
     async getBackupDiagnostics(id){return readDiagnostics(id);},
     async appendBackupDiagnostic(id,entry){return mutate(data=>persistDiagnostic(data,id,entry));},

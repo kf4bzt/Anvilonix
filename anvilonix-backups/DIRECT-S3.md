@@ -12,12 +12,24 @@ compatible services. The NAS operating system alone is not an S3 service.
 These are configurable provider integrations, not a claim that every provider
 version has been certified. The Garage web UI is not the S3 API endpoint.
 
-Use a pre-existing bucket. Bucket read, object read/write and multipart upload
-list/abort permissions are needed for this workflow. Exact policy syntax depends
-on the provider. S3-only retention deletion is held in the first rollout, so use
-zero for both retention limits. No remote object deletion is required for normal
-completion. Do not add a bucket lifecycle that silently deletes active archives
-unless you deliberately manage that lifecycle outside Anvilonix.
+Use a pre-existing bucket. Bucket read, object read/write/delete and multipart
+upload list/abort permissions are needed for this workflow. Exact policy syntax
+depends on the provider.
+
+**Retention.** Since 0.2.3 an S3-only schedule's keep-last / keep-days limits
+apply to the bucket, with the same rules as local retention. After each
+scheduled archive verifies, that schedule's older scheduled archives on the same
+destination beyond the limits are deleted: the completion manifest first (so
+discovery can't restore the record), then the archive, then the catalog row. The
+newest archive is always kept, even when keep-days alone would remove it (a
+failing schedule never deletes its last good copy). Manual archives, paired
+system/volume components, volume and database archives, and an archive a
+recovery is using are never pruned. Paired schedules require both limits at
+zero. A prune that is interrupted leaves the row as `deleting` (not offered for
+recovery) and is finished on the next run. Leave both limits at zero to keep
+every archive. Prefer this over a bucket lifecycle rule: a lifecycle rule
+deletes archives behind the catalog, which then lists recovery points that no
+longer exist. A rule that only aborts incomplete multipart uploads is safe.
 
 Prefer HTTPS with a trusted certificate. Private CAs can be added to the Node
 process trust configuration (`NODE_EXTRA_CA_CERTS`); verification is never

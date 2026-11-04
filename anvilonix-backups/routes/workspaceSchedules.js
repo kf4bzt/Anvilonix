@@ -39,7 +39,7 @@ export function workspaceSchedules({getSourceStore,getBackupStore,getUserStore,g
   if(schedule.destinationMode==='s3'){
    const destination=await store.getTarget(schedule.targetId);
    if(destination?.type!=='s3')fail('S3 only requires an S3-compatible target',400);
-   if(schedule.retention.keepLast||schedule.retention.keepDays)fail('S3-only retention is held during rollout; set both retention limits to zero',400);
+   if((schedule.retention.keepLast||schedule.retention.keepDays)&&schedule.pairIndependentData)fail('Paired S3 schedules keep every archive; set both retention limits to zero',400);
    const member=instances.find(i=>i.name===instance)?.location||'';
    const info=await incusClientFactory({...source,...cred}).getServerInfo(member);
    if(!info.api_extensions?.includes('direct_backup'))fail('Incus member does not support direct backup streaming');

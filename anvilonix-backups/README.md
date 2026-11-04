@@ -140,5 +140,5 @@ separate Kubernetes application-state checkpoint CronJob.
 
 Dashboard Protection supports explicit Local, Local + target, and S3 only modes.
 See [DIRECT-S3.md](DIRECT-S3.md) for endpoint configuration, verification, recovery,
-capacity limits and the initial remote-retention hold. Existing schedules retain
+capacity limits and S3 retention. Existing schedules retain
 their storage behavior. This feature does not lift an existing scheduler pause.

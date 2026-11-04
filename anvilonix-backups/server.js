@@ -40,6 +40,7 @@ import { createIncusClientFactory } from './lib/incusClient.js';
 import { createDockerClientFactory } from './lib/dockerClient.js';
 import {performDirectS3Backup} from './lib/directS3Backup.js';
 import {s3Storage,s3Identity} from './lib/storageTargets/s3.js';
+import { pruneS3Retention } from './lib/s3Retention.js';
 import { openPinnedStream } from './lib/incusTransport.js';
 import { localTarget } from './lib/storageTargets/local.js';
 import { decryptSecret } from './lib/secretBox.js';
@@ -180,6 +181,14 @@ export function createApp({
       const review=await reviewCoverage({source:sourceWithCred,instance,client,...options});
       if(!review.canStart)throw deferred(review.blockers.join(' '));
       const result=await runExport({source:sourceWithCred,instance,client,target,secret,runId,onStart,scheduled:true,portable:!!schedule.portable,destinationMode:'s3',coverageReview:{...options,revision:review.revision,boundBytes:review.boundBytes}});
+      // Best-effort, like local retention's off-site copy: a failed prune never
+      // fails the verified archive; a row left "deleting" is finished next run.
+      if(schedule.retention?.keepLast||schedule.retention?.keepDays){
+        const storage=s3Storage(target,secret);
+        try{await pruneS3Retention({store:backupStore,storage,sourceId,instance,targetId:target.id,targetIdentity:s3Identity(target),retention:schedule.retention});}
+        catch(e){console.warn(JSON.stringify({warning:'s3-retention-failed',sourceId,instance,targetId:target.id,error:e.message}));}
+        finally{storage.close();}
+      }
       return result;
     }
     const result=await runExport({source:sourceWithCred,instance,client,storageTarget,openBackupStream:resolvedOpenBackupStream,portable:!!schedule.portable,onStart,runId});
