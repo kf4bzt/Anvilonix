@@ -15,11 +15,16 @@ export function parseSchedule(body = {}) {
   const limit=archiveLimitGiB(body.archiveLimitGiB,destinationMode);
   if(body.pairIndependentData!==undefined&&typeof body.pairIndependentData!=='boolean')throw Object.assign(Error('Invalid data pairing selection'),{statusCode:400,expose:true});
   if(body.pairIndependentData&&(destinationMode!=='s3'||archiveLimitGiB(body.dataArchiveLimitGiB,'s3')===null))throw Object.assign(Error('Pairing requires S3 only and an explicit data transfer ceiling'),{statusCode:400,expose:true});
+  // S3-only coverage: 'full' (system disk and dependent volumes; refused while an
+  // attached volume isn't dependent) or 'system' (system disk only, a partial archive).
+  if(body.scope!==undefined&&!['full','system'].includes(body.scope))throw Object.assign(Error('Invalid backup coverage'),{statusCode:400,expose:true});
+  if(body.scope==='system'&&destinationMode!=='s3')throw Object.assign(Error('System disk only coverage requires S3 only'),{statusCode:400,expose:true});
+  if(body.scope==='system'&&body.pairIndependentData)throw Object.assign(Error('Paired archives already export the system disk separately'),{statusCode:400,expose:true});
   return {
     ...(body.pairIndependentData!==undefined?{pairIndependentData:body.pairIndependentData,...(body.pairIndependentData?{dataArchiveLimitGiB:body.dataArchiveLimitGiB}:{})}:{}),
     ...(limit!==null?{archiveLimitGiB:limit}:{}),
     destinationMode,
-    ...(destinationMode==='s3'?{scope:'full',includeSnapshots:body.includeSnapshots!==false}:{}),
+    ...(destinationMode==='s3'?{scope:body.scope==='system'?'system':'full',includeSnapshots:body.includeSnapshots!==false}:{}),
     enabled: !!body.enabled,
     kind,
     minute: clampInt(body.minute, 0, 59, 0),

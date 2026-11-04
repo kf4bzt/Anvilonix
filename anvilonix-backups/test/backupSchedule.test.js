@@ -47,3 +47,18 @@ test('dueSchedules returns only enabled entries whose nextDueAt has arrived, spl
   const due = dueSchedules(schedules, now);
   assert.deepEqual(due.map((d) => `${d.sourceId} ${d.instance}`), ['src-1 web-01']);
 });
+
+test('parseSchedule: S3-only coverage defaults to full and accepts system disk only', () => {
+  const base = { enabled: true, destinationMode: 's3', targetId: 't1' };
+  assert.equal(parseSchedule(base).scope, 'full');
+  assert.equal(parseSchedule({ ...base, scope: 'full' }).scope, 'full');
+  assert.equal(parseSchedule({ ...base, scope: 'system' }).scope, 'system');
+});
+
+test('parseSchedule: system disk only is S3-only, unpaired and validated', () => {
+  const base = { enabled: true, destinationMode: 's3', targetId: 't1' };
+  assert.throws(() => parseSchedule({ ...base, scope: 'everything' }), /Invalid backup coverage/);
+  assert.throws(() => parseSchedule({ enabled: true, destinationMode: 'local', scope: 'system' }), /requires S3 only/);
+  assert.throws(() => parseSchedule({ ...base, scope: 'system', pairIndependentData: true, dataArchiveLimitGiB: 10 }), /already export the system disk/);
+  assert.equal(parseSchedule({ enabled: true, destinationMode: 'local' }).scope, undefined);
+});
