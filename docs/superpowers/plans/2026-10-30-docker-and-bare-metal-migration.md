@@ -132,7 +132,7 @@ Rollback for any app: stop the compose stack, scale the K3s Deployment back to 1
 
 ## Phase 4 — Bare-metal install path
 
-For each app that users install (incus-control, anvilonix-backups, anvilonix-dashboard, anvilonix-monitoring, homepage-bookmarks, ansible-incus). Done 2026-11-04 for incus-control, anvilonix-backups, anvilonix-dashboard, anvilonix-monitoring and anvilonix-deploy (added to the list). homepage-bookmarks is skipped: it is early-stage and may be retired (its install, 36c4d1d, was reverted in the next commit). ansible-incus is not started.
+For each app that users install (incus-control, anvilonix-backups, anvilonix-dashboard, anvilonix-monitoring, homepage-bookmarks, ansible-incus). Done 2026-11-04 for incus-control, anvilonix-backups, anvilonix-dashboard, anvilonix-monitoring and anvilonix-deploy (added to the list). homepage-bookmarks is skipped: it is early-stage and may be retired (its install, 36c4d1d, was reverted in the next commit). ansible-incus is off the list too (decided 2026-11-04).
 
 - [x] `deploy/systemd/<app>.service` (shipped in each app as `systemd/<app>.service` instead): dedicated system user, `WorkingDirectory=/opt/<app>`, `EnvironmentFile=/etc/<app>/<app>.env`, `StateDirectory=<app>`, `Restart=on-failure`, basic hardening (`NoNewPrivileges`, `ProtectSystem=strict`, `ReadWritePaths` for data).
 - [x] README "Install on bare metal": supported Node version, `npm ci --omit=dev`, file layout, env file, enabling the unit, upgrading, backing up.
