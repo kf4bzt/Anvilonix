@@ -59,6 +59,54 @@ It keeps no data.
 To build from source instead:
 `docker compose -f docker-compose.yml -f docker-compose.build.yml up -d --build`.
 
+## Install on bare metal
+
+Runs from systemd as a transient unprivileged user (`DynamicUser`), with the code read-only
+in `/opt/anvilonix-monitoring` and settings in `/etc/anvilonix-monitoring`. It keeps no
+data and has no dependencies to install. Needs Node.js 20 or newer at `/usr/bin/node` (the
+distribution package is fine), `git`, `openssl`, and Incus Control with the same
+`MONITORING_TOKEN` (see [Connect to Incus Control](#connect-to-incus-control)). Run as root:
+
+```bash
+# 1. Code (a release tag; bare metal needs 0.1.3 or later).
+git clone --depth 1 --branch anvilonix-monitoring-v0.1.3 \
+  https://gitlab.timsseclab.com/kf4bzt/homelab.git /root/homelab-src
+install -d -m 0755 /opt/anvilonix-monitoring
+cp -a /root/homelab-src/anvilonix-monitoring/{package.json,*.js,public,systemd} /opt/anvilonix-monitoring/
+rm -rf /root/homelab-src
+chown -R root:root /opt/anvilonix-monitoring && chmod -R a+rX,go-w /opt/anvilonix-monitoring
+
+# 2. Settings. Set INCUS_CONTROL_URL, and MONITORING_TOKEN to Incus Control's value.
+install -d -m 0755 /etc/anvilonix-monitoring
+install -m 0600 /dev/null /etc/anvilonix-monitoring/anvilonix-monitoring.env
+printf '%s=%s\n' HOST 0.0.0.0 PORT 8090 INCUS_CONTROL_URL http://127.0.0.1:8080 \
+  MONITORING_TOKEN replace-with-incus-control-monitoring-token \
+  MONITOR_USERNAME admin MONITOR_PASSWORD "$(openssl rand -hex 16)" \
+  > /etc/anvilonix-monitoring/anvilonix-monitoring.env
+grep ^MONITOR_PASSWORD= /etc/anvilonix-monitoring/anvilonix-monitoring.env   # the dashboard login
+# Host collectors and workspace sign-in are optional; copy those settings from .env.example.
+
+# 3. Start it.
+install -m 0644 /opt/anvilonix-monitoring/systemd/anvilonix-monitoring.service /etc/systemd/system/
+systemctl daemon-reload
+systemctl enable --now anvilonix-monitoring
+sleep 3; curl -fsS http://127.0.0.1:8090/healthz
+```
+
+Then sign in at `http://<host>:8090` with `MONITOR_USERNAME` and `MONITOR_PASSWORD`; serve it
+to other machines through an HTTPS reverse proxy, as with Docker. Logs go to the journal
+(`journalctl -u anvilonix-monitoring`). For host collectors, use `HOST_AGENTS_JSON` in the
+env file, or `HOST_AGENTS_FILE` pointing at a world-readable JSON file (it holds no tokens;
+`tokenEnv` names a variable in the env file).
+
+**Upgrade:** `systemctl stop anvilonix-monitoring`, replace `/opt/anvilonix-monitoring` with
+the new release (step 1), then `systemctl start anvilonix-monitoring`. There is no data to
+back up; keep `/etc/anvilonix-monitoring`.
+
+**Moving from Docker:** put the `.env` settings in `anvilonix-monitoring.env`, with
+`INCUS_CONTROL_URL` pointing at an address this host can reach (not the `incus-control`
+container name).
+
 ## Whole-node CPU and host filesystems
 
 Incus hardware resources report CPU capacity, not whole-host utilization. The included
