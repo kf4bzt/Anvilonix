@@ -13,9 +13,14 @@
 # IMAGE_TAG in its .env, or the default pinned in the compose file. An app
 # whose compose file still has a `build:` section is rebuilt from source.
 #
-# An app that fails to redeploy (say, its new image tag isn't built yet) is
-# remembered in .git/gitops-poll-retry and tried again on every run until it
-# succeeds, even when main hasn't moved since.
+# An app that fails to redeploy is remembered in .git/gitops-poll-retry and
+# tried again on every run until it succeeds, even when main hasn't moved since.
+#
+# A release commit reaches main while CI is still building its image, so before
+# pulling, the poller checks that every image the app needs is in the registry.
+# If one isn't yet, the app waits (retried every run, not reported as a
+# failure); only after GITOPS_IMAGE_WAIT_SECONDS (default 30 minutes) of
+# waiting does the run fail. Waits are timed in .git/gitops-poll-pending.
 set -euo pipefail
 
 APPS=(
@@ -35,6 +40,9 @@ cd "$REPO_DIR"
 
 RETRY_FILE="$REPO_DIR/.git/gitops-poll-retry"
 RETRY=$(cat "$RETRY_FILE" 2>/dev/null || true)
+PENDING_FILE="$REPO_DIR/.git/gitops-poll-pending"
+WAIT_LIMIT="${GITOPS_IMAGE_WAIT_SECONDS:-1800}"
+NOW=$(date +%s)
 
 BEFORE=$(git rev-parse HEAD)
 git fetch origin main --quiet
@@ -69,6 +77,14 @@ redeploy() {
     echo "==> $app changed; rebuilding from source and redeploying"
     docker compose build || return 1
   else
+    local image missing=""
+    for image in $(docker compose config --images) ; do
+      docker manifest inspect "$image" >/dev/null 2>&1 || missing+=" $image"
+    done
+    if [ -n "$missing" ]; then
+      echo "==> $app changed; waiting for$missing (not in the registry yet)"
+      return 3
+    fi
     echo "==> $app changed; pulling its image and redeploying"
     docker compose pull || return 1
   fi
@@ -82,10 +98,26 @@ redeploy() {
 
 STATUS=0
 FAILED=()
+WAITING=()
 for app in "${APPS[@]}"; do
   if echo "$CHANGED" | grep -q "^$app/" || echo "$RETRY" | grep -qx "$app"; then
-    # One app failing (a missing image tag, a bad .env) must not stop the rest.
-    ( redeploy "$app" ) || { echo "!! $app redeploy failed; will retry next run" >&2; FAILED+=("$app"); STATUS=1; }
+    # One app failing (a bad .env, a broken image) must not stop the rest.
+    rc=0
+    ( redeploy "$app" ) || rc=$?
+    if [ "$rc" = 3 ]; then
+      since=$(awk -v app="$app" '$1 == app {print $2}' "$PENDING_FILE" 2>/dev/null || true)
+      since="${since:-$NOW}"
+      WAITING+=("$app $since")
+      FAILED+=("$app")
+      if [ $((NOW - since)) -ge "$WAIT_LIMIT" ]; then
+        echo "!! $app: its image is still missing after $(( (NOW - since) / 60 )) minutes; will keep retrying" >&2
+        STATUS=1
+      fi
+    elif [ "$rc" != 0 ]; then
+      echo "!! $app redeploy failed; will retry next run" >&2
+      FAILED+=("$app")
+      STATUS=1
+    fi
   fi
 done
 
@@ -93,5 +125,10 @@ if [ "${#FAILED[@]}" -gt 0 ]; then
   printf '%s\n' "${FAILED[@]}" > "$RETRY_FILE"
 else
   rm -f "$RETRY_FILE"
+fi
+if [ "${#WAITING[@]}" -gt 0 ]; then
+  printf '%s\n' "${WAITING[@]}" > "$PENDING_FILE"
+else
+  rm -f "$PENDING_FILE"
 fi
 exit "$STATUS"
