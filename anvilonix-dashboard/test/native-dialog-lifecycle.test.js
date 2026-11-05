@@ -98,3 +98,27 @@ test('database discovery opens an explicit destination review without dispatchin
  const x=setup(t,{backups:{data:{sources:[{id:'src',name:'Lab',serverId:'lab',mapping:'matched'}],targets:[{id:'target',name:'S3 <lab>',type:'s3'}]}}}),work=x.ui.databaseBackups();x.pending[0].resolve({instances:[],exports:[],archives:[{instance:'app',database:'db',status:'completed',discovered:true,originalSourceId:'old <source>'}]});await work;
  assert.match(x.dialog.innerHTML,/original source old &lt;source&gt;/);x.controls.get('[data-database-discover]').onclick();assert.match(x.dialog.innerHTML,/Discover database archives/);assert.match(x.dialog.innerHTML,/S3 &lt;lab&gt;/);assert.match(x.dialog.innerHTML,/does not download and rehash/);assert.match(x.dialog.innerHTML,/20,000 objects and 1,000 manifests/);assert.equal(x.pending.length,1);
 });
+
+test('Create backup starts from the instance schedule (docker-host: system disk only, S3 only)',async t=>{
+  const backups={data:{directS3:true,sources:[{id:'src',serverId:'lab',mapping:'matched'}],targets:[{id:'f56',name:'RustFS',type:'s3'},{id:'nas',name:'NAS',type:'smb'}],
+    schedules:[{sourceId:'src',instance:'first',scope:'system',includeSnapshots:false,destinationMode:'s3',targetId:'f56',archiveLimitGiB:200}]}};
+  const x=setup(t,{backups});x.ui.backup(instance);
+  const h=x.dialog.innerHTML;
+  assert.match(h,/Preset from this instance/);
+  assert.match(h,/<option value="system" selected>System disk only/);
+  assert.doesNotMatch(h,/<option value="full" selected>/);
+  assert.match(h,/<option value="false" selected>Current instance only/);
+  assert.match(h,/<option value="s3:f56" selected>S3 only — RustFS/);
+  assert.match(h,/name="archiveLimitGiB" value="200"/);
+});
+
+test('Create backup without a schedule keeps the old defaults; a schedule naming a missing target falls back to local',async t=>{
+  const base={directS3:true,sources:[{id:'src',serverId:'lab',mapping:'matched'}],targets:[{id:'f56',name:'RustFS',type:'s3'}]};
+  let x=setup(t,{backups:{data:{...base,schedules:[]}}});x.ui.backup(instance);
+  assert.doesNotMatch(x.dialog.innerHTML,/Preset from/);
+  for(const v of ['full','true','local'])assert.match(x.dialog.innerHTML,new RegExp(`<option value="${v}" selected>`));
+  assert.equal((x.dialog.innerHTML.match(/ selected>/g)||[]).length,3);
+  x=setup(t,{backups:{data:{...base,schedules:[{sourceId:'src',instance:'first',scope:'system',destinationMode:'s3',targetId:'gone'}]}}});x.ui.backup(instance);
+  assert.match(x.dialog.innerHTML,/<option value="local" selected>/);
+  assert.match(x.dialog.innerHTML,/name="archiveLimitGiB" value=""/);
+});
