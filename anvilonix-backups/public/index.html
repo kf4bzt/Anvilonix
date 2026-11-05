@@ -120,13 +120,14 @@
 
     <section id="notifications-section" hidden>
       <h2>Notifications</h2>
-      <p class="muted">Get notified when a scheduled backup fails — independent of any other app, works whether or not incus-control is installed.</p>
+      <p class="muted">Get notified when a scheduled backup fails, ends needing review, or has kept deferring for 2 hours — independent of any other app, works whether or not incus-control is installed. For ntfy, use the topic URL (e.g. <code>https://ntfy.sh/my-topic</code>); for an access token, set the header to <code>Authorization</code> and the token to <code>Bearer tk_…</code>.</p>
       <form id="notification-form" class="inline">
         <input name="url" placeholder="https://hooks.example.com/..." required>
         <select name="flavor">
           <option value="generic">Generic JSON</option>
           <option value="slack">Slack</option>
           <option value="discord">Discord</option>
+          <option value="ntfy">ntfy</option>
         </select>
         <input name="authHeader" placeholder="Auth header (optional)">
         <input name="token" type="password" autocomplete="off" placeholder="Auth token (unchanged if blank)">

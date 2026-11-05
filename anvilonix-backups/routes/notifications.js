@@ -2,6 +2,7 @@ import { Router } from 'express';
 import { asyncHandler } from '../lib/asyncHandler.js';
 import { requireRole } from '../auth/auth.js';
 import { encryptSecret, decryptSecret } from '../lib/secretBox.js';
+import { ntfyTarget } from '../lib/backupWebhook.js';
 
 // Failure notifications, independent of incus-control — Anvilonix must work
 // standalone. Same write-only secret pattern backup targets already use.
@@ -22,9 +23,13 @@ export function notificationRoutes({ getBackupStore, getAnvilonixSecret, postWeb
     if (!needSecret(res)) return;
     const { url, flavor, authHeader, secret } = req.body || {};
     if (!url) return res.status(400).json({ error: 'url is required' });
+    const kind = ['generic', 'slack', 'discord', 'ntfy'].includes(flavor) ? flavor : 'generic';
+    try { const u = new URL(String(url)); if (!['http:', 'https:'].includes(u.protocol)) throw new Error(); }
+    catch { return res.status(400).json({ error: 'url must be an http(s) URL' }); }
+    if (kind === 'ntfy') { try { ntfyTarget(String(url)); } catch (e) { return res.status(400).json({ error: e.message }); } }
     const secretEnc = secret && Object.keys(secret).length ? encryptSecret(secret, getAnvilonixSecret()) : (await getBackupStore().getRawWebhookConfig())?.secretEnc || null;
     const config = await getBackupStore().setWebhookConfig({
-      url: String(url), flavor: ['generic', 'slack', 'discord'].includes(flavor) ? flavor : 'generic', authHeader: String(authHeader || ''), secretEnc,
+      url: String(url), flavor: kind, authHeader: String(authHeader || ''), secretEnc,
     });
     res.json({ ok: true, config });
   }));

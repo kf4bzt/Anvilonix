@@ -142,3 +142,20 @@ Dashboard Protection supports explicit Local, Local + target, and S3 only modes.
 See [DIRECT-S3.md](DIRECT-S3.md) for endpoint configuration, verification, recovery,
 capacity limits and S3 retention. Existing schedules retain
 their storage behavior. This feature does not lift an existing scheduler pause.
+
+## Failure notifications
+
+Settings → Notifications sends a message when a scheduled backup or snapshot:
+
+- **fails**, or its off-site copy fails;
+- **ends needing review** (the outcome couldn't be confirmed);
+- **has kept deferring for 2 hours**: a deferral retries every 15 minutes, so a
+  blocker that never clears would otherwise go unreported. One message per
+  streak; the streak ends at the next run that isn't deferred.
+
+Successful runs send nothing. Messages go to one webhook in one of four formats:
+generic JSON, Slack, Discord or [ntfy](https://ntfy.sh). For ntfy, enter the topic
+URL (`https://ntfy.sh/my-topic`, or `https://your-server/my-topic` when
+self-hosted); with an access token, set the auth header to `Authorization` and
+the token to `Bearer tk_…`. The token is stored encrypted and never shown again,
+so `ANVILONIX_SECRET` must be set. Use **Send test** to check delivery.

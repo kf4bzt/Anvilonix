@@ -174,3 +174,54 @@ test('start()/stop() runs an immediate catch-up tick and can be torn down cleanl
   scheduler.stop();
   assert.equal(calls, 1);
 });
+
+test('a run ending in needs-review notifies with that status', async (t) => {
+  const store = await withStore(t);
+  await store.setSchedule('src-1', 'web-01', { enabled: true, kind: 'hourly', minute: 0, nextDueAt: 1000 });
+  const notifications = [];
+  const scheduler = createBackupScheduler({
+    store, clock: () => 1000, notifyFailure: async (n) => { notifications.push(n); },
+    runBackup: async () => { throw Object.assign(new Error('completion could not be confirmed'), { backupUncertain: true }); },
+  });
+  await scheduler.tick();
+  assert.equal(notifications.length, 1);
+  assert.equal(notifications[0].status, 'needs-review');
+  assert.match(notifications[0].error, /could not be confirmed/);
+});
+
+test('a deferral streak alerts once after deferralAlertMs, not on every retry, and a new streak can alert again', async (t) => {
+  const store = await withStore(t);
+  const start = Date.parse('2026-11-04T02:00:00Z');
+  await store.setSchedule('src-1', 'web-01', { enabled: true, kind: 'daily', hour: 2, minute: 0, nextDueAt: start });
+  let now = start; let outcome = 'defer';
+  const notifications = [];
+  const scheduler = createBackupScheduler({
+    store, clock: () => now, deferralAlertMs: 60 * 60000, notifyFailure: async (n) => { notifications.push(n); },
+    runBackup: async () => {
+      if (outcome === 'defer') throw Object.assign(new Error('Full coverage is unavailable'), { backupDeferred: true });
+      return { name: 'backup-x', bytes: 1 };
+    },
+  });
+  const retry = async () => { now = (await store.getSchedule('src-1', 'web-01')).nextDueAt; await scheduler.tick(); };
+
+  await scheduler.tick(); // 02:00, streak starts
+  assert.equal((await store.getSchedule('src-1', 'web-01')).deferredSince, new Date(start).toISOString());
+  for (let i = 0; i < 3; i++) await retry(); // 02:15–02:45: under an hour
+  assert.equal(notifications.length, 0);
+  await retry(); // 03:00: an hour in, alert
+  assert.equal(notifications.length, 1);
+  assert.equal(notifications[0].status, 'deferred');
+  assert.equal(notifications[0].since, new Date(start).toISOString());
+  assert.match(notifications[0].error, /Full coverage/);
+  for (let i = 0; i < 4; i++) await retry(); // still deferring: no repeats
+  assert.equal(notifications.length, 1);
+
+  outcome = 'ok'; await retry(); // the blocker clears: streak ends
+  const cleared = await store.getSchedule('src-1', 'web-01');
+  assert.equal(cleared.deferredSince, undefined);
+  assert.equal(cleared.deferralAlerted, undefined);
+
+  outcome = 'defer'; now = cleared.nextDueAt; await scheduler.tick(); // next day: a new streak
+  for (let i = 0; i < 4; i++) await retry();
+  assert.equal(notifications.length, 2);
+});

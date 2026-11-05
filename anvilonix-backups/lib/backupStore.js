@@ -128,13 +128,15 @@ export function createBackupStore(path) {
         return merged;
       });
     },
-    async markRun(sourceId, instance, { nextDueAt, lastRunAt, expectedSchedule } = {}) {
+    async markRun(sourceId, instance, { nextDueAt, lastRunAt, deferredSince, deferralAlerted, expectedSchedule } = {}) {
       return mutate((data) => {
         const k = key(sourceId, instance);
         if (!data.schedules || !data.schedules[k]) return null;
         if (expectedSchedule !== undefined && JSON.stringify(data.schedules[k]) !== JSON.stringify(expectedSchedule)) return data.schedules[k];
         if (nextDueAt !== undefined) data.schedules[k].nextDueAt = nextDueAt;
         if (lastRunAt !== undefined) data.schedules[k].lastRunAt = lastRunAt;
+        if (deferredSince !== undefined) { if (deferredSince) data.schedules[k].deferredSince = deferredSince; else delete data.schedules[k].deferredSince; }
+        if (deferralAlerted !== undefined) { if (deferralAlerted) data.schedules[k].deferralAlerted = true; else delete data.schedules[k].deferralAlerted; }
         return data.schedules[k];
       });
     },

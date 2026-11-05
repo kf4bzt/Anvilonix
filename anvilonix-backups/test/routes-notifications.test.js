@@ -69,3 +69,16 @@ test('POST /api/notification-config/test 400s when nothing is configured yet', a
   const res = await admin.post('/api/notification-config/test');
   assert.equal(res.status, 400);
 });
+
+test('ntfy is an accepted flavor, but its URL must name a topic; non-http URLs are refused', async (t) => {
+  const app = await withApp(t);
+  const admin = await loggedInAgent(app);
+  const ok = await admin.put('/api/notification-config').send({ url: 'https://ntfy.sh/homelab-backups', flavor: 'ntfy' });
+  assert.equal(ok.status, 200);
+  assert.equal(ok.body.config.flavor, 'ntfy');
+  const noTopic = await admin.put('/api/notification-config').send({ url: 'https://ntfy.sh/', flavor: 'ntfy' });
+  assert.equal(noTopic.status, 400);
+  assert.match(noTopic.body.error, /topic/);
+  const bad = await admin.put('/api/notification-config').send({ url: 'file:///etc/passwd', flavor: 'generic' });
+  assert.equal(bad.status, 400);
+});

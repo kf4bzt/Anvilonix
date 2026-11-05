@@ -225,12 +225,12 @@ export function createApp({
   };
   // Independent of incus-control — Anvilonix must be able to tell you a
   // scheduled backup failed whether or not that app is even installed.
-  const notifyFailure = async ({ sourceId, instance, error }) => {
+  const notifyFailure = async ({ sourceId, instance, error, status = 'failed', since }) => {
     const cfg = await backupStore.getRawWebhookConfig();
     if (!cfg) return;
     const source = await sourceStore.get(sourceId);
     const authValue = cfg.secretEnc && anvilonixSecret ? decryptSecret(cfg.secretEnc, anvilonixSecret).token : undefined;
-    await postWebhook({ url: cfg.url, flavor: cfg.flavor, authHeader: cfg.authHeader, authValue }, { status: 'failed', sourceId, sourceName: (source && source.name) || sourceId, instance, name: '', error });
+    await postWebhook({ url: cfg.url, flavor: cfg.flavor, authHeader: cfg.authHeader, authValue }, { status, sourceId, sourceName: (source && source.name) || sourceId, instance, name: '', error, since });
   };
   const syncClusterPolicies = async () => {
     const policies = await backupStore.listPolicies();
@@ -269,12 +269,12 @@ export function createApp({
     await pruneRetention({ client, instance, retention: schedule.retention });
     return result;
   };
-  const notifySnapshotFailure = async ({ sourceId, instance, error }) => {
+  const notifySnapshotFailure = async ({ sourceId, instance, error, status = 'failed', since }) => {
     const cfg = await backupStore.getRawWebhookConfig();
     if (!cfg) return;
     const source = await sourceStore.get(sourceId);
     const authValue = cfg.secretEnc && anvilonixSecret ? decryptSecret(cfg.secretEnc, anvilonixSecret).token : undefined;
-    await postWebhook({ url: cfg.url, flavor: cfg.flavor, authHeader: cfg.authHeader, authValue }, { status: 'failed', kind: 'snapshot', sourceId, sourceName: (source && source.name) || sourceId, instance, name: '', error });
+    await postWebhook({ url: cfg.url, flavor: cfg.flavor, authHeader: cfg.authHeader, authValue }, { status, kind: 'snapshot', sourceId, sourceName: (source && source.name) || sourceId, instance, name: '', error, since });
   };
   const snapshotScheduler = createBackupScheduler({ store: snapshotStore, runBackup: runScheduledSnapshot, notifyFailure: notifySnapshotFailure, paused:schedulersPaused });
   app.locals.snapshotScheduler = snapshotScheduler;
