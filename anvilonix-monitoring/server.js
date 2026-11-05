@@ -5,6 +5,8 @@ import { readFile } from 'node:fs/promises';
 import { fileURLToPath } from 'node:url';
 import { equalSecret, fetchJson, createSampler, createHostSampler, validateSnapshot, validateUrl } from './lib.js';
 import { demoSnapshot } from './demo.js';
+import { parseServiceChecks, createServiceMonitor } from './serviceChecks.js';
+import { createNotifier } from './notifier.js';
 
 export function createHandler({ getState, username, password, demo = false, sso = null }) {
   const assets = new Map([['/',['index.html','text/html']],['/app.js',['app.js','text/javascript']],['/style.css',['style.css','text/css']]]);
@@ -54,9 +56,17 @@ export async function start(env = process.env) {
       if (!agent.nodeId || !agent.tokenEnv || (env[agent.tokenEnv] || '').length < 32) throw new Error('Each host agent requires nodeId, URL, and tokenEnv naming a 32+ character secret');
     }
   }
+  const checks = demo ? [] : parseServiceChecks(env.SERVICE_CHECKS_JSON || (env.SERVICE_CHECKS_FILE ? await readFile(env.SERVICE_CHECKS_FILE,'utf8') : ''));
+  const notifier = demo ? null : createNotifier(env);
+  const services = createServiceMonitor({checks, notify: notifier || undefined});
   const sample = createSampler(), hostSample = createHostSampler(), previousHost=new Map();
-  const state = {demo, snapshot:null, lastSuccess:null, error:null, collecting:false, pollSeconds:interval/1000};
-  let stopped = false, timer;
+  const state = {demo, snapshot:null, lastSuccess:null, error:null, collecting:false, pollSeconds:interval/1000, services:services.list(), alerts:!!notifier};
+  let stopped = false, timer, serviceTimer;
+  // Independent of the panel poll, so a service is still checked while Incus Control is unreachable.
+  async function checkServices() {
+    try { await services.tick(); state.services = services.list(); }
+    finally { if (!stopped) serviceTimer = setTimeout(checkServices,interval); }
+  }
   async function poll() {
     state.collecting = true;
     try {
@@ -93,7 +103,8 @@ export async function start(env = process.env) {
   await new Promise((resolve,reject) => { server.once('error',reject); server.listen(port,demo ? '127.0.0.1' : env.HOST || '127.0.0.1',resolve); });
   console.log(`Anvilonix Monitoring listening on port ${server.address().port}${demo ? ' (DEMO DATA, loopback only)' : ''}`);
   void poll();
-  const stop = () => { stopped = true; clearTimeout(timer); server.close(); };
+  if (checks.length) void checkServices();
+  const stop = () => { stopped = true; clearTimeout(timer); clearTimeout(serviceTimer); server.close(); };
   process.once('SIGTERM',stop); process.once('SIGINT',stop);
   return {server,state,stop};
 }

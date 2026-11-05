@@ -39,6 +39,9 @@ function render(data) {
   const errors=data.snapshot?.servers.flatMap(s=>s.errors.map(e=>`${s.name}: ${e}`)) || [];
   const messages=[data.error,...errors].filter(Boolean);
   if(stale && data.snapshot) messages.unshift('STALE DATA · These are the last collected values.');
+  const services=data.services||[],down=services.filter(v=>v.state==='down');
+  for(const v of down)messages.unshift(`SERVICE DOWN · ${v.name} since ${new Date(v.downSince).toLocaleString()}`);
+  renderServices(services,data.alerts);
   $('notice').hidden=!messages.length;$('notice').textContent=messages.join(' · ');
   $('updated').textContent=data.snapshot?`Sampled ${new Date(data.snapshot.generatedAt).toLocaleTimeString()}`:'Waiting for first sample';
   $('poll-label').textContent=`Automatic refresh · ${data.pollSeconds} seconds · No history retained`;
@@ -57,6 +60,13 @@ function render(data) {
   renderWorkloads();
   if($('detail').open && selectedPoolId)openPool(selectedPoolId);
   if($('detail').open && selectedId)openWorkload(selectedId);
+}
+function renderServices(services,alerts){
+  $('services').hidden=$('services-link').hidden=!services.length;if(!services.length)return;
+  $('service-count').textContent=services.length;
+  $('service-note').textContent=`HTTP health checks for services the fleet depends on. ${alerts?'Alerts are sent when a service goes down and when it recovers.':'No alert destination is set (NOTIFY_URL).'}`;
+  const label={up:'Up',down:'Down',failing:'Failing',pending:'Checking'};
+  $('service-rows').innerHTML=services.map(v=>`<tr><td>${esc(v.name)}<small>${esc(v.url)}</small></td><td><span class="badge ${v.state==='up'?'':'warn'}">${esc(label[v.state]||v.state)}</span></td><td>${v.checkedAt?esc(new Date(v.checkedAt).toLocaleTimeString()):'—'}<small>${v.latencyMs==null?'':esc(fmt(v.latencyMs))+' ms'}</small></td><td>${v.error?esc(v.error):v.status?'HTTP '+esc(v.status):'—'}${v.downSince?`<small>Down since ${esc(new Date(v.downSince).toLocaleString())}</small>`:''}</td></tr>`).join('');
 }
 function renderWorkloads(){
   if(!snapshot)return;

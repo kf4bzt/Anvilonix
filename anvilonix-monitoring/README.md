@@ -68,8 +68,8 @@ distribution package is fine), `git`, `openssl`, and Incus Control with the same
 `MONITORING_TOKEN` (see [Connect to Incus Control](#connect-to-incus-control)). Run as root:
 
 ```bash
-# 1. Code (a release tag; bare metal needs 0.1.3 or later).
-git clone --depth 1 --branch anvilonix-monitoring-v0.1.3 \
+# 1. Code (a release tag; bare metal needs 0.1.3 or later; service checks need 0.1.4).
+git clone --depth 1 --branch anvilonix-monitoring-v0.1.4 \
   https://gitlab.timsseclab.com/kf4bzt/homelab.git /root/homelab-src
 install -d -m 0755 /opt/anvilonix-monitoring
 cp -a /root/homelab-src/anvilonix-monitoring/{package.json,*.js,public,systemd} /opt/anvilonix-monitoring/
@@ -171,6 +171,36 @@ For each node:
 
 Host CPU appears after two successful samples. The agent has no installation or
 deployment side effects until you explicitly install/start it on a node.
+
+## Service checks and alerts
+
+Monitoring can also check HTTP endpoints the fleet depends on but Incus Control
+doesn't report, such as the S3 server that backups write to. Each check runs
+every `POLL_SECONDS`, separately from the Incus Control poll, and its result is
+shown under **Services**.
+
+```bash
+SERVICE_CHECKS_JSON=[{"name":"RustFS","url":"http://192.168.1.165:30292/health","expectJson":{"status":"ok"}}]
+```
+
+Each entry has a `name`, a `url` (http or https, with no credentials or query),
+an optional `expectJson` (fields the JSON response must contain, compared
+exactly) and an optional `timeoutSeconds` (1–60, default 10). A check passes on
+HTTP 2xx; redirects count as failures. Use `SERVICE_CHECKS_FILE` to point at a
+file instead, up to 50 entries.
+
+A service is **down** after two failed checks in a row, so a single blip
+alerts nobody. With `NOTIFY_URL` set, one alert goes out when it goes down and
+one when it recovers:
+
+| Setting | |
+|---|---|
+| `NOTIFY_URL` | An ntfy topic URL (`https://ntfy.sh/my-topic`, or `https://your-server/my-topic`), or any URL for `generic` |
+| `NOTIFY_FLAVOR` | `ntfy` (default) or `generic` (a JSON body with `event`, `service`, `url`, `error`, `since`, `ts`) |
+| `NOTIFY_TOKEN` | Optional; sent as `Authorization: Bearer <token>` (an ntfy access token is `tk_…`) |
+
+Without `NOTIFY_URL` the checks still run and show on the page. A failed alert
+is logged (`service-alert-failed`) and the check keeps running.
 
 ## Measurement semantics
 
