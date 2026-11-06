@@ -19,7 +19,7 @@ function setup(t,snapshot={}) {
   };
   globalThis.document = {createElement:()=>dialog,body:{append(){}}};
   t.after(()=>{globalThis.document=previous;});
-  const ui=nativeUI({api:(url)=>new Promise((resolve,reject)=>pending.push({url,resolve,reject})),getSnapshot:()=>snapshot,refresh:async()=>{},notice(){}});
+  const ui=nativeUI({api:(url,opts)=>new Promise((resolve,reject)=>pending.push({url,opts,resolve,reject})),getSnapshot:()=>snapshot,refresh:async()=>{},notice(){}});
   return {ui,dialog,pending,errors,controls,close:()=>closeButton.onclick()};
 }
 for (const method of ['resources','details']) {
@@ -121,4 +121,34 @@ test('Create backup without a schedule keeps the old defaults; a schedule naming
   x=setup(t,{backups:{data:{...base,schedules:[{sourceId:'src',instance:'first',scope:'system',destinationMode:'s3',targetId:'gone'}]}}});x.ui.backup(instance);
   assert.match(x.dialog.innerHTML,/<option value="local" selected>/);
   assert.match(x.dialog.innerHTML,/name="archiveLimitGiB" value=""/);
+});
+
+
+test('an interrupted run is inspected first, then recorded as reviewed with the inspected revision',async t=>{
+  const run={id:'0499db6c-1971-4dbf-8111-da0f132ce8b1',interrupted:true,status:'running',serverId:'lab',sourceId:'src',instance:'docker-host',sourceName:'incus-lab'};
+  const x=setup(t,{backups:{data:{runs:[run]}}});
+  const previous=globalThis.FormData;t.after(()=>{globalThis.FormData=previous;});
+  globalThis.FormData=class{get(k){return {confirmName:'docker-host',note:'incus operation list empty on incus-lab02'}[k];}};
+  const work=x.ui.reviewRun(run.id);
+  assert.match(x.dialog.innerHTML,/Checking the source/);
+  assert.equal(x.pending[0].url,'/api/workspace/protection/backups/inspect-run');
+  assert.deepEqual(JSON.parse(x.pending[0].opts.body),{serverId:'lab',sourceId:'src',instance:'docker-host',runId:run.id});
+  x.pending[0].resolve({id:run.id,recordedStatus:'running',startedAt:'2026-10-02T14:36:12.196Z',revision:'rev-1'});await work;
+  assert.match(x.dialog.innerHTML,/Record review/);
+  assert.match(x.dialog.innerHTML,/outcome stays unknown, nothing is retried or deleted/);
+  const form=x.dialog.querySelector('form');form.querySelector=()=>({disabled:false,isConnected:true,addEventListener(){}});
+  const submitted=form.onsubmit({preventDefault(){}});
+  await new Promise(r=>setImmediate(r));
+  assert.equal(x.pending[1].url,'/api/workspace/protection/backups/review-run');
+  const body=JSON.parse(x.pending[1].opts.body);
+  assert.equal(body.revision,'rev-1');assert.equal(body.confirmName,'docker-host');assert.equal(body.runId,run.id);
+  assert.match(body.requestId,/^[-a-f0-9]{36}$/);
+  x.pending[1].resolve({reviewed:true});await submitted;
+});
+
+test('a run that is no longer interrupted is not offered for review',async t=>{
+  const x=setup(t,{backups:{data:{runs:[{id:'r1',interrupted:false,status:'success',serverId:'lab'}]}}});
+  await x.ui.reviewRun('r1');
+  assert.match(x.dialog.innerHTML,/no longer an unconfirmed interrupted run/);
+  assert.equal(x.pending.length,0);
 });
