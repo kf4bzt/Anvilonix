@@ -162,8 +162,8 @@ Progress:
 
 After every app has run on `docker-host` for a week without rollback:
 
-- [ ] Final copy of anything still on Longhorn that matters; snapshot or export PVCs for safekeeping.
-- [ ] Delete ArgoCD applications, then ArgoCD itself.
+- [ ] Final copy of anything still on Longhorn that matters; snapshot or export PVCs for safekeeping. In progress 2026-11-06 into `~/k3s-final-20261106/` on the workstation: the readable app and recovery volumes are tarred, each with a per-file SHA-256 list; `anvilonix-backups-storage` (57 GB) is hashed for comparison with docker-host instead of copied; the K3s registry (`192.168.1.174:5000`, 2.3 GB, images only, nothing points at it) is tarred. `anvilonix-backups-state` was not copied: `fsck` finds errors it can't correct, so Longhorn won't mount it; it was superseded on 10-19 by `anvilonix-backups-state-recovered-20261019`, which is copied. `kubectl exec` needs `~/.kube/k3s-direct.yaml` (the Rancher proxy breaks it).
+- [x] Delete ArgoCD applications, then ArgoCD itself. Done 2026-11-06: the 7 Applications (none had a resources finalizer; `registry` still had auto-sync on) deleted with `--cascade=orphan`, so every namespace, Deployment and PVC stayed (10 PVCs before and after); then the `argocd` namespace, its 3 ClusterRoles/ClusterRoleBindings and 3 CRDs. The `argocd-server` LoadBalancer Service (`192.168.1.172`) kept a `load-balancer-cleanup` finalizer nothing cleared (Cilium LB IPAM), removed by hand. Applications, AppProject and ConfigMaps saved in `~/k3s-final-20261106/argocd/` (no Secrets).
 - [ ] Remove `k8s/`, `argocd/`, `talos/`, and Kubernetes sections of READMEs and `AGENTS.md`.
 - [ ] Mark `docs/superpowers/plans/2026-09-29-k3s-cluster-rebuild-runbook.md` as superseded.
 - [ ] Decommission the cluster nodes or return them to the Incus pool.
