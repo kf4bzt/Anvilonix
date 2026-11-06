@@ -1,5 +1,4 @@
 import {createGateway} from './lib/gateway.js';
-import {createLonghornStatus} from './lib/longhorn.js';
 import {createProtectionRouter} from './lib/protection.js';
 import express from 'express';
 import {readFileSync} from 'node:fs';
@@ -14,7 +13,7 @@ const packageVersion=JSON.parse(readFileSync(fileURLToPath(new URL('./package.js
 import { createClient } from './lib/client.js';
 import { collect } from './lib/aggregate.js';
 import { createTickets,randomToken,equal } from './lib/sso.js';
-export function createApp(config, {clientFactory=createClient,clock=Date.now,longhornRequest}={}) {
+export function createApp(config, {clientFactory=createClient,clock=Date.now}={}) {
   if (!config.sessionSecret || config.sessionSecret.length<32) throw new Error('SESSION_SECRET must contain at least 32 characters');
   const native=config.dataDir?createNativeModule({dataDir:config.dataDir,controlUrl:config.controlUrl,clock}):null;
   const app=express(), sessions=new Map(), failures=new Map(),tickets=createTickets({clock});
@@ -84,8 +83,6 @@ export function createApp(config, {clientFactory=createClient,clock=Date.now,lon
     }catch(e){next(e);}
   });
   app.get('/api/auth/me',authAny,(req,res)=>res.json({...req.dashboard.user,role:req.dashboardRole}));
-  const longhornStatus=createLonghornStatus({namespace:config.longhornNamespace,scheduleNamespace:config.stateBackupNamespace,requestJson:longhornRequest,clock});
-  app.get('/api/workspace/protection/longhorn',auth,async(req,res)=>res.json(await longhornStatus()));
   const integrations={};
   if(config.deployUrl&&config.deployUsername&&config.deployPassword){
     const client=clientFactory(config.deployUrl,{loginPath:'/api/auth/login'});let pending;
@@ -107,7 +104,7 @@ export function createApp(config, {clientFactory=createClient,clock=Date.now,lon
         return res.json({...s.roCache,readOnly:true,role:req.dashboardRole,capabilities:{native:false},operations:[],apps:[]});
       }
       if(native&&!s.reconciled){s.reconciled=true;native.reconcile(s).catch(()=>{});}
-      if(!s.cache||clock()-s.cachedAt>=15000){if(!s.pending)s.pending=collect({control:s.control,...integrations,now:clock}).then(async d=>{d={...d,kubernetesProtection:await longhornStatus(),updates:await s.control.request('/api/updates',{timeoutMs:15000}).then(r=>({status:'connected',data:updatesView(r)})).catch(()=>({status:'unavailable',data:null}))};s.cache=d;s.cachedAt=clock();return d;}).finally(()=>{s.pending=null;});await s.pending;}
+      if(!s.cache||clock()-s.cachedAt>=15000){if(!s.pending)s.pending=collect({control:s.control,...integrations,now:clock}).then(async d=>{d={...d,updates:await s.control.request('/api/updates',{timeoutMs:15000}).then(r=>({status:'connected',data:updatesView(r)})).catch(()=>({status:'unavailable',data:null}))};s.cache=d;s.cachedAt=clock();return d;}).finally(()=>{s.pending=null;});await s.pending;}
       const local=native?(await native.records(s)).map(d=>{const server=s.cache.fleet.data?.find(v=>v.id===d.serverId),instance=server?.instances?.find(i=>i.name===d.instanceName);if(['created','deployed'].includes(d.status)&&(!server?.reachable||instance?.status!=='Running'))return {...d,instanceStatus:instance?.status||'Not found',serviceStatus:server?.reachable?'not-running':'unavailable',appUrl:null,verification:{...d.verification,message:server?.reachable?'Instance is not running or is no longer listed. Start it and recheck readiness.':'Cluster connection unavailable. Readiness cannot be confirmed.'}};return d;}):[];
       res.json({...s.cache,capabilities:{native:!!native},operations:native?await native.operations():[],deployments:local.length?{...s.cache.deployments,status:s.cache.deployments.status==='connected'?'connected':'partial',data:[...local,...(s.cache.deployments.data||[])]}:s.cache.deployments,apps:Object.entries(config.apps).map(([id,a])=>({id,name:a.name,url:a.publicUrl,sso:!!a.secret}))});
     }catch(e){next(e);}

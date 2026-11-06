@@ -28,7 +28,7 @@ integration('read-only roles see only Control-session data, never integration da
   const x=await setup(t,'viewer');await x.login().expect(200);x.integrationCalls.length=0;
   const r=await x.agent.get('/api/dashboard').expect(200);
   assert.equal(r.body.readOnly,true);assert.equal(r.body.role,'viewer');assert.equal(r.body.capabilities.native,false);assert.deepEqual(r.body.apps,[]);assert.deepEqual(r.body.operations,[]);
-  assert.equal(r.body.fleet.data[0].name,'Lab');for(const k of ['deployments','monitoring','backups'])assert.equal(r.body[k].status,'unconfigured');assert.equal(r.body.kubernetesProtection,undefined);
+  assert.equal(r.body.fleet.data[0].name,'Lab');for(const k of ['deployments','monitoring','backups'])assert.equal(r.body[k].status,'unconfigured');
   assert.deepEqual(x.integrationCalls,[]);assert.equal((await x.agent.get('/api/auth/me').expect(200)).body.role,'viewer');
 });
 integration('every management route stays administrator-only for read-only roles',async t=>{
