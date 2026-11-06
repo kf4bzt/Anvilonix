@@ -21,6 +21,7 @@ import { remoteLocation } from './lib/runLocations.js';
 import express from 'express';
 import cookieSession from 'cookie-session';
 import { readFile } from 'node:fs/promises';
+import { readFileSync } from 'node:fs';
 import { join, dirname } from 'node:path';
 import { tmpdir } from 'node:os';
 import { fileURLToPath } from 'node:url';
@@ -57,6 +58,7 @@ import { backupTargetRoutes } from './routes/backupTargets.js';
 import { statusRoutes } from './routes/status.js';
 import { triggerRoutes } from './routes/trigger.js';
 import { requireAuth } from './auth/auth.js';
+const packageVersion = JSON.parse(readFileSync(fileURLToPath(new URL('./package.json', import.meta.url)), 'utf8')).version;
 
 const __dirname = dirname(fileURLToPath(import.meta.url));
 const packageJsonVersion = JSON.parse(await readFile(join(__dirname, 'package.json'), 'utf8')).version;
@@ -280,7 +282,7 @@ export function createApp({
   app.locals.snapshotScheduler = snapshotScheduler;
   if (process.env.NODE_ENV !== 'test') snapshotScheduler.start();
 
-  app.get('/healthz', (_req, res) => res.json({ status: 'ok', service: 'anvilonix-backups' }));
+  app.get('/healthz', (_req, res) => res.json({ status: 'ok', service: 'anvilonix-backups', version: packageVersion }));
   // Token-gated, not session-cookie-gated — mounted ahead of the session/auth
   // middleware below so it never depends on a browser login.
   app.use(statusRoutes({ getSchedulersPaused:()=>schedulersPaused, getHostCollectorStatus, getBackupSafety:()=>backupSafety.status(), getSourceStore, getBackupStore, storageTarget, getAnvilonixStatusToken }));

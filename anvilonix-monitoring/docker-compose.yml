@@ -4,7 +4,7 @@
 
 services:
   anvilonix-monitoring:
-    image: ${IMAGE_REGISTRY:-registry.timsseclab.com/kf4bzt/homelab}/anvilonix-monitoring:${IMAGE_TAG:-0.1.4}
+    image: ${IMAGE_REGISTRY:-registry.timsseclab.com/kf4bzt/homelab}/anvilonix-monitoring:${IMAGE_TAG:-0.1.5}
     container_name: anvilonix-monitoring
     restart: unless-stopped
     env_file: .env

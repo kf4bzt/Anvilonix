@@ -69,7 +69,7 @@ distribution package is fine), `git`, `openssl`, and Incus Control with the same
 
 ```bash
 # 1. Code (a release tag; bare metal needs 0.1.3 or later; service checks need 0.1.4).
-git clone --depth 1 --branch anvilonix-monitoring-v0.1.4 \
+git clone --depth 1 --branch anvilonix-monitoring-v0.1.5 \
   https://gitlab.timsseclab.com/kf4bzt/homelab.git /root/homelab-src
 install -d -m 0755 /opt/anvilonix-monitoring
 cp -a /root/homelab-src/anvilonix-monitoring/{package.json,*.js,public,systemd} /opt/anvilonix-monitoring/

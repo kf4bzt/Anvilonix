@@ -15,6 +15,7 @@ test('GET /healthz reports ok', async () => {
   const { port } = server.address();
   const res = await fetch(`http://127.0.0.1:${port}/healthz`);
   assert.equal(res.status, 200);
-  assert.deepEqual(await res.json(), { status: 'ok', service: 'anvilonix-backups' });
+  const { version } = JSON.parse(await import('node:fs/promises').then((fs) => fs.readFile(new URL('../package.json', import.meta.url), 'utf8')));
+  assert.deepEqual(await res.json(), { status: 'ok', service: 'anvilonix-backups', version });
   server.close();
 });

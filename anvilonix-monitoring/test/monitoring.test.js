@@ -29,7 +29,9 @@ test('dashboard HTTP auth, read-only methods, health and strict static allowlist
   const server=http.createServer(createHandler({getState:()=>({snapshot:null,error:null}),username:'viewer',password:'very-secret-password'}));
   await new Promise(resolve=>server.listen(0,'127.0.0.1',resolve));t.after(()=>new Promise(resolve=>server.close(resolve)));
   const base=`http://127.0.0.1:${server.address().port}`;
-  assert.equal((await fetch(base+'/healthz')).status,200);
+  const health=await fetch(base+'/healthz');assert.equal(health.status,200);
+  const {readFile}=await import('node:fs/promises');
+  assert.equal((await health.json()).version,JSON.parse(await readFile(new URL('../package.json',import.meta.url),'utf8')).version);
   assert.equal((await fetch(base+'/api/snapshot')).status,401);
   const headers={authorization:'Basic '+Buffer.from('viewer:very-secret-password').toString('base64')};
   const response=await fetch(base+'/api/snapshot',{headers});assert.equal(response.status,200);assert.equal(response.headers.get('cache-control'),'no-store');
