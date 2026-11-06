@@ -66,7 +66,7 @@ async function showApp() {
   await loadSources();
   await loadInstances();
   await loadRuns();
-  if (isAdmin()) { await loadTargets(); await loadNotificationConfig(); }
+  if (isAdmin()) { await loadTargets(); await loadNotificationConfig(); await loadBackupLock(); }
 }
 
 function renderSources() {
@@ -184,6 +184,18 @@ function renderTargets() {
 async function loadTargets() {
   state.targets = (await api('GET', '/api/backup-targets')).targets;
   renderTargets();
+}
+
+let currentLock = null;
+async function loadBackupLock() {
+  if (!isAdmin()) return;
+  try {
+    const status = await api('GET', '/api/backup-safety');
+    currentLock = status.blocked ? status.active : null;
+    show($('#lock-section'), !!currentLock);
+    if (currentLock) show($('#lock-form'), true);
+    if (currentLock) $('#lock-summary').textContent = `Held since ${new Date(currentLock.startedAt).toLocaleString()} by the ${currentLock.instance} export on ${currentLock.host || 'an unknown host'}.`;
+  } catch { show($('#lock-section'), false); }
 }
 
 async function loadNotificationConfig() {
@@ -597,6 +609,24 @@ $('#targets-table').addEventListener('click', async (e) => {
     if (!confirm('Delete this target? Backups already copied there are not removed.')) return;
     await api('DELETE', `/api/backup-targets/${deleteId}`);
     await loadTargets();
+  }
+});
+
+$('#lock-form').addEventListener('submit', async (e) => {
+  e.preventDefault();
+  show($('#lock-error'), false);
+  $('#lock-status').textContent = '';
+  if (!currentLock) return;
+  const form = new FormData(e.target);
+  try {
+    await withBusy(e.submitter, 'Releasing…', () => api('POST', '/api/backup-safety/release', { leaseId: currentLock.leaseId, confirmInstance: form.get('confirmInstance'), note: form.get('note') }));
+    e.target.reset();
+    currentLock = null;
+    show($('#lock-form'), false);
+    $('#lock-summary').textContent = 'Lock released. Deferred backups retry within 15 minutes.';
+  } catch (err) {
+    $('#lock-error').textContent = err.message;
+    show($('#lock-error'), true);
   }
 });
 

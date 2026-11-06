@@ -50,6 +50,7 @@ import { authRoutes } from './routes/auth.js';
 import { meRoutes } from './routes/me.js';
 import { sourceRoutes } from './routes/sources.js';
 import { notificationRoutes } from './routes/notifications.js';
+import { backupSafetyRoutes } from './routes/backupSafety.js';
 import { postWebhook as realPostWebhook } from './lib/backupWebhook.js';
 import { instanceRoutes } from './routes/instances.js';
 import { backupRoutes } from './routes/backups.js';
@@ -292,7 +293,7 @@ export function createApp({
   }));
   app.use(workspaceRecovery({getSourceStore,getBackupStore,getUserStore,getAnvilonixSecret,incusClientFactory,storageTarget}));
   app.use(workspaceVolumes({getSourceStore,getBackupStore,getUserStore,getAnvilonixSecret,incusClientFactory,backupSafety,collectHost}));
-  app.use(workspaceBackups({getSourceStore,getBackupStore,getUserStore,getAnvilonixSecret,incusClientFactory,storageTarget,openBackupStream:resolvedOpenBackupStream,runExport,reviewCoverage}));
+  app.use(workspaceBackups({getSourceStore,getBackupStore,getUserStore,getAnvilonixSecret,incusClientFactory,storageTarget,openBackupStream:resolvedOpenBackupStream,runExport,reviewCoverage,notifyFailure}));
   app.use(workspaceSchedules({getSourceStore,getBackupStore,getUserStore,getAnvilonixSecret,incusClientFactory}));
   app.use(workspacePolicies({getSourceStore,getBackupStore,getUserStore,getAnvilonixSecret,incusClientFactory}));
   app.use(workspaceIdentity({listUsers:()=>getUserStore().list(),findUser:u=>getUserStore().getByUsername(u)}));
@@ -324,6 +325,7 @@ export function createApp({
   app.use(sourceRoutes({ getSourceStore, getAnvilonixSecret }));
   app.use(instanceRoutes({ getSourceStore, incusClientFactory, dockerClientFactory, getAnvilonixSecret, getBackupStore }));
   app.use(notificationRoutes({ getBackupStore, getAnvilonixSecret, postWebhook }));
+  app.use(backupSafetyRoutes({ getBackupSafety:()=>backupSafety }));
   app.use(backupRoutes({ getSourceStore, incusClientFactory, dockerClientFactory, openBackupStream: resolvedOpenBackupStream, storageTarget, getAnvilonixSecret, getBackupStore, makeUploader, tmpDir, runExport }));
   app.use(snapshotRoutes({ getSourceStore, incusClientFactory, dockerClientFactory, getAnvilonixSecret, getSnapshotStore }));
   app.use(backupTargetRoutes({ getBackupStore, getAnvilonixSecret, makeUploader }));

@@ -118,6 +118,18 @@
       </form>
     </section>
 
+    <section id="lock-section" hidden>
+      <h2>Backup queue lock</h2>
+      <p class="error" id="lock-summary"></p>
+      <p class="muted">An export whose outcome is unknown keeps this lock, so no other backup starts on top of it. Every backup defers until it is released. Before releasing, check on the host named above that Incus has no export running (<code>incus operation list</code>) and no leftover backup volume.</p>
+      <form id="lock-form" class="inline">
+        <input name="confirmInstance" placeholder="Type the instance name" autocomplete="off" required>
+        <input name="note" placeholder="What you checked" required minlength="5" maxlength="500">
+        <button type="submit" class="primary">Release lock</button>
+        <span id="lock-status" class="muted"></span>
+      </form>
+      <p id="lock-error" class="error" hidden></p>
+    </section>
     <section id="notifications-section" hidden>
       <h2>Notifications</h2>
       <p class="muted">Get notified when a scheduled backup fails, ends needing review, or has kept deferring for 2 hours — independent of any other app, works whether or not incus-control is installed. For ntfy, use the topic URL (e.g. <code>https://ntfy.sh/my-topic</code>); for an access token, set the header to <code>Authorization</code> and the token to <code>Bearer tk_…</code>.</p>

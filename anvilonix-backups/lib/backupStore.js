@@ -67,7 +67,17 @@ export function createBackupStore(path) {
     });},
     async finishBackupExport(id,nextAllowedAt){return mutate(data=>{
       if(data.backupSafety?.lease?.id!==id)throw new Error('Backup export ownership changed');
-      data.backupSafety={nextAllowedAt};
+      data.backupSafety={nextAllowedAt,...(data.backupSafety.releases?{releases:data.backupSafety.releases}:{})};
+    });},
+    // Operator release of a lock left by an export whose outcome was unknown.
+    // Only the named lock is released, and the release is kept for audit.
+    async releaseBackupSafety({leaseId,username,note,at=new Date().toISOString()}){return mutate(data=>{
+      const lease=data.backupSafety?.lease;
+      if(!lease)throw Object.assign(new Error('No backup lock is held'),{statusCode:409,expose:true});
+      if(lease.id!==leaseId)throw Object.assign(new Error('The backup lock changed; refresh and review it again'),{statusCode:409,expose:true});
+      const release={leaseId:lease.id,sourceId:lease.sourceId,instance:lease.instance,startedAt:lease.startedAt,host:lease.observation?.host||null,releasedAt:at,username,note};
+      data.backupSafety={nextAllowedAt:data.backupSafety.nextAllowedAt,releases:[release,...(data.backupSafety.releases||[])].slice(0,20)};
+      return release;
     });},
     async recordRestoreReview({id,revision,requestId,username,note,observation,digest,check}) {
       return mutate(data=>{

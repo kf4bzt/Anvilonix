@@ -145,7 +145,8 @@ their storage behavior. This feature does not lift an existing scheduler pause.
 
 ## Failure notifications
 
-Settings → Notifications sends a message when a scheduled backup or snapshot:
+Settings → Notifications sends a message when a scheduled backup or snapshot
+(or, for the first two, a manual backup):
 
 - **fails**, or its off-site copy fails;
 - **ends needing review** (the outcome couldn't be confirmed);
@@ -159,3 +160,18 @@ URL (`https://ntfy.sh/my-topic`, or `https://your-server/my-topic` when
 self-hosted); with an access token, set the auth header to `Authorization` and
 the token to `Bearer tk_…`. The token is stored encrypted and never shown again,
 so `ANVILONIX_SECRET` must be set. Use **Send test** to check delivery.
+
+## Backup queue lock
+
+Only one export runs at a time. If an export's outcome is unknown, because it
+failed after Incus started exporting or the engine restarted mid-export, the
+queue keeps its lock so no other heavy export starts on top of it. The lock
+never expires, and **every** backup defers until it is released ("An earlier
+export needs operator inspection; queue is blocked").
+
+To release it: on the host the lock names, check that Incus has no export
+running (`incus operation list`) and no leftover backup volume. Then an admin
+opens Settings → **Backup queue lock**, types the instance name, says what was
+checked, and releases it. The release is logged (`backup-lock-released`) and
+kept as `lastRelease` in `GET /api/backup-safety`. A lock held by an export
+still running in this process can't be released.

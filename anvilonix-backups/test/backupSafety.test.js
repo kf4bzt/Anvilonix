@@ -82,3 +82,27 @@ test('custom-volume exports share the instance export lease and revalidate their
  assert.equal(reviewed,2);assert.deepEqual(calls.map(c=>c[0]),['claim','work','finish']);
  const blocked=createBackupSafety({store:{...store,getBackupSafety:async()=>({lease:{id:'existing-instance-export'}})}});await assert.rejects(blocked.run({source:{id:'s'},instance:'volume-data',destinationMode:'s3',resourceReview:{verify:async()=>{},host:async()=>({host:'node'})}},async()=>assert.fail('must not run')),e=>e.backupDeferred);
 });
+
+test('an operator can release a leftover lock: only the named one, never one this process holds, with an audit trail',async t=>{
+ const {store,safety}=await setup(t);
+ await assert.rejects(safety.release({leaseId:'x',username:'admin',note:'checked'}),/No backup lock is held/);
+ await store.claimBackupExport({id:'left',sourceId:'src',instance:'linkwarden',startedAt:'2026-11-05T19:11:04.734Z',observation:{host:'incus-lab02'}});
+ assert.equal((await safety.status()).blocked,true);
+ assert.equal((await safety.status()).active.leaseId,'left');
+ await assert.rejects(safety.release({leaseId:'other',username:'admin',note:'checked'}),/lock changed/);
+ const release=await safety.release({leaseId:'left',username:'admin',note:'incus operation list empty on incus-lab02'});
+ assert.equal(release.instance,'linkwarden');assert.equal(release.host,'incus-lab02');assert.equal(release.username,'admin');
+ const after=await safety.status();
+ assert.equal(after.blocked,false);assert.equal(after.active,null);assert.equal(after.lastRelease.leaseId,'left');
+ let ran=0;await safety.run({source:{id:'src',type:'docker'},instance:'next'},async()=>ran++);assert.equal(ran,1);
+ assert.equal((await safety.status()).lastRelease.leaseId,'left'); // a later export keeps the audit
+});
+
+test('a lock held by an export running in this process cannot be released',async t=>{
+ const {safety}=await setup(t);let finish;
+ const running=safety.run({source:{id:'src',type:'docker'},instance:'busy'},()=>new Promise(r=>{finish=r;}));
+ for(let n=0;n<50&&!(await safety.status()).active;n++)await new Promise(r=>setTimeout(r,5));
+ const {active}=await safety.status();
+ await assert.rejects(safety.release({leaseId:active.leaseId,username:'admin',note:'checked'}),/still running in this process/);
+ finish();await running;
+});

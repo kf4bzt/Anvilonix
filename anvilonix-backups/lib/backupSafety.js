@@ -76,6 +76,14 @@ export function createBackupSafety({store,checkStorage,reviewCoverage,clock=()=>
     }
    }finally{waiting--;release();}
   },
-  async status(){const state=await store.getBackupSafety();return {policy:backupSafetyPolicy,queued:Math.max(0,waiting-(activeId?1:0)),blocked:!!state.lease&&!activeId,active:state.lease?{sourceId:state.lease.sourceId,instance:state.lease.instance,startedAt:state.lease.startedAt,host:state.lease.observation?.host}:null,nextAllowedAt:state.nextAllowedAt?new Date(state.nextAllowedAt).toISOString():null};}
+  async status(){const state=await store.getBackupSafety();return {policy:backupSafetyPolicy,queued:Math.max(0,waiting-(activeId?1:0)),blocked:!!state.lease&&!activeId,active:state.lease?{leaseId:state.lease.id,sourceId:state.lease.sourceId,instance:state.lease.instance,startedAt:state.lease.startedAt,host:state.lease.observation?.host}:null,nextAllowedAt:state.nextAllowedAt?new Date(state.nextAllowedAt).toISOString():null,lastRelease:state.releases?.[0]||null};},
+  // A lock this process holds belongs to a running export and is never released here.
+  async release({leaseId,username,note}){
+   const state=await store.getBackupSafety();
+   if(state.lease&&state.lease.id===activeId)throw Object.assign(new Error('That export is still running in this process; it releases the lock itself when it ends'),{statusCode:409,expose:true});
+   const release=await store.releaseBackupSafety({leaseId,username,note,at:new Date(clock()).toISOString()});
+   console.info(JSON.stringify({audit:'backup-lock-released',...release}));
+   return release;
+  }
  };
 }

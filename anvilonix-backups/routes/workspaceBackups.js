@@ -7,7 +7,7 @@ import {s3Identity,s3Storage} from '../lib/storageTargets/s3.js';
 import {makeUploader} from '../lib/backupTargets/index.js';
 const fail=(message,statusCode=409)=>{throw Object.assign(Error(message),{statusCode,expose:true});};
 const valid=v=>typeof v==='string'&&/^[A-Za-z0-9][A-Za-z0-9_.-]{0,127}$/.test(v)&&!v.includes('..');
-export function workspaceBackups({getSourceStore,getBackupStore,getUserStore,getAnvilonixSecret,incusClientFactory,storageTarget,openBackupStream,runExport,reviewCoverage,makeS3Storage=s3Storage,env=process.env,fetcher=fetch}){
+export function workspaceBackups({getSourceStore,getBackupStore,getUserStore,getAnvilonixSecret,incusClientFactory,storageTarget,openBackupStream,runExport,reviewCoverage,notifyFailure=null,makeS3Storage=s3Storage,env=process.env,fetcher=fetch}){
  const router=Router(),engineStartedAt=Date.now();
  router.post('/api/workspace-backups/:action',asyncHandler(async(req,res)=>{
   const action=req.params.action;if(!['preview','apply','inspect-run','review-run'].includes(action))return res.sendStatus(404);
@@ -71,7 +71,14 @@ export function workspaceBackups({getSourceStore,getBackupStore,getUserStore,get
     const result=await runExport({runId:saved.id,source:privateSource,instance:b.instance,client,storageTarget,openBackupStream,portable:false,destinationMode:destination.mode,target,secret:target?decryptSecret(target.secretEnc,getAnvilonixSecret()):null,coverageReview:{...options,revision:coverageRevision,boundBytes:review.boundBytes},onStart:()=>store.updateRun(saved.id,{status:'running'})});
     let remoteStatus='',remoteError='';if(target&&destination.mode!=='s3'){try{await copyToRemote({sourceId:source.id,instance:b.instance,backupName:result.name,storageTarget,remoteUploader:makeUploader(target,decryptSecret(target.secretEnc,getAnvilonixSecret()))});remoteStatus='success';}catch{remoteStatus='failed';remoteError='Off-site copy failed; local archive retained.';}}
     await store.updateRun(saved.id,{...result,status:'success',remoteStatus:destination.mode==='s3'?'success':remoteStatus,remoteError,finishedAt:new Date().toISOString()});
-   }catch(e){const status=e.backupDeferred?'deferred':e.backupUncertain?'needs-review':'failed';await store.updateRun(saved.id,{status,safetyReason:e.backupDeferred||e.backupUncertain?e.message:null,error:'Reviewed backup did not complete. Inspect its diagnostics.',finishedAt:new Date().toISOString()});}
+   }catch(e){
+    const status=e.backupDeferred?'deferred':e.backupUncertain?'needs-review':'failed';
+    // Keep the underlying reason: the safety wrapper's message alone ("outcome needs inspection") hides it.
+    const cause=String(e.cause?.message||(e.backupUncertain?'':e.message)||'').slice(0,300);
+    const error=`Reviewed backup did not complete${cause?`: ${cause}`:'. Inspect its diagnostics.'}`;
+    await store.updateRun(saved.id,{status,safetyReason:e.backupDeferred||e.backupUncertain?e.message:null,error,finishedAt:new Date().toISOString()});
+    if(notifyFailure&&status!=='deferred')await notifyFailure({sourceId:source.id,instance:b.instance,status,error:`Manual backup by ${user.username}: ${cause||e.message}`}).catch(()=>{});
+   }
   })().catch(()=>{});
  }));
  router.use((e,req,res,next)=>res.status(e.expose?e.statusCode:502).json({error:e.expose?e.message:'Backup review unavailable. Refresh before retrying.'}));return router;

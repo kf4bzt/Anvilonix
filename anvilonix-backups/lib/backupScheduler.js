@@ -35,7 +35,7 @@ export function createBackupScheduler({ store, runBackup, notifyFailure, beforeT
           if(r?.pairedComponents)await store.updateRun(run.id,{pairedComponents:r.pairedComponents});
           remoteStatus = (r && r.remoteStatus) || ''; remoteError = (r && r.remoteError) || '';
         }
-        catch (e) { status = e.backupDeferred ? 'deferred' : e.backupUncertain ? 'needs-review' : 'failed'; error = e.message || String(e); }
+        catch (e) { status = e.backupDeferred ? 'deferred' : e.backupUncertain ? 'needs-review' : 'failed'; error = e.message || String(e); if (e.cause?.message) error += `: ${String(e.cause.message).slice(0, 300)}`; }
         // A streak of deferrals starts at its first deferred run and ends at any other outcome.
         const deferred = status === 'deferred';
         const deferredSince = deferred ? (schedule.deferredSince || startedAt) : null;
