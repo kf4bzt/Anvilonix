@@ -25,20 +25,20 @@ export async function performDirectS3Backup({source,instance,target,secret,runId
  if(resource&&(!['pool','name','member'].every(k=>valid(resource[k]))||resource.kind!=='custom-volume'))throw Error('Invalid custom volume resource');
  const name=`${backupName()}-${runId.slice(0,8)}`,key=resource?`anvilonix/v1/volumes/${source.id}/${resource.pool}/${resource.member}/${resource.name}/${name}/archive.tar.gz`:archiveKey(source.id,instance,name),manifestKey=key.replace('archive.tar.gz','manifest.json');
  const storage=makeStorage(target,secret),startedAt=new Date().toISOString();
- let stream,uploadStream,timer,cancelled=false;const controller=new AbortController();
+ let stream,uploadStream,timer,cancelled=false,stopReason=null;const controller=new AbortController();
  const checkActive=()=>{if(cancelled)throw Error('Transfer cancelled');};
  const identity=s3Identity(target),entry={...(resource?{resourceKind:'custom-volume',resource}:{}),id:runId,sourceId:source.id,instance,name,targetId:target.id,targetIdentity:identity,key,manifestKey,createdAt:startedAt,scheduled,coverage:{scope:coverageReview.scope,includeSnapshots:coverageReview.includeSnapshots,archiveLimitGiB:coverageReview.archiveLimitGiB??null},portable,status:'uploading'};
  try{
   const current=await store.getRawTarget(target.id);if(!current||s3Identity(current)!==identity)throw Error('S3 destination changed');
   await store.saveS3Archive(entry);
-  const timeout=new Promise((_,reject)=>{timer=setTimer(()=>{cancelled=true;controller.abort();stream?.destroy();uploadStream?.destroy();storage.close?.();reject(Error('S3 backup deadline exceeded'));},6*60*60*1000);timer?.unref?.();});
+  const timeout=new Promise((_,reject)=>{timer=setTimer(()=>{cancelled=true;controller.abort();stream?.destroy();uploadStream?.destroy();storage.close?.();stopReason='S3 backup deadline exceeded (6 hours)';reject(Error(stopReason));},6*60*60*1000);timer?.unref?.();});
   await Promise.race([storage.test(),timeout]);
   await onPhase('export');
   const spec=buildBackupSpec({optimizedStorage:!portable,rootOnly:coverageReview.scope==='system',instanceOnly:!coverageReview.includeSnapshots});delete spec.name;
   // Direct mode returns bytes from POST instead of creating a named local backup.
   stream=await Promise.race([openStream?openStream({source,instance,spec,signal:controller.signal}):openPinnedStream({...source,path:`/1.0/instances/${encodeURIComponent(instance)}/backups`,method:'POST',body:spec,accept:'application/octet-stream',signal:controller.signal}),timeout]);
   let bytes=0;const hash=createHash('sha256'),limit=Math.min(S3_MAX_BYTES,coverageReview.boundBytes||0);
-  uploadStream=new Transform({transform(chunk,enc,cb){bytes+=chunk.length;if(bytes>limit)return cb(Error('Streaming archive exceeds its reviewed bound'));hash.update(chunk);cb(null,chunk);}});
+  uploadStream=new Transform({transform(chunk,enc,cb){bytes+=chunk.length;if(bytes>limit){stopReason=`Streaming archive exceeds its reviewed bound (${Math.round(limit/1024**3*10)/10} GiB)`;return cb(Error(stopReason));}hash.update(chunk);cb(null,chunk);}});
 
   const work=async()=>{
    await onPhase('s3-upload');
@@ -54,12 +54,16 @@ export async function performDirectS3Backup({source,instance,target,secret,runId
    return {name,bytes,archiveId:entry.id,destination:{mode:'s3',targetId:target.id},remoteStatus:'success',remoteDestination:`S3 / ${target.config.bucket}/${key}`};
   };
   return await Promise.race([work(),timeout]);
- }catch{
+ }catch(error){
   stream?.destroy();uploadStream?.destroy();
   // Only a unique key owned by this persisted run is eligible for cleanup.
-  await storage.abort(key).catch(()=>{});
-  await store.saveS3Archive({...entry,status:'needs-review'}).catch(()=>{});
-  throw Error('S3 streaming backup did not verify; inspect the recorded run and remote object before retrying');
+  const aborted=await storage.abort(key).then(()=>true,()=>false);
+  // A transfer this engine stopped on purpose, whose upload was aborted, is a
+  // known failure; anything else may have left a partial object behind.
+  const localStop=!!stopReason&&aborted;
+  await store.saveS3Archive({...entry,status:localStop?'failed':'needs-review',...(stopReason?{error:stopReason}:{})}).catch(()=>{});
+  const reason=stopReason||String(error?.message||error).slice(0,300);
+  throw Object.assign(Error(`S3 streaming backup did not verify: ${reason}`),{cause:error,localStop,stopReason});
  }finally{clearTimer(timer);controller.abort();stream?.destroy();uploadStream?.destroy();storage.close?.();}
 }
 export async function resolveS3Archive({store,getSecret,sourceId,instance,name,targetId,makeStorage=s3Storage}){

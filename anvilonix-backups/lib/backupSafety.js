@@ -1,4 +1,5 @@
 import { randomUUID } from 'node:crypto';
+import { waitForInstanceOperationsToEnd } from './incusOperations.js';
 const GiB=1024**3;
 export const backupSafetyPolicy={maxConcurrent:1,maxQueued:20,cooldownSeconds:60,minHeadroomBytes:2*GiB,minHeadroomFraction:0.15,maxLoadPerThread:0.8,retryMinutes:15};
 export const deferred=message=>Object.assign(new Error(message),{backupDeferred:true});
@@ -32,7 +33,7 @@ export async function preflightIncus({client,instance,reviewedStorage=false}){
 }
 // One queue per single-replica engine. A persisted lease prevents restart from
 // silently replaying an export whose remote outcome is unknown. Never expire it.
-export function createBackupSafety({store,checkStorage,reviewCoverage,clock=()=>Date.now(),sleep=ms=>new Promise(r=>setTimeout(r,ms)),cooldownMs=60000}){
+export function createBackupSafety({store,checkStorage,reviewCoverage,clock=()=>Date.now(),sleep=ms=>new Promise(r=>setTimeout(r,ms)),cooldownMs=60000,settleTimeoutMs=120000,settleIntervalMs=5000}){
  let tail=Promise.resolve(),waiting=0,activeId=null;
  return {
   async run({source,instance,client,coverageReview,resourceReview,destinationMode,onStart,onPhase=async()=>{},onHost=async()=>{}},work){
@@ -69,6 +70,18 @@ export function createBackupSafety({store,checkStorage,reviewCoverage,clock=()=>
      activeId=null;
      return result;
     }catch(error){
+     // This engine stopped the transfer itself (over its transfer limit, or the
+     // deadline): ask Incus whether the export has ended. Only a confirmed end
+     // releases the lock; the run is then a plain failure.
+     if(error?.localStop&&source.type==='incus'&&client){
+      await onPhase('incus-check').catch(()=>{});
+      if(await waitForInstanceOperationsToEnd(client,instance,{timeoutMs:settleTimeoutMs,intervalMs:settleIntervalMs,sleep,clock})){
+       await store.finishBackupExport(id,clock()+cooldownMs);
+       activeId=null;
+       console.info(JSON.stringify({audit:'backup-stopped-lock-released',sourceId:source.id,instance,reason:error.stopReason}));
+       throw Object.assign(new Error(`Export stopped: ${error.stopReason}. Incus confirmed no export is running; the queue stays open.`),{cause:error});
+      }
+     }
      // Once dispatched, a network error is not proof that Incus stopped work.
      // Retain the lease even after restart; do not launch another heavy export.
      activeId=null;

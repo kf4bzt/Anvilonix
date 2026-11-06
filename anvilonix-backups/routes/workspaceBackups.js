@@ -5,6 +5,7 @@ import {decryptSecret} from '../lib/secretBox.js';
 import {copyToRemote} from '../lib/performBackup.js';
 import {s3Identity,s3Storage} from '../lib/storageTargets/s3.js';
 import {makeUploader} from '../lib/backupTargets/index.js';
+import {instanceOperationActive} from '../lib/incusOperations.js';
 const fail=(message,statusCode=409)=>{throw Object.assign(Error(message),{statusCode,expose:true});};
 const valid=v=>typeof v==='string'&&/^[A-Za-z0-9][A-Za-z0-9_.-]{0,127}$/.test(v)&&!v.includes('..');
 export function workspaceBackups({getSourceStore,getBackupStore,getUserStore,getAnvilonixSecret,incusClientFactory,storageTarget,openBackupStream,runExport,reviewCoverage,notifyFailure=null,makeS3Storage=s3Storage,env=process.env,fetcher=fetch}){
@@ -30,10 +31,7 @@ export function workspaceBackups({getSourceStore,getBackupStore,getUserStore,get
    if(!['running','queued'].includes(run.status)||!Number.isFinite(Date.parse(run.startedAt||run.timestamp))||Date.parse(run.startedAt||run.timestamp)>=engineStartedAt)fail('Only interrupted runs from an earlier engine may be reviewed');
    const safety=await store.getBackupSafety();if(safety.lease||(await store.listRestores()).some(r=>r.status==='running'))fail('An active or uncertain operation prevents interruption review');
    const raw=await getSourceStore().getRaw(source.id),client=incusClientFactory({...source,...decryptSecret(raw.credEnc,getAnvilonixSecret())});
-   const operations=await client.getOperations();if(!operations||Array.isArray(operations)||typeof operations!=='object'||Object.values(operations).some(v=>!Array.isArray(v)))fail('Cannot verify source operations');
-   const rows=Object.values(operations).flat();if(rows.length>10000)fail('Source operation inventory is too large');
-   const path='/instances/'+encodeURIComponent(b.instance);
-   if(rows.some(o=>!o||typeof o!=='object'||(!['Success','Failure','Cancelled'].includes(o.status)&&(String(o.description||'').toLowerCase().includes('back')||Object.values(o.resources||{}).flat().some(v=>typeof v==='string'&&(v.split('?')[0].endsWith(path)||v.includes(path+'/backups/')))))))fail('A source backup or instance operation is active or unconfirmed');
+   if(await instanceOperationActive(client,b.instance))fail('A source backup or instance operation is active or unconfirmed');
    const runRevision=hash(run),revision=hash({runRevision,source:{id:source.id,apiUrl:source.apiUrl,fingerprint:pin(source.fingerprint)}}),observation={noActiveSourceOperation:true,noSafetyLease:true,historicalOutcome:'unknown'};
    if(action==='inspect-run')return res.json({id:run.id,instance:run.instance,recordedStatus:run.status,startedAt:run.startedAt,revision,observation});
    if(b.confirmName!==run.instance||typeof b.requestId!=='string'||!/^[-a-zA-Z0-9]{16,80}$/.test(b.requestId)||typeof b.note!=='string'||b.note.trim().length<10||b.note.length>500)fail('Confirm the instance and provide a 10–500 character review note',400);
@@ -74,7 +72,7 @@ export function workspaceBackups({getSourceStore,getBackupStore,getUserStore,get
    }catch(e){
     const status=e.backupDeferred?'deferred':e.backupUncertain?'needs-review':'failed';
     // Keep the underlying reason: the safety wrapper's message alone ("outcome needs inspection") hides it.
-    const cause=String(e.cause?.message||(e.backupUncertain?'':e.message)||'').slice(0,300);
+    const cause=String((e.backupUncertain?e.cause?.message:e.message)||'').slice(0,300);
     const error=`Reviewed backup did not complete${cause?`: ${cause}`:'. Inspect its diagnostics.'}`;
     await store.updateRun(saved.id,{status,safetyReason:e.backupDeferred||e.backupUncertain?e.message:null,error,finishedAt:new Date().toISOString()});
     if(notifyFailure&&status!=='deferred')await notifyFailure({sourceId:source.id,instance:b.instance,status,error:`Manual backup by ${user.username}: ${cause||e.message}`}).catch(()=>{});

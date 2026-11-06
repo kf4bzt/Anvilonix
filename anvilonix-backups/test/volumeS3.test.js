@@ -18,7 +18,7 @@ test('volume stream has an independent catalog and namespace, verifies bytes, an
  const scheduled=(await store.listS3VolumeArchives()).find(r=>r.id.startsWith('cccc'));assert.equal(scheduled.scheduled,true);assert.equal((await storage.readManifest(scheduled.manifestKey)).scheduled,true);
  await assert.rejects(restarted.deleteTarget(target.id),e=>e.statusCode===409);await assert.rejects(restarted.updateTarget(target.id,{config:{endpoint:'changed',bucket:'backups'}}),e=>e.statusCode===409);
  const selected=await resolveVolumeArchive({store:restarted,id:row.id,getSecret:()=>({}),makeStorage:()=>storage});assert.equal(selected.row.id,row.id);objects.set(row.manifestKey,Buffer.from('{}'));await assert.rejects(resolveVolumeArchive({store,id:row.id,getSecret:()=>({}),makeStorage:()=>storage}));
- review.boundBytes=1;await assert.rejects(performVolumeBackup({source,review,target,secret:{},store,runId:'bbbbbbbb-bbbb-bbbb-bbbb-bbbbbbbbbbbb',makeStorage:()=>storage,openStream:async()=>Readable.from([data])}));assert.equal((await store.listS3VolumeArchives()).find(r=>r.id.startsWith('bbbb')).status,'needs-review');assert.equal(aborts,1);
+ review.boundBytes=1;await assert.rejects(performVolumeBackup({source,review,target,secret:{},store,runId:'bbbbbbbb-bbbb-bbbb-bbbb-bbbbbbbbbbbb',makeStorage:()=>storage,openStream:async()=>Readable.from([data])}),e=>e.localStop===true&&/exceeds its reviewed bound/.test(e.message));{const row=(await store.listS3VolumeArchives()).find(r=>r.id.startsWith('bbbb'));assert.equal(row.status,'failed');assert.match(row.error,/exceeds its reviewed bound/);}assert.equal(aborts,1);
 });
 
 test('recovery capacity includes Incus archive staging and restored data on a shared pool',async()=>{

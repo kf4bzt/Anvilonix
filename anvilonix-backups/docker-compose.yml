@@ -4,7 +4,7 @@
 
 services:
   anvilonix-backups:
-    image: ${IMAGE_REGISTRY:-registry.timsseclab.com/kf4bzt/homelab}/anvilonix-backups:${IMAGE_TAG:-0.2.5}
+    image: ${IMAGE_REGISTRY:-registry.timsseclab.com/kf4bzt/homelab}/anvilonix-backups:${IMAGE_TAG:-0.2.6}
     container_name: anvilonix-backups
     restart: unless-stopped
     ports:

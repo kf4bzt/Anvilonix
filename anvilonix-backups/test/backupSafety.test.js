@@ -106,3 +106,21 @@ test('a lock held by an export running in this process cannot be released',async
  await assert.rejects(safety.release({leaseId:active.leaseId,username:'admin',note:'checked'}),/still running in this process/);
  finish();await running;
 });
+
+test('a deliberate stop releases the lock only after Incus confirms the export ended',async t=>{
+ const stop=()=>Object.assign(Error('S3 streaming backup did not verify: Streaming archive exceeds its reviewed bound (5 GiB)'),{localStop:true,stopReason:'Streaming archive exceeds its reviewed bound (5 GiB)'});
+ const incusArgs=(running)=>({source:{id:'src',type:'incus'},instance:'linkwarden',client:{getInstance:async()=>({location:'lab02'}),getResources:async()=>({memory:{total:64*1024**3,used:8*1024**3},cpu:{total:4},load:{Average1Min:0.1}}),getOperations:async()=>({running:running()})}});
+ // Incus still exporting on the first check, then done.
+ {const {store,safety}=await setup(t,{sleep:async()=>{},settleIntervalMs:1});let checks=0;
+  await assert.rejects(safety.run(incusArgs(()=>++checks<2?[{status:'Running',description:'Backing up instance'}]:[]),async()=>{throw stop();}),e=>!e.backupUncertain&&!e.backupDeferred&&/Export stopped: Streaming archive exceeds its reviewed bound \(5 GiB\)\. Incus confirmed no export is running/.test(e.message));
+  assert.equal((await store.getBackupSafety()).lease,undefined);
+  let ran=0;await safety.run({source:{id:'src',type:'docker'},instance:'next'},async()=>ran++);assert.equal(ran,1);}
+ // Incus never confirms: keep the lock, as before.
+ {let now=0;const {store,safety}=await setup(t,{sleep:async ms=>{now+=ms;},clock:()=>now,settleTimeoutMs:10000,settleIntervalMs:5000});
+  await assert.rejects(safety.run(incusArgs(()=>[{status:'Running',description:'Backing up instance'}]),async()=>{throw stop();}),e=>e.backupUncertain===true&&e.cause.localStop===true);
+  assert.equal((await store.getBackupSafety()).lease.instance,'linkwarden');}
+ // Any other error after dispatch keeps the lock without asking Incus.
+ {const {store,safety}=await setup(t);let asked=0;
+  await assert.rejects(safety.run(incusArgs(()=>{asked++;return [];}),async()=>{throw Error('source disconnected');}),e=>e.backupUncertain===true);
+  assert.equal(asked,0);assert.ok((await store.getBackupSafety()).lease);}
+});
