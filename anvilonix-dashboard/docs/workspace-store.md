@@ -4,10 +4,9 @@
 
 On first start with the flag, each existing JSON file is imported inside one transaction and renamed `<name>.json.migrated`. A corrupt file aborts startup and is left untouched. If the table already has rows the JSON is ignored, so restarting never re-imports stale history. Verified against a copy of the live Dashboard data: 146 operations and 1 deployment imported identically.
 
-**Do not enable it yet.** The nightly state-backup job (`anvilonix-state-backups`, which scales Dashboard down and validates `/data`) accepts only `deployments.json`, `operations.json` and `gateway.json` and throws `Unexpected state file` for anything else, so `workspace.db` would fail every nightly run. Before enabling:
-1. Update `anvilonix-deploy/deploy/state-backups/validators/dashboard.js` (and its Python/Node tests) to accept `workspace.db`, validate it with `sqlite3`/`node:sqlite` (`PRAGMA integrity_check`, row counts, no queued/running operation) and checkpoint the WAL (`PRAGMA wal_checkpoint(TRUNCATE)`) before the snapshot; ignore `*.migrated` and `-wal`/`-shm` only after that checkpoint.
-2. Rebuild and roll out the state-backup image, then run one recovery drill from a restored volume.
-3. Set `WORKSPACE_STORE=sqlite` and roll Dashboard.
+**Do not enable it yet.** Until 2026-11 the blocker was the K3s nightly state-backup job, which accepted only the JSON files; that job went with the cluster. Dashboard's `/data` is now protected only by the docker-host instance backups in anvilonix-backups, which copy a running host. A WAL database with `synchronous=FULL` survives a crash-consistent copy, but that hasn't been proven for these backups. Before enabling:
+1. Run one restore drill with `WORKSPACE_STORE=sqlite` on a scratch copy: restore `/data` from a docker-host backup taken while Dashboard was running, start Dashboard on it, and check `PRAGMA integrity_check` and the row counts.
+2. Set `WORKSPACE_STORE=sqlite` and redeploy Dashboard.
 
 Rollback after enabling: older images only read the JSON files. Rename the `.migrated` files back to restore the history as of the migration; operations recorded afterwards exist only in `workspace.db`.
 

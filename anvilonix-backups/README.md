@@ -133,8 +133,7 @@ and automatic policy synchronization. Stored schedule settings are retained.
 Manual workflows still use the normal authorization and safety checks. The
 read-only status API reports `schedulersPaused`; a healthy API alone does not
 mean automatic jobs are enabled. Remove the hold only after validating restored
-settings, histories, destinations and host safeguards. This does not control the
-separate Kubernetes application-state checkpoint CronJob.
+settings, histories, destinations and host safeguards.
 
 ## S3-only destination mode
 

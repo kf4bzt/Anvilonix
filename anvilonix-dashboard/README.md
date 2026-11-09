@@ -38,7 +38,7 @@ Control's existing authenticated protection integration when configured.
 Monitoring and backup status remain native views of the existing engines.
 
 Operations and native deployment records persist in `/data` (a named Compose
-volume or Kubernetes PVC). A single process owns the file stores: keep one replica
+volume). A single process owns the file stores: keep one replica
 and the Recreate strategy. Pending/running operations become `needs-attention`
 after restart; they are never replayed. Do not retry an uncertain operation until
 you inspect its target. History must be included in your application backups.
@@ -168,11 +168,9 @@ Launch tiles then use `/sso/start`. The app generates a browser-bound state with
 
 Use HTTPS for browser origins in production, secure cookies, and a trusted private network or TLS for back-channel calls. TLS termination must overwrite forwarded headers; set TRUST_PROXY=true only when traffic reaches the app through a trusted proxy. LAN HTTP is a trial configuration, not a recommendation for internet access. Do not deploy multiple replicas without replacing the in-memory session/code/state stores.
 
-## Kubernetes and hostname
+## Hostname
 
-`deploy/k8s` supplies a non-root, read-only Deployment, LoadBalancer service on 8083, and Traefik host route for dashboard.timsseclab.com. Create the anvilonix-dashboard-config Secret from deployment-specific environment values before applying `kubectl apply -k deploy/k8s`.
-
-The hostname must resolve or tunnel to the cluster: send HTTP traffic for dashboard.timsseclab.com to Traefik port 80, or directly to the Dashboard LoadBalancer port 8083. Configure trusted HTTPS termination and set COOKIE_SECURE=true when using HTTPS. Kubernetes does not configure your external Cloudflare Tunnel or reverse proxy. Do not claim the public hostname is live until verified.
+Publish the app behind a reverse proxy that terminates HTTPS (the homelab uses NGINX Proxy Manager, forwarding dashboard.timsseclab.com to port 8083 on docker-host). Set COOKIE_SECURE=true and TRUST_PROXY=true when browsers reach it over HTTPS through that proxy. The compose file does not configure your reverse proxy or any tunnel. Do not claim the public hostname is live until verified.
 
 ## Tests
 
@@ -317,7 +315,7 @@ Administration → Identity audit compares Control users with Deploy and Backups
 
 Administration → Connection check shows where Control connections and Backups sources disagree (read-only). See [connection consistency](docs/connection-consistency.md).
 
-Operations, deployments and custom templates can optionally use SQLite (`WORKSPACE_STORE=sqlite`, off by default until the nightly state-backup validator accepts it). See [workspace store](docs/workspace-store.md).
+Operations, deployments and custom templates can optionally use SQLite (`WORKSPACE_STORE=sqlite`, off by default until it has been through a restore drill). See [workspace store](docs/workspace-store.md).
 
 Administration → Users manages Control accounts (add, role, password reset, delete) with exact-username confirmation. See [user management](docs/user-management.md).
 

@@ -1,5 +1,7 @@
 # K3s Cluster Rebuild
 
+> **Superseded (2026-11-06).** Every app moved to Docker Compose on `docker-host`, and the K3s cluster is retired; see [the migration plan](2026-10-30-docker-and-bare-metal-migration.md). Kept as a record of how the cluster was built. The `k8s/`, `argocd/` and `talos/` paths it mentions were removed from the repo and are in git history.
+
 Standing Kubernetes back up on the 4-node Incus cluster (`incus-lab01`-`04`) after the Talos/Omni cluster was decommissioned -- **K3s + Rancher + Longhorn + Cilium on Rocky Linux 9**, chosen over rebuilding Ceph to avoid its mon/OSD operational overhead on hardware this size.
 
 ## Why this exists

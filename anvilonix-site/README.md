@@ -51,26 +51,12 @@ To build from source instead:
 
 ## Deploy
 
-The site is deployed like the rest of the suite. Manifests live in the monorepo
-GitOps path `k8s/anvilonix-site` and are reconciled by the ArgoCD Application
-`anvilonix-site`.
-
-1. Build and push the image to the homelab registry:
-
-   ```bash
-   docker build -t 192.168.1.174:5000/anvilonix-site:0.1.0 .
-   docker push 192.168.1.174:5000/anvilonix-site:0.1.0
-   ```
-
-2. Set the image tag in `k8s/anvilonix-site/deployment.yaml`, then commit and let
-   ArgoCD sync (or `kubectl apply -k k8s/anvilonix-site` for a one-off trial).
-
-3. The `anvilonix-site` Service is a `LoadBalancer` on the LAN pool
-   (`192.168.1.170–185`). Note its assigned IP:
-
-   ```bash
-   kubectl -n anvilonix-site get service anvilonix-site
-   ```
+In the homelab the site runs on `docker-host` from the compose file above, with
+`PUBLISH_ADDRESS=0.0.0.0` so the reverse proxy can reach it on
+`192.168.1.223:8084`. To release a new version, bump `version` in `package.json`
+and the `IMAGE_TAG` default in `docker-compose.yml`, then push an
+`anvilonix-site-v<version>` tag; CI publishes the image and the docker-host
+poller redeploys it (see [deploy/docker](../deploy/docker/README.md)).
 
 ## Gateway route (LAN / private)
 
@@ -78,21 +64,20 @@ Traffic is published through the Anvilonix Gateway, not directly. Gateway routes
 are managed live in the Dashboard (Workspace → Gateway):
 
 - **Hostname:** e.g. `site.timsseclab.com`
-- **Backend:** the site's LoadBalancer IPv4 (from the step above)
-- **HTTP port:** `8080`
+- **Backend:** `anvilonix-site` (by container name on `anvilonix-net`) or `192.168.1.223`
+- **HTTP port:** `8080` by container name, `8084` by host address
 - **Client protocol:** *private HTTPS* (Caddy internal CA), or HTTP for a
   `*.gateway.test` diagnostic route
 
 Review and save the draft, then separately review and apply the route set. This
 is the same pattern used by the existing `deploy.timsseclab.com` route. Gateway
-routes are not part of the k8s manifests; they are runtime state owned by the
+routes are not part of the compose file; they are runtime state owned by the
 Dashboard.
 
 ## Security notes
 
 - No runtime dependencies; nothing is fetched at boot.
-- Runs as non-root with a read-only root filesystem and all capabilities dropped
-  (`k8s/anvilonix-site/deployment.yaml`).
+- Runs as non-root (UID 10001, set in the `Dockerfile`).
 - The server refuses path traversal, allows only `GET`/`HEAD`, and sets
   `X-Content-Type-Options: nosniff` and `Referrer-Policy: no-referrer`.
 - The page is public content by design; it is exposed on the LAN/private only,

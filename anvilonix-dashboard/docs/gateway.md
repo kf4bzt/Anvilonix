@@ -24,7 +24,7 @@ the LAN endpoint was `192.168.1.181`; that deployment is scaled to 0.
 Current installation: see [`anvilonix-gateway/README.md`](../../anvilonix-gateway/README.md).
 The rest of this section describes the K3s pilot.
 
-Kubernetes resources: k8s/anvilonix-gateway/resources.yaml. The Caddy image is pinned
+Kubernetes resources: k8s/anvilonix-gateway/resources.yaml (removed 2026-11-06; see git history). The Caddy image is pinned
 by digest; its unnecessary privileged-port file capability is removed so it runs
 as UID 10001, with all Linux capabilities dropped and a read-only root filesystem.
 It has no Kubernetes API token. A 2Gi Longhorn PVC stores Caddy autosave configuration

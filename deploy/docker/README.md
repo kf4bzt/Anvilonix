@@ -2,12 +2,13 @@
 
 Every app runs as a plain Docker Compose project on a single host
 (`docker-host`), using the same `docker-compose.yml` it ships to users, with a
-small git-polling script standing in for ArgoCD's auto-sync. This directory is
+small git-polling script that redeploys an app when its directory changes on `main`. This directory is
 just the auto-deploy piece that ties them together.
 
 > **Status: production.** Every app moved here from the K3s cluster by 2026-11-02 (see
 > [the migration plan](../../docs/superpowers/plans/2026-10-30-docker-and-bare-metal-migration.md));
-> the K3s copies are scaled to 0 and their LoadBalancer addresses were removed on 2026-11-03.
+> K3s is being retired (ArgoCD removed 2026-11-06); the one-off migration scripts were removed
+> from the repo and are in git history.
 > NGINX Proxy Manager (`192.168.1.17`) forwards each public hostname to this host.
 >
 > **Don't run two copies of an app.** Two live copies of anvilonix-backups, for example, would
@@ -69,7 +70,7 @@ docker compose up -d         # pulls the published image pinned in docker-compos
 
 Starting an app once like this is also what opts it in to the poller below.
 
-## GitOps-style auto-deploy (the ArgoCD equivalent)
+## GitOps-style auto-deploy
 
 `gitops-poll.sh` polls `origin/main`. For each app whose directory changed
 **and that is already deployed on this host**, it runs `docker compose pull`
@@ -97,6 +98,6 @@ On `docker-host` the timer is installed **system-wide** (as root), so check it
 with `systemctl list-timers | grep gitops` and
 `journalctl -u homelab-gitops-poll` — not the `--user` variants.
 
-Runs every 2 minutes by default (`homelab-gitops-poll.timer`). Unlike
-ArgoCD's `selfHeal`, this only reacts to git commits — it won't revert
+Runs every 2 minutes by default (`homelab-gitops-poll.timer`). It only
+reacts to git commits — it won't revert
 manual `docker compose` changes made directly on the host outside of git.

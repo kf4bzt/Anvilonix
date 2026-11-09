@@ -132,8 +132,8 @@ The broader virtualization community benefits in several concrete ways:
    gap, combining Portainer-like simplicity with Proxmox-like depth.
 
 2. **It is free and self-hosted.** No licensing tiers, no telemetry, no vendor lock-in.
-   The small, container-friendly footprint runs on a spare machine or as a Kubernetes
-   workload. Anyone can read the code, audit the security model, and contribute.
+   The small, container-friendly footprint runs on a spare machine or in a single
+   Docker container. Anyone can read the code, audit the security model, and contribute.
 
 3. **Safety as a community standard.** Features like explainable confidence scoring,
    human-in-the-loop AI approval, rollback guidance on every proposed action, and full

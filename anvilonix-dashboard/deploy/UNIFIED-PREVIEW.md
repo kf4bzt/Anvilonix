@@ -18,7 +18,7 @@ application restart. Stopped state correctly removed its ready badge and launch
 URL. The identity-checked native deletion then removed the test instance and
 retained its history. No other instance was modified by this validation.
 
-The live 0.2.1 image is pinned in deploy/k8s/kustomization.yaml. Native operation
+The live image is pinned in docker-compose.yml. Native operation
 and deployment history uses anvilonix-workspace-data, a 1Gi RWO PVC. Backup
 requests require the existing Control trigger integration; backup creation,
 policy editing and restore completion were not exercised in this validation.

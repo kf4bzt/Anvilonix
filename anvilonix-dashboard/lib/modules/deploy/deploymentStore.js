@@ -37,8 +37,8 @@ export function createDeploymentStore(path) {
 
 // SQLite-backed stores with the same interface. One database file holds the operation
 // journal, deployment records and custom templates, written transactionally instead of
-// rewriting whole JSON files. Opt-in with WORKSPACE_STORE=sqlite: the nightly state-backup
-// validator only accepts the JSON files, so this stays off until that is updated. Existing
+// rewriting whole JSON files. Opt-in with WORKSPACE_STORE=sqlite; off by default until a
+// restore drill from a host backup has been run with it (docs/workspace-store.md). Existing
 // JSON files are imported once, then kept as `<name>.json.migrated`. Falls back to JSON
 // where node:sqlite does not exist (Node < 22.5), so tests still run on older local Nodes.
 const TABLES = {jobs: 'operations', deployments: 'deployments', customTemplates: 'custom_templates'};
