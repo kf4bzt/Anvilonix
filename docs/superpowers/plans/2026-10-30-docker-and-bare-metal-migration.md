@@ -168,6 +168,8 @@ After every app has run on `docker-host` for a week without rollback:
 - [x] Mark `docs/superpowers/plans/2026-09-29-k3s-cluster-rebuild-runbook.md` as superseded (2026-11-06).
 - [x] Decommission the cluster nodes or return them to the Incus pool. Done 2026-11-09: deleted. All six VMs (`k3s-server-1`–`3`, `k3s-agent-1`–`3`; no snapshots) were stopped first, while every docker-host app, the public sites and RustFS were checked and still answered; then the VMs and the three `k3s-agent-N-longhorn` custom volumes (`local-btrfs`, on lab04/lab04/lab02) were deleted. Rancher, which ran on the cluster and managed only `local`, went with it. Still to tidy: the NPM proxy hosts for `rancher.timsseclab.com` and the old Longhorn route, any DHCP/DNS entries for the node IPs and the LoadBalancer range. The workstation's `~/.kube/` (only the Rancher and K3s contexts) was removed 2026-11-09; a copy is in `~/k3s-final-20261106/kube/`.
 
+> **2026-11-09:** `~/k3s-final-20261106/` was deleted from the workstation after the cluster was gone (1.5 GB: the volume tars, the registry tar, the ArgoCD export and the kubeconfig copy). The references to it above are history; the live data is on docker-host.
+
 ## Open questions
 
 - ~~Is anvilonix-gateway still needed now that NPM terminates HTTPS?~~ Kept as an install option (2026-11-02).
