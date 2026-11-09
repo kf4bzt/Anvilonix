@@ -170,6 +170,25 @@ After every app has run on `docker-host` for a week without rollback:
 
 > **2026-11-09:** `~/k3s-final-20261106/` was deleted from the workstation after the cluster was gone (1.5 GB: the volume tars, the registry tar, the ArgoCD export and the kubeconfig copy). The references to it above are history; the live data is on docker-host.
 
+### Old local backup archives and coverage (2026-11-09)
+
+All local archives in docker-host's `anvilonix-backups/storage` from before the S3-only schedules were removed (26 files). Each was deleted only after its instance had a newer verified S3 copy, or after the instance was confirmed gone:
+
+- The 15 archives that had lived on the K3s storage volume. These were the app's October workload backups (docker-host, gitlab, forgejo, joplin-server, linkwarden, cloudflared, anvilonix-readiness-check, uptime-kuma-1), not backups of the K3s nodes. 14 went once their instances had newer verified S3 copies; uptime-kuma-1's is below.
+- 11 older archives under the retired source ID `3988b48e…`, from before the app moved to K3s. 10 were superseded by S3 copies (`test-ubuntu-noble` no longer exists); npm-proxy01's is below.
+- `uptime-kuma-1`'s only archive: the instance (a Deploy trial from 10-30) is gone, confirmed with `incus list --all-projects`.
+- `npm-proxy01`'s September archive, after its first verified S3 backup.
+
+`storage/` now holds no archives (`anvilonix-retained-recovery-test` is an empty folder left by the 10-09 recovery test). `df` on `/mnt/anvilonix-storage` reports the whole btrfs filesystem (the mount is subvolume 266 of an Incus-style pool), so its remaining ~37 GB belongs to other subvolumes, not to backups. btrfs frees deleted space in the background, so `df` lagged the deletes for a while.
+
+Coverage gaps found and fixed while checking:
+
+- **npm-proxy01 had no schedule**: last backup 09-29, a local archive only. NPM fronts every public site. Now on a schedule (S3 to RustFS); first verified S3 copy 2026-11-09 19:17 UTC.
+- **gitlab's schedule had no S3 transfer limit**, so it could defer on disk-capacity bounds the way linkwarden did on 11-05. Set to 16 GiB (last archive 6.8 GB, with snapshots). Its first scheduled run since the 11-04 re-save is 2026-11-10 03:00 UTC.
+- Schedules on the current source didn't fire from 10-19 until they were re-saved on 11-04 (gitlab, joplin-server and forgejo all show the gap). This is consistent with the schedulers being paused after the 10-19 state recovery on K3s, but unconfirmed.
+
+- [ ] Confirm gitlab's 2026-11-10 03:00 UTC run succeeded with a verified S3 copy.
+
 ## Open questions
 
 - ~~Is anvilonix-gateway still needed now that NPM terminates HTTPS?~~ Kept as an install option (2026-11-02).
