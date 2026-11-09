@@ -77,7 +77,8 @@ Dashboard.
 ## Security notes
 
 - No runtime dependencies; nothing is fetched at boot.
-- Runs as non-root (UID 10001, set in the `Dockerfile`).
+- Runs as non-root (UID 10001, set in the `Dockerfile`), with a read-only root
+  filesystem, all capabilities dropped and `no-new-privileges` (`docker-compose.yml`).
 - The server refuses path traversal, allows only `GET`/`HEAD`, and sets
   `X-Content-Type-Options: nosniff` and `Referrer-Policy: no-referrer`.
 - The page is public content by design; it is exposed on the LAN/private only,
