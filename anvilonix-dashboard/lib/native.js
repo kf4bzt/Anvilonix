@@ -524,7 +524,7 @@ export function createNativeModule({dataDir,controlUrl,clock=Date.now}) {
     const limit=65536,content=raw.content.slice(-limit).replace(/\x1b\[[0-?]*[ -/]*[@-~]/g,'').replace(/[\x00-\x08\x0b\x0c\x0e-\x1f\x7f]/g,'');
     res.set('Cache-Control','no-store');res.json({source,content,truncated:raw.content.length>limit,limit,checkedAt:new Date(clock()).toISOString()});
   }));
-  router.get('/servers/:serverId/instances/:name',wrap(async(req,res)=>{const i=await req.dashboard.control.request(path(req.params.serverId,req.params.name));res.json({name:i.name,type:i.type,status:i.status,description:i.description,location:i.location,profiles:i.profiles,createdAt:i.created_at,uuid:i.config?.['volatile.uuid']||null,architecture:i.architecture,limits:{cpu:i.config?.['limits.cpu']||'',memory:i.config?.['limits.memory']||'',effectiveCpu:i.expanded_config?.['limits.cpu']||'',effectiveMemory:i.expanded_config?.['limits.memory']||''},devices:Object.entries(i.expanded_devices||i.devices||{}).map(([name,d])=>({name,type:d.type,network:d.network,pool:d.pool,size:d.size,path:d.path,listen:d.type==='proxy'?d.listen:undefined,connect:d.type==='proxy'?d.connect:undefined}))});}));
+  router.get('/servers/:serverId/instances/:name',wrap(async(req,res)=>{const i=await req.dashboard.control.request(path(req.params.serverId,req.params.name));res.json({name:i.name,type:i.type,status:i.status,description:i.description,location:i.location,profiles:i.profiles,createdAt:i.created_at,uuid:i.config?.['volatile.uuid']||null,architecture:i.architecture,limits:{cpu:i.config?.['limits.cpu']||'',memory:i.config?.['limits.memory']||'',effectiveCpu:i.expanded_config?.['limits.cpu']||'',effectiveMemory:i.expanded_config?.['limits.memory']||''},devices:Object.entries(i.expanded_devices||i.devices||{}).map(([name,d])=>({name,type:d.type,network:d.network,pool:d.pool,size:d.size,path:d.path,listen:d.type==='proxy'?d.listen:undefined,connect:d.type==='proxy'?d.connect:undefined,fixedMac:d.type==='nic'&&d.hwaddr?true:undefined}))});}));
   router.delete('/servers/:serverId/instances/:name',wrap(async(req,res)=>{
     const {serverId,name}=req.params,{confirmName,expectedUuid}=req.body||{};
     if(confirmName!==name)fail('Confirm the exact instance name');
@@ -538,15 +538,15 @@ export function createNativeModule({dataDir,controlUrl,clock=Date.now}) {
     }));
   }));
   router.post('/servers/:serverId/instances/:name/rename',wrap(async(req,res)=>{
-    const {serverId,name}=req.params,{confirmName,newName,expectedUuid}=req.body||{};
+    const {serverId,name}=req.params,{confirmName,newName,expectedUuid}=req.body||{},release=req.body?.releaseMac===true?{releaseMac:true}:{};
     if(confirmName!==name)fail('Confirm the exact instance name');
     if(typeof newName!=='string'||!/^[A-Za-z][A-Za-z0-9-]{0,62}$/.test(newName)||newName===name)fail('Enter a different valid instance name');
     if(typeof expectedUuid!=='string'||!expectedUuid||expectedUuid.length>128)fail('A verified instance UUID is required');
-    res.status(202).json(await enqueue(req,{kind:'rename-instance',serverId,instanceName:name,body:{newName,expectedUuid},intent:{newName,expectedUuid}},async s=>{
+    res.status(202).json(await enqueue(req,{kind:'rename-instance',serverId,instanceName:name,body:{newName,expectedUuid,...release},intent:{newName,expectedUuid}},async s=>{
       const live=await s.control.request(path(serverId,name));
       if(live.config?.['volatile.uuid']!==expectedUuid)fail('Instance identity changed. Refresh and inspect it before renaming.',409);
       if(live.status!=='Stopped')fail('Stop the instance before renaming it.',409);
-      await reviewedRequest(s,`${path(serverId,name)}/rename`,{method:'POST',body:JSON.stringify({newName,expectedUuid}),timeoutMs:120000});
+      await reviewedRequest(s,`${path(serverId,name)}/rename`,{method:'POST',body:JSON.stringify({newName,expectedUuid,...release}),timeoutMs:120000});
       const list=await s.control.request(`${path(serverId)}/instances`);if(!list.some(i=>i.name===newName)||list.some(i=>i.name===name))fail('Rename could not be confirmed. Inspect the target before retrying.',409);
       return {message:`Renamed to ${newName}. The instance stays stopped and nothing was deleted.`};
     }));

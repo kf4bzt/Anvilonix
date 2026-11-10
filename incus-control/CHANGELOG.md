@@ -1,3 +1,7 @@
+## v0.2.0-alpha.36 — Release the MAC when moving an instance aside
+
+- The rename route takes an optional `releaseMac`, which clears the instance's generated MAC addresses before renaming it. Restore in place needs this: the restored copy has the same MAC, and Incus won't start either copy while both hold it.
+
 ## v0.2.0-alpha.35 — Rename a stopped instance
 
 - New administrator-only `POST /api/servers/:serverId/instances/:name/rename`, bound to the reviewed UUID. It needs a stopped instance and a free target name, and it never starts, stops or deletes anything. Dashboard's Restore in place uses it to move the original aside.

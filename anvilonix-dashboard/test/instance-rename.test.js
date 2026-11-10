@@ -39,3 +39,8 @@ integration('a failed job shows the service\'s own error, and stays cautious whe
   const silent=await run(new Error('socket hang up'));
   assert.equal(silent.status,'needs-attention');assert.match(silent.message,/could not be confirmed/);assert.doesNotMatch(silent.message,/socket/);
 });
+integration('Restore in place asks Control to release the MAC; a plain rename does not',async t=>{
+  const writes=[],{agent}=await setup(t,mock({writes}));
+  await agent.post(url).send({...good,releaseMac:true}).expect(202);await finished(agent);
+  assert.deepEqual(writes[0],{newName:'web-pre-restore-20261022',expectedUuid:'u1',releaseMac:true});
+});
