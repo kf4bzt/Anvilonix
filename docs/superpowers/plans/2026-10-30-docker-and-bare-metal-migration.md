@@ -187,7 +187,7 @@ Coverage gaps found and fixed while checking:
 - **gitlab's schedule had no S3 transfer limit**, so it could defer on disk-capacity bounds the way linkwarden did on 11-05. Set to 16 GiB (last archive 6.8 GB, with snapshots). Its first scheduled run since the 11-04 re-save is 2026-11-10 03:00 UTC.
 - Schedules on the current source didn't fire from 10-19 until they were re-saved on 11-04 (gitlab, joplin-server and forgejo all show the gap). This is consistent with the schedulers being paused after the 10-19 state recovery on K3s, but unconfirmed.
 
-- [ ] Confirm gitlab's 2026-11-10 03:00 UTC run succeeded with a verified S3 copy.
+- [x] Confirm gitlab's 2026-11-10 03:00 UTC run succeeded with a verified S3 copy. Done: `success`, 10.7 GB (9.95 GiB of the 16 GiB limit), verified 03:18 UTC. Up from 8.1 GB on 10-19, so watch the limit as it grows.
 
 ## Open questions
 
