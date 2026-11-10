@@ -185,7 +185,7 @@ Coverage gaps found and fixed while checking:
 
 - **npm-proxy01 had no schedule**: last backup 09-29, a local archive only. NPM fronts every public site. Now on a schedule (S3 to RustFS); first verified S3 copy 2026-11-09 19:17 UTC.
 - **gitlab's schedule had no S3 transfer limit**, so it could defer on disk-capacity bounds the way linkwarden did on 11-05. Set to 16 GiB (last archive 6.8 GB, with snapshots). Its first scheduled run since the 11-04 re-save is 2026-11-10 03:00 UTC.
-- Schedules on the current source didn't fire from 10-19 until they were re-saved on 11-04 (gitlab, joplin-server and forgejo all show the gap). This is consistent with the schedulers being paused after the 10-19 state recovery on K3s, but unconfirmed.
+- No scheduled backups ran from 10-19 to 11-03 because every schedule was disabled until they were chosen and enabled on 11-03 (see Phase 3 follow-ups). That is also why gitlab, whose weekly slot is Tuesday 03:00 UTC, didn't run until 11-10.
 
 - [x] Confirm gitlab's 2026-11-10 03:00 UTC run succeeded with a verified S3 copy. Done: `success`, 10.7 GB (9.95 GiB of the 16 GiB limit), verified 03:18 UTC. Up from 8.1 GB on 10-19, so watch the limit as it grows.
 

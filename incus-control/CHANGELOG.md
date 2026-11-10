@@ -1,3 +1,7 @@
+## v0.2.0-alpha.35 — Rename a stopped instance
+
+- New administrator-only `POST /api/servers/:serverId/instances/:name/rename`, bound to the reviewed UUID. It needs a stopped instance and a free target name, and it never starts, stops or deletes anything. Dashboard's Restore in place uses it to move the original aside.
+
 ## v0.2.0-alpha.34 — Bare-metal install
 
 - New `DATA_DIR` setting moves every data file (default: the app's `data/` directory, as before, so Docker installs are unchanged).

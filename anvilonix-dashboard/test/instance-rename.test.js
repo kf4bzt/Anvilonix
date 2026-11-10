@@ -32,3 +32,10 @@ integration('rename refuses a running instance, a replaced instance and an uncon
     assert.notEqual(j.status,'succeeded',label);assert.equal(writes.length,label==='unconfirmed'?1:0,label);
   }
 });
+integration('a failed job shows the service\'s own error, and stays cautious when there was no answer',async t=>{
+  const run=async err=>{const base=mock();const {agent}=await setup(t,async(p,o={})=>{if(p.endsWith('/rename'))throw err;return base(p,o);});await agent.post(url).send(good).expect(202);return finished(agent);};
+  const said=await run(Object.assign(new Error('Upstream HTTP 502'),{status:502,upstreamMessage:'Instance is busy running a "backup" operation.'}));
+  assert.equal(said.status,'needs-attention');assert.equal(said.message,'The operation failed: Instance is busy running a "backup" operation. Inspect the target before retrying.');
+  const silent=await run(new Error('socket hang up'));
+  assert.equal(silent.status,'needs-attention');assert.match(silent.message,/could not be confirmed/);assert.doesNotMatch(silent.message,/socket/);
+});

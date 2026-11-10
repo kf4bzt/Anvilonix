@@ -33,6 +33,16 @@ test('async action awaits the operation', async () => {
   assert.deepEqual(calls[0].body, { action: 'start', timeout: 30, force: false });
 });
 
+test('renameInstance posts the new name and awaits the operation', async () => {
+  const { request, calls } = fakeTransport({
+    'POST /1.0/instances/web': { statusCode: 202, json: { type: 'async', operation: '/1.0/operations/o1' } },
+    'GET /1.0/operations/o1/wait': { statusCode: 200, json: { type: 'sync', metadata: { status_code: 200 } } },
+  });
+  await createIncusClient({ request }).renameInstance('web', 'web-old');
+  assert.deepEqual(calls[0], { method: 'POST', path: '/1.0/instances/web', body: { name: 'web-old' } });
+  assert.equal(calls[1].path, '/1.0/operations/o1/wait');
+});
+
 test('error envelope rejects with statusCode', async () => {
   const { request } = fakeTransport({
     'GET /1.0/instances/ghost': { statusCode: 404, json: { type: 'error', error: 'not found', error_code: 404 } },

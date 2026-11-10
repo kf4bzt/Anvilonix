@@ -19,6 +19,9 @@ const segment = value => typeof value === 'string' && /^[A-Za-z0-9][A-Za-z0-9_.-
 const enc = encodeURIComponent;
 const wrap = fn => (req,res,next) => Promise.resolve(fn(req,res)).catch(e=>{if(e.statusCode===400)e.expose=true;next(e);});
 const fail = (message,status=400) => { throw Object.assign(new Error(message),{statusCode:status,expose:true}); };
+// What a failed job tells the operator. A service that answered with an error gets
+// its own words; no answer at all (timeout, connection lost) really is unknown.
+const jobFailure = error => error.expose?error.message:typeof error.upstreamMessage==='string'&&error.upstreamMessage?`The operation failed: ${error.upstreamMessage.replace(/\.$/,'')}. Inspect the target before retrying.`:'Completion could not be confirmed. Inspect the target before retrying.';
 const viewTemplate = (t,origin='built-in') => ({origin,id:t.id,name:t.name,description:t.description,category:t.category,icon:t.icon,cpu:t.spec.cpu??1,memory:t.spec.memory??'1GiB',disk:t.spec.disk??'10GiB',image:t.spec.image,type:t.spec.type,hasWeb:!!t.access,ports:t.ports||[],inputs:t.inputs||[],notes:t.notes||''});
 const publicRecord = r => ({id:r.id,origin:'native',instanceName:r.instanceName,templateName:r.templateName,serverId:r.serverId,status:r.status,serviceStatus:r.serviceStatus,verification:r.verification,deployedAt:r.deployedAt,username:r.username,appUrl:r.appUrl||null,instanceStatus:r.instanceStatus});
 
@@ -52,7 +55,7 @@ export function createNativeModule({dataDir,controlUrl,clock=Date.now}) {
       // The response is durable before work starts. Do not retry upstream mutations.
       Promise.resolve().then(async()=>{
         try {await identity(session);const servers=await session.control.request('/api/servers'),current=servers.find(s=>s.id===serverId);if(!current||current.apiUrl!==bound.apiUrl||current.fingerprint!==bound.fingerprint)fail('Connection changed before execution',409);await jobs.update(job.id,{status:'running',message:'Working',startedAt:new Date(clock()).toISOString()});const result=await run(session,job);await jobs.update(job.id,{status:'succeeded',message:result?.message||'Operation completed',finishedAt:new Date(clock()).toISOString()});}
-        catch (error) {await jobs.update(job.id,{status:'needs-attention',message:error.expose?error.message:'Completion could not be confirmed. Inspect the target before retrying.',finishedAt:new Date(clock()).toISOString()});}
+        catch (error) {await jobs.update(job.id,{status:'needs-attention',message:jobFailure(error),finishedAt:new Date(clock()).toISOString()});}
         finally {active.delete(resource);count--;session.cache=null;}
       }).catch(()=>{});
       return jobView(job);

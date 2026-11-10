@@ -58,6 +58,7 @@ export function createIncusClient({ request }) {
       call('PUT', `/1.0/instances/${enc(name)}/state`, { action, timeout: opts.timeout ?? 30, force: opts.force ?? false }),
     createInstance: (spec, target) => call('POST', target ? `/1.0/instances?target=${enc(target)}` : '/1.0/instances', spec, createDeadlines),
     deleteInstance: (name) => call('DELETE', `/1.0/instances/${enc(name)}`),
+    renameInstance: (name, newName) => call('POST', `/1.0/instances/${enc(name)}`, { name: newName }),
     listSnapshots: (name) => call('GET', `/1.0/instances/${enc(name)}/snapshots?recursion=1`),
     createSnapshot: (name, snap, stateful = false) => call('POST', `/1.0/instances/${enc(name)}/snapshots`, { name: snap, stateful }),
     deleteSnapshot: (name, snap) => call('DELETE', `/1.0/instances/${enc(name)}/snapshots/${enc(snap)}`),
