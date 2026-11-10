@@ -43,6 +43,17 @@ test('renameInstance posts the new name and awaits the operation', async () => {
   assert.equal(calls[1].path, '/1.0/operations/o1/wait');
 });
 
+test('listOperations and getSnapshot are plain reads with encoded names', async () => {
+  const { request, calls } = fakeTransport({
+    'GET /1.0/operations?recursion=1': { statusCode: 200, json: { type: 'sync', metadata: { running: [] } } },
+    'GET /1.0/instances/a%2Fb/snapshots/s%2F1': { statusCode: 200, json: { type: 'sync', metadata: { name: 's/1' } } },
+  });
+  const c = createIncusClient({ request });
+  assert.deepEqual(await c.listOperations(), { running: [] });
+  assert.deepEqual(await c.getSnapshot('a/b', 's/1'), { name: 's/1' });
+  assert.ok(calls.every((x) => x.method === 'GET' && x.body === undefined));
+});
+
 test('error envelope rejects with statusCode', async () => {
   const { request } = fakeTransport({
     'GET /1.0/instances/ghost': { statusCode: 404, json: { type: 'error', error: 'not found', error_code: 404 } },

@@ -1,3 +1,7 @@
+## v0.2.0-alpha.38 — Snapshot and guest-shutdown reviews
+
+- New administrator-only review routes Dashboard already calls: `guest-shutdown/options`, `checkpoints/options`, `checkpoints/preview` and `checkpoints/action-preview`. They only report what an action would do; the routes that apply one are not added yet.
+
 ## v0.2.0-alpha.37 — Read-only instance inspection
 
 - New routes Dashboard already calls: `resource-readings`, `guest-storage` and `guest-network` (administrators), and `readiness` (operators). They read Incus state or run fixed read-only commands in the guest; the code had existed only on an unmerged branch.

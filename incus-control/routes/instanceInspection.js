@@ -5,7 +5,9 @@ import { isValidInstanceName } from '../lib/validate.js';
 import { instanceReadings } from '../lib/instanceReadings.js';
 import { guestStorage } from '../lib/guestStorage.js';
 import { guestNetwork } from '../lib/guestNetwork.js';
-import { validateReadinessCheck, readinessCommand, parseReadinessResult } from '../lib/deploymentReadiness.js';
+import { readinessCommand, parseReadinessResult } from '../lib/deploymentReadiness.js';
+import { guestShutdownOptions } from '../lib/guestShutdown.js';
+import { checkpointOptions, checkpointPreview, checkpointActionPreview } from '../lib/checkpoints.js';
 
 // Read-only views of a running instance. Guest commands are fixed in the lib modules;
 // nothing from the request body reaches one except a validated loopback readiness check.
@@ -29,7 +31,7 @@ export function instanceInspectionRoutes({ getServerStore, clientFactory }) {
       const key = `${kind}/${req.params.serverId}/${req.params.name}`;
       if (running.has(key)) return res.status(409).json({ error: 'This inspection is already running; wait for it to finish.' });
       running.add(key);
-      try { res.set('Cache-Control', 'no-store').json(await inspect(c, req.params.name)); }
+      try { res.set('Cache-Control', 'no-store').json(await inspect(c, req.params.name, req)); }
       finally { running.delete(key); }
     });
   }
@@ -40,6 +42,12 @@ export function instanceInspectionRoutes({ getServerStore, clientFactory }) {
   }));
   router.post('/api/servers/:serverId/instances/:name/guest-storage', admin, inspection('storage', guestStorage));
   router.post('/api/servers/:serverId/instances/:name/guest-network', admin, inspection('network', guestNetwork));
+
+  // Review steps only: these report what an action would do and change nothing.
+  router.get('/api/servers/:serverId/instances/:name/guest-shutdown/options', admin, inspection('shutdown', guestShutdownOptions));
+  router.get('/api/servers/:serverId/instances/:name/checkpoints/options', admin, inspection('checkpoints', checkpointOptions));
+  router.post('/api/servers/:serverId/instances/:name/checkpoints/preview', admin, inspection('checkpoint-preview', (c, name, req) => checkpointPreview(c, name, { snapshotName: req.body?.snapshotName })));
+  router.post('/api/servers/:serverId/instances/:name/checkpoints/action-preview', admin, inspection('checkpoint-action', (c, name, req) => checkpointActionPreview(c, name, { action: req.body?.action, snapshotName: req.body?.snapshotName })));
 
   router.post('/api/servers/:serverId/instances/:name/readiness', operator, asyncHandler(async (req, res) => {
     let command;

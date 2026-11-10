@@ -61,6 +61,8 @@ export function createIncusClient({ request }) {
     deleteInstance: (name) => call('DELETE', `/1.0/instances/${enc(name)}`),
     renameInstance: (name, newName) => call('POST', `/1.0/instances/${enc(name)}`, { name: newName }),
     listSnapshots: (name) => call('GET', `/1.0/instances/${enc(name)}/snapshots?recursion=1`),
+    getSnapshot: (name, snap) => call('GET', `/1.0/instances/${enc(name)}/snapshots/${enc(snap)}`),
+    listOperations: () => call('GET', '/1.0/operations?recursion=1'),
     createSnapshot: (name, snap, stateful = false) => call('POST', `/1.0/instances/${enc(name)}/snapshots`, { name: snap, stateful }),
     deleteSnapshot: (name, snap) => call('DELETE', `/1.0/instances/${enc(name)}/snapshots/${enc(snap)}`),
     restoreSnapshot: (name, snap) => call('PUT', `/1.0/instances/${enc(name)}`, { restore: snap }),
