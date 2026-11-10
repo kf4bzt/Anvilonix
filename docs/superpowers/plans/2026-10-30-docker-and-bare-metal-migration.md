@@ -38,19 +38,19 @@ Other findings:
 - [x] **Gateway decision.** Keep anvilonix-gateway (Caddy + access sidecar) as one of the gateway options an install can choose; NGINX Proxy Manager or another reverse proxy works too. In this lab NPM (`192.168.1.17`) stays the front door. Compose file written and `gateway-state` moved (2026-11-02, see Progress).
 - [x] **Port map** for `docker-host`, fixing the 8080 clash (move `dashboard` to another port). Done: `dashboard` → 8086, 8085 reserved for anvilonix-deploy, ports overridable with `PUBLISH_PORT`; see `deploy/docker/README.md#port-map`.
 - [x] **One shared network.** Settle on `anvilonix-net` for all apps; `homelab` goes away. Done for all compose files except incus-control and anvilonix-backups, which already used it.
-- [ ] Recreate the missing `export-from-k8s.sh` (or replace it with the copy steps in Phase 3) to pull Secrets into `.env` files.
-- [ ] Confirm `docker-host` disk can hold `anvilonix-backups/storage` (100Gi today, grows with retention).
+- [x] Recreate the missing `export-from-k8s.sh` (or replace it with the copy steps in Phase 3) to pull Secrets into `.env` files. Replaced by per-app export and migrate scripts in Phase 3 (removed 2026-11-06, in git history).
+- [x] Confirm `docker-host` disk can hold `anvilonix-backups/storage` (100Gi today, grows with retention). `/mnt/anvilonix-storage` is 477 GB, and scheduled backups now go to S3 instead of local storage.
 
 ## Phase 1 — CI and registry
 
 Move images to GitLab's built-in container registry, so the images we deploy are the images users pull.
 
-- [ ] Enable the container registry on `gitlab.timsseclab.com` (served through NPM; needs its own hostname or path and HTTPS).
-- [ ] Rewrite `.gitlab-ci.yml`:
+- [x] Enable the container registry on `gitlab.timsseclab.com` (served through NPM; needs its own hostname or path and HTTPS). Live at `registry.timsseclab.com`.
+- [x] Rewrite `.gitlab-ci.yml`:
   - `test` stage: existing ansible-watcher pytest, plus each Node app's tests where they exist (`anvilonix-site/test`, etc.).
   - `build` stage: one job per app, `rules: changes: [<app>/**]`, pushing `$CI_REGISTRY_IMAGE/<app>:<version>` and `:latest`. Version comes from each app's `package.json`; also push `:sha-$CI_COMMIT_SHORT_SHA`.
   - Remove the `kubectl` `deploy` stage.
-- [ ] Tag releases `<app>-v<version>`; a tag push builds that version.
+- [x] Tag releases `<app>-v<version>`; a tag push builds that version.
 
 ## Phase 2 — Make each compose file the user install
 
@@ -63,7 +63,7 @@ For every app:
 - [x] Data location documented in each README (`./data` binds or the `workspace-data` volume). (Six apps.)
 - [x] Healthcheck, `restart: unless-stopped`, `anvilonix-net`. (Already true, or fixed in the port-map change.)
 - [x] README "Install with Docker" section: copy example files, `docker compose up -d`, choosing a version, upgrading, data, building from source. (Six apps.)
-- [ ] Remove "Production runs on K3s" wording — per app, as each one migrates in Phase 3 (until then K3s really is where it runs).
+- [x] Remove "Production runs on K3s" wording — per app, as each one migrates in Phase 3 (until then K3s really is where it runs).
 - [x] `.env` ignored repo-wide.
 - [x] CI refuses a release tag unless the app's `docker-compose.yml` pins `IMAGE_TAG` to that version.
 - [x] Push the first release tags so the pinned versions exist in the registry (2026-10-30; GitLab only creates pipelines for the first four tags in one push, so push at most four at a time): `anvilonix-site-v0.1.0`, `dashboard-v1.0.0`, `homepage-bookmarks-v1.0.0`, `anvilonix-monitoring-v0.1.0`, `anvilonix-dashboard-v0.13.0`, `ansible-incus-v0.1.0`.
@@ -91,15 +91,15 @@ Order, lowest risk first:
 8. anvilonix-backups (100Gi; move last, during a window with no scheduled backup)
 9. anvilonix-gateway (kept)
 
-Per app:
+Steps followed for each app (a template; each app's result is in the progress log below):
 
-- [ ] Write `.env` / config on `docker-host` from the Kubernetes Secret and ConfigMap.
-- [ ] Scale the K3s Deployment to 0 and disable its ArgoCD auto-sync (otherwise ArgoCD scales it back up).
-- [ ] Copy the PVC contents to the Docker data directory (`kubectl cp`, or a one-off pod with `tar` piped through `kubectl exec`). Check file counts and sizes match.
-- [ ] `docker compose up -d`; healthcheck goes healthy.
-- [ ] Repoint the app's NPM proxy host to `docker-host:<port>`; update any app that calls it by URL.
-- [ ] Browser check of the main pages; for backups, run one manual backup and one test restore.
-- [ ] Remove the app from `argocd/applications.yaml`.
+- Write `.env` / config on `docker-host` from the Kubernetes Secret and ConfigMap.
+- Scale the K3s Deployment to 0 and disable its ArgoCD auto-sync (otherwise ArgoCD scales it back up).
+- Copy the PVC contents to the Docker data directory (`kubectl cp`, or a one-off pod with `tar` piped through `kubectl exec`). Check file counts and sizes match.
+- `docker compose up -d`; healthcheck goes healthy.
+- Repoint the app's NPM proxy host to `docker-host:<port>`; update any app that calls it by URL.
+- Browser check of the main pages; for backups, run one manual backup and one test restore.
+- Remove the app from `argocd/applications.yaml`.
 
 Rollback for any app: stop the compose stack, scale the K3s Deployment back to 1, revert the NPM proxy host. The PVC is untouched until Phase 5.
 
