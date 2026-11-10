@@ -22,6 +22,7 @@ import { makeClientFactory } from './lib/clientFactory.js';
 import { makeCephClientFactory } from './lib/cephClientFactory.js';
 import { instanceRoutes } from './routes/instances.js';
 import { instanceRenameRoutes } from './routes/instanceRename.js';
+import { instanceInspectionRoutes } from './routes/instanceInspection.js';
 import { snapshotRoutes } from './routes/snapshots.js';
 import { healthRoutes } from './routes/health.js';
 import { cephRoutes } from './routes/ceph.js';
@@ -345,6 +346,7 @@ export function createApp({ configPath, usersPath, serversPath, templatesPath, r
     fetchAnvilonixStatus, triggerAnvilonixBackup, getAnvilonixUrl: () => anvilonixUrl, getAnvilonixStatusToken: () => anvilonixStatusToken, getAnvilonixTriggerToken: () => anvilonixTriggerToken,
   }));
   app.use(instanceRenameRoutes({ getServerStore, clientFactory: resolvedClientFactory, invalidateDashboard }));
+  app.use(instanceInspectionRoutes({ getServerStore, clientFactory: resolvedClientFactory }));
   app.use(snapshotRoutes({ getServerStore, getRecoveryMetadataStore: () => recoveryMetadataStore, clientFactory: resolvedClientFactory, invalidateDashboard }));
   app.use(gitopsRoutes({ getServerStore, clientFactory: resolvedClientFactory, getGitopsStore: () => gitopsStore, getGitopsReconciler: () => gitopsReconciler, getBackupSecret: () => backupSecret }));
   app.use(alertRoutes({ getAlertStore: () => alertStore, getBackupSecret: () => backupSecret, postWebhook, getDigestScheduler: () => digestScheduler }));

@@ -1,3 +1,7 @@
+## v0.2.0-alpha.37 — Read-only instance inspection
+
+- New routes Dashboard already calls: `resource-readings`, `guest-storage` and `guest-network` (administrators), and `readiness` (operators). They read Incus state or run fixed read-only commands in the guest; the code had existed only on an unmerged branch.
+
 ## v0.2.0-alpha.36 — Release the MAC when moving an instance aside
 
 - The rename route takes an optional `releaseMac`, which clears the instance's generated MAC addresses before renaming it. Restore in place needs this: the restored copy has the same MAC, and Incus won't start either copy while both hold it.

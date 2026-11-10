@@ -90,8 +90,8 @@ a client certificate trusted by each Incus server (see the prerequisites above).
 from the directory holding `client.crt` and `client.key`:
 
 ```bash
-# 1. Code and dependencies (a release tag; bare metal needs 0.2.0-alpha.36 or later).
-git clone --depth 1 --branch incus-control-v0.2.0-alpha.36 \
+# 1. Code and dependencies (a release tag; bare metal needs 0.2.0-alpha.37 or later).
+git clone --depth 1 --branch incus-control-v0.2.0-alpha.37 \
   https://gitlab.timsseclab.com/kf4bzt/homelab.git /root/homelab-src
 cp -a /root/homelab-src/incus-control /opt/incus-control && rm -rf /root/homelab-src
 (cd /opt/incus-control && npm ci --omit=dev)

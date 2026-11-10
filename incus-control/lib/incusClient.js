@@ -54,6 +54,7 @@ export function createIncusClient({ request }) {
     listImages: () => call('GET', '/1.0/images?recursion=1'),
     deleteImage: (fingerprint) => call('DELETE', `/1.0/images/${enc(fingerprint)}`),
     getInstance: (name) => call('GET', `/1.0/instances/${enc(name)}`),
+    getInstanceState: (name) => call('GET', `/1.0/instances/${enc(name)}/state`),
     instanceAction: (name, action, opts = {}) =>
       call('PUT', `/1.0/instances/${enc(name)}/state`, { action, timeout: opts.timeout ?? 30, force: opts.force ?? false }),
     createInstance: (spec, target) => call('POST', target ? `/1.0/instances?target=${enc(target)}` : '/1.0/instances', spec, createDeadlines),
