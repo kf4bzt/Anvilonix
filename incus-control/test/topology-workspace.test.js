@@ -13,7 +13,7 @@ test('topology is a hidden workspace inside main rather than a global dialog', (
   assert.match(main, /<section id="topology-view" class="hidden"/);
   assert.doesNotMatch(html, /id="topo-dialog"/);
   assert.match(css, /#topology-view\s*\{[^}]*display: none;/);
-  assert.match(css, /main\.topology-mode > #topology-view:not\(\.hidden\)/);
+  assert.match(css, /#center-overview > #topology-view:not\(\.hidden\)/);
 });
 
 test('dashboard hides topology and graph initialization precedes rendering', () => {
@@ -21,6 +21,13 @@ test('dashboard hides topology and graph initialization precedes rendering', () 
   assert.match(nav, /classList\.remove\('topology-mode'/);
   const open = topology.slice(topology.indexOf('export async function openTopology'));
   assert.ok(open.indexOf('initInteractions();') < open.indexOf('renderTopology();'));
-  assert.match(open, /main\.classList\.add\('topology-mode'\)/);
+  assert.match(open, /return openCenter\('topology'\)/);
+  assert.match(open, /\$\('#center-overview'\)\.append\(\$\('#topology-view'\)\)/);
   assert.doesNotMatch(topology, /showModal\(/);
+});
+
+const fleet = await source('../public/ui/fleet.js');
+test('center navigation preserves the graph before resetting tab contents', () => {
+  assert.ok(fleet.indexOf("$('#operations-center').append(topologyView)") < fleet.indexOf("$('#'+id).innerHTML"));
+  assert.match(fleet, /else if \(kind === 'topology'\) await loadTopologyCenter\(\)/);
 });

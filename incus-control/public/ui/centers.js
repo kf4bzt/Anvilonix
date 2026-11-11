@@ -82,10 +82,12 @@ export async function loadLoadBalancersCenter() {
 export async function loadTopologyCenter() {
   $('#center-overview').innerHTML = `<div class="center-grid">${centerMetric('Visualization', 'Force-directed', 'Interactive graph layout')}${centerMetric('Data source', 'Live API', 'Real-time infrastructure data')}<article class="center-card center-wide"><h3>Infrastructure Topology</h3><p>Visualize your entire infrastructure as an interactive force-directed graph. Networks act as central hubs connecting instances, load balancers, and port forwards.</p></article></div>`;
   $('#center-health-label').textContent = 'Ready'; $('#center-health-score').textContent = 'Graph view';
-  $('#center-recommendation-title').textContent = 'Explore your topology'; $('#center-recommendation-text').textContent = 'Click "Open Topology" to launch the interactive graph with pan, zoom, and node details.';
-  $('#center-health').innerHTML = `<div class="center-grid"><div class="center-empty center-wide">The topology graph opens in a dedicated dialog for full-screen interaction.</div></div>`;
-  $('#center-resources').innerHTML = `<div class="center-card center-wide"><p class="muted">Use the button below to open the topology visualization.</p></div>`;
-  $('#center-actions').innerHTML = `<div class="center-card"><h3>Workspace actions</h3><div class="center-actions-list"><button class="primary op-only" type="button" id="center-open-topology">Open Topology</button><button class="ghost" type="button" id="center-refresh-topology">Refresh</button></div><p>Opens a full-screen interactive topology graph with pan/zoom and node details.</p></div>`;
+  $('#center-recommendation-title').textContent = 'Explore your topology'; $('#center-recommendation-text').textContent = 'Explore the graph in Overview. Pan, zoom, and select nodes to inspect your infrastructure.';
+  $('#center-health').innerHTML = `<div class="center-grid"><div class="center-empty center-wide">The topology graph is available in the Overview tab.</div></div>`;
+  $('#center-resources').innerHTML = `<div class="center-card center-wide"><p class="muted">Open Overview to inspect networks, instances, load balancers, and forwards in the topology graph.</p></div>`;
+  $('#center-actions').innerHTML = `<div class="center-card"><h3>Workspace actions</h3><div class="center-actions-list"><button class="primary op-only" type="button" id="center-open-topology">Open Topology</button><button class="ghost" type="button" id="center-refresh-topology">Refresh</button></div><p>Returns to Overview and refreshes the topology graph.</p></div>`;
+  const { loadTopologyBoard } = await import('./topology.js');
+  await loadTopologyBoard();
 }
 
 function forwardsTable(networkForwards) {

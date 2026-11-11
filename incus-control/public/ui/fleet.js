@@ -127,11 +127,11 @@ async function selectFleetServer(id) {
 }
 
 export async function openCenter(kind) {
-  if (kind === 'topology') {
-    const { openTopology } = await import('./topology.js');
-    return openTopology();
-  }
   if (kind !== 'audit' && kind !== 'updates' && kind !== 'gitops' && !appState.currentServer) { alertDialog('Select a server first.'); return; }
+  // Preserve the graph and its interaction handlers before clearing center panels.
+  const topologyView = $('#topology-view');
+  topologyView.classList.add('hidden');
+  $('#operations-center').append(topologyView);
   appState.activeCenter = kind;
   const meta = centerMeta[kind];
   const main = document.querySelector('.workspace main');
