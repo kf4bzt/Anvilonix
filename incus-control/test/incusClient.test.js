@@ -244,3 +244,14 @@ test('execNonInteractive bounds the /wait call with a timeout so a hung guest co
   assert.deepEqual(result, { returnCode: 0, stdout: '' });
   assert.ok(calls.some((c) => c.path === '/1.0/operations/op3/wait?timeout=30'));
 });
+
+
+test('forward discovery requests objects instead of URL strings', async () => {
+  const { request } = fakeTransport({
+    'GET /1.0/networks/br0/forwards?recursion=1': {
+      statusCode: 200, json: { type: 'sync', metadata: [{ listen_address: '192.0.2.1', ports: [] }] },
+    },
+  });
+  const client = createIncusClient({ request });
+  assert.equal((await client.listNetworkForwards('br0'))[0].listen_address, '192.0.2.1');
+});

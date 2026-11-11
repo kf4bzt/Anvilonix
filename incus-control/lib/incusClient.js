@@ -106,7 +106,7 @@ export function createIncusClient({ request }) {
     getNetwork: (name) => call('GET', `/1.0/networks/${enc(name)}`),
     updateNetwork: (name, body) => call('PUT', `/1.0/networks/${enc(name)}`, body),
     deleteNetwork: (name) => call('DELETE', `/1.0/networks/${enc(name)}`),
-    listNetworkForwards: (name) => call('GET', `/1.0/networks/${enc(name)}/forwards`),
+    listNetworkForwards: (name) => call('GET', `/1.0/networks/${enc(name)}/forwards?recursion=1`),
     createNetworkForward: (name, body) => call('POST', `/1.0/networks/${enc(name)}/forwards`, body),
     deleteNetworkForward: (name, listenPort, protocol) => call('DELETE', `/1.0/networks/${enc(name)}/forwards/${enc(listPort)}/${enc(protocol)}`),
     createStoragePool: (body, target) => call('POST', `/1.0/storage-pools${target ? `?target=${enc(target)}` : ''}`, body),

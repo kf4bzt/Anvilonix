@@ -42,6 +42,7 @@
 #topo-main {
   display: flex;
   flex: 1;
+  min-height: 0;
   overflow: hidden;
   position: relative;
 }
@@ -184,3 +185,5 @@
   :root[data-theme="light"] .topo-edge,
   @media (prefers-color-scheme: light) { .topo-edge { stroke: #cbd5e1; } }
 }
+#topo-status { margin: 0; padding: 8px 16px; color: var(--muted); }
+#topo-status:empty { display: none; }

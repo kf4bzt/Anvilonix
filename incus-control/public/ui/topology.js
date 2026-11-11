@@ -1,3 +1,4 @@
+import { loadTopologyData } from '/topologyData.js';
 import { showDashboard } from './nav.js';
 // Visual Topology — interactive infrastructure graph
 
@@ -20,12 +21,10 @@ async function fetchTopology() {
   if (!appState.currentServer) return { nodes: [], edges: [] };
 
   try {
-    const [instances, networks, lbs, forwards] = await Promise.all([
-      api('GET', `/api/servers/${appState.currentServer}/instances`),
-      api('GET', `/api/servers/${appState.currentServer}/networks`),
-      api('GET', `/api/servers/${appState.currentServer}/loadbalancers`),
-      api('GET', `/api/servers/${appState.currentServer}/forwards`),
-    ]);
+    const serverId = appState.currentServer;
+    const { instances, networks, loadbalancers: lbs, forwards, errors } = await loadTopologyData(api, serverId);
+    if (appState.currentServer !== serverId) return topologyData;
+    $('#topo-status').textContent = errors.length ? `Some data could not be loaded. ${errors.join('; ')}` : '';
 
     const nodes = [];
     const edges = [];
@@ -57,8 +56,8 @@ async function fetchTopology() {
       });
       // Connect to networks
       (i.nics || []).forEach(nic => {
-        if (nic.network) {
-          edges.push({ source: `net:${nic.network}`, target: nodeId, type: 'nic' });
+        if (nic.network || nic.parent) {
+          edges.push({ source: `net:${nic.network || nic.parent}`, target: nodeId, type: 'nic' });
         }
       });
     });
@@ -90,23 +89,23 @@ async function fetchTopology() {
       nodes.push({
         id: nodeId,
         type: 'forward',
-        label: f.name,
+        label: f.listenAddress || `${f.network}:${f.listenPort}`,
         sublabel: `${f.listenPort}→${f.targetPort} (${f.protocol})`,
         icon: '🔀',
         color: '#f59e0b',
         data: f,
       });
       edges.push({ source: `net:${f.network}`, target: nodeId, type: 'forward' });
-      if (f.targetInstance) {
-        edges.push({ source: nodeId, target: `inst:${f.targetInstance}`, type: 'target' });
-      }
+      const target = f.targetInstance || instances.find(i => i.ipv4 === f.targetAddress)?.name;
+      if (target) edges.push({ source: nodeId, target: `inst:${target}`, type: 'target' });
     });
 
     topologyData = { nodes, edges };
     return topologyData;
   } catch (e) {
-    console.error('Topology fetch failed:', e);
-    return { nodes: [], edges: [] };
+    topologyData = { nodes: [], edges: [] };
+    $('#topo-status').textContent = `Unable to load topology: ${e.message}`;
+    return topologyData;
   }
 }
 
@@ -183,11 +182,18 @@ function layoutForce(nodes, edges, width, height) {
 
 // ─── Rendering ───
 function renderTopology() {
-  if (!svg || !topologyData.nodes.length) return;
+  if (!svg) return;
+  svg.replaceChildren();
+  if (!topologyData.nodes.length) {
+    if (!$('#topo-status').textContent) $('#topo-status').textContent = 'No infrastructure found for this server.';
+    return;
+  }
 
   const rect = container.getBoundingClientRect();
   const width = rect.width;
   const height = rect.height;
+  if (!width || !height) return;
+  svg.setAttribute('viewBox', `0 0 ${width} ${height}`);
 
   // Layout
   const layouted = layoutForce(topologyData.nodes, topologyData.edges, width, height);
@@ -209,6 +215,9 @@ function renderTopology() {
   `;
   svg.appendChild(defs);
 
+  const content = document.createElementNS('http://www.w3.org/2000/svg', 'g');
+  svg.appendChild(content);
+
   // Edges
   const edgeGroup = document.createElementNS('http://www.w3.org/2000/svg', 'g');
   edgeGroup.classList.add('topo-edges');
@@ -228,7 +237,7 @@ function renderTopology() {
     }
     edgeGroup.appendChild(line);
   });
-  svg.appendChild(edgeGroup);
+  content.appendChild(edgeGroup);
 
   // Nodes
   const nodeGroup = document.createElementNS('http://www.w3.org/2000/svg', 'g');
@@ -290,10 +299,9 @@ function renderTopology() {
 
     nodeGroup.appendChild(g);
   });
-  svg.appendChild(nodeGroup);
+  content.appendChild(nodeGroup);
 
   // Update transform for pan/zoom
-  const content = svg.querySelector('g') || svg;
   content.setAttribute('transform', `translate(${pan.x}, ${pan.y}) scale(${zoom})`);
 }
 
@@ -422,6 +430,9 @@ export async function loadTopologyBoard() {
     svg = $('#topo-svg');
     container = $('#topo-container');
     initInteractions();
+    new ResizeObserver(() => {
+      if (appState.activeCenter === 'topology') renderTopology();
+    }).observe(container);
   }
   $('#topo-loading').classList.remove('hidden');
   $('#topo-sidebar').innerHTML = '<p class="topo-sidebar-empty">Loading…</p>';
@@ -456,9 +467,6 @@ export async function registerTopologyCommand() {
 
 export function wireTopology() {
   $('#topo-close')?.addEventListener('click', closeTopology);
-  $('#topo-refresh')?.addEventListener('click', async () => {
-    await fetchTopology();
-    renderTopology();
-  });
+  $('#topo-refresh')?.addEventListener('click', loadTopologyBoard);
   $('#topo-reset')?.addEventListener('click', resetView);
 }

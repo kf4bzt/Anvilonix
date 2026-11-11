@@ -28,6 +28,7 @@ test('maps image, created, ipv4, and core fields', () => {
     diskUsed: 0,
     diskTotal: 0,
     ports: [],
+    nics: [],
   });
 });
 
@@ -93,4 +94,16 @@ test('falls back to os/release/variant when the image has no description', () =>
   const out = projectInstance(base({ config: { 'image.os': 'Ubuntu', 'image.release': 'noble', 'image.variant': 'cloud' } }), 's');
   assert.equal(out.image, 'Ubuntu noble cloud');
   assert.equal(projectInstance(base({ config: {} }), 's').image, '');
+});
+
+
+test('exposes only topology NIC fields including inherited devices', () => {
+  const out = projectInstance(base({ expanded_devices: {
+    eth0: { type: 'nic', network: 'br0', name: 'ens3', secret: 'hidden' },
+    eth1: { type: 'nic', parent: 'lan0' }, root: { type: 'disk' },
+  } }), 's');
+  assert.deepEqual(out.nics, [
+    { name: 'ens3', network: 'br0', parent: '' },
+    { name: 'eth1', network: '', parent: 'lan0' },
+  ]);
 });

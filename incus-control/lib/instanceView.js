@@ -64,5 +64,9 @@ export function projectInstance(inst, serverName) {
     diskUsed,
     diskTotal,
     ports: instancePorts(inst),
+    nics: Object.entries(inst.expanded_devices || inst.devices || {})
+      .filter(([, device]) => device?.type === 'nic')
+      .map(([key, device]) => ({ name: device.name || key,
+        network: device.network || '', parent: device.parent || '' })),
   };
 }

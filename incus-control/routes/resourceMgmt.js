@@ -221,13 +221,24 @@ export function resourceMgmtRoutes({ getServerStore, clientFactory, invalidateDa
   router.get('/api/servers/:serverId/forwards', asyncHandler(async (req, res) => {
     const c = await clientFor(req, res); if (!c) return;
     const networks = await c.listNetworks();
-    let allForwards = [];
-    for (const n of networks) {
-      const fwds = await c.listNetworkForwards(n.name).catch(() => []);
-      if (Array.isArray(fwds)) {
-        allForwards.push(...fwds.map(f => ({ ...normalizeForward(f), network: n.name })));
+    const lists = await Promise.all(networks.filter(n => n.managed).map(async n => {
+      try {
+        const forwards = await c.listNetworkForwards(n.name);
+        return (Array.isArray(forwards) ? forwards : []).flatMap(f => {
+          const rules = Array.isArray(f.ports) && f.ports.length ? f.ports : [f];
+          return rules.map(rule => ({
+            ...normalizeForward(rule), network: n.name,
+            listenAddress: f.listen_address || '',
+            targetAddress: rule.target_address || f.config?.['target_address'] || rule.targetAddress || '',
+          }));
+        });
+      } catch (error) {
+        // Physical and unsupported network types have no forward API.
+        if ([400, 404, 501].includes(error.statusCode)) return [];
+        throw error;
       }
-    }
+    }));
+    const allForwards = lists.flat();
     res.json(allForwards);
   }));
 

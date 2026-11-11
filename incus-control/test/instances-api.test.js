@@ -425,6 +425,7 @@ test('instances list returns the projected shape (ipv4/host/created/image/catego
   const factory = async () => ({
     listInstances: async () => [{
       name: 'web', type: 'container', status: 'Running', created_at: '2026-07-23T14:00:00Z', location: 'none',
+      expanded_devices: { eth0: { type: 'nic', network: 'br0', name: 'eth0' } },
       config: { 'image.description': 'Debian bookworm amd64', 'image.type': 'squashfs' },
       state: { network: {
         eth0: { addresses: [{ family: 'inet', scope: 'global', address: '192.168.1.50' }] },
@@ -444,6 +445,7 @@ test('instances list returns the projected shape (ipv4/host/created/image/catego
     diskUsed: 0,
     diskTotal: 0,
     ports: [],
+    nics: [{ name: 'eth0', network: 'br0', parent: '' }],
   });
 });
 
