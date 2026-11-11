@@ -5,6 +5,7 @@ import { showDashboard } from './nav.js';
 import { appState } from './state.js';
 import { $, api, escapeHtml } from './core.js';
 import { openCenter } from './fleet.js';
+import { openInstanceDrawer } from './drawer.js';
 
 let topologyData = { nodes: [], edges: [] };
 let selectedNodeId = null;
@@ -349,7 +350,10 @@ function updateSidebar() {
   sidebar.querySelectorAll('[data-action]').forEach(btn => {
     btn.addEventListener('click', () => {
       const action = btn.dataset.action;
-      if (action === 'instance:open') openCenter('instances');
+      if (action === 'instance:open') {
+        const instance = appState.currentInstances.find(item => item.name === node.data.name) || node.data;
+        openInstanceDrawer(instance);
+      }
       else if (action === 'network:open') openCenter('networks');
       else if (action === 'lb:open') openCenter('loadbalancers');
       else if (action === 'forward:open') openCenter('forwards');

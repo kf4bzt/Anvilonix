@@ -81,3 +81,30 @@ test('renderer sizes SVG to the container and transforms nodes and links togethe
   vm.runInNewContext('renderTopology();', context);
   assert.equal(svg.children.length, 0);
 });
+
+
+for (const useSnapshot of [false, true]) {
+  test(`Open Instance opens the selected node's drawer (${useSnapshot ? 'current snapshot' : 'topology data'})`, () => {
+    let click;
+    const sidebar = {
+      querySelectorAll: () => [{ dataset: { action: 'instance:open' },
+        addEventListener: (_event, handler) => { click = handler; } }],
+    };
+    const selected = { name: 'chosen-vm', category: 'vm', status: 'Running' };
+    const latest = { ...selected, status: 'Stopped' };
+    let opened;
+    const context = {
+      $: () => sidebar, selectedNodeId: 'inst:chosen-vm',
+      topologyData: { nodes: [{ id: 'inst:chosen-vm', type: 'instance',
+        label: selected.name, sublabel: selected.status, data: selected }] },
+      appState: { currentInstances: [{ name: 'other' }, ...(useSnapshot ? [latest] : [])] },
+      escapeHtml: value => String(value),
+      openInstanceDrawer: instance => { opened = instance; },
+      openCenter: () => { assert.fail('Open Instance must open details without navigating away'); },
+    };
+    const sidebarSource = source.slice(source.indexOf('function updateSidebar()'), source.indexOf('// ─── Pan/Zoom'));
+    vm.runInNewContext(sidebarSource + '\nupdateSidebar();', context);
+    click();
+    assert.equal(opened, useSnapshot ? latest : selected);
+  });
+}
