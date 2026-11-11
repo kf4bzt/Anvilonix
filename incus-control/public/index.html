@@ -360,6 +360,26 @@
         </section>
 
 
+  <section id="topology-view" class="hidden" aria-labelledby="topo-title">
+    <div id="topo-header">
+      <h2 id="topo-title">Infrastructure Topology</h2>
+      <div id="topo-actions">
+        <button id="topo-refresh" class="ghost" type="button" title="Refresh topology">↻</button>
+        <button id="topo-reset" class="ghost" type="button" title="Reset view (0 or R)">⌂</button>
+        <button id="topo-close" type="button">Close</button>
+      </div>
+    </div>
+    <div id="topo-main">
+      <div id="topo-container">
+        <svg id="topo-svg" viewBox="0 0 1 1" preserveAspectRatio="none" aria-label="Infrastructure topology graph"></svg>
+        <div id="topo-loading" class="hidden">Loading topology…</div>
+      </div>
+      <aside id="topo-sidebar" aria-label="Node details">
+        <p class="topo-sidebar-empty">Click a node to see details</p>
+      </aside>
+    </div>
+  </section>
+
         <section id="operations-center" class="operations-center hidden" aria-live="polite">
           <header class="center-hero panel-card">
             <div>
@@ -1162,25 +1182,7 @@ incus start &lt;name&gt;</pre>
     <div id="cmd-list" role="listbox"></div>
   </dialog>
 
-  <dialog id="topo-dialog">
-    <div id="topo-header">
-      <h2 id="topo-title">Infrastructure Topology</h2>
-      <div id="topo-actions">
-        <button id="topo-refresh" class="ghost" type="button" title="Refresh topology">↻</button>
-        <button id="topo-reset" class="ghost" type="button" title="Reset view (0 or R)">⌂</button>
-        <button id="topo-close" type="button">Close</button>
-      </div>
-    </div>
-    <div id="topo-main">
-      <div id="topo-container">
-        <svg id="topo-svg" viewBox="0 0 1 1" preserveAspectRatio="none" aria-label="Infrastructure topology graph"></svg>
-        <div id="topo-loading" class="hidden">Loading topology…</div>
-      </div>
-      <aside id="topo-sidebar" aria-label="Node details">
-        <p class="topo-sidebar-empty">Click a node to see details</p>
-      </aside>
-    </div>
-  </dialog>
+
 
   <script src="/vendor/xterm/xterm.js"></script>
   <script src="/vendor/xterm/xterm-addon-fit.js"></script>

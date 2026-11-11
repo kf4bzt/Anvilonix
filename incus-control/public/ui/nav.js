@@ -40,8 +40,8 @@ export function setActiveNav(id) {
 export function showDashboard() {
   appState.activeCenter = null;
   const main = document.querySelector('.workspace main');
-  main.classList.remove('center-mode', 'workload-mode', 'recovery-mode', 'fleet-mode', 'cluster-mode', 'jarvis-mode');
-  [...main.children].forEach((el) => el.classList.toggle('hidden', el.id === 'operations-center' || el.id === 'dashboard-loading' || el.id === 'fleet-view' || el.id === 'cluster-view'));
+  main.classList.remove('topology-mode', 'center-mode', 'workload-mode', 'recovery-mode', 'fleet-mode', 'cluster-mode', 'jarvis-mode');
+  [...main.children].forEach((el) => el.classList.toggle('hidden', el.id === 'topology-view' || el.id === 'operations-center' || el.id === 'dashboard-loading' || el.id === 'fleet-view' || el.id === 'cluster-view'));
   $('#workload-hero').classList.add('hidden');
   $('#workload-center-insights')?.classList.add('hidden');
   $('#operations-center').classList.add('hidden');

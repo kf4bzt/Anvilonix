@@ -1,3 +1,4 @@
+import { setActiveNav, showDashboard } from './nav.js';
 // Visual Topology — interactive infrastructure graph
 
 import { appState } from './state.js';
@@ -396,7 +397,7 @@ function initInteractions() {
 
   // Keyboard
   document.addEventListener('keydown', e => {
-    if (!document.getElementById('topo-dialog').open) return;
+    if ($('#topology-view').classList.contains('hidden')) return;
     if (e.key === '0' || e.key === 'r') resetView();
     if (e.key === 'Escape' && selectedNodeId) { selectedNodeId = null; renderTopology(); updateSidebar(); }
   });
@@ -411,26 +412,36 @@ function resetView() {
 // ─── Public API ───
 export async function openTopology() {
   if (!appState.currentServer) { alert('Select a server first'); return; }
-  $('#topo-title').textContent = 'Infrastructure Topology';
-  $('#topo-loading').classList.remove('hidden');
-  $('#topo-sidebar').innerHTML = '<p class="topo-sidebar-empty">Loading…</p>';
-
-  await fetchTopology();
-  renderTopology();
-  updateSidebar();  // reset sidebar to empty state
-  $('#topo-loading').classList.add('hidden');
-  $('#topo-dialog').showModal();
-
-  // Initialize interactions after first render
+  showDashboard();
+  appState.activeCenter = 'topology';
+  const main = document.querySelector('.workspace main');
+  [...main.children].forEach(el => el.classList.add('hidden'));
+  main.classList.add('topology-mode');
+  $('#topology-view').classList.remove('hidden');
+  setActiveNav('nav-topology');
+  $('.topbar h1').textContent = 'Infrastructure Topology';
+  $('.topbar .eyebrow').textContent = 'Gateway workspace';
+  selectedNodeId = null;
   if (!svg) {
     svg = $('#topo-svg');
     container = $('#topo-container');
     initInteractions();
   }
+  $('#topo-loading').classList.remove('hidden');
+  $('#topo-sidebar').innerHTML = '<p class="topo-sidebar-empty">Loading…</p>';
+  try {
+    await fetchTopology();
+    renderTopology();
+    updateSidebar();
+  } finally {
+    $('#topo-loading').classList.add('hidden');
+  }
+  window.scrollTo({ top: 0, behavior: 'smooth' });
 }
 
 export function closeTopology() {
-  $('#topo-dialog').close();
+  selectedNodeId = null;
+  showDashboard();
 }
 
 export async function registerTopologyCommand() {
@@ -454,5 +465,4 @@ export function wireTopology() {
     renderTopology();
   });
   $('#topo-reset')?.addEventListener('click', resetView);
-  $('#topo-dialog').addEventListener('close', () => { selectedNodeId = null; });
 }

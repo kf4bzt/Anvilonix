@@ -401,7 +401,7 @@ export function showWorkloadCenter(cat = 'all') {
   const main = document.querySelector('.workspace main');
   main.classList.remove('center-mode', 'recovery-mode', 'fleet-mode', 'cluster-mode', 'jarvis-mode');
   main.classList.add('workload-mode');
-  [...main.children].forEach((el) => el.classList.toggle('hidden', el.id === 'operations-center' || el.id === 'dashboard-loading' || el.id === 'fleet-view' || el.id === 'cluster-view'));
+  [...main.children].forEach((el) => el.classList.toggle('hidden', el.id === 'topology-view' || el.id === 'operations-center' || el.id === 'dashboard-loading' || el.id === 'fleet-view' || el.id === 'cluster-view'));
   $('#operations-center').classList.add('hidden');
   $('#recovery-center')?.classList.add('hidden');
   $('#fleet-view')?.classList.add('hidden');

@@ -1,23 +1,19 @@
 /* Visual Topology styles */
 
-#topo-dialog {
+#topology-view {
   border: none;
   border-radius: 16px;
   background: var(--surface-2);
   box-shadow: 0 24px 48px rgba(0,0,0,0.4), 0 0 0 1px var(--edge);
   padding: 0;
-  max-width: 100vw;
-  max-height: 100vh;
-  width: 95vw;
-  height: 90vh;
+  width: 100%;
+  height: max(520px, calc(100dvh - 180px));
   overflow: hidden;
-  display: flex;
+  display: none;
   flex-direction: column;
 }
 
-#topo-dialog::backdrop {
-  background: rgba(0,0,0,0.6);
-}
+main.topology-mode > #topology-view:not(.hidden) { display: flex; }
 
 #topo-header {
   display: flex;
@@ -175,14 +171,14 @@
   :root:not([data-theme="light"]) {
     --topo-bg: #08101a;
   }
-  #topo-dialog { background: var(--surface-2); }
+  #topology-view { background: var(--surface-2); }
   #topo-container { background: var(--topo-bg); }
 }
 
 /* Light theme */
-:root[data-theme="light"] #topo-dialog,
+:root[data-theme="light"] #topology-view,
 @media (prefers-color-scheme: light) {
-  :root:not([data-theme="dark"]) #topo-dialog { background: #fff; border-color: #e0e4eb; }
+  :root:not([data-theme="dark"]) #topology-view { background: #fff; border-color: #e0e4eb; }
   :root[data-theme="light"] #topo-container,
   @media (prefers-color-scheme: light) { #topo-container { background: #f8fafc; } }
   :root[data-theme="light"] .topo-edge,

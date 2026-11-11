@@ -127,6 +127,10 @@ async function selectFleetServer(id) {
 }
 
 export async function openCenter(kind) {
+  if (kind === 'topology') {
+    const { openTopology } = await import('./topology.js');
+    return openTopology();
+  }
   if (kind !== 'audit' && kind !== 'updates' && kind !== 'gitops' && !appState.currentServer) { alertDialog('Select a server first.'); return; }
   appState.activeCenter = kind;
   const meta = centerMeta[kind];
