@@ -1,3 +1,4 @@
+import { layoutTopology, fitTopology, zoomTopology, topologyLabel } from '/topologyLayout.js';
 import { loadTopologyData } from '/topologyData.js';
 import { showDashboard } from './nav.js';
 // Visual Topology — interactive infrastructure graph
@@ -10,6 +11,8 @@ import { openInstanceDrawer } from './drawer.js';
 let topologyData = { nodes: [], edges: [] };
 let selectedNodeId = null;
 let layoutCache = null;
+let nodeSpacing = 1.2;
+let autoFit = true;
 let pan = { x: 0, y: 0 };
 let zoom = 1;
 let isPanning = false;
@@ -110,75 +113,47 @@ async function fetchTopology() {
   }
 }
 
-// ─── Force-directed Layout ───
-function layoutForce(nodes, edges, width, height) {
-  const nodeMap = new Map(nodes.map(n => [n.id, { ...n, x: width / 2 + (Math.random() - 0.5) * 200, y: height / 2 + (Math.random() - 0.5) * 200, vx: 0, vy: 0 }]));
-  const adjacency = new Map(nodes.map(n => [n.id, []]));
-  edges.forEach(e => {
-    if (nodeMap.has(e.source) && nodeMap.has(e.target)) {
-      adjacency.get(e.source).push(e.target);
-      adjacency.get(e.target).push(e.source);
-    }
-  });
+// The layout uses a larger world; the viewport is a camera into that world.
+function layoutForce(nodes, edges) {
+  return layoutTopology(nodes, edges);
+}
 
-  const ITERATIONS = 150;
-  const REPULSION = 8000;
-  const ATTRACTION = 0.08;
-  const CENTER_FORCE = 0.01;
-  const DAMPING = 0.85;
-  const MIN_DIST = 40;
+function displayedNodes() {
+  return (layoutCache?.nodes || []).map(node => ({ ...node,
+    x: node.x * nodeSpacing, y: node.y * nodeSpacing }));
+}
 
-  for (let iter = 0; iter < ITERATIONS; iter++) {
-    // Repulsion
-    nodeMap.forEach((a, idA) => {
-      nodeMap.forEach((b, idB) => {
-        if (idA === idB) return;
-        const dx = b.x - a.x;
-        const dy = b.y - a.y;
-        const dist = Math.sqrt(dx * dx + dy * dy) || 1;
-        if (dist < MIN_DIST) return;
-        const force = REPULSION / (dist * dist);
-        a.vx -= (dx / dist) * force;
-        a.vy -= (dy / dist) * force;
-      });
-    });
+function applyViewport() {
+  svg?.querySelector('.topo-content')?.setAttribute('transform', `translate(${pan.x}, ${pan.y}) scale(${zoom})`);
+  $('#topo-zoom-level').textContent = `${Math.round(zoom * 100)}%`;
+}
 
-    // Attraction (edges)
-    edges.forEach(e => {
-      const a = nodeMap.get(e.source);
-      const b = nodeMap.get(e.target);
-      if (!a || !b) return;
-      const dx = b.x - a.x;
-      const dy = b.y - a.y;
-      const dist = Math.sqrt(dx * dx + dy * dy) || 1;
-      const force = ATTRACTION * dist;
-      a.vx += (dx / dist) * force;
-      a.vy += (dy / dist) * force;
-      b.vx -= (dx / dist) * force;
-      b.vy -= (dy / dist) * force;
-    });
+function fitView() {
+  const rect = container?.getBoundingClientRect();
+  if (!rect?.width || !rect.height || !layoutCache) return;
+  ({ pan, zoom } = fitTopology(displayedNodes(), rect.width, rect.height));
+  autoFit = true;
+  applyViewport();
+}
 
-    // Center force
-    const cx = width / 2, cy = height / 2;
-    nodeMap.forEach(n => {
-      n.vx += (cx - n.x) * CENTER_FORCE;
-      n.vy += (cy - n.y) * CENTER_FORCE;
-    });
+function zoomView(factor, point) {
+  const rect = container.getBoundingClientRect();
+  const selected = displayedNodes().find(node => node.id === selectedNodeId);
+  point ||= selected ? { x: selected.x * zoom + pan.x, y: selected.y * zoom + pan.y }
+    : { x: rect.width / 2, y: rect.height / 2 };
+  ({ pan, zoom } = zoomTopology({ pan, zoom }, factor, point));
+  autoFit = false;
+  applyViewport();
+}
 
-    // Apply velocities
-    nodeMap.forEach(n => {
-      n.vx *= DAMPING;
-      n.vy *= DAMPING;
-      n.x += n.vx;
-      n.y += n.vy;
-      // Keep in bounds
-      const margin = 100;
-      n.x = Math.max(margin, Math.min(width - margin, n.x));
-      n.y = Math.max(margin, Math.min(height - margin, n.y));
-    });
-  }
-
-  return Array.from(nodeMap.values());
+function focusSelected() {
+  const node = displayedNodes().find(item => item.id === selectedNodeId);
+  if (!node) return;
+  const rect = container.getBoundingClientRect();
+  zoom = Math.max(1, zoom);
+  pan = { x: rect.width / 2 - node.x * zoom, y: rect.height / 2 - node.y * zoom };
+  autoFit = false;
+  applyViewport();
 }
 
 // ─── Rendering ───
@@ -186,6 +161,7 @@ function renderTopology() {
   if (!svg) return;
   svg.replaceChildren();
   if (!topologyData.nodes.length) {
+    layoutCache = null;
     if (!$('#topo-status').textContent) $('#topo-status').textContent = 'No infrastructure found for this server.';
     return;
   }
@@ -197,13 +173,12 @@ function renderTopology() {
   svg.setAttribute('viewBox', `0 0 ${width} ${height}`);
 
   // Layout
-  // Interaction redraws reuse positions. Only new data or canvas dimensions
-  // should run the force simulation again.
-  if (!layoutCache || layoutCache.data !== topologyData || layoutCache.width !== width || layoutCache.height !== height) {
-    layoutCache = { data: topologyData, width, height,
-      nodes: layoutForce(topologyData.nodes, topologyData.edges, width, height) };
+  // Resizing and camera movement leave world positions unchanged.
+  if (!layoutCache || layoutCache.data !== topologyData) {
+    layoutCache = { data: topologyData,
+      nodes: layoutForce(topologyData.nodes, topologyData.edges) };
   }
-  const layouted = layoutCache.nodes;
+  const layouted = displayedNodes();
   const nodeMap = new Map(layouted.map(n => [n.id, n]));
 
   // Clear
@@ -223,6 +198,7 @@ function renderTopology() {
   svg.appendChild(defs);
 
   const content = document.createElementNS('http://www.w3.org/2000/svg', 'g');
+  content.classList.add('topo-content');
   svg.appendChild(content);
 
   // Edges
@@ -256,6 +232,10 @@ function renderTopology() {
     if (n.id === selectedNodeId) g.classList.add('selected');
     g.style.transform = `translate(${n.x}px, ${n.y}px)`;
 
+    const title = document.createElementNS('http://www.w3.org/2000/svg', 'title');
+    title.textContent = `${n.label} — ${n.sublabel}`;
+    g.appendChild(title);
+
     // Circle
     const circle = document.createElementNS('http://www.w3.org/2000/svg', 'circle');
     circle.setAttribute('r', '28');
@@ -281,7 +261,7 @@ function renderTopology() {
     label.setAttribute('font-size', '11');
     label.setAttribute('fill', 'var(--text)');
     label.setAttribute('class', 'topo-label');
-    label.textContent = n.label;
+    label.textContent = topologyLabel(n.label);
     g.appendChild(label);
 
     // Sublabel
@@ -292,7 +272,7 @@ function renderTopology() {
     sub.setAttribute('font-size', '9');
     sub.setAttribute('fill', 'var(--muted)');
     sub.setAttribute('class', 'topo-sublabel');
-    sub.textContent = n.sublabel;
+    sub.textContent = topologyLabel(n.sublabel, 36);
     g.appendChild(sub);
 
     // Click handler
@@ -316,6 +296,7 @@ function selectNode(id) {
     selectedNodeId = id;
   }
   renderTopology();
+  $('#topo-focus').disabled = !selectedNodeId;
   updateSidebar();
 }
 
@@ -365,24 +346,19 @@ function updateSidebar() {
 function initInteractions() {
   if (!svg || !container) return;
 
-  // Wheel zoom
+  // Wheel/pinch moves the map camera without zooming the browser page.
   container.addEventListener('wheel', e => {
     e.preventDefault();
+    e.stopPropagation();
     const rect = container.getBoundingClientRect();
-    const mouseX = e.clientX - rect.left;
-    const mouseY = e.clientY - rect.top;
-    const factor = e.deltaY > 0 ? 0.9 : 1.1;
-    const newZoom = Math.min(3, Math.max(0.3, zoom * factor));
-    // Zoom toward mouse
-    pan.x = mouseX - (mouseX - pan.x) * (newZoom / zoom);
-    pan.y = mouseY - (mouseY - pan.y) * (newZoom / zoom);
-    zoom = newZoom;
-    renderTopology();
+    const delta = e.deltaY * (e.deltaMode === 1 ? 16 : e.deltaMode === 2 ? rect.height : 1);
+    zoomView(Math.exp(-Math.max(-200, Math.min(200, delta)) * 0.003),
+      { x: e.clientX - rect.left, y: e.clientY - rect.top });
   }, { passive: false });
 
-  // Pan (middle mouse or space+drag)
+  // Drag blank map space to pan; Shift+drag or middle-drag also works over nodes.
   container.addEventListener('mousedown', e => {
-    if (e.button === 1 || (e.button === 0 && e.shiftKey)) {
+    if (e.button === 1 || (e.button === 0 && (e.shiftKey || !e.target.closest('.topo-node')))) {
       e.preventDefault();
       isPanning = true;
       lastPanPoint = { x: e.clientX, y: e.clientY };
@@ -394,7 +370,8 @@ function initInteractions() {
     pan.x += e.clientX - lastPanPoint.x;
     pan.y += e.clientY - lastPanPoint.y;
     lastPanPoint = { x: e.clientX, y: e.clientY };
-    renderTopology();
+    autoFit = false;
+    applyViewport();
   });
   window.addEventListener('mouseup', () => {
     if (isPanning) {
@@ -413,16 +390,15 @@ function initInteractions() {
   // Keyboard
   document.addEventListener('keydown', e => {
     if (appState.activeCenter !== 'topology' || !$('#center-overview').classList.contains('active')) return;
-    if (e.key === '0' || e.key === 'r') resetView();
-    if (e.key === 'Escape' && selectedNodeId) { selectedNodeId = null; renderTopology(); updateSidebar(); }
+    if (e.target.closest('input, select, textarea, [contenteditable]')) return;
+    if (e.key === '+' || e.key === '=') { e.preventDefault(); zoomView(1.25); }
+    if (e.key === '-') { e.preventDefault(); zoomView(0.8); }
+    if (e.key === '0' || e.key === 'r') { e.preventDefault(); resetView(); }
+    if (e.key === 'Escape' && selectedNodeId) { selectedNodeId = null; $('#topo-focus').disabled = true; renderTopology(); updateSidebar(); }
   });
 }
 
-function resetView() {
-  pan = { x: 0, y: 0 };
-  zoom = 1;
-  renderTopology();
-}
+function resetView() { fitView(); }
 
 // ─── Public API ───
 export async function openTopology() {
@@ -430,7 +406,7 @@ export async function openTopology() {
 }
 
 export async function loadTopologyBoard() {
-  $('#center-overview').append($('#topology-view'));
+  $('#center-overview').prepend($('#topology-view'));
   $('#topology-view').classList.remove('hidden');
   selectedNodeId = null;
   if (!svg) {
@@ -438,7 +414,10 @@ export async function loadTopologyBoard() {
     container = $('#topo-container');
     initInteractions();
     new ResizeObserver(() => {
-      if (appState.activeCenter === 'topology') renderTopology();
+      if (appState.activeCenter === 'topology') {
+        renderTopology();
+        if (autoFit) fitView(); else applyViewport();
+      }
     }).observe(container);
   }
   $('#topo-loading').classList.remove('hidden');
@@ -446,6 +425,8 @@ export async function loadTopologyBoard() {
   try {
     await fetchTopology();
     renderTopology();
+    fitView();
+    $('#topo-focus').disabled = true;
     updateSidebar();
   } finally {
     $('#topo-loading').classList.add('hidden');
@@ -476,4 +457,23 @@ export function wireTopology() {
   $('#topo-close')?.addEventListener('click', closeTopology);
   $('#topo-refresh')?.addEventListener('click', loadTopologyBoard);
   $('#topo-reset')?.addEventListener('click', resetView);
+  $('#topo-zoom-in')?.addEventListener('click', () => zoomView(1.25));
+  $('#topo-zoom-out')?.addEventListener('click', () => zoomView(0.8));
+  $('#topo-focus')?.addEventListener('click', focusSelected);
+  $('#topo-spacing')?.addEventListener('input', event => {
+    nodeSpacing = Number(event.target.value);
+    renderTopology();
+    fitView();
+  });
+  $('#topo-fullscreen')?.addEventListener('click', async () => {
+    try {
+      if (document.fullscreenElement === $('#topology-view')) await document.exitFullscreen();
+      else await $('#topology-view').requestFullscreen();
+    } catch { $('#topo-status').textContent = 'Fullscreen is unavailable in this browser.'; }
+  });
+  document.addEventListener('fullscreenchange', () => {
+    const expanded = document.fullscreenElement === $('#topology-view');
+    $('#topo-fullscreen').textContent = expanded ? 'Exit fullscreen' : 'Fullscreen';
+    $('#topo-fullscreen').setAttribute('aria-pressed', String(expanded));
+  });
 }

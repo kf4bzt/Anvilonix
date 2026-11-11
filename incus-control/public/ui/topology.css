@@ -7,7 +7,7 @@
   box-shadow: 0 24px 48px rgba(0,0,0,0.4), 0 0 0 1px var(--edge);
   padding: 0;
   width: 100%;
-  height: max(520px, calc(100dvh - 180px));
+  height: max(520px, calc(100dvh - 360px));
   overflow: hidden;
   display: none;
   flex-direction: column;
@@ -49,6 +49,8 @@
 
 #topo-container {
   flex: 1;
+  min-width: 0;
+  overscroll-behavior: contain;
   position: relative;
   background: var(--bg);
   cursor: grab;
@@ -187,3 +189,14 @@
 }
 #topo-status { margin: 0; padding: 8px 16px; color: var(--muted); }
 #topo-status:empty { display: none; }
+
+#topo-header { gap: 12px; flex-wrap: wrap; }
+#topo-actions { flex-wrap: wrap; align-items: center; }
+#topo-zoom-level { min-width: 44px; text-align: center; font-variant-numeric: tabular-nums; }
+#topo-toolbar { display: flex; align-items: center; flex-wrap: wrap; gap: 10px; padding: 8px 16px; border-bottom: 1px solid var(--edge); }
+#topo-toolbar label { font-size: 12px; }
+#topo-toolbar input { width: 140px; accent-color: var(--primary); }
+#topo-toolbar span { font-size: 11px; color: var(--muted); }
+#topology-view:fullscreen { width: 100vw; height: 100dvh; border-radius: 0; }
+
+#center-overview > #topology-view { margin-bottom: 16px; }

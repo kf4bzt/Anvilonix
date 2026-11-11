@@ -22,7 +22,7 @@ test('dashboard hides topology and graph initialization precedes rendering', () 
   const open = topology.slice(topology.indexOf('export async function openTopology'));
   assert.ok(open.indexOf('initInteractions();') < open.indexOf('renderTopology();'));
   assert.match(open, /return openCenter\('topology'\)/);
-  assert.match(open, /\$\('#center-overview'\)\.append\(\$\('#topology-view'\)\)/);
+  assert.match(open, /\$\('#center-overview'\)\.prepend\(\$\('#topology-view'\)\)/);
   assert.doesNotMatch(topology, /showModal\(/);
 });
 

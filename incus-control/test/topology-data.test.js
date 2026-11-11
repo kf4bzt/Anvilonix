@@ -3,6 +3,7 @@ import assert from 'node:assert/strict';
 import { readFile } from 'node:fs/promises';
 import vm from 'node:vm';
 import { loadTopologyData } from '../public/topologyData.js';
+import { topologyLabel } from '../public/topologyLayout.js';
 
 test('failed optional request leaves instances and networks available', async () => {
   const result = await loadTopologyData(async (_method, path) => {
@@ -51,6 +52,8 @@ test('renderer sizes SVG to the container and transforms nodes and links togethe
     layoutForce: nodes => { layoutCalls++; return nodes; }, selectedNodeId: null, layoutCache: null,
     document: { createElementNS: element }, pan: { x: 25, y: 40 }, zoom: 2,
   };
+  context.topologyLabel = topologyLabel;
+  context.displayedNodes = () => context.layoutCache.nodes;
   const render = source.slice(source.indexOf('function renderTopology()'), source.indexOf('function selectNode('));
   vm.runInNewContext(render + '\nrenderTopology();', context);
   assert.equal(svg.attrs.viewBox, '0 0 800 600');
@@ -72,10 +75,10 @@ test('renderer sizes SVG to the container and transforms nodes and links togethe
   assert.equal(svg.children[1].children[1].children[0].style.transform, originalPosition);
   dimensions = { width: 900, height: 600 };
   vm.runInNewContext('renderTopology();', context);
-  assert.equal(layoutCalls, 2, 'resize must update layout');
+  assert.equal(layoutCalls, 1, 'resizing changes the camera without moving nodes');
   context.topologyData = { ...context.topologyData };
   vm.runInNewContext('renderTopology();', context);
-  assert.equal(layoutCalls, 3, 'new infrastructure data must update layout');
+  assert.equal(layoutCalls, 2, 'new infrastructure data must update layout');
   context.topologyData.nodes = [];
   context.$ = () => ({ textContent: '' });
   vm.runInNewContext('renderTopology();', context);
