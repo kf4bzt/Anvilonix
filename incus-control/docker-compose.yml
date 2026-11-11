@@ -4,7 +4,7 @@
 
 services:
   incus-control:
-    image: ${IMAGE_REGISTRY:-registry.timsseclab.com/kf4bzt/homelab}/incus-control:${IMAGE_TAG:-0.2.0-alpha.43}
+    image: ${IMAGE_REGISTRY:-registry.timsseclab.com/kf4bzt/homelab}/incus-control:${IMAGE_TAG:-0.2.0-alpha.44}
     container_name: incus-control
     restart: unless-stopped
     ports:

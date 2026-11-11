@@ -126,28 +126,72 @@ async function del(name, { confirmed = false } = {}) {
   }
 }
 
-export async function openConsole(name) {
-  if (appState.consoleOpen) return; // guard reentrancy (double-click / second instance before the modal opens)
+let consoleRequestId = 0;
+
+export async function openConsole(name, mode) {
+  if (appState.consoleOpen) return;
   appState.consoleOpen = true;
-  let ticket;
-  try { ({ ticket } = await api('POST', `/api/servers/${appState.currentServer}/instances/${name}/console`)); }
-  catch (e) { appState.consoleOpen = false; await alertDialog(e.message); return; }
-  const proto = location.protocol === 'https:' ? 'wss' : 'ws';
-  appState.consoleWs = new WebSocket(`${proto}://${location.host}/console?ticket=${ticket}`);
-  appState.consoleWs.binaryType = 'arraybuffer';
-  appState.term = new Terminal({ cursorBlink: true, fontFamily: 'monospace', fontSize: 13 });
-  appState.fitAddon = new FitAddon.FitAddon();
-  appState.term.loadAddon(appState.fitAddon);
+  const requestId = ++consoleRequestId;
+  const instance = appState.currentInstances.find(item => item.name === name)
+    || (appState.selectedInstance?.name === name ? appState.selectedInstance : null);
+  const isVm = instance?.type === 'virtual-machine' || instance?.category === 'vm';
+  mode ||= isVm ? 'auto' : 'shell';
+  const status = $('#console-status');
+  status.textContent = 'Connecting…';
+  const dialog = $('#console-dialog');
   $('#console-title').textContent = `Console — ${name}`;
-  $('#console-dialog').showModal();
-  appState.term.open($('#term'));
-  appState.fitAddon.fit();
-  const enc = new TextEncoder();
-  appState.term.onData((d) => { if (appState.consoleWs && appState.consoleWs.readyState === WebSocket.OPEN) appState.consoleWs.send(enc.encode(d)); });
-  appState.consoleWs.onopen = () => { appState.fitAddon.fit(); sendConsoleResize(); appState.term.focus(); };
-  appState.consoleWs.onmessage = (e) => { appState.term.write(new Uint8Array(e.data)); };
-  appState.consoleWs.onclose = () => { if (appState.term) appState.term.write('\r\n[connection closed]\r\n'); };
-  window.addEventListener('resize', sendConsoleResize);
+  const selector = $('#console-mode');
+  selector.value = mode;
+  const reconnect = () => { closeConsole(); return openConsole(name, selector.value); };
+  selector.onchange = reconnect;
+  $('#console-reconnect').onclick = reconnect;
+  try {
+    if (!dialog.open) dialog.showModal();
+    const term = new Terminal({ cursorBlink: true, fontFamily: 'monospace', fontSize: 13 });
+    appState.term = term;
+    const fitAddon = new FitAddon.FitAddon();
+    appState.fitAddon = fitAddon;
+    term.loadAddon(fitAddon);
+    term.open($('#term'));
+    fitAddon.fit();
+    const { ticket } = await api('POST', `/api/servers/${encodeURIComponent(appState.currentServer)}/instances/${encodeURIComponent(name)}/console`, { mode });
+    if (requestId !== consoleRequestId) return;
+    const proto = location.protocol === 'https:' ? 'wss' : 'ws';
+    const socket = new WebSocket(`${proto}://${location.host}/console?ticket=${encodeURIComponent(ticket)}`);
+    appState.consoleWs = socket;
+    socket.binaryType = 'arraybuffer';
+    const enc = new TextEncoder();
+    term.onData(data => { if (socket.readyState === WebSocket.OPEN) socket.send(enc.encode(data)); });
+    socket.onopen = () => { if (requestId === consoleRequestId) sendConsoleResize(); };
+    socket.onmessage = event => {
+      if (requestId !== consoleRequestId) return;
+      if (typeof event.data === 'string') {
+        let message;
+        try { message = JSON.parse(event.data); } catch { return; }
+        if (message.type === 'ready') {
+          status.textContent = message.mode === 'serial'
+            ? `${message.fallback ? 'Guest shell unavailable. ' : ''}Serial console connected. Press Enter for a login prompt.`
+            : 'Shell connected.';
+          sendConsoleResize();
+          term.focus();
+        }
+      } else term.write(new Uint8Array(event.data));
+    };
+    socket.onerror = () => {
+      if (requestId === consoleRequestId) status.textContent = 'Console connection failed. Check that the gateway allows WebSocket connections, then reconnect.';
+    };
+    socket.onclose = event => {
+      if (requestId !== consoleRequestId) return;
+      status.textContent = event.reason ? `Console disconnected: ${event.reason}`
+        : event.code === 1006 ? 'Console connection lost. Check the server and gateway, then reconnect.' : 'Console disconnected. Select Reconnect to try again.';
+      term.write('\r\n[connection closed]\r\n');
+    };
+    window.addEventListener('resize', sendConsoleResize);
+  } catch (error) {
+    if (requestId !== consoleRequestId) return;
+    closeConsole();
+    status.textContent = `Unable to open console: ${error.message}`;
+  }
 }
 
 function sendConsoleResize() {
@@ -161,6 +205,7 @@ function sendConsoleResize() {
 // Single cleanup path — fires on the dialog's 'close' event, so Escape-key
 // dismissal cleans up too (not just the Close button). Idempotent.
 export function closeConsole() {
+  consoleRequestId++;
   window.removeEventListener('resize', sendConsoleResize);
   if (appState.consoleWs) { try { appState.consoleWs.close(); } catch { /* ignore */ } appState.consoleWs = null; }
   if (appState.term) { try { appState.term.dispose(); } catch { /* ignore */ } appState.term = null; }

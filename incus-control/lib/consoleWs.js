@@ -2,6 +2,7 @@ import { WebSocketServer, WebSocket } from 'ws';
 import { URL } from 'node:url';
 import { createHttpsTransport } from './incusTransport.js';
 import { bridgeConsole } from './incusExec.js';
+import { createConsoleSession } from './consoleSession.js';
 
 // Exec whatever shell the guest actually has. `command -v` resolves the first
 // existing shell's path (no failed `exec`, which would exit a non-interactive shell
@@ -31,9 +32,14 @@ export function attachConsole(server, { tickets, getServerStore, loadCreds, path
       const base = new URL(entry.apiUrl);
       const request = createHttpsTransport({ apiUrl: entry.apiUrl, fingerprint: entry.fingerprint, clientCert: creds.cert, clientKey: creds.key });
       const wsUrl = (operation, secret) => `wss://${base.hostname}:${base.port || 8443}${operation}/websocket?secret=${secret}`;
-      await bridgeConsole({ request, wsUrl, creds, fingerprint: entry.fingerprint, name: bound.name, command: CONSOLE_COMMAND, browserWs });
-    } catch (e) {
-      if (browserWs.readyState === WebSocket.OPEN) browserWs.close(1011, (e && e.message) || 'console error');
+      const session = createConsoleSession({ request, name: bound.name, mode: bound.mode });
+      await bridgeConsole({ request: session.request, wsUrl, creds, fingerprint: entry.fingerprint,
+        name: bound.name, command: CONSOLE_COMMAND, browserWs,
+        startPath: session.startPath, startBody: session.startBody,
+        onReady: () => browserWs.send(JSON.stringify({ type: 'ready', mode: session.mode, fallback: session.fallback })),
+      });
+    } catch {
+      if (browserWs.readyState === WebSocket.OPEN) browserWs.close(1011, 'Console setup failed. Check the server connection and credentials.');
     }
   });
 

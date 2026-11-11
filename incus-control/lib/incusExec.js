@@ -14,8 +14,13 @@ export function buildExecRequest({ command, width = 80, height = 24 }) {
 
 // Bridge a browser WebSocket to an Incus interactive exec session.
 // wsUrl(operation, secret) -> full wss URL; creds = { cert, key }; request = the fingerprint-pinning transport.
-export async function bridgeConsole({ request, wsUrl, creds, fingerprint, name, command, browserWs, startPath, startBody }) {
-  const failed = (msg) => { if (browserWs.readyState === WebSocket.OPEN) browserWs.close(1011, msg); };
+export async function bridgeConsole({ request, wsUrl, creds, fingerprint, name, command, browserWs, startPath, startBody, onReady }) {
+  const failed = (msg) => {
+    // WebSocket close reasons are limited to 123 UTF-8 bytes.
+    let reason = String(msg);
+    while (Buffer.byteLength(reason) > 123) reason = reason.slice(0, -1);
+    if (browserWs.readyState === WebSocket.OPEN) browserWs.close(1011, reason);
+  };
 
   let start;
   try {
@@ -36,6 +41,7 @@ export async function bridgeConsole({ request, wsUrl, creds, fingerprint, name, 
   const openIncusWs = (secret) => {
     const ws = new WebSocket(wsUrl(operation, secret), {
       cert: creds.cert, key: creds.key, rejectUnauthorized: false, agent: createPinnedAgent(want),
+      handshakeTimeout: 15000,
     });
     ws.on('upgrade', (res) => {
       const got = normalizeFingerprint(res.socket.getPeerCertificate && res.socket.getPeerCertificate().fingerprint256);
@@ -55,18 +61,37 @@ export async function bridgeConsole({ request, wsUrl, creds, fingerprint, name, 
 
   dataWs.on('message', (buf) => { if (browserWs.readyState === WebSocket.OPEN) browserWs.send(buf); });
   dataWs.on('close', closeAll);
-  dataWs.on('error', closeAll);
+  dataWs.on('error', () => { failed('Unable to connect to the Incus console data socket.'); closeAll(); });
 
   // The control socket MUST have an 'error' listener: a 'ws' error with zero
   // listeners throws and would crash the whole process (not just this session).
-  if (ctrlWs) { ctrlWs.on('close', closeAll); ctrlWs.on('error', closeAll); }
+  let pendingResize = null;
+  const sendResize = () => {
+    if (pendingResize && ctrlWs?.readyState === WebSocket.OPEN) {
+      ctrlWs.send(JSON.stringify({ command: 'window-resize', args: pendingResize }));
+      pendingResize = null;
+    }
+  };
+  const ready = () => {
+    if (dataWs.readyState === WebSocket.OPEN && (!ctrlWs || ctrlWs.readyState === WebSocket.OPEN) && browserWs.readyState === WebSocket.OPEN) {
+      sendResize();
+      onReady?.();
+    }
+  };
+  dataWs.on('open', ready);
+  if (ctrlWs) {
+    ctrlWs.on('open', ready);
+    ctrlWs.on('close', closeAll);
+    ctrlWs.on('error', () => { failed('Unable to connect to the Incus console control socket.'); closeAll(); });
+  }
 
   browserWs.on('message', (data, isBinary) => {
     if (isBinary) { if (dataWs.readyState === WebSocket.OPEN) dataWs.send(data); return; }
     let msg;
     try { msg = JSON.parse(data.toString()); } catch { return; }
-    if (msg && msg.resize && ctrlWs && ctrlWs.readyState === WebSocket.OPEN) {
-      ctrlWs.send(JSON.stringify({ command: 'window-resize', args: { width: String(msg.resize.cols), height: String(msg.resize.rows) } }));
+    if (msg?.resize) {
+      pendingResize = { width: String(msg.resize.cols), height: String(msg.resize.rows) };
+      sendResize();
     }
   });
   browserWs.on('close', closeAll);

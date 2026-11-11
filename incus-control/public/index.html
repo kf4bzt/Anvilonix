@@ -637,8 +637,11 @@
     <div class="images-head">
       <h2 id="console-title">Console</h2>
       <span class="spacer"></span>
+      <label>Connection <select id="console-mode"><option value="auto">Automatic</option><option value="shell">Shell</option><option value="serial">Serial console</option></select></label>
+      <button type="button" id="console-reconnect">Reconnect</button>
       <button type="button" id="console-close">Close</button>
     </div>
+    <p id="console-status" role="status" aria-live="polite"></p>
     <div id="term" class="term-wrap"></div>
   </dialog>
 
