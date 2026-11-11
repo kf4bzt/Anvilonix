@@ -36,16 +36,19 @@ test('requests carry a timeout signal and encoded server ID', async () => {
 const source = await readFile(new URL('../public/ui/topology.js', import.meta.url), 'utf8');
 test('renderer sizes SVG to the container and transforms nodes and links together', () => {
   const element = () => ({ children: [], attrs: {}, style: {}, dataset: {},
-    classList: { add() {} }, addEventListener() {},
+    classList: { add() {} }, listeners: {},
+    addEventListener(type, listener) { this.listeners[type] = listener; },
     setAttribute(name, value) { this.attrs[name] = value; },
     appendChild(child) { this.children.push(child); },
     replaceChildren() { this.children = []; },
   });
   const svg = element();
+  let layoutCalls = 0;
+  let dimensions = { width: 800, height: 600 };
   const context = {
-    svg, container: { getBoundingClientRect: () => ({ width: 800, height: 600 }) },
+    svg, container: { getBoundingClientRect: () => dimensions },
     topologyData: { nodes: [{ id: 'n', label: 'web', type: 'instance', x: 200, y: 200 }], edges: [] },
-    layoutForce: nodes => nodes, selectedNodeId: null, hoveredNodeId: null,
+    layoutForce: nodes => { layoutCalls++; return nodes; }, selectedNodeId: null, layoutCache: null,
     document: { createElementNS: element }, pan: { x: 25, y: 40 }, zoom: 2,
   };
   const render = source.slice(source.indexOf('function renderTopology()'), source.indexOf('function selectNode('));
@@ -55,6 +58,24 @@ test('renderer sizes SVG to the container and transforms nodes and links togethe
   assert.equal(content.attrs.transform, 'translate(25, 40) scale(2)');
   assert.equal(content.children.length, 2);
   assert.equal(content.children[1].children.length, 1);
+  const originalNode = content.children[1].children[0];
+  const originalPosition = originalNode.style.transform;
+  originalNode.listeners.mouseenter?.();
+  originalNode.listeners.mouseleave?.();
+  assert.equal(svg.children[1].children[1].children[0], originalNode,
+    'hover must keep the node under the pointer until click');
+  context.selectedNodeId = 'n';
+  context.pan = { x: 50, y: 60 };
+  context.zoom = 1.5;
+  vm.runInNewContext('renderTopology();', context);
+  assert.equal(layoutCalls, 1, 'selection and viewport changes must not rerun layout');
+  assert.equal(svg.children[1].children[1].children[0].style.transform, originalPosition);
+  dimensions = { width: 900, height: 600 };
+  vm.runInNewContext('renderTopology();', context);
+  assert.equal(layoutCalls, 2, 'resize must update layout');
+  context.topologyData = { ...context.topologyData };
+  vm.runInNewContext('renderTopology();', context);
+  assert.equal(layoutCalls, 3, 'new infrastructure data must update layout');
   context.topologyData.nodes = [];
   context.$ = () => ({ textContent: '' });
   vm.runInNewContext('renderTopology();', context);

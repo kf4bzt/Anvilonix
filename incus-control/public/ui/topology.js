@@ -8,7 +8,7 @@ import { openCenter } from './fleet.js';
 
 let topologyData = { nodes: [], edges: [] };
 let selectedNodeId = null;
-let hoveredNodeId = null;
+let layoutCache = null;
 let pan = { x: 0, y: 0 };
 let zoom = 1;
 let isPanning = false;
@@ -196,7 +196,13 @@ function renderTopology() {
   svg.setAttribute('viewBox', `0 0 ${width} ${height}`);
 
   // Layout
-  const layouted = layoutForce(topologyData.nodes, topologyData.edges, width, height);
+  // Interaction redraws reuse positions. Only new data or canvas dimensions
+  // should run the force simulation again.
+  if (!layoutCache || layoutCache.data !== topologyData || layoutCache.width !== width || layoutCache.height !== height) {
+    layoutCache = { data: topologyData, width, height,
+      nodes: layoutForce(topologyData.nodes, topologyData.edges, width, height) };
+  }
+  const layouted = layoutCache.nodes;
   const nodeMap = new Map(layouted.map(n => [n.id, n]));
 
   // Clear
@@ -247,7 +253,6 @@ function renderTopology() {
     g.classList.add('topo-node', `topo-node-${n.type}`);
     g.dataset.id = n.id;
     if (n.id === selectedNodeId) g.classList.add('selected');
-    if (n.id === hoveredNodeId) g.classList.add('hovered');
     g.style.transform = `translate(${n.x}px, ${n.y}px)`;
 
     // Circle
@@ -294,8 +299,6 @@ function renderTopology() {
       e.stopPropagation();
       selectNode(n.id);
     });
-    g.addEventListener('mouseenter', () => { hoveredNodeId = n.id; renderTopology(); });
-    g.addEventListener('mouseleave', () => { hoveredNodeId = null; renderTopology(); });
 
     nodeGroup.appendChild(g);
   });

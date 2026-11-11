@@ -91,8 +91,8 @@
 .topo-edge-forward { stroke: #f59e0b; }
 
 /* Nodes */
-.topo-node { cursor: pointer; transition: transform 0.15s; }
-.topo-node:hover { transform: translate(var(--tx, 0), var(--ty, 0)) scale(1.08); }
+.topo-node { cursor: pointer; }
+.topo-node:hover circle { stroke: var(--primary); stroke-width: 3; }
 .topo-node.selected {
   filter: url(#glow);
 }
