@@ -286,6 +286,7 @@ function updateSidebar() {
     ${node.placementUnknown ? '<p class="topo-scope-note">Host placement is unknown and is excluded from host-impact paths.</p>' : ''}
     ${details.map(([key, value]) => `<div class="topo-sidebar-row"><span class="topo-sidebar-key">${escapeHtml(key)}</span><span>${escapeHtml(value)}</span></div>`).join('')}
     <div class="topo-sidebar-actions">
+      ${['host', 'instance'].includes(node.type) ? '<button class="primary" data-action="maintenance:plan">Plan maintenance</button>' : ''}
       ${node.type === 'instance' ? '<button class="primary" data-action="instance:open">Open Instance</button>' : ''}
       ${node.type === 'host' ? '<button class="primary" data-action="host:open">Inspect host</button>' : ''}
       ${node.type === 'pool' ? '<button class="primary" data-action="pool:open">Open Storage</button>' : ''}
@@ -302,7 +303,8 @@ function updateSidebar() {
   sidebar.querySelectorAll('[data-topology-select]').forEach(button => button.addEventListener('click', () => { selectNode(button.dataset.topologySelect); focusSelected(); }));
   sidebar.querySelectorAll('[data-action]').forEach(button => button.addEventListener('click', async () => {
     const action = button.dataset.action;
-    if (action === 'instance:open') openInstanceDrawer(appState.currentInstances.find(item => item.name === node.data.name) || node.data);
+    if (action === 'maintenance:plan') { const serverId = appState.currentServer; const { openMaintenancePlan } = await import('./maintenance.js'); openMaintenancePlan({ serverId, nodeId: node.id, label: node.label, includeInferred }); }
+    else if (action === 'instance:open') openInstanceDrawer(appState.currentInstances.find(item => item.name === node.data.name) || node.data);
     else if (action === 'network:open') openCenter('networks');
     else if (action === 'pool:open') openCenter('storage');
     else if (action === 'lb:open') openCenter('loadbalancers');
@@ -385,7 +387,7 @@ function initInteractions() {
   // Keyboard
   document.addEventListener('keydown', e => {
     if (appState.activeCenter !== 'topology' || !$('#center-map').classList.contains('active')) return;
-    if (e.target.closest('input, select, textarea, [contenteditable]')) return;
+    if (e.target.closest('dialog, input, select, textarea, [contenteditable]')) return;
     if (e.key === '+' || e.key === '=') { e.preventDefault(); zoomView(1.25); }
     if (e.key === '-') { e.preventDefault(); zoomView(0.8); }
     if (e.key === '0' || e.key === 'r') { e.preventDefault(); resetView(); }

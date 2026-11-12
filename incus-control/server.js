@@ -361,7 +361,7 @@ export function createApp({ configPath, usersPath, serversPath, templatesPath, t
   app.use(monitoringRoutes({ getServerStore, clientFactory: resolvedClientFactory }));
   app.use(updateRoutes({ getUpdatesStore: () => updatesStore, getUpdateScanner: () => updateScanner }));
   app.use(healthRoutes({ getServerStore, clientFactory: resolvedClientFactory }));
-  app.use(topologyRoutes({ getServerStore, clientFactory: resolvedClientFactory, getLoadBalancerStore: () => app.locals.loadBalancerStore, declarations: topologyDeclarations }));
+  app.use(topologyRoutes({ getServerStore, clientFactory: resolvedClientFactory, getLoadBalancerStore: () => app.locals.loadBalancerStore, declarations: topologyDeclarations, readRecoveryStatus: () => fetchAnvilonixStatus({ url: anvilonixUrl, token: anvilonixStatusToken }) }));
   app.use(cephRoutes({ getServerStore, cephClientFactory: resolvedCephClientFactory }));
   app.use(resourceMgmtRoutes({ getServerStore, clientFactory: resolvedClientFactory, invalidateDashboard }));
   app.use(loadBalancerRoutes({ getServerStore, clientFactory: resolvedClientFactory, getLoadBalancerStore: () => app.locals.loadBalancerStore, invalidateDashboard }));

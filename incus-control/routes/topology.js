@@ -1,10 +1,11 @@
+import { buildMaintenancePlan, collectMaintenanceRecovery } from '../lib/maintenancePlan.js';
 import { Router } from 'express';
 import { asyncHandler } from '../lib/asyncHandler.js';
 import { requireRole } from '../auth/auth.js';
 import { buildTopologySnapshot } from '../lib/topologySnapshot.js';
 import { validateTopologyService } from '../lib/topologyDeclarations.js';
 
-export function topologyRoutes({ getServerStore, clientFactory, getLoadBalancerStore, declarations }) {
+export function topologyRoutes({ getServerStore, clientFactory, getLoadBalancerStore, declarations, readRecoveryStatus = async () => null }) {
   const router = Router();
   const admin = requireRole('admin');
   const serverFor = async (req, res) => {
@@ -17,6 +18,18 @@ export function topologyRoutes({ getServerStore, clientFactory, getLoadBalancerS
     const server = await serverFor(req, res); if (!server) return;
     res.json(await buildTopologySnapshot({ server, clientFactory, declarations,
       loadBalancers: () => getLoadBalancerStore().list() }));
+  }));
+  router.get('/api/servers/:serverId/topology/maintenance-plan', asyncHandler(async (req, res) => {
+    res.set('Cache-Control', 'no-store');
+    const { nodeId, includeInferred } = req.query;
+    if (typeof nodeId !== 'string' || nodeId.length > 1024 || !['host:', 'inst:'].some(prefix => nodeId.startsWith(prefix))
+      || (includeInferred !== undefined && !['true', 'false'].includes(includeInferred))) return res.status(400).json({ error: 'Select a host or workload and a valid inference option.' });
+    const server = await serverFor(req, res); if (!server) return;
+    const snapshot = await buildTopologySnapshot({ server, clientFactory, declarations, loadBalancers: () => getLoadBalancerStore().list() });
+    const options = { snapshot, nodeId, includeInferred: includeInferred === 'true' };
+    const preview = buildMaintenancePlan(options);
+    const recovery = await collectMaintenanceRecovery({ server, names: preview.workloads.map(workload => workload.name), readStatus: readRecoveryStatus });
+    res.json(buildMaintenancePlan({ ...options, recovery }));
   }));
   const save = asyncHandler(async (req, res) => {
     const server = await serverFor(req, res); if (!server) return;

@@ -7,6 +7,7 @@
   <link rel="stylesheet" href="/styles.css" />
   <link rel="stylesheet" href="/vendor/xterm/xterm.css" />
   <link rel="stylesheet" href="/ui/commandPalette.css" />
+  <link rel="stylesheet" href="/ui/maintenance.css" />
   <link rel="stylesheet" href="/ui/topology.css" />
   <link rel="stylesheet" href="/ui/connectionDoctor.css" />
   </head>
@@ -915,6 +916,16 @@
     <ul id="bulk-confirm-list" class="bulk-confirm-list"></ul>
     <label id="bulk-confirm-type-row" class="hidden">Type <strong id="bulk-confirm-count"></strong> to confirm: <input id="bulk-confirm-input" autocomplete="off" /></label>
     <div class="snap-row"><button type="button" id="bulk-confirm-cancel">Cancel</button><button type="button" id="bulk-confirm-go" class="danger">Confirm</button></div>
+  </dialog>
+
+  <dialog id="maintenance-dialog" aria-labelledby="maintenance-title">
+    <header class="maintenance-header"><div><p class="eyebrow">Read-only preview</p><h2 id="maintenance-title">Plan maintenance</h2></div><button id="maintenance-close" type="button" class="ghost">Close</button></header>
+    <p id="maintenance-target" class="muted"></p>
+    <p id="maintenance-status" role="status" aria-live="polite"></p>
+    <p id="maintenance-age" role="status"></p>
+    <div id="maintenance-content"></div>
+    <footer class="maintenance-actions"><button id="maintenance-refresh" type="button">Refresh preview</button><button id="maintenance-download" type="button" class="ghost" disabled>Download plan</button><button id="maintenance-doctor" type="button" class="ghost op-only" disabled>Open Connection Doctor</button></footer>
+    <p class="muted">Checklist ticks are personal notes for this open preview. Refreshing or closing clears them. No maintenance actions run from this window.</p>
   </dialog>
 
   <dialog id="topo-service-dialog" aria-labelledby="topo-service-title">

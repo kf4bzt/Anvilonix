@@ -89,7 +89,7 @@ export async function startDashboard(scenario = 'healthy') {
     ] : [vm], getInstance: pinnedClient.getInstance,
     listNetworks: async () => scenario.startsWith('topology') ? [{ name: 'br0', managed: true, type: 'bridge' }] : [], listProfiles: async () => [], listImages: async () => [], listStoragePools: async () => { if (scenario === 'topology-partial') throw new Error('Synthetic unavailable pool'); return scenario.startsWith('topology') ? [{ name: 'shared', driver: 'ceph', status: 'Created' }] : []; },
     listNetworkForwards: async () => [{ listen_address: '203.0.113.1', ports: [{ protocol: 'tcp', listen_port: '443', target_address: '10.20.0.2', target_port: '443' }] }],
-    listClusterMembers: async () => [{ server_name: 'member-a', status: 'Online' }, { server_name: 'member-b', status: 'Online' }],
+    listClusterMembers: async () => scenario === 'topology-last-member' ? [{ server_name: 'member-a', status: 'Online' }] : [{ server_name: 'member-a', status: 'Online' }, { server_name: 'member-b', status: 'Online' }],
     getResources: async () => ({}), getCluster: async () => ({ enabled: scenario.startsWith('topology') }), listSnapshots: async () => [],
     execNonInteractive: async () => {
       if (scenario === 'agent') throw new Error("VM agent isn't currently running PRIVATE");
@@ -97,7 +97,10 @@ export async function startDashboard(scenario = 'healthy') {
     },
   };
   const { app, dir } = await makeApp({ clientFactory: async () => client, anvilonixUrl: '',
-    anvilonixStatusToken: '', anvilonixTriggerToken: '', anvilonixPublicUrl: '', fetchAnvilonixStatus: async () => null });
+    anvilonixStatusToken: '', anvilonixTriggerToken: '', anvilonixPublicUrl: '', fetchAnvilonixStatus: async () => scenario === 'topology-recovery' ? {
+      sources: [{ id: 'backup-source', type: 'incus', apiUrl: `https://127.0.0.1:${incusPort}`, fingerprint, token: 'PRIVATE' }],
+      resources: [{ sourceId: 'backup-source', instance: 'test-vm', latestBackup: { createdAt: new Date(Date.now() - 3600000).toISOString(), name: 'PRIVATE' }, lastRun: { status: 'success', remoteStatus: 'success', error: 'PRIVATE' } }],
+    } : null });
   const admin = await loggedInAgent(app);
   const { body: target } = await admin.post('/api/servers').send({ name: 'Browser test environment', apiUrl: `https://127.0.0.1:${incusPort}`, fingerprint });
   if (scenario.startsWith('topology')) app.locals.loadBalancerStore = { list: () => [] };

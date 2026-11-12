@@ -2,6 +2,8 @@
 
 ## Completed
 
+- Read-only maintenance planning (v0.2.0-alpha.50): fresh topology impact, readiness observations, reported Anvilonix recovery information, uncertainties, and an exportable manual checklist.
+
 - Milestone 1 — Modern Foundation (v0.2).
 - Milestone 2 — Instance Workspace (v0.3): dedicated instance workspace, console/terminal, logs with follow/search/download, snapshots & restore, configuration editor with validation, network/storage device views, and instance-level metrics.
 - Milestone 3 — Infrastructure Management (v0.4): storage/network/profile management, image lifecycle, multi-server overview, bulk actions, audit history.

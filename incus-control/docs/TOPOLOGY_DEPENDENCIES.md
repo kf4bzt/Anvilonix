@@ -16,6 +16,9 @@ Redundancy, failover, replication, and application health are not evaluated.
 A shared cluster storage pool is not modelled as depending on an individual
 cluster member.
 
+Select a host or workload and choose **Plan maintenance** for a fresh, read-only
+impact/readiness preview and checklist. See [Maintenance planning](MAINTENANCE_PLANNING.md).
+
 ## Evidence and discovery
 
 - **Observed (solid):** Incus instance placement, expanded NIC network/parent and
