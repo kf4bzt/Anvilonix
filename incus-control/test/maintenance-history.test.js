@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { mkdtemp, writeFile } from 'node:fs/promises';
+import { mkdtemp, readFile, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { createOperationalStore } from '../lib/operationalStore.js';
@@ -74,6 +74,18 @@ test('execution records intent before submission and retains uncertain outcomes 
   const failed = await store.getMaintenanceRun('lab', failedId); assert.equal(failed.requestOutcome, 'unknown'); assert.equal(calls, 2);
   assert.ok(!JSON.stringify(publicMaintenanceRun(failed)).includes('serverIdentity'));
   assert.ok(!JSON.stringify(publicMaintenanceRun(failed)).includes('Synthetic request failure'));
+});
+
+test('malformed operational data is preserved and prevents maintenance submission', async () => {
+  const dir = await mkdtemp(join(tmpdir(), 'ic-maint-corrupt-')), path = join(dir, 'operations.json');
+  for (const bad of [[], null, { schemaVersion: 1, maintenanceRuns: {} }]) {
+    await writeFile(path, JSON.stringify(bad));
+    const store = createOperationalStore(path), { guard } = fixture(store); let submitted = false;
+    const review = await guard.issue(reviewOptions);
+    await assert.rejects(guard.execute({ ...reviewOptions, token: review.reviewToken }, async () => { submitted = true; }), { statusCode: 503 });
+    assert.equal(submitted, false);
+    assert.equal(await readFile(path, 'utf8'), JSON.stringify(bad));
+  }
 });
 
 test('recording failure prevents submission; finalization failure never claims the action did not run', async () => {

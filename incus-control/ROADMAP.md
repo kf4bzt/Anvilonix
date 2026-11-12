@@ -2,6 +2,8 @@
 
 ## Completed
 
+- Maintenance history data integrity (v0.2.0-alpha.53): malformed operational data fails before maintenance submission and is preserved for repair.
+
 - Maintenance history and follow-up (v0.2.0-alpha.52): persistent guided-action baselines and outcomes, read-only state comparisons, attributed service-check notes and record export.
 
 - Guided maintenance actions (v0.2.0-alpha.51): fresh impact review before interactive stop/restart/evacuation, existing final confirmations, and single-use server-validated review tokens.

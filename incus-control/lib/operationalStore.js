@@ -5,7 +5,12 @@ import { randomUUID } from 'node:crypto';
 export function createOperationalStore(path) {
   let queue = Promise.resolve();
   async function read() {
-    try { return JSON.parse(await readFile(path, 'utf8')); }
+    try {
+      const data = JSON.parse(await readFile(path, 'utf8'));
+      if (!data || typeof data !== 'object' || Array.isArray(data)
+        || (data.maintenanceRuns !== undefined && !Array.isArray(data.maintenanceRuns))) throw new Error('Invalid operational store data');
+      return data;
+    }
     catch (err) { if (err.code === 'ENOENT') return { schemaVersion: 1, recommendations: {}, audit: [] }; throw err; }
   }
   async function write(data) {
