@@ -15,6 +15,7 @@ function setup(instance, apiOverride) {
   };
   const sockets = [];
   const calls = [];
+  const diagnoses = [];
   class Socket {
     static OPEN = 1;
     readyState = 1;
@@ -28,14 +29,14 @@ function setup(instance, apiOverride) {
   }
   const state = { consoleOpen: false, currentServer: 's', currentInstances: [instance] };
   const context = vm.createContext({
-    $, appState: state, Terminal, FitAddon: { FitAddon: class { fit() {} } },
+    $, appState: state, openConnectionDoctor: options => diagnoses.push(options), Terminal, FitAddon: { FitAddon: class { fit() {} } },
     WebSocket: Socket, TextEncoder, Uint8Array,
     location: { protocol: 'https:', host: 'example.test' },
     window: { addEventListener() {}, removeEventListener() {} },
     api: apiOverride || (async (...args) => { calls.push(args); return { ticket: 't' }; }),
   });
   vm.runInContext(consoleSource, context);
-  return { context, state, $, sockets, calls };
+  return { context, state, $, sockets, calls, diagnoses };
 }
 
 test('VM defaults to auto and reports serial fallback, real close reasons, and reconnect', async () => {
@@ -80,4 +81,22 @@ test('failed console initialization releases the guard so it can be retried', as
   await context.openConsole('vm');
   assert.equal(state.consoleOpen, false);
   assert.match($('#console-status').textContent, /server unavailable/);
+});
+
+
+test('a failed console offers diagnosis for its original target and hides the prompt on reconnect', async () => {
+  const { context, state, $, sockets, diagnoses, calls } = setup({ name: 'vm', type: 'virtual-machine' });
+  await context.openConsole('vm');
+  assert.equal($('#console-doctor-prompt').hidden, true);
+  sockets[0].onclose({ code: 1006, reason: '' });
+  assert.equal($('#console-doctor-prompt').hidden, false);
+  state.currentServer = 'different';
+  $('#console-run-doctor').onclick();
+  assert.equal(diagnoses[0].serverId, 's');
+  assert.equal(diagnoses[0].instanceName, 'vm');
+  assert.equal(diagnoses[0].reason, 'console-failure');
+  await $('#console-reconnect').onclick();
+  assert.equal($('#console-doctor-prompt').hidden, true);
+  assert.equal(calls.at(-1)[1], '/api/servers/s/instances/vm/console');
+  context.closeConsole();
 });

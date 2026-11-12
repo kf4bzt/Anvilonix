@@ -129,24 +129,29 @@ async function del(name, { confirmed = false } = {}) {
 
 let consoleRequestId = 0;
 
-export async function openConsole(name, mode) {
+export async function openConsole(name, mode, serverId = appState.currentServer) {
   if (appState.consoleOpen) return;
   appState.consoleOpen = true;
   const requestId = ++consoleRequestId;
+  const consoleServerId = serverId;
   const instance = appState.currentInstances.find(item => item.name === name)
     || (appState.selectedInstance?.name === name ? appState.selectedInstance : null);
   const isVm = instance?.type === 'virtual-machine' || instance?.category === 'vm';
   mode ||= isVm ? 'auto' : 'shell';
   const status = $('#console-status');
   status.textContent = 'Connecting…';
+  $('#console-doctor-prompt').hidden = true;
   const dialog = $('#console-dialog');
   $('#console-title').textContent = `Console — ${name}`;
   const selector = $('#console-mode');
   selector.value = mode;
-  const reconnect = () => { closeConsole(); return openConsole(name, selector.value); };
+  const reconnect = () => { closeConsole(); return openConsole(name, selector.value, consoleServerId); };
   selector.onchange = reconnect;
   $('#console-reconnect').onclick = reconnect;
-  $('#console-diagnose').onclick = () => openConnectionDoctor({ instanceName: name });
+  const diagnose = () => openConnectionDoctor({ instanceName: name, serverId: consoleServerId, consoleMode: selector.value, reason: $('#console-doctor-prompt').hidden ? undefined : 'console-failure' });
+  $('#console-diagnose').onclick = diagnose;
+  $('#console-run-doctor').onclick = diagnose;
+  const offerDoctor = () => { $('#console-doctor-prompt').hidden = false; };
   try {
     if (!dialog.open) dialog.showModal();
     const term = new Terminal({ cursorBlink: true, fontFamily: 'monospace', fontSize: 13 });
@@ -156,7 +161,7 @@ export async function openConsole(name, mode) {
     term.loadAddon(fitAddon);
     term.open($('#term'));
     fitAddon.fit();
-    const { ticket } = await api('POST', `/api/servers/${encodeURIComponent(appState.currentServer)}/instances/${encodeURIComponent(name)}/console`, { mode });
+    const { ticket } = await api('POST', `/api/servers/${encodeURIComponent(consoleServerId)}/instances/${encodeURIComponent(name)}/console`, { mode });
     if (requestId !== consoleRequestId) return;
     const proto = location.protocol === 'https:' ? 'wss' : 'ws';
     const socket = new WebSocket(`${proto}://${location.host}/console?ticket=${encodeURIComponent(ticket)}`);
@@ -171,6 +176,7 @@ export async function openConsole(name, mode) {
         let message;
         try { message = JSON.parse(event.data); } catch { return; }
         if (message.type === 'ready') {
+          $('#console-doctor-prompt').hidden = true;
           status.textContent = message.mode === 'serial'
             ? `${message.fallback ? 'Guest shell unavailable. ' : ''}Serial console connected. Press Enter for a login prompt.`
             : 'Shell connected.';
@@ -180,12 +186,16 @@ export async function openConsole(name, mode) {
       } else term.write(new Uint8Array(event.data));
     };
     socket.onerror = () => {
-      if (requestId === consoleRequestId) status.textContent = 'Console connection failed. Check that the gateway allows WebSocket connections, then reconnect.';
+      if (requestId === consoleRequestId) {
+        status.textContent = 'Console connection failed. Run Connection Doctor to locate the failed step.';
+        offerDoctor();
+      }
     };
     socket.onclose = event => {
       if (requestId !== consoleRequestId) return;
       status.textContent = event.reason ? `Console disconnected: ${event.reason}`
         : event.code === 1006 ? 'Console connection lost. Check the server and gateway, then reconnect.' : 'Console disconnected. Select Reconnect to try again.';
+      if (event.code !== 1000) offerDoctor();
       term.write('\r\n[connection closed]\r\n');
     };
     window.addEventListener('resize', sendConsoleResize);
@@ -193,6 +203,7 @@ export async function openConsole(name, mode) {
     if (requestId !== consoleRequestId) return;
     closeConsole();
     status.textContent = `Unable to open console: ${error.message}`;
+    offerDoctor();
   }
 }
 
@@ -208,6 +219,7 @@ function sendConsoleResize() {
 // dismissal cleans up too (not just the Close button). Idempotent.
 export function closeConsole() {
   consoleRequestId++;
+  $('#console-doctor-prompt').hidden = true;
   window.removeEventListener('resize', sendConsoleResize);
   if (appState.consoleWs) { try { appState.consoleWs.close(); } catch { /* ignore */ } appState.consoleWs = null; }
   if (appState.term) { try { appState.term.dispose(); } catch { /* ignore */ } appState.term = null; }

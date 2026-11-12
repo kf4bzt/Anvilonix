@@ -1,3 +1,4 @@
+import { openConnectionDoctor } from './connectionDoctor.js';
 import { appState } from './state.js';
 import { $, alertDialog, api, confirmDialog, escapeHtml, fmtBytes, fmtDate } from './core.js';
 import { eventsLog, toast } from './feedback.js';
@@ -443,6 +444,7 @@ export function wireCenters() {
       $('#server-dialog').close();
       $('#server-form').reset();
       await loadServers(created.id);
+      openConnectionDoctor({ serverId: created.id, reason: 'server-added' });
     } catch (err) { $('#server-error').textContent = err.message; }
   });
   $('#remove-server').addEventListener('click', async () => {

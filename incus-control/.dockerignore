@@ -16,3 +16,8 @@ test
 .electra*
 *.bak
 tests
+
+browser-tests
+playwright.config.js
+playwright-report
+test-results

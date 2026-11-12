@@ -24,3 +24,7 @@ __pycache__/
 
 # Per-app runtime settings and secrets; each app ships a .env.example instead
 .env
+
+# Browser test output
+incus-control/playwright-report/
+incus-control/test-results/

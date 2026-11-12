@@ -37,7 +37,13 @@ This creates an `admin` user and opens the panel at `http://localhost:8080`.
 npm test
 ```
 
-Runs the full test suite (auth, API routes, instance operations, role gating, etc.).
+Runs the Node test suite (auth, API routes, instance operations, role gating, etc.).
+
+`npm run test:browser` runs the Connection Doctor browser regression suite. Install
+Chromium with `npx playwright install chromium` first, or set
+`PLAYWRIGHT_CHROMIUM_EXECUTABLE_PATH` to a local Chromium binary. Release image
+publication requires both suites to pass. See
+[Connection Doctor](docs/CONNECTION_DOCTOR.md) for fixture scope and CI details.
 
 ## Prerequisites on each Incus server
 

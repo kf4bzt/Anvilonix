@@ -31,6 +31,7 @@ import { createRemoteImages } from './lib/simplestreams.js';
 import { imageRoutes } from './routes/images.js';
 import { consoleRoutes } from './routes/console.js';
 import { connectionDiagnosticRoutes } from './routes/connectionDiagnostics.js';
+import { createConsoleSessionRegistry } from './lib/consoleSessionRegistry.js';
 import { confidenceRoutes } from './routes/confidence.js';
 import { overviewRoutes } from './routes/overview.js';
 import { clusterRoutes } from './routes/cluster.js';
@@ -132,6 +133,8 @@ export function createApp({ configPath, usersPath, serversPath, templatesPath, r
 
   const consoleTickets = createTicketStore();
   app.locals.consoleTickets = consoleTickets;
+  const consoleSessions = createConsoleSessionRegistry();
+  app.locals.consoleSessions = consoleSessions;
 
   const pendingActionTickets = createTicketStore({ ttlMs: 5 * 60 * 1000 });
   app.locals.pendingActionTickets = pendingActionTickets;
@@ -359,7 +362,7 @@ export function createApp({ configPath, usersPath, serversPath, templatesPath, r
   app.use(loadBalancerRoutes({ getServerStore, clientFactory: resolvedClientFactory, getLoadBalancerStore: () => app.locals.loadBalancerStore, invalidateDashboard }));
   app.use(imageRoutes({ getServerStore, clientFactory: resolvedClientFactory, fetchRemoteImages: resolvedFetchRemoteImages, invalidateDashboard }));
   app.use(consoleRoutes({ getServerStore, tickets: consoleTickets }));
-  app.use(connectionDiagnosticRoutes({ getServerStore, clientFactory: resolvedClientFactory, tickets: consoleTickets, appVersion }));
+  app.use(connectionDiagnosticRoutes({ getServerStore, clientFactory: resolvedClientFactory, tickets: consoleTickets, appVersion, consoleSessions }));
   app.use(confidenceRoutes({ getServerStore, clientFactory: resolvedClientFactory, getUpdatesStore: () => updatesStore, getConfidenceCache: () => confidenceCache, fetchAnvilonixStatus, getAnvilonixUrl: () => anvilonixUrl, getAnvilonixStatusToken: () => anvilonixStatusToken }));
   app.use(overviewRoutes({ getServerStore, clientFactory: resolvedClientFactory, getUpdatesStore: () => updatesStore, getConfidenceCache: () => confidenceCache, getAlertStore: () => alertStore, fetchAnvilonixStatus, getAnvilonixUrl: () => anvilonixUrl, getAnvilonixStatusToken: () => anvilonixStatusToken }));
   app.use(backupStatusRoutes({ getServerStore, fetchAnvilonixStatus, getAnvilonixUrl: () => anvilonixUrl, getAnvilonixStatusToken: () => anvilonixStatusToken, getAnvilonixPublicUrl: () => anvilonixPublicUrl }));
@@ -407,6 +410,7 @@ if (import.meta.url === `file://${process.argv[1]}`) {
   const server = http.createServer(app);
   attachConsole(server, {
     tickets: app.locals.consoleTickets,
+    consoleSessions: app.locals.consoleSessions,
     getServerStore: () => app.locals.serverStore,
     loadCreds: makeCredsLoader({ getConfig: app.locals.getConfig }),
   });

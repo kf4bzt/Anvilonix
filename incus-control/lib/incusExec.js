@@ -14,7 +14,7 @@ export function buildExecRequest({ command, width = 80, height = 24 }) {
 
 // Bridge a browser WebSocket to an Incus interactive exec session.
 // wsUrl(operation, secret) -> full wss URL; creds = { cert, key }; request = the fingerprint-pinning transport.
-export async function bridgeConsole({ request, wsUrl, creds, fingerprint, name, command, browserWs, startPath, startBody, onReady }) {
+export async function bridgeConsole({ request, wsUrl, creds, fingerprint, name, command, browserWs, startPath, startBody, onReady, onOperation, onResizeSent, requireControl = false }) {
   const failed = (msg) => {
     // WebSocket close reasons are limited to 123 UTF-8 bytes.
     let reason = String(msg);
@@ -34,6 +34,10 @@ export async function bridgeConsole({ request, wsUrl, creds, fingerprint, name, 
   const operation = json.operation;
   const fds = json.metadata && json.metadata.metadata && json.metadata.metadata.fds;
   if (!operation || !fds || !fds['0']) { failed('exec did not return a websocket'); return; }
+
+  onOperation?.(operation);
+  if (browserWs.readyState !== WebSocket.OPEN) return;
+  if (requireControl && !fds.control) { failed('Incus did not provide a console control socket.'); return; }
 
   const want = normalizeFingerprint(fingerprint);
   // The pinned agent verifies the server certificate during the TLS handshake, before the
@@ -68,8 +72,12 @@ export async function bridgeConsole({ request, wsUrl, creds, fingerprint, name, 
   let pendingResize = null;
   const sendResize = () => {
     if (pendingResize && ctrlWs?.readyState === WebSocket.OPEN) {
-      ctrlWs.send(JSON.stringify({ command: 'window-resize', args: pendingResize }));
+      const resize = pendingResize;
       pendingResize = null;
+      ctrlWs.send(JSON.stringify({ command: 'window-resize', args: resize }), error => {
+        if (error) { failed('Unable to write to the Incus console control socket.'); closeAll(); }
+        else onResizeSent?.(resize);
+      });
     }
   };
   const ready = () => {

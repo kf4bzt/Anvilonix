@@ -650,12 +650,18 @@
       <div><h2 id="doctor-title">Connection Doctor</h2><p id="doctor-target"></p></div>
       <button id="doctor-close" type="button">Close</button>
     </div>
-    <p class="doctor-description">Check the connection used by this browser, Incus access, and an optional guest shell probe. Checks do not change infrastructure settings or open a guest console.</p>
+    <p class="doctor-description">Check the connection used by this browser, Incus access, and an optional guest shell probe. Standard checks do not change infrastructure settings or open a guest console.</p>
     <div class="doctor-controls">
       <label for="doctor-instance">Instance</label>
       <select id="doctor-instance"><option value="">Server checks only</option></select>
       <button id="doctor-run" class="primary" type="button">Run checks</button>
       <button id="doctor-copy" class="ghost" type="button" disabled>Copy redacted report</button>
+    </div>
+    <div class="doctor-session-options">
+      <label><input id="doctor-full-session" type="checkbox" disabled /> Include a full console-session test</label>
+      <label for="doctor-session-mode">Connection</label>
+      <select id="doctor-session-mode" disabled><option value="auto">Automatic</option><option value="shell">Shell</option><option value="serial">Serial console</option></select>
+      <p>Optional: temporarily opens data and control connections for the selected instance. Close active dashboard consoles first. Serial checks never force access or type into the guest.</p>
     </div>
     <p id="doctor-summary" role="status" aria-live="polite"></p>
     <p id="doctor-checked-at"></p>
@@ -673,6 +679,10 @@
       <button type="button" id="console-close">Close</button>
     </div>
     <p id="console-status" role="status" aria-live="polite"></p>
+    <aside id="console-doctor-prompt" class="console-doctor-prompt" hidden aria-label="Console troubleshooting">
+      <p>The console could not stay connected. Connection Doctor can check the browser, proxy, Incus, and guest separately.</p>
+      <button id="console-run-doctor" class="primary" type="button">Run Connection Doctor</button>
+    </aside>
     <div id="term" class="term-wrap"></div>
   </dialog>
 

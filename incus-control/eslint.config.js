@@ -18,7 +18,7 @@ export default [
     },
   },
   {
-    files: ['server.js', 'bin/**/*.js', 'lib/**/*.js', 'routes/**/*.js', 'auth/**/*.js', 'test/**/*.js'],
+    files: ['server.js', 'bin/**/*.js', 'lib/**/*.js', 'routes/**/*.js', 'auth/**/*.js', 'test/**/*.js', 'browser-tests/**/*.mjs', 'playwright.config.js'],
     languageOptions: {
       globals: { ...globals.node },
     },
