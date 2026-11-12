@@ -165,6 +165,25 @@ Do not expose plain HTTP directly to the internet. Put the application behind an
 
 When a proxy sits in front, set `TRUST_PROXY` (`1` for one proxy hop, or the proxy's CIDR) so the login rate limiter sees real client addresses; leave it unset when browsers connect directly.
 
+### Nginx Proxy Manager console connections
+
+Run **Connection Doctor** from the sidebar or **Diagnose connection** in the console
+to test the browser’s actual WebSocket path separately from Incus and the guest.
+See [Connection Doctor](../docs/CONNECTION_DOCTOR.md) for scope and result meanings.
+
+For the `incus-lab.timsseclab.com` proxy host, enable **Websockets Support** in
+**Proxy Hosts → Edit → Details**, then save. The console (`/console`) and live
+log follow (`/logs-follow`) both require WebSocket upgrades to reach the app.
+
+If console ticket creation succeeds but Shell and Serial console both disconnect,
+check the browser Network panel for the `/console?ticket=…` request. A successful
+upgrade returns **101 Switching Protocols**. A **404** can mean the proxy forwarded
+an ordinary HTTP request instead of preserving the upgrade headers; the app does
+not have an ordinary HTTP page at `/console`. Check Websockets Support and any
+Advanced/custom-location directives that override `Upgrade`, `Connection`, or the
+upstream HTTP version before changing the VM's guest-agent configuration. Do not
+copy ticket query strings into logs or troubleshooting reports.
+
 Suggested controls:
 
 - HTTPS only

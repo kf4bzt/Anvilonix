@@ -1,6 +1,7 @@
+import { openConnectionDoctor } from './connectionDoctor.js';
 import { chooseBackupDestination } from '../backupDestination.js';
 import { appState } from './state.js';
-import { $, alertDialog, api, confirmDialog } from './core.js';
+import { $, api, confirmDialog } from './core.js';
 import { clearInstancePending, logEvent, markInstancePending, setInstanceBusy, toast } from './feedback.js';
 import { createRecoveryPoint, openInstanceDrawer, setDrawerTab } from './drawer.js';
 import { dashboardPoller } from './widgets.js';
@@ -145,6 +146,7 @@ export async function openConsole(name, mode) {
   const reconnect = () => { closeConsole(); return openConsole(name, selector.value); };
   selector.onchange = reconnect;
   $('#console-reconnect').onclick = reconnect;
+  $('#console-diagnose').onclick = () => openConnectionDoctor({ instanceName: name });
   try {
     if (!dialog.open) dialog.showModal();
     const term = new Terminal({ cursorBlink: true, fontFamily: 'monospace', fontSize: 13 });

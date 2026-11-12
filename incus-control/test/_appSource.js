@@ -8,7 +8,7 @@ const MODULES = [
   'core', 'state', 'bulk', 'feedback', 'dashboard', 'alerts', 'instances', 'drawer', 'actions',
   'widgets', 'resources', 'workloadPorts', 'logs', 'instanceConfig', 'recovery', 'nav', 'cluster',
   'fleet', 'operations', 'updatesGitops', 'centerMeta', 'centers', 'create', 'explain', 'jarvis',
-  'forwards', 'loadBalancers', 'commandPalette', 'topology', 'wiring',
+  'forwards', 'loadBalancers', 'commandPalette', 'topology', 'connectionDoctor', 'wiring',
 ];
 const files = [...MODULES.map((m) => `../public/ui/${m}.js`), '../public/app.js'].map((p) => new URL(p, import.meta.url));
 

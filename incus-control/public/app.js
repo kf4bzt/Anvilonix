@@ -14,6 +14,7 @@ import { wireForwards } from './ui/forwards.js';
 import { wireLoadBalancers } from './ui/loadBalancers.js';
 import { wireCommandPalette, registerDefaultCommands } from './ui/commandPalette.js';
 import { wireTopology, registerTopologyCommand } from './ui/topology.js';
+import { wireConnectionDoctor } from './ui/connectionDoctor.js';
 
 wireCore();
 wireActions();
@@ -28,5 +29,6 @@ wireForwards();
 wireLoadBalancers();
 wireCommandPalette();
 wireTopology();
+wireConnectionDoctor();
 registerDefaultCommands();
 registerTopologyCommand();

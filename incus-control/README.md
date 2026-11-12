@@ -10,6 +10,8 @@ Read the project constitution in [MANIFESTO.md](MANIFESTO.md) and the architectu
 
 ## Features
 
+- [Connection Doctor](docs/CONNECTION_DOCTOR.md) checks the current browser/proxy WebSocket path, Incus access, and optional guest execution with actionable, redacted reports
+
 - Multi-user authentication with role-based access control (admin, operator, viewer)
 - Server registry with certificate pinning for secure mTLS connections
 - Instance management: list, start, stop, restart, delete

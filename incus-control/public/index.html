@@ -8,6 +8,7 @@
   <link rel="stylesheet" href="/vendor/xterm/xterm.css" />
   <link rel="stylesheet" href="/ui/commandPalette.css" />
   <link rel="stylesheet" href="/ui/topology.css" />
+  <link rel="stylesheet" href="/ui/connectionDoctor.css" />
   </head>
 <body data-role="" data-theme="standard">
   <section id="login" class="panel hidden">
@@ -70,6 +71,7 @@
             <button id="nav-profiles" class="nav-item" type="button" title="Profiles"><span class="nav-icon" aria-hidden="true"><svg viewBox="0 0 24 24"><circle cx="12" cy="12" r="7"/><circle cx="12" cy="12" r="2.2"/></svg></span>Profiles</button>
             <button id="nav-topology" class="nav-item" type="button" title="Infrastructure Topology"><span class="nav-icon" aria-hidden="true"><svg viewBox="0 0 24 24"><circle cx="12" cy="12" r="9"/><path d="M12 3v18M3 12h18M7.5 7.5l9 9M16.5 7.5l-9 9"/></svg></span>Topology</button>
             <button id="health-btn" class="nav-item" type="button" title="Host health"><span class="nav-icon" aria-hidden="true"><svg viewBox="0 0 24 24"><path d="M3 12h4l2.2-5 3.6 10 2.2-5H21"/></svg></span>Host health</button>
+            <button id="nav-connection-doctor" class="nav-item op-only" type="button"><span class="nav-icon" aria-hidden="true"><svg viewBox="0 0 24 24"><path d="M3 12h4l2-6 4 12 2-6h6"/><circle cx="12" cy="12" r="10"/></svg></span>Connection Doctor</button>
 
             <div class="nav-expandable" data-open="false">
               <button id="nav-gateways" class="nav-item" type="button" aria-expanded="false"><span class="nav-icon" aria-hidden="true"><svg viewBox="0 0 24 24"><path d="M12 2L2 7l10 5 10-5-10-5zM2 17l10 5 10-5M2 12l10 5 10-5"/></svg></span>Gateways<span class="nav-caret">▾</span></button>
@@ -643,12 +645,31 @@
     </form>
   </dialog>
 
+  <dialog id="connection-doctor-dialog" aria-labelledby="doctor-title">
+    <div class="doctor-heading">
+      <div><h2 id="doctor-title">Connection Doctor</h2><p id="doctor-target"></p></div>
+      <button id="doctor-close" type="button">Close</button>
+    </div>
+    <p class="doctor-description">Check the connection used by this browser, Incus access, and an optional guest shell probe. Checks do not change infrastructure settings or open a guest console.</p>
+    <div class="doctor-controls">
+      <label for="doctor-instance">Instance</label>
+      <select id="doctor-instance"><option value="">Server checks only</option></select>
+      <button id="doctor-run" class="primary" type="button">Run checks</button>
+      <button id="doctor-copy" class="ghost" type="button" disabled>Copy redacted report</button>
+    </div>
+    <p id="doctor-summary" role="status" aria-live="polite"></p>
+    <p id="doctor-checked-at"></p>
+    <div id="doctor-results" aria-label="Connection check results"></div>
+    <details class="doctor-report-details"><summary>Redacted report</summary><pre id="doctor-report" tabindex="0"></pre></details>
+  </dialog>
+
   <dialog id="console-dialog">
     <div class="images-head">
       <h2 id="console-title">Console</h2>
       <span class="spacer"></span>
       <label>Connection <select id="console-mode"><option value="auto">Automatic</option><option value="shell">Shell</option><option value="serial">Serial console</option></select></label>
       <button type="button" id="console-reconnect">Reconnect</button>
+      <button type="button" id="console-diagnose">Diagnose connection</button>
       <button type="button" id="console-close">Close</button>
     </div>
     <p id="console-status" role="status" aria-live="polite"></p>
