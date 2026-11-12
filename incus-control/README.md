@@ -10,6 +10,7 @@ Read the project constitution in [MANIFESTO.md](MANIFESTO.md) and the architectu
 
 ## Features
 
+- [Dependency-aware topology](docs/TOPOLOGY_DEPENDENCIES.md) shows resource prerequisites, potential impact, evidence, and declared service dependencies
 - [Connection Doctor](docs/CONNECTION_DOCTOR.md) checks the current browser/proxy WebSocket path, Incus access, and optional guest execution with actionable, redacted reports
 
 - Multi-user authentication with role-based access control (admin, operator, viewer)
@@ -39,7 +40,7 @@ npm test
 
 Runs the Node test suite (auth, API routes, instance operations, role gating, etc.).
 
-`npm run test:browser` runs the Connection Doctor browser regression suite. Install
+`npm run test:browser` runs the Connection Doctor and topology browser regression suites. Install
 Chromium with `npx playwright install chromium` first, or set
 `PLAYWRIGHT_CHROMIUM_EXECUTABLE_PATH` to a local Chromium binary. Release image
 publication requires both suites to pass. See

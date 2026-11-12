@@ -23,7 +23,8 @@ test('dashboard hides topology and graph initialization precedes rendering', () 
   assert.ok(open.indexOf('initInteractions();') < open.indexOf('renderTopology();'));
   assert.match(open, /return openCenter\('topology'\)/);
   assert.match(open, /\$\('#center-overview'\)\.prepend\(\$\('#topology-view'\)\)/);
-  assert.doesNotMatch(topology, /showModal\(/);
+  assert.doesNotMatch(topology, /\$\('#topology-view'\)\.showModal\(/);
+  assert.match(topology, /\$\('#topo-service-dialog'\)\.showModal\(/);
 });
 
 const fleet = await source('../public/ui/fleet.js');

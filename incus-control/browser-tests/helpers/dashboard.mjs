@@ -83,9 +83,14 @@ export async function startDashboard(scenario = 'healthy') {
   }) });
   const client = {
     serverInfo: pinnedClient.serverInfo,
-    listInstances: async () => [vm], getInstance: pinnedClient.getInstance,
-    listNetworks: async () => [], listProfiles: async () => [], listImages: async () => [], listStoragePools: async () => [],
-    getResources: async () => ({}), getCluster: async () => ({ enabled: false }), listSnapshots: async () => [],
+    listInstances: async () => scenario.startsWith('topology') ? [
+      { ...vm, location: 'member-a', expanded_devices: { root: { type: 'disk', pool: 'shared', path: '/' }, eth0: { type: 'nic', network: 'br0' } }, state: { network: { eth0: { addresses: [{ address: '10.20.0.2', scope: 'global' }] } } } },
+      { ...vm, name: 'other-vm', location: 'member-b', expanded_devices: { root: { type: 'disk', pool: 'shared', path: '/' }, eth0: { type: 'nic', network: 'br0' } } },
+    ] : [vm], getInstance: pinnedClient.getInstance,
+    listNetworks: async () => scenario.startsWith('topology') ? [{ name: 'br0', managed: true, type: 'bridge' }] : [], listProfiles: async () => [], listImages: async () => [], listStoragePools: async () => { if (scenario === 'topology-partial') throw new Error('Synthetic unavailable pool'); return scenario.startsWith('topology') ? [{ name: 'shared', driver: 'ceph', status: 'Created' }] : []; },
+    listNetworkForwards: async () => [{ listen_address: '203.0.113.1', ports: [{ protocol: 'tcp', listen_port: '443', target_address: '10.20.0.2', target_port: '443' }] }],
+    listClusterMembers: async () => [{ server_name: 'member-a', status: 'Online' }, { server_name: 'member-b', status: 'Online' }],
+    getResources: async () => ({}), getCluster: async () => ({ enabled: scenario.startsWith('topology') }), listSnapshots: async () => [],
     execNonInteractive: async () => {
       if (scenario === 'agent') throw new Error("VM agent isn't currently running PRIVATE");
       return { returnCode: 0, stdout: 'incus-control-connection-ok\n' };
@@ -95,6 +100,7 @@ export async function startDashboard(scenario = 'healthy') {
     anvilonixStatusToken: '', anvilonixTriggerToken: '', anvilonixPublicUrl: '', fetchAnvilonixStatus: async () => null });
   const admin = await loggedInAgent(app);
   const { body: target } = await admin.post('/api/servers').send({ name: 'Browser test environment', apiUrl: `https://127.0.0.1:${incusPort}`, fingerprint });
+  if (scenario.startsWith('topology')) app.locals.loadBalancerStore = { list: () => [] };
   const dashboard = http.createServer(app);
   const consoleWs = attachConsole(dashboard, { tickets: app.locals.consoleTickets, consoleSessions: app.locals.consoleSessions,
     getServerStore: () => app.locals.serverStore, loadCreds: async () => ({ cert, key }) });

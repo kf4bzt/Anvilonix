@@ -1,18 +1,24 @@
+import { buildTopologyGraph, topologyDependencies } from '/topologyGraph.js';
 import { layoutTopology, fitTopology, zoomTopology, topologyLabel } from '/topologyLayout.js';
 import { loadTopologyData } from '/topologyData.js';
 import { showDashboard } from './nav.js';
 // Visual Topology — interactive infrastructure graph
 
 import { appState } from './state.js';
-import { $, api, escapeHtml } from './core.js';
+import { $, api, confirmDialog, escapeHtml } from './core.js';
 import { openCenter } from './fleet.js';
 import { openInstanceDrawer } from './drawer.js';
 
 let topologyData = { nodes: [], edges: [] };
 let selectedNodeId = null;
+let topologyRequest = 0;
 let layoutCache = null;
 let nodeSpacing = 1.2;
 let autoFit = true;
+let impactMode = false;
+let includeInferred = false;
+let declarationServer = null;
+let editingService = null;
 let pan = { x: 0, y: 0 };
 let zoom = 1;
 let isPanning = false;
@@ -21,92 +27,26 @@ let svg = null;
 let container = null;
 
 // ─── Data Fetching ───
-async function fetchTopology() {
+async function fetchTopology(request) {
   if (!appState.currentServer) return { nodes: [], edges: [] };
 
   try {
     const serverId = appState.currentServer;
-    const { instances, networks, loadbalancers: lbs, forwards, errors } = await loadTopologyData(api, serverId);
-    if (appState.currentServer !== serverId) return topologyData;
-    $('#topo-status').textContent = errors.length ? `Some data could not be loaded. ${errors.join('; ')}` : '';
-
-    const nodes = [];
-    const edges = [];
-
-    // Networks as central hubs
-    networks.forEach(n => {
-      nodes.push({
-        id: `net:${n.name}`,
-        type: 'network',
-        label: n.name,
-        sublabel: `${n.type}${n.managed ? ' · managed' : ''}`,
-        icon: '🌐',
-        color: '#3b82f6',
-        data: n,
-      });
-    });
-
-    // Instances connected to their networks
-    instances.forEach(i => {
-      const nodeId = `inst:${i.name}`;
-      nodes.push({
-        id: nodeId,
-        type: 'instance',
-        label: i.name,
-        sublabel: `${i.type} · ${i.status}`,
-        icon: i.type === 'container' ? '📦' : '🖥️',
-        color: i.status === 'Running' ? '#22c55e' : '#ef4444',
-        data: i,
-      });
-      // Connect to networks
-      (i.nics || []).forEach(nic => {
-        if (nic.network || nic.parent) {
-          edges.push({ source: `net:${nic.network || nic.parent}`, target: nodeId, type: 'nic' });
-        }
-      });
-    });
-
-    // Load Balancers connected to their network
-    lbs.forEach(l => {
-      const nodeId = `lb:${l.name}`;
-      nodes.push({
-        id: nodeId,
-        type: 'loadbalancer',
-        label: l.name,
-        sublabel: `${l.templateId} · ${l.network}`,
-        icon: '🔷',
-        color: '#8b5cf6',
-        data: l,
-      });
-      edges.push({ source: `net:${l.network}`, target: nodeId, type: 'lb' });
-      // Backends
-      (l.backends || []).forEach(b => {
-        b.targets?.forEach(t => {
-          edges.push({ source: nodeId, target: `inst:${t}`, type: 'backend' });
-        });
-      });
-    });
-
-    // Forwards connected to their network
-    forwards.forEach(f => {
-      const nodeId = `fwd:${f.name}`;
-      nodes.push({
-        id: nodeId,
-        type: 'forward',
-        label: f.listenAddress || `${f.network}:${f.listenPort}`,
-        sublabel: `${f.listenPort}→${f.targetPort} (${f.protocol})`,
-        icon: '🔀',
-        color: '#f59e0b',
-        data: f,
-      });
-      edges.push({ source: `net:${f.network}`, target: nodeId, type: 'forward' });
-      const target = f.targetInstance || instances.find(i => i.ipv4 === f.targetAddress)?.name;
-      if (target) edges.push({ source: nodeId, target: `inst:${target}`, type: 'target' });
-    });
-
-    topologyData = { nodes, edges };
+    const snapshot = await loadTopologyData(api, serverId);
+    if (appState.currentServer !== serverId || request !== topologyRequest) return null;
+    topologyData = buildTopologyGraph(snapshot);
+    const issues = Object.values(snapshot.sources).filter(source => source.status !== 'available');
+    $('#topo-status').textContent = [...issues.map(source => source.message || `${source.label} is incomplete.`), ...topologyData.warnings].join(' ');
+    $('#topo-observed-at').textContent = `Snapshot: ${new Date(snapshot.generatedAt).toLocaleString()}. Impact covers loaded and declared relationships; unmapped external services are not included.`;
+    const jump = $('#topo-node-jump');
+    jump.replaceChildren();
+    const blank = document.createElement('option'); blank.value = ''; blank.textContent = 'Inspect a resource…'; jump.append(blank);
+    for (const node of [...topologyData.nodes].sort((a, b) => a.type.localeCompare(b.type) || a.label.localeCompare(b.label))) {
+      const option = document.createElement('option'); option.value = node.id; option.textContent = `${node.type}: ${node.label}`; jump.append(option);
+    }
     return topologyData;
   } catch (e) {
+    if (request !== topologyRequest) return null;
     topologyData = { nodes: [], edges: [] };
     $('#topo-status').textContent = `Unable to load topology: ${e.message}`;
     return topologyData;
@@ -179,6 +119,9 @@ function renderTopology() {
       nodes: layoutForce(topologyData.nodes, topologyData.edges) };
   }
   const layouted = displayedNodes();
+  const affected = selectedNodeId && impactMode ? topologyDependencies(topologyData, selectedNodeId, { includeInferred }) : { dependents: [] };
+  const affectedIds = new Set(affected.dependents.map(item => item.id));
+  const affectedEdges = new Set(affected.dependents.flatMap(item => item.path.map(edge => edge.id)));
   const nodeMap = new Map(layouted.map(n => [n.id, n]));
 
   // Clear
@@ -187,8 +130,8 @@ function renderTopology() {
   // Defs
   const defs = document.createElementNS('http://www.w3.org/2000/svg', 'defs');
   defs.innerHTML = `
-    <marker id="arrow" markerWidth="10" markerHeight="10" refX="8" refY="3" orient="auto" markerUnits="strokeWidth">
-      <path d="M0,0 L0,6 L9,3 z" fill="currentColor" />
+    <marker id="arrow" markerWidth="7" markerHeight="7" refX="6" refY="3" orient="auto" markerUnits="strokeWidth">
+      <path d="M0,0 L0,6 L6,3 z" fill="context-stroke" />
     </marker>
     <filter id="glow" x="-50%" y="-50%" width="200%" height="200%">
       <feGaussianBlur stdDeviation="3" result="coloredBlur"/>
@@ -210,14 +153,18 @@ function renderTopology() {
     if (!source || !target) return;
 
     const line = document.createElementNS('http://www.w3.org/2000/svg', 'line');
-    line.setAttribute('x1', source.x);
-    line.setAttribute('y1', source.y);
-    line.setAttribute('x2', target.x);
-    line.setAttribute('y2', target.y);
-    line.classList.add('topo-edge', `topo-edge-${e.type}`);
-    if (e.type === 'backend' || e.type === 'target') {
-      line.setAttribute('marker-end', 'url(#arrow)');
-    }
+    const distance = Math.hypot(target.x - source.x, target.y - source.y) || 1;
+    const dx = (target.x - source.x) / distance, dy = (target.y - source.y) / distance;
+    line.setAttribute('x1', source.x + dx * 30);
+    line.setAttribute('y1', source.y + dy * 30);
+    line.setAttribute('x2', target.x - dx * 32);
+    line.setAttribute('y2', target.y - dy * 32);
+    line.classList.add('topo-edge', `topo-edge-${e.type}`, `topo-evidence-${e.kind}`);
+    if (impactMode && selectedNodeId) line.classList.add(affectedEdges.has(e.id) ? 'topo-impact-edge' : 'topo-muted-edge');
+    const title = document.createElementNS('http://www.w3.org/2000/svg', 'title');
+    title.textContent = `${e.kind}: ${e.label}. ${(e.evidence || []).join(' ')}`;
+    line.appendChild(title);
+    line.setAttribute('marker-end', 'url(#arrow)');
     edgeGroup.appendChild(line);
   });
   content.appendChild(edgeGroup);
@@ -230,6 +177,12 @@ function renderTopology() {
     g.classList.add('topo-node', `topo-node-${n.type}`);
     g.dataset.id = n.id;
     if (n.id === selectedNodeId) g.classList.add('selected');
+    if (!n.known) g.classList.add('topo-node-unknown');
+    if (impactMode && selectedNodeId && n.id !== selectedNodeId) g.classList.add(affectedIds.has(n.id) ? 'topo-node-affected' : 'topo-node-muted');
+    g.setAttribute('role', 'button');
+    g.setAttribute('tabindex', '0');
+    g.setAttribute('aria-label', `${n.type}: ${n.label}`);
+    g.setAttribute('aria-pressed', String(n.id === selectedNodeId));
     g.style.transform = `translate(${n.x}px, ${n.y}px)`;
 
     const title = document.createElementNS('http://www.w3.org/2000/svg', 'title');
@@ -276,6 +229,9 @@ function renderTopology() {
     g.appendChild(sub);
 
     // Click handler
+    g.addEventListener('keydown', event => {
+      if (event.key === 'Enter' || event.key === ' ') { event.preventDefault(); selectNode(n.id); }
+    });
     g.addEventListener('click', (e) => {
       e.stopPropagation();
       selectNode(n.id);
@@ -297,49 +253,88 @@ function selectNode(id) {
   }
   renderTopology();
   $('#topo-focus').disabled = !selectedNodeId;
+  $('#topo-impact').disabled = !selectedNodeId;
+  $('#topo-node-jump').value = selectedNodeId || '';
   updateSidebar();
 }
 
 function updateSidebar() {
   const sidebar = $('#topo-sidebar');
   if (!sidebar) return;
-  if (!selectedNodeId) {
-    sidebar.innerHTML = '<p class="topo-sidebar-empty">Click a node to see details</p>';
+  const node = topologyData.nodes.find(item => item.id === selectedNodeId);
+  if (!node) {
+    sidebar.innerHTML = '<p class="topo-sidebar-empty">Select a resource to inspect its prerequisites and potential dependents.</p>';
     return;
   }
-  const node = topologyData.nodes.find(n => n.id === selectedNodeId);
-  if (!node) return;
+  const relationships = topologyDependencies(topologyData, node.id, { includeInferred });
+  const relatedList = items => items.length ? `<ul class="topo-related-list">${items.map(item => `
+    <li><button type="button" data-topology-select="${escapeHtml(item.id)}"><strong>${escapeHtml(item.node.label)}</strong><span>${escapeHtml(item.node.type)} · ${item.depth === 1 ? 'direct' : `${item.depth} steps`} · ${item.kind}</span></button>
+    <small>${item.path.map(edge => `${escapeHtml(edge.label)} (${edge.kind})`).join(' → ')}</small></li>`).join('')}</ul>`
+    : '<p class="muted">No relationships found in the loaded scope.</p>';
+  const direct = topologyData.edges.filter(edge => edge.target === node.id && (includeInferred || edge.kind !== 'inferred'));
+  const details = Object.entries(node.data || {}).filter(([key, value]) => ['name','type','status','driver','network','ipv4','host','url','listenAddress','listenPort','targetAddress','targetPort','updatedAt'].includes(key)
+    && ['string','number','boolean'].includes(typeof value));
+  const adminService = node.type === 'service' && document.body.dataset.role === 'admin';
+  let publicUrl = '';
+  if (node.type === 'service' && node.data.url) {
+    try { const parsed = new URL(node.data.url); if (['https:', 'http:'].includes(parsed.protocol) && !parsed.username && !parsed.password && !parsed.search && !parsed.hash) publicUrl = parsed.href; } catch { /* invalid stored URL */ }
+  }
   sidebar.innerHTML = `
-    <div class="topo-sidebar-head">
-      <span class="topo-sidebar-icon">${node.icon}</span>
-      <div>
-        <strong>${escapeHtml(node.label)}</strong>
-        <span class="topo-sidebar-type">${node.type}</span>
-      </div>
-    </div>
+    <div class="topo-sidebar-head"><span class="topo-sidebar-icon">${node.icon}</span><div><strong>${escapeHtml(node.label)}</strong><span class="topo-sidebar-type">${node.type}</span></div></div>
     <div class="topo-sidebar-detail">${escapeHtml(node.sublabel)}</div>
-    ${node.data ? Object.entries(node.data).filter(([k]) => !['nics', 'backends', 'profiles'].includes(k)).map(([k, v]) => `
-      <div class="topo-sidebar-row"><span class="topo-sidebar-key">${k}</span><span>${escapeHtml(String(v))}</span></div>
-    `).join('') : ''}
+    ${!node.known ? '<p class="topo-scope-note">Referenced resource; live details or availability are not confirmed.</p>' : ''}
+    ${node.placementUnknown ? '<p class="topo-scope-note">Host placement is unknown and is excluded from host-impact paths.</p>' : ''}
+    ${details.map(([key, value]) => `<div class="topo-sidebar-row"><span class="topo-sidebar-key">${escapeHtml(key)}</span><span>${escapeHtml(value)}</span></div>`).join('')}
     <div class="topo-sidebar-actions">
-      ${node.type === 'instance' ? `<button class="primary" data-action="instance:open">Open Instance</button>` : ''}
-      ${node.type === 'network' ? `<button class="primary" data-action="network:open">Open Network</button>` : ''}
-      ${node.type === 'loadbalancer' ? `<button class="primary" data-action="lb:open">Open LB</button>` : ''}
-      ${node.type === 'forward' ? `<button class="primary" data-action="forward:open">Open Forward</button>` : ''}
+      ${node.type === 'instance' ? '<button class="primary" data-action="instance:open">Open Instance</button>' : ''}
+      ${node.type === 'host' ? '<button class="primary" data-action="host:open">Inspect host</button>' : ''}
+      ${node.type === 'pool' ? '<button class="primary" data-action="pool:open">Open Storage</button>' : ''}
+      ${node.type === 'network' ? '<button class="primary" data-action="network:open">Open Networks</button>' : ''}
+      ${node.type === 'loadbalancer' ? '<button class="primary" data-action="lb:open">Open Load Balancers</button>' : ''}
+      ${node.type === 'forward' ? '<button class="primary" data-action="forward:open">Open Forwards</button>' : ''}
+      ${publicUrl ? `<a class="topo-service-link" href="${escapeHtml(publicUrl)}" target="_blank" rel="noopener noreferrer">Open service URL ↗</a>` : ''}
+      ${adminService ? '<button class="ghost" data-action="service:edit">Edit declaration</button><button class="ghost" data-action="service:remove">Remove declaration</button>' : ''}
     </div>
+    <section class="topo-relationship-section"><h3>Depends on (${relationships.prerequisites.length})</h3>${relatedList(relationships.prerequisites)}</section>
+    <section class="topo-relationship-section"><h3>Potentially affected (${relationships.dependents.length})</h3><p class="topo-scope-note">Dependency reachability, not an outage prediction. Redundancy, failover, and application health are not assessed.${includeInferred ? ' Inferred paths are included.' : ' Inferred paths are excluded.'}</p>${relatedList(relationships.dependents)}</section>
+    <details class="topo-evidence-details"><summary>Direct dependency evidence (${direct.length})</summary>${direct.map(edge => `<p><strong>${edge.kind}: ${escapeHtml(edge.label)}</strong><br>${edge.evidence.map(escapeHtml).join('<br>')}</p>`).join('') || '<p>No direct dependency evidence in this snapshot.</p>'}</details>
   `;
-  sidebar.querySelectorAll('[data-action]').forEach(btn => {
-    btn.addEventListener('click', () => {
-      const action = btn.dataset.action;
-      if (action === 'instance:open') {
-        const instance = appState.currentInstances.find(item => item.name === node.data.name) || node.data;
-        openInstanceDrawer(instance);
-      }
-      else if (action === 'network:open') openCenter('networks');
-      else if (action === 'lb:open') openCenter('loadbalancers');
-      else if (action === 'forward:open') openCenter('forwards');
-    });
-  });
+  sidebar.querySelectorAll('[data-topology-select]').forEach(button => button.addEventListener('click', () => { selectNode(button.dataset.topologySelect); focusSelected(); }));
+  sidebar.querySelectorAll('[data-action]').forEach(button => button.addEventListener('click', async () => {
+    const action = button.dataset.action;
+    if (action === 'instance:open') openInstanceDrawer(appState.currentInstances.find(item => item.name === node.data.name) || node.data);
+    else if (action === 'network:open') openCenter('networks');
+    else if (action === 'pool:open') openCenter('storage');
+    else if (action === 'lb:open') openCenter('loadbalancers');
+    else if (action === 'forward:open') openCenter('forwards');
+    else if (action === 'host:open') {
+      if (node.id === 'host:standalone') openCenter('health');
+      else { const { showCluster } = await import('./cluster.js'); showCluster(); }
+    } else if (action === 'service:edit') openServiceDeclaration(node.data);
+    else if (action === 'service:remove') {
+      const serverId = appState.currentServer;
+      if (!await confirmDialog('Remove this declaration from the map? Workloads, DNS and gateway settings will not be changed.')) return;
+      try { await api('DELETE', `/api/servers/${encodeURIComponent(serverId)}/topology/services/${encodeURIComponent(node.data.id)}`); if (appState.currentServer === serverId) await loadTopologyBoard(); }
+      catch { $('#topo-status').textContent = 'The service declaration could not be removed. Refresh and retry.'; }
+    }
+  }));
+}
+
+function openServiceDeclaration(service = null) {
+  declarationServer = appState.currentServer;
+  editingService = service?.id || null;
+  $('#topo-service-title').textContent = service ? 'Edit service declaration' : 'Declare a service dependency';
+  $('#topo-service-label').value = service?.label || '';
+  $('#topo-service-url').value = service?.url || '';
+  $('#topo-service-error').textContent = '';
+  const select = $('#topo-service-dependencies'); select.replaceChildren();
+  for (const node of [...topologyData.nodes].sort((a, b) => a.type.localeCompare(b.type) || a.label.localeCompare(b.label))) {
+    if (node.id === `service:${editingService}`) continue;
+    const option = document.createElement('option'); option.value = node.id; option.textContent = `${node.type}: ${node.label}`;
+    option.selected = service ? service.dependsOn.includes(node.id) : node.id === selectedNodeId;
+    select.append(option);
+  }
+  $('#topo-service-dialog').showModal();
 }
 
 // ─── Pan/Zoom ───
@@ -394,7 +389,7 @@ function initInteractions() {
     if (e.key === '+' || e.key === '=') { e.preventDefault(); zoomView(1.25); }
     if (e.key === '-') { e.preventDefault(); zoomView(0.8); }
     if (e.key === '0' || e.key === 'r') { e.preventDefault(); resetView(); }
-    if (e.key === 'Escape' && selectedNodeId) { selectedNodeId = null; $('#topo-focus').disabled = true; renderTopology(); updateSidebar(); }
+    if (e.key === 'Escape' && selectedNodeId) { selectedNodeId = null; $('#topo-focus').disabled = true; $('#topo-impact').disabled = true; $('#topo-node-jump').value = ''; renderTopology(); updateSidebar(); }
   });
 }
 
@@ -406,6 +401,7 @@ export async function openTopology() {
 }
 
 export async function loadTopologyBoard() {
+  const request = ++topologyRequest;
   $('#center-overview').prepend($('#topology-view'));
   $('#topology-view').classList.remove('hidden');
   selectedNodeId = null;
@@ -423,13 +419,16 @@ export async function loadTopologyBoard() {
   $('#topo-loading').classList.remove('hidden');
   $('#topo-sidebar').innerHTML = '<p class="topo-sidebar-empty">Loading…</p>';
   try {
-    await fetchTopology();
+    const result = await fetchTopology(request);
+    if (!result || request !== topologyRequest) return;
     renderTopology();
     fitView();
     $('#topo-focus').disabled = true;
+    $('#topo-node-jump').value = '';
+    $('#topo-impact').disabled = true;
     updateSidebar();
   } finally {
-    $('#topo-loading').classList.add('hidden');
+    if (request === topologyRequest) $('#topo-loading').classList.add('hidden');
   }
   window.scrollTo({ top: 0, behavior: 'smooth' });
 }
@@ -457,6 +456,30 @@ export function wireTopology() {
   $('#topo-close')?.addEventListener('click', closeTopology);
   $('#topo-refresh')?.addEventListener('click', loadTopologyBoard);
   $('#topo-reset')?.addEventListener('click', resetView);
+  $('#topo-impact')?.addEventListener('click', () => {
+    impactMode = !impactMode;
+    $('#topo-impact').setAttribute('aria-pressed', String(impactMode));
+    renderTopology(); updateSidebar();
+  });
+  $('#topo-include-inferred')?.addEventListener('change', event => { includeInferred = event.target.checked; renderTopology(); updateSidebar(); });
+  $('#topo-node-jump')?.addEventListener('change', event => { if (event.target.value) { selectNode(event.target.value); focusSelected(); } });
+  $('#topo-add-service')?.addEventListener('click', () => openServiceDeclaration());
+  $('#topo-service-cancel')?.addEventListener('click', () => $('#topo-service-dialog').close());
+  $('#topo-service-form')?.addEventListener('submit', async event => {
+    event.preventDefault();
+    const submit = $('#topo-service-save'); submit.disabled = true;
+    try {
+      const service = await api(editingService ? 'PUT' : 'POST', `/api/servers/${encodeURIComponent(declarationServer)}/topology/services${editingService ? `/${encodeURIComponent(editingService)}` : ''}`, {
+        label: $('#topo-service-label').value.trim(), url: $('#topo-service-url').value.trim(),
+        dependsOn: [...$('#topo-service-dependencies').selectedOptions].map(option => option.value),
+      });
+      $('#topo-service-dialog').close();
+      if (appState.currentServer === declarationServer) {
+        await loadTopologyBoard(); selectNode(`service:${service.id}`); focusSelected();
+      }
+    } catch (error) { $('#topo-service-error').textContent = error.message; }
+    finally { submit.disabled = false; }
+  });
   $('#topo-zoom-in')?.addEventListener('click', () => zoomView(1.25));
   $('#topo-zoom-out')?.addEventListener('click', () => zoomView(0.8));
   $('#topo-focus')?.addEventListener('click', focusSelected);

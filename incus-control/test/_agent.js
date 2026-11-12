@@ -26,7 +26,7 @@ export async function makeApp({ users = [], clientFactory = () => ({}), cephClie
   const store = createUserStore(usersPath);
   await store.add({ username: 'admin', passwordHash: await hashPassword('pw'), role: 'admin' });
   for (const u of users) await store.add({ username: u.username, passwordHash: await hashPassword('pw'), role: u.role });
-  return { app: createApp({ configPath, usersPath, serversPath, templatesPath, operationalDataPath, clientFactory, cephClientFactory, fetchRemoteImages, discoverFingerprint, backupSecret, appVersion, alertDataPath, updatesDataPath, postWebhook, postDigestWebhook, assistantConfigDataPath, assistantUsageDataPath, gitopsDataPath, resolveAssistant, buildSnapshot, fetchLatestIncusVersion, anvilonixUrl, anvilonixStatusToken, anvilonixTriggerToken, anvilonixPublicUrl, fetchAnvilonixStatus, triggerAnvilonixBackup }), configPath, serversPath, operationalDataPath, dir };
+  return { app: createApp({ configPath, usersPath, serversPath, templatesPath, topologyDataPath: join(dir, 'topology-declarations.json'), operationalDataPath, clientFactory, cephClientFactory, fetchRemoteImages, discoverFingerprint, backupSecret, appVersion, alertDataPath, updatesDataPath, postWebhook, postDigestWebhook, assistantConfigDataPath, assistantUsageDataPath, gitopsDataPath, resolveAssistant, buildSnapshot, fetchLatestIncusVersion, anvilonixUrl, anvilonixStatusToken, anvilonixTriggerToken, anvilonixPublicUrl, fetchAnvilonixStatus, triggerAnvilonixBackup }), configPath, serversPath, operationalDataPath, dir };
 }
 
 export async function loggedInAgent(app, password = 'pw', username = 'admin') {

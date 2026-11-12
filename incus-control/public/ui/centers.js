@@ -81,11 +81,11 @@ export async function loadLoadBalancersCenter() {
 }
 
 export async function loadTopologyCenter() {
-  $('#center-overview').innerHTML = `<div class="center-grid">${centerMetric('Visualization', 'Force-directed', 'Interactive graph layout')}${centerMetric('Data source', 'Live API', 'Real-time infrastructure data')}<article class="center-card center-wide"><h3>Infrastructure Topology</h3><p>Visualize your entire infrastructure as an interactive force-directed graph. Networks act as central hubs connecting instances, load balancers, and port forwards.</p></article></div>`;
+  $('#center-overview').innerHTML = `<div class="center-grid">${centerMetric('Visualization', 'Dependencies', 'Prerequisite → consumer')}${centerMetric('Evidence', 'Source labelled', 'Observed, declared, or inferred')}<article class="center-card center-wide"><h3>Infrastructure Topology</h3><p>Select a resource to see its prerequisites and potential dependents. Impact previews cover loaded and declared relationships; they do not predict outages or assess failover.</p></article></div>`;
   $('#center-health-label').textContent = 'Ready'; $('#center-health-score').textContent = 'Graph view';
-  $('#center-recommendation-title').textContent = 'Explore your topology'; $('#center-recommendation-text').textContent = 'Explore the graph in Overview. Pan, zoom, and select nodes to inspect your infrastructure.';
+  $('#center-recommendation-title').textContent = 'Explore your topology'; $('#center-recommendation-text').textContent = 'Select a resource, then choose Show potential impact. Administrators can declare public services and their dependencies.';
   $('#center-health').innerHTML = `<div class="center-grid"><div class="center-empty center-wide">The topology graph is available in the Overview tab.</div></div>`;
-  $('#center-resources').innerHTML = `<div class="center-card center-wide"><p class="muted">Open Overview to inspect networks, instances, load balancers, and forwards in the topology graph.</p></div>`;
+  $('#center-resources').innerHTML = `<div class="center-card center-wide"><p class="muted">Open Overview to inspect hosts, storage pools, networks, workloads, and declared services.</p></div>`;
   $('#center-actions').innerHTML = `<div class="center-card"><h3>Workspace actions</h3><div class="center-actions-list"><button class="primary op-only" type="button" id="center-open-topology">Open Topology</button><button class="ghost" type="button" id="center-refresh-topology">Refresh</button></div><p>Returns to Overview and refreshes the topology graph.</p></div>`;
   const { loadTopologyBoard } = await import('./topology.js');
   await loadTopologyBoard();

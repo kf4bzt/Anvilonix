@@ -200,3 +200,38 @@
 #topology-view:fullscreen { width: 100vw; height: 100dvh; border-radius: 0; }
 
 #center-overview > #topology-view { margin-bottom: 16px; }
+
+/* Dependency evidence and impact preview */
+#topo-sidebar { width: 360px; max-width: 42vw; }
+#topo-toolbar input[type="checkbox"] { width: auto; }
+#topo-node-jump { max-width: 240px; }
+.topo-legend, #topo-observed-at { margin: 0; padding: 5px 16px; font-size: 11px; color: var(--muted); }
+.topo-evidence-observed { stroke-dasharray: none; }
+.topo-evidence-declared { stroke-dasharray: 7 4; }
+.topo-evidence-inferred { stroke-dasharray: 2 5; }
+.topo-impact-edge { stroke: #f59e0b; stroke-width: 2.5; opacity: 1; }
+.topo-muted-edge { opacity: .12; }
+.topo-node-muted { opacity: .25; }
+.topo-node-affected circle { stroke: #f59e0b; stroke-width: 3; }
+.topo-node-unknown circle { stroke-dasharray: 4 3; }
+.topo-node:focus-visible circle { stroke: var(--primary); stroke-width: 4; }
+#topo-impact[aria-pressed="true"] { background: var(--primary); color: var(--bg); }
+.topo-relationship-section h3 { font-size: 13px; margin: 8px 0; }
+.topo-scope-note, .topo-evidence-details { font-size: 12px; color: var(--muted); }
+.topo-related-list { list-style: none; margin: 0; padding: 0; }
+.topo-related-list li { border-bottom: 1px solid var(--edge); padding: 8px 0; }
+.topo-related-list button { width: 100%; text-align: left; background: transparent; color: var(--text); padding: 6px; }
+.topo-related-list button span, .topo-sidebar-type { display: block; }
+.topo-related-list button span, .topo-related-list small { color: var(--muted); font-size: 11px; }
+.topo-related-list small { display: block; overflow-wrap: anywhere; }
+.topo-sidebar-row > span:last-child { max-width: 65%; overflow-wrap: anywhere; text-align: right; }
+.topo-service-link { text-align: center; padding: 8px; }
+#topo-service-dialog { width: min(620px, 90vw); max-height: 90dvh; overflow: auto; }
+#topo-service-form { display: grid; gap: 10px; }
+#topo-service-form input, #topo-service-form select { width: 100%; box-sizing: border-box; }
+.topo-dialog-actions { display: flex; gap: 8px; justify-content: flex-end; }
+#topo-service-error { color: #ef4444; }
+@media (max-width: 700px) {
+  #topo-sidebar { width: 240px; max-width: 45vw; padding: 10px; }
+  .topo-legend, #topo-observed-at { font-size: 10px; }
+}

@@ -371,16 +371,23 @@
         <output id="topo-zoom-level" aria-label="Map zoom">100%</output>
         <button id="topo-zoom-in" class="ghost" type="button" aria-label="Zoom into topology">+</button>
         <button id="topo-reset" class="ghost" type="button" title="Fit all nodes (0 or R)">Fit all</button>
+        <button id="topo-impact" class="ghost" type="button" aria-pressed="false" disabled>Show potential impact</button>
+        <button id="topo-add-service" class="ghost admin-only" type="button">Declare service</button>
         <button id="topo-focus" class="ghost" type="button" disabled>Focus selected</button>
         <button id="topo-fullscreen" class="ghost" type="button" aria-pressed="false">Fullscreen</button>
         <button id="topo-close" type="button">Close</button>
       </div>
     </div>
     <div id="topo-toolbar">
+      <label for="topo-node-jump">Resource</label>
+      <select id="topo-node-jump"><option value="">Inspect a resource…</option></select>
+      <label><input id="topo-include-inferred" type="checkbox" /> Include inferred paths</label>
       <label for="topo-spacing">Node spacing</label>
       <input id="topo-spacing" type="range" min="1" max="2.5" step="0.1" value="1.2" />
       <span>Scroll to zoom · Drag empty space to move · Select a node, then Focus selected</span>
     </div>
+    <p class="topo-legend">Arrows: prerequisite → consumer · Solid: observed · Dashed: declared · Dotted: inferred</p>
+    <p id="topo-observed-at" class="topo-scope-note"></p>
     <p id="topo-status" role="status" aria-live="polite"></p>
     <div id="topo-main">
       <div id="topo-container" tabindex="0" aria-label="Topology map: scroll to zoom, drag empty space to move">
@@ -906,6 +913,23 @@
     <ul id="bulk-confirm-list" class="bulk-confirm-list"></ul>
     <label id="bulk-confirm-type-row" class="hidden">Type <strong id="bulk-confirm-count"></strong> to confirm: <input id="bulk-confirm-input" autocomplete="off" /></label>
     <div class="snap-row"><button type="button" id="bulk-confirm-cancel">Cancel</button><button type="button" id="bulk-confirm-go" class="danger">Confirm</button></div>
+  </dialog>
+
+  <dialog id="topo-service-dialog" aria-labelledby="topo-service-title">
+    <form id="topo-service-form">
+      <h2 id="topo-service-title">Declare a service dependency</h2>
+      <p>Document a service and the resources it relies on. This changes the map only.</p>
+      <label for="topo-service-label">Service name</label>
+      <input id="topo-service-label" maxlength="80" required />
+      <label for="topo-service-url">Public URL (optional)</label>
+      <input id="topo-service-url" type="url" maxlength="2048" placeholder="https://service.example.com" />
+      <p class="muted">Use HTTP(S) without credentials, query strings, or fragments.</p>
+      <label for="topo-service-dependencies">Depends on</label>
+      <select id="topo-service-dependencies" multiple size="10" required></select>
+      <p class="muted">Select one or more resources. Use Ctrl or Command to select several.</p>
+      <p id="topo-service-error" role="alert"></p>
+      <div class="topo-dialog-actions"><button id="topo-service-cancel" type="button" class="ghost">Cancel</button><button id="topo-service-save" type="submit">Save declaration</button></div>
+    </form>
   </dialog>
 
   <dialog id="confirm-dialog">
