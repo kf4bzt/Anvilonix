@@ -918,6 +918,13 @@
     <div class="snap-row"><button type="button" id="bulk-confirm-cancel">Cancel</button><button type="button" id="bulk-confirm-go" class="danger">Confirm</button></div>
   </dialog>
 
+  <dialog id="maintenance-run-dialog" aria-labelledby="maintenance-run-title">
+    <header class="maintenance-header"><h2 id="maintenance-run-title">Maintenance follow-up</h2><button id="maintenance-run-close" type="button" class="ghost">Close</button></header>
+    <p id="maintenance-run-status" role="status" aria-live="polite"></p>
+    <div id="maintenance-run-content"></div>
+    <div class="maintenance-actions"><button id="maintenance-run-verify" class="op-only" type="button" disabled>Check current state</button><button id="maintenance-run-download" type="button" class="ghost" disabled>Download record</button></div>
+  </dialog>
+
   <dialog id="maintenance-action-dialog" aria-labelledby="maintenance-action-title">
     <form method="dialog">
       <h2 id="maintenance-action-title">Review maintenance action</h2>

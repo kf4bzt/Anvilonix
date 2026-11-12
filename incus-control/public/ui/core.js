@@ -8,9 +8,13 @@ export const api = async (method, path, body, { signal } = {}) => {
     signal,
   });
   const json = await res.json().catch(() => ({}));
-  if (!res.ok && json.actionPartial) { const error = new Error(json.error); error.actionPartial = true; throw error; }
-  if (!res.ok && json.proposalRetained) { const error = new Error(json.error); error.proposalRetained = true; throw error; }
-  if (!res.ok) throw new Error(json.error || `Request failed (HTTP ${res.status}). The server or proxy returned no JSON error details. Check the request in browser Network tools.`);
+  if (!res.ok) {
+    const error = new Error(json.error || `Request failed (HTTP ${res.status}). The server or proxy returned no JSON error details. Check the request in browser Network tools.`);
+    if (json.actionPartial) error.actionPartial = true;
+    if (json.proposalRetained) error.proposalRetained = true;
+    if (typeof json.maintenanceRunId === 'string') error.maintenanceRunId = json.maintenanceRunId;
+    throw error;
+  }
   return json;
 };
 

@@ -89,8 +89,8 @@ export async function memberAction(member, action, { serverId = appState.current
   }
   try {
     if (serverId !== appState.currentServer) throw new Error('The selected environment changed. Review this action again.');
-    await api('POST', `/api/servers/${encodeURIComponent(serverId)}/cluster/members/${encodeURIComponent(member)}/${action}`, review ? { maintenanceReviewToken: review.reviewToken, ...(review.lastMember ? { confirmMember: member } : {}) } : undefined); toast(`${member} ${action} requested.`, 'success'); if (appState.currentServer === serverId) await loadCluster(); }
-  catch (e) { toast(e.message, 'error'); }
+    const result = await api('POST', `/api/servers/${encodeURIComponent(serverId)}/cluster/members/${encodeURIComponent(member)}/${action}`, review ? { maintenanceReviewToken: review.reviewToken, ...(review.lastMember ? { confirmMember: member } : {}) } : undefined); toast(`${member} ${action} requested.`, 'success'); if (appState.currentServer === serverId) { await loadCluster(); if (result?.maintenanceRunId) { await import('./maintenanceHistory.js').then(({ openMaintenanceRun }) => openMaintenanceRun(serverId, result.maintenanceRunId)).catch(() => toast('Follow-up is recorded under Topology → Maintenance history.', 'info')); } } }
+  catch (e) { toast(e.message, 'error'); if (e.maintenanceRunId && appState.currentServer === serverId) { await import('./maintenanceHistory.js').then(({ openMaintenanceRun }) => openMaintenanceRun(serverId, e.maintenanceRunId)).catch(() => toast('Follow-up is recorded under Topology → Maintenance history.', 'info')); } }
 }
 
 // Evacuating the last available member strands the cluster (nothing to migrate to and

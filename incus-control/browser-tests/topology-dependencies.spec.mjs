@@ -76,7 +76,7 @@ test('failed pool discovery leaves workloads and explicit unknown pool reference
 
 test('Map has its own tab and preserves the graph across workspace tabs', async ({ page }) => {
   await withTopology(page, 'topology', async () => {
-    await expect(page.locator('[data-center-tab]')).toHaveText(['Overview', 'Map', 'Health', 'Resources', 'Activity', 'Actions', 'Jarvis AI', 'GitOps Audit']);
+    await expect(page.locator('[data-center-tab]')).toHaveText(['Overview', 'Map', 'Health', 'Resources', 'Maintenance history', 'Actions', 'Jarvis AI', 'GitOps Audit']);
     await page.locator('#topo-node-jump').selectOption('host:member-a');
     await page.locator('#topo-impact').click();
     const camera = await page.locator('.topo-content').getAttribute('transform');

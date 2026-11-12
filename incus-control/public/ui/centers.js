@@ -14,6 +14,7 @@ import { centerMetric, cephHealthCardHtml, openCenter, setCenterTab, showFleet, 
 import { applyTemplate, populateCreateOptions } from './create.js';
 
 export function renderCenterActivity() {
+  if (appState.activeCenter === 'topology') { import('./maintenanceHistory.js').then(module => module.loadMaintenanceHistory()).catch(() => { if (appState.activeCenter === 'topology') $('#center-activity').textContent = 'Maintenance history could not be loaded.'; }); return; }
   const rows = eventsLog.slice(0,8).map((e) => `<article class="center-card"><strong>${escapeHtml(e.text)}</strong><p>${new Date(e.ts).toLocaleString()}</p></article>`).join('');
   $('#center-activity').innerHTML = `<div class="center-grid">${rows || '<div class="center-empty center-wide">No recent activity in this session.</div>'}</div>`;
 }

@@ -57,6 +57,38 @@ export function createOperationalStore(path) {
       const data = await read();
       return (data.audit || []).filter((e) => (!type || e.type === type) && (!username || e.username === username) && (!outcome || e.outcome === outcome) && (!serverId || e.serverId === serverId)).slice(0, Math.min(Number(limit) || 100, 500));
     },
+    async startMaintenanceRun(record) {
+      return mutate(data => {
+        const run = { ...record, id: randomUUID(), submittedAt: new Date().toISOString(), requestOutcome: 'submitting', verification: null, notes: null };
+        data.maintenanceRuns ||= [];
+        data.maintenanceRuns.unshift(run); data.maintenanceRuns = data.maintenanceRuns.slice(0, 500);
+        return run;
+      });
+    },
+    async updateMaintenanceRun(serverId, id, patch, options = {}) {
+      return mutate(data => {
+        const run = (data.maintenanceRuns || []).find(item => item.serverId === serverId && item.id === id);
+        if (!run) return null;
+        if ('expectedNotesAt' in options && (run.notes?.updatedAt || null) !== options.expectedNotesAt) throw Object.assign(new Error('Notes changed. Reload the run before saving.'), { statusCode: 409, expose: true });
+        // Only internal callers use this method; the HTTP API supplies a fixed
+        // patch for notes or observations, never arbitrary request properties.
+        if (patch.notes) {
+          const previous = Date.parse(run.notes?.updatedAt || '') || 0;
+          patch = { ...patch, notes: { ...patch.notes, updatedAt: new Date(Math.max(Date.now(), previous + 1)).toISOString() } };
+        }
+        Object.assign(run, patch); return run;
+      });
+    },
+    async listMaintenanceRuns(serverId, limit = 50) {
+      await queue;
+      const data = await read();
+      return (data.maintenanceRuns || []).filter(run => run.serverId === serverId).slice(0, Math.min(100, Math.max(1, Number(limit) || 50)));
+    },
+    async getMaintenanceRun(serverId, id) {
+      await queue;
+      const data = await read();
+      return (data.maintenanceRuns || []).find(run => run.serverId === serverId && run.id === id) || null;
+    },
     async flush() { return queue; },
     async readiness() { const data = await read(); return { schemaVersion: data.schemaVersion || 1, writable: true }; },
   };

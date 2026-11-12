@@ -145,6 +145,7 @@ export async function openCenter(kind) {
   $('.topbar .eyebrow').textContent = meta.eyebrow; $('.topbar h1').textContent = meta.title;
   const navId = kind === 'images' ? 'browse-images' : kind === 'health' ? 'health-btn' : `nav-${kind}`; setActiveNav(navId);
   $('#tab-topology-map').classList.toggle('hidden', kind !== 'topology');
+  document.querySelector('[data-center-tab="activity"]').textContent = kind === 'topology' ? 'Maintenance history' : 'Activity';
   setCenterTab('overview');
   $('#tab-jarvis').classList.toggle('hidden', kind !== 'operations');
   $('#tab-gitops-audit').classList.toggle('hidden', kind !== 'gitops');

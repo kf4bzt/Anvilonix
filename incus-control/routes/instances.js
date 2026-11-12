@@ -53,8 +53,13 @@ export function instanceRoutes({ maintenanceActions, getServerStore, clientFacto
   router.post('/api/servers/:serverId/instances/:name/action', operator, asyncHandler(async (req, res) => {
     const { action, force, timeout } = req.body || {};
     if (!ACTIONS.has(action)) return res.status(400).json({ error: 'invalid action' });
-    const reviewedServer = req.body?.maintenanceReviewToken !== undefined ? await maintenanceActions.validate({ token: req.body.maintenanceReviewToken, username: req.session.username, serverId: req.params.serverId, nodeId: `inst:${encodeURIComponent(req.params.name)}`, action, force }) : null;
-    const c = reviewedServer ? await clientFactory(reviewedServer) : await clientFor(req, res); if (!c) return;
+    if (req.body?.maintenanceReviewToken !== undefined) {
+      const result = await maintenanceActions.execute({ token: req.body.maintenanceReviewToken, username: req.session.username,
+        serverId: req.params.serverId, nodeId: `inst:${encodeURIComponent(req.params.name)}`, action, force },
+      async server => (await clientFactory(server)).instanceAction(req.params.name, action, { force, timeout }));
+      invalidateDashboard(req.params.serverId); return res.json(result);
+    }
+    const c = await clientFor(req, res); if (!c) return;
     const result = await c.instanceAction(req.params.name, action, { force, timeout });
     invalidateDashboard(req.params.serverId);
     res.json(result);

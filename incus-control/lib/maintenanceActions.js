@@ -1,3 +1,4 @@
+import { maintenanceServerIdentity } from './maintenanceVerification.js';
 import { createHash } from 'node:crypto';
 import { createTicketStore } from './wsTickets.js';
 import { buildTopologySnapshot } from './topologySnapshot.js';
@@ -19,11 +20,11 @@ export function maintenanceReviewSignature(snapshot, plan, server) {
     networks: [...snapshot.networks].sort((a, b) => a.name.localeCompare(b.name)), pools: [...snapshot.pools].sort((a, b) => a.name.localeCompare(b.name)),
     clusterEnabled: snapshot.clusterEnabled, members: [...snapshot.members].sort((a, b) => a.name.localeCompare(b.name)),
     unknownPlacement: snapshot.instances.filter(i => snapshot.clusterEnabled !== false && !i.location).map(i => i.name).sort(),
-    devices: snapshot.instances.filter(i => plan.workloads.some(w => w.name === i.name)).map(i => ({ name: i.name, nics: i.nics, storage: i.storage })).sort((a, b) => a.name.localeCompare(b.name)),
+    devices: snapshot.instances.filter(i => plan.workloads.some(w => w.name === i.name)).map(i => ({ name: i.name, createdAt: i.createdAt, type: i.type, nics: i.nics, storage: i.storage })).sort((a, b) => a.name.localeCompare(b.name)),
   })).digest('hex');
 }
 
-export function createMaintenanceActions({ getServerStore, clientFactory, getLoadBalancerStore, declarations, readRecoveryStatus = async () => null, ttlMs = 300000 }) {
+export function createMaintenanceActions({ getServerStore, clientFactory, getLoadBalancerStore, declarations, readRecoveryStatus = async () => null, operationalStore, ttlMs = 300000 }) {
   const tickets = createTicketStore({ ttlMs });
   async function collect(serverId, nodeId) {
     const server = await getServerStore().get(serverId);
@@ -36,6 +37,16 @@ export function createMaintenanceActions({ getServerStore, clientFactory, getLoa
     const lastMember = plan.target.type === 'host' && !snapshot.members.some(member => member.name !== plan.target.name && member.status === 'Online');
     return { server, snapshot, plan, lastMember, signature: maintenanceReviewSignature(snapshot, plan, server) };
   }
+  async function validateReview({ token, username, serverId, nodeId, action, confirmMember, force }) {
+      const ticket = typeof token === 'string' ? tickets.peek(token) : null;
+      if (!ticket || ticket.username !== username || ticket.serverId !== serverId || ticket.nodeId !== nodeId || ticket.action !== action) fail(409, 'This maintenance review is expired, already used, or does not match the action. Review again.');
+      tickets.consume(token); // Single attempt, including failed validation or upstream failure.
+      if (force) fail(400, 'Reviewed maintenance actions do not permit forced shutdown.');
+      const current = await collect(serverId, nodeId);
+      if (current.signature !== ticket.signature) fail(409, 'Relevant conditions changed since the impact review. Review again before continuing.');
+      if (current.lastMember && confirmMember !== current.plan.target.name) fail(409, 'Last-member evacuation requires explicit member-name confirmation.');
+      return { ...current, reviewedAt: ticket.reviewedAt };
+  }
   return {
     async issue({ username, role, serverId, nodeId, action }) {
       if (!allowed(nodeId, action)) fail(400, 'Review supports workload stop/restart and cluster member evacuation only.');
@@ -44,17 +55,31 @@ export function createMaintenanceActions({ getServerStore, clientFactory, getLoa
       const recovery = await collectMaintenanceRecovery({ server: result.server, names: result.plan.workloads.map(item => item.name), readStatus: readRecoveryStatus });
       const plan = buildMaintenancePlan({ snapshot: result.snapshot, nodeId, recovery });
       return { plan, action, lastMember: result.lastMember, expiresAt: new Date(Date.now() + ttlMs).toISOString(),
-        reviewToken: tickets.issue({ username, serverId, nodeId, action, signature: result.signature }) };
+        reviewToken: tickets.issue({ username, serverId, nodeId, action, signature: result.signature, reviewedAt: plan.snapshotAt }) };
     },
-    async validate({ token, username, serverId, nodeId, action, confirmMember, force }) {
-      const ticket = typeof token === 'string' ? tickets.peek(token) : null;
-      if (!ticket || ticket.username !== username || ticket.serverId !== serverId || ticket.nodeId !== nodeId || ticket.action !== action) fail(409, 'This maintenance review is expired, already used, or does not match the action. Review again.');
-      tickets.consume(token); // Single attempt, including failed validation or upstream failure.
-      if (force) fail(400, 'Reviewed maintenance actions do not permit forced shutdown.');
-      const current = await collect(serverId, nodeId);
-      if (current.signature !== ticket.signature) fail(409, 'Relevant conditions changed since the impact review. Review again before continuing.');
-      if (current.lastMember && confirmMember !== current.plan.target.name) fail(409, 'Last-member evacuation requires explicit member-name confirmation.');
-      return current.server;
+    async validate(options) { return (await validateReview(options)).server; },
+    async execute(options, submit) {
+      const current = await validateReview(options);
+      let run;
+      try {
+        run = await operationalStore.startMaintenanceRun({ serverId: options.serverId, serverName: current.plan.server.name,
+          serverIdentity: maintenanceServerIdentity(current.server), username: options.username, action: options.action,
+          target: current.plan.target, workloads: current.plan.workloads.map(workload => { const instance = current.snapshot.instances.find(item => item.name === workload.name); return { ...workload, createdAt: instance?.createdAt || null, instanceType: instance?.type || null }; }), dependents: current.plan.dependents,
+          reviewedAt: current.reviewedAt, validatedAt: current.plan.snapshotAt });
+      } catch { fail(503, 'Maintenance history could not be recorded. No action was submitted; start a fresh review.'); }
+      let result;
+      try { result = await submit(current.server); }
+      catch (original) {
+        await operationalStore.updateMaintenanceRun(options.serverId, run.id, { requestOutcome: 'unknown', returnedAt: new Date().toISOString() }).catch(() => {});
+        const error = original instanceof Error ? original : new Error('The maintenance request outcome is unknown.');
+        error.maintenanceRunId = run.id; throw error;
+      }
+      try { if (!await operationalStore.updateMaintenanceRun(options.serverId, run.id, { requestOutcome: 'returned', returnedAt: new Date().toISOString() })) throw new Error('Record no longer retained'); }
+      catch {
+        const error = new Error('The request returned, but history could not be finalized. Check its state before retrying.');
+        error.statusCode = 502; error.expose = true; error.actionPartial = true; error.maintenanceRunId = run.id; throw error;
+      }
+      return { result, maintenanceRunId: run.id, requestOutcome: 'returned' };
     },
   };
 }

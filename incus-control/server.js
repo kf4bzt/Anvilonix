@@ -145,7 +145,7 @@ export function createApp({ configPath, usersPath, serversPath, templatesPath, t
   app.locals.pendingActionTickets = pendingActionTickets;
 
   const resolvedClientFactory = clientFactory || makeClientFactory({ getConfig });
-  const maintenanceActions = createMaintenanceActions({ getServerStore, clientFactory: resolvedClientFactory, getLoadBalancerStore: () => app.locals.loadBalancerStore, declarations: topologyDeclarations, readRecoveryStatus: () => fetchAnvilonixStatus({ url: anvilonixUrl, token: anvilonixStatusToken }) });
+  const maintenanceActions = createMaintenanceActions({ operationalStore, getServerStore, clientFactory: resolvedClientFactory, getLoadBalancerStore: () => app.locals.loadBalancerStore, declarations: topologyDeclarations, readRecoveryStatus: () => fetchAnvilonixStatus({ url: anvilonixUrl, token: anvilonixStatusToken }) });
   const resolvedCephClientFactory = cephClientFactory || makeCephClientFactory();
   const resolvedFetchRemoteImages = fetchRemoteImages || createRemoteImages();
   const discoverCredsLoader = makeCredsLoader({ getConfig });
@@ -364,7 +364,7 @@ export function createApp({ configPath, usersPath, serversPath, templatesPath, t
   app.use(monitoringRoutes({ getServerStore, clientFactory: resolvedClientFactory }));
   app.use(updateRoutes({ getUpdatesStore: () => updatesStore, getUpdateScanner: () => updateScanner }));
   app.use(healthRoutes({ getServerStore, clientFactory: resolvedClientFactory }));
-  app.use(topologyRoutes({ maintenanceActions, getServerStore, clientFactory: resolvedClientFactory, getLoadBalancerStore: () => app.locals.loadBalancerStore, declarations: topologyDeclarations, readRecoveryStatus: () => fetchAnvilonixStatus({ url: anvilonixUrl, token: anvilonixStatusToken }) }));
+  app.use(topologyRoutes({ operationalStore, maintenanceActions, getServerStore, clientFactory: resolvedClientFactory, getLoadBalancerStore: () => app.locals.loadBalancerStore, declarations: topologyDeclarations, readRecoveryStatus: () => fetchAnvilonixStatus({ url: anvilonixUrl, token: anvilonixStatusToken }) }));
   app.use(cephRoutes({ getServerStore, cephClientFactory: resolvedCephClientFactory }));
   app.use(resourceMgmtRoutes({ getServerStore, clientFactory: resolvedClientFactory, invalidateDashboard }));
   app.use(loadBalancerRoutes({ getServerStore, clientFactory: resolvedClientFactory, getLoadBalancerStore: () => app.locals.loadBalancerStore, invalidateDashboard }));
@@ -399,7 +399,7 @@ export function createApp({ configPath, usersPath, serversPath, templatesPath, t
     index: false,
   }));
     if (code >= 500 && !err.expose) console.error(err);
-    res.status(code).json({ error: (code < 500 || err.expose) ? err.message : 'internal server error' });
+    res.status(code).json({ error: (code < 500 || err.expose) ? err.message : 'internal server error', ...(err.maintenanceRunId ? { maintenanceRunId: err.maintenanceRunId } : {}), ...(err.actionPartial ? { actionPartial: true } : {}) });
   });
 
   return app;

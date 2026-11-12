@@ -24,3 +24,10 @@
 #maintenance-action-content { font-size: 13px; line-height: 1.6; }
 #maintenance-action-content li { margin: 6px 0; overflow-wrap: anywhere; }
 #maintenance-action-name { display: block; width: min(100%, 420px); margin: 8px 0 16px; box-sizing: border-box; }
+
+#maintenance-run-dialog { width: min(880px, calc(100vw - 40px)); max-height: 90dvh; overflow: auto; }
+#maintenance-run-content { font-size: 13px; line-height: 1.6; }
+#maintenance-run-content textarea { width: 100%; box-sizing: border-box; }
+.maintenance-run-card { padding: 16px; border: 1px solid var(--edge); border-radius: 10px; margin: 10px 0; }
+.maintenance-run-card p { color: var(--muted); }
+.maintenance-observations li { margin: 8px 0; overflow-wrap: anywhere; }

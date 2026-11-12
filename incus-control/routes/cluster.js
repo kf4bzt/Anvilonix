@@ -43,8 +43,10 @@ export function clusterRoutes({ maintenanceActions, getServerStore, clientFactor
 
   for (const action of ['evacuate', 'restore']) {
     router.post(`/api/servers/:serverId/cluster/members/:member/${action}`, admin, asyncHandler(async (req, res) => {
-      const reviewedServer = req.body?.maintenanceReviewToken !== undefined ? await maintenanceActions.validate({ token: req.body.maintenanceReviewToken, username: req.session.username, serverId: req.params.serverId, nodeId: `host:${encodeURIComponent(req.params.member)}`, action, confirmMember: req.body.confirmMember }) : null;
-      const c = reviewedServer ? await clientFactory(reviewedServer) : await clientFor(req, res); if (!c) return;
+      if (req.body?.maintenanceReviewToken !== undefined) return res.json(await maintenanceActions.execute({ token: req.body.maintenanceReviewToken,
+        username: req.session.username, serverId: req.params.serverId, nodeId: `host:${encodeURIComponent(req.params.member)}`,
+        action, confirmMember: req.body.confirmMember }, async server => (await clientFactory(server)).updateClusterMemberState(req.params.member, action)));
+      const c = await clientFor(req, res); if (!c) return;
       res.json(await c.updateClusterMemberState(req.params.member, action));
     }));
   }

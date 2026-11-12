@@ -77,14 +77,16 @@ export async function act(name, action, { serverId = appState.currentServer, mai
   markInstancePending(name, action);
   try {
     if (serverId !== appState.currentServer) throw new Error('The selected environment changed. Review this action again.');
-    await api('POST', `/api/servers/${encodeURIComponent(serverId)}/instances/${encodeURIComponent(name)}/action`, { action, ...(maintenanceReviewToken ? { maintenanceReviewToken } : {}) });
+    const result = await api('POST', `/api/servers/${encodeURIComponent(serverId)}/instances/${encodeURIComponent(name)}/action`, { action, ...(maintenanceReviewToken ? { maintenanceReviewToken } : {}) });
     const verb = action === 'start' ? 'started' : action === 'stop' ? 'stopped' : 'restarted';
-    toast(`${name} ${action} request completed.`, 'success', 'Instance updated');
-    logEvent(`Instance ${name} ${verb}`, 'success');
+    toast(result?.maintenanceRunId ? `${name}: request returned. State and services still need verification.` : `${name} ${action} request completed.`, 'success', result?.maintenanceRunId ? 'Request returned' : 'Instance updated');
+    logEvent(result?.maintenanceRunId ? `${name}: reviewed ${action} request returned; verification pending.` : `Instance ${name} ${verb}`, 'success');
     await dashboardPoller.poke({ force: true });
+    if (result?.maintenanceRunId && appState.currentServer === serverId) { await import('./maintenanceHistory.js').then(({ openMaintenanceRun }) => openMaintenanceRun(serverId, result.maintenanceRunId)).catch(() => toast('Follow-up is recorded under Topology → Maintenance history.', 'info')); }
   } catch (e) {
     toast(e.message, 'error');
-    logEvent(`Failed to ${action} ${name}: ${e.message}`, 'error');
+    if (e.maintenanceRunId && appState.currentServer === serverId) { await import('./maintenanceHistory.js').then(({ openMaintenanceRun }) => openMaintenanceRun(serverId, e.maintenanceRunId)).catch(() => toast('Follow-up is recorded under Topology → Maintenance history.', 'info')); }
+    logEvent(e.maintenanceRunId ? `${name}: ${action} request outcome needs review; follow-up recorded.` : `Failed to ${action} ${name}: ${e.message}`, 'error');
   } finally {
     clearInstancePending(name);
   }

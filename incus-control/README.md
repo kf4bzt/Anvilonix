@@ -10,6 +10,7 @@ Read the project constitution in [MANIFESTO.md](MANIFESTO.md) and the architectu
 
 ## Features
 
+- [Maintenance history and follow-up](docs/MAINTENANCE_FOLLOWUP.md) separate request outcomes, fresh state observations and attributed manual service checks
 - [Guided maintenance actions](docs/GUIDED_MAINTENANCE_ACTIONS.md) connect fresh impact reviews to existing stop/restart/evacuation confirmations, with server-side freshness and replay checks
 - [Maintenance planning](docs/MAINTENANCE_PLANNING.md) provides read-only impact, readiness and recovery previews with a downloadable checklist
 - [Dependency-aware topology](docs/TOPOLOGY_DEPENDENCIES.md) shows resource prerequisites, potential impact, evidence, and declared service dependencies

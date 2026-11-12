@@ -27,7 +27,7 @@ export async function startDashboard(scenario = 'healthy') {
   const fingerprint = new X509Certificate(cert).fingerprint256;
   const operations = new Map();
   let inputFrames = 0, cancelledOperations = 0, placement = 'member-a';
-  const instanceActions = [], memberActions = [], snapshots = [];
+  const instanceActions = [], memberActions = [], snapshots = [], instanceStates = new Map();
   const incusWs = new WebSocketServer({ noServer: true });
   const incus = https.createServer({ cert, key, ca: cert, requestCert: true, rejectUnauthorized: true }, async (req, res) => {
     res.setHeader('Content-Type', 'application/json');
@@ -85,14 +85,14 @@ export async function startDashboard(scenario = 'healthy') {
   const client = {
     serverInfo: pinnedClient.serverInfo,
     listInstances: async () => scenario.startsWith('topology') ? [
-      { ...vm, location: placement, expanded_devices: { root: { type: 'disk', pool: 'shared', path: '/' }, eth0: { type: 'nic', network: 'br0' } }, state: { network: { eth0: { addresses: [{ address: '10.20.0.2', scope: 'global' }] } } } },
+      { ...vm, status: instanceStates.get(vm.name) || vm.status, location: placement, expanded_devices: { root: { type: 'disk', pool: 'shared', path: '/' }, eth0: { type: 'nic', network: 'br0' } }, state: { network: { eth0: { addresses: [{ address: '10.20.0.2', scope: 'global' }] } } } },
       { ...vm, name: 'other-vm', location: 'member-b', expanded_devices: { root: { type: 'disk', pool: 'shared', path: '/' }, eth0: { type: 'nic', network: 'br0' } } },
     ] : [vm], getInstance: pinnedClient.getInstance,
     listNetworks: async () => scenario.startsWith('topology') ? [{ name: 'br0', managed: true, type: 'bridge' }] : [], listProfiles: async () => [], listImages: async () => [], listStoragePools: async () => { if (scenario === 'topology-partial') throw new Error('Synthetic unavailable pool'); return scenario.startsWith('topology') ? [{ name: 'shared', driver: 'ceph', status: 'Created' }] : []; },
     listNetworkForwards: async () => [{ listen_address: '203.0.113.1', ports: [{ protocol: 'tcp', listen_port: '443', target_address: '10.20.0.2', target_port: '443' }] }],
     listClusterMembers: async () => scenario === 'topology-last-member' ? [{ server_name: 'member-a', status: 'Online' }] : [{ server_name: 'member-a', status: 'Online' }, { server_name: 'member-b', status: 'Online' }],
     getResources: async () => ({}), getCluster: async () => ({ enabled: scenario.startsWith('topology') }), listSnapshots: async () => [],
-    instanceAction: async (name, action) => { instanceActions.push({ name, action }); return {}; },
+    instanceAction: async (name, action) => { instanceActions.push({ name, action }); if (scenario === 'topology-history-failure') throw Object.assign(new Error('Synthetic request outcome not confirmed'), { statusCode: 502, expose: true }); if (scenario.startsWith('topology-history')) instanceStates.set(name, action === 'stop' ? 'Stopped' : 'Running'); return {}; },
     updateClusterMemberState: async (name, action) => { memberActions.push({ name, action }); return {}; },
     createSnapshot: async (name, snapshot) => { snapshots.push({ name, snapshot }); if (scenario === 'topology-change-during-recovery') placement = 'member-b'; return {}; },
     execNonInteractive: async () => {

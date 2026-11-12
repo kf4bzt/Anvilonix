@@ -1,3 +1,4 @@
+import { compareMaintenanceState, maintenanceServerIdentity, publicMaintenanceRun } from '../lib/maintenanceVerification.js';
 import { buildMaintenancePlan, collectMaintenanceRecovery } from '../lib/maintenancePlan.js';
 import { Router } from 'express';
 import { asyncHandler } from '../lib/asyncHandler.js';
@@ -5,7 +6,7 @@ import { requireRole } from '../auth/auth.js';
 import { buildTopologySnapshot } from '../lib/topologySnapshot.js';
 import { validateTopologyService } from '../lib/topologyDeclarations.js';
 
-export function topologyRoutes({ getServerStore, clientFactory, getLoadBalancerStore, declarations, maintenanceActions, readRecoveryStatus = async () => null }) {
+export function topologyRoutes({ getServerStore, clientFactory, getLoadBalancerStore, declarations, maintenanceActions, operationalStore, readRecoveryStatus = async () => null }) {
   const router = Router();
   const admin = requireRole('admin');
   const serverFor = async (req, res) => {
@@ -35,6 +36,38 @@ export function topologyRoutes({ getServerStore, clientFactory, getLoadBalancerS
     res.set('Cache-Control', 'no-store');
     res.json(await maintenanceActions.issue({ username: req.session.username, role: req.session.role,
       serverId: req.params.serverId, nodeId: req.query.nodeId, action: req.query.action }));
+  }));
+  const runFor = async (req, res) => {
+    const run = await operationalStore.getMaintenanceRun(req.params.serverId, req.params.runId);
+    if (!run) res.status(404).json({ error: 'unknown maintenance run' });
+    return run;
+  };
+  router.get('/api/servers/:serverId/topology/maintenance-runs', asyncHandler(async (req, res) => {
+    res.set('Cache-Control', 'no-store'); if (!await serverFor(req, res)) return;
+    const runs = await operationalStore.listMaintenanceRuns(req.params.serverId);
+    res.json(runs.map(publicMaintenanceRun));
+  }));
+  router.get('/api/servers/:serverId/topology/maintenance-runs/:runId', asyncHandler(async (req, res) => {
+    res.set('Cache-Control', 'no-store'); if (!await serverFor(req, res)) return;
+    const run = await runFor(req, res); if (!run) return; res.json(publicMaintenanceRun(run));
+  }));
+  router.post('/api/servers/:serverId/topology/maintenance-runs/:runId/verify', requireRole('operator'), asyncHandler(async (req, res) => {
+    res.set('Cache-Control', 'no-store'); const server = await serverFor(req, res); if (!server) return;
+    const run = await runFor(req, res); if (!run) return;
+    if (maintenanceServerIdentity(server) !== run.serverIdentity) return res.status(409).json({ error: 'The registered Incus endpoint or certificate changed. This run cannot be compared reliably.' });
+    const snapshot = await buildTopologySnapshot({ server, clientFactory, declarations, loadBalancers: () => getLoadBalancerStore().list() });
+    const verification = compareMaintenanceState(run, snapshot, req.session.username);
+    res.json(publicMaintenanceRun(await operationalStore.updateMaintenanceRun(server.id, run.id, { verification })));
+  }));
+  router.put('/api/servers/:serverId/topology/maintenance-runs/:runId/notes', requireRole('operator'), asyncHandler(async (req, res) => {
+    res.set('Cache-Control', 'no-store'); if (!await serverFor(req, res)) return;
+    if (!await runFor(req, res)) return;
+    const { checks, note, expectedUpdatedAt } = req.body || {};
+    if (!checks || ['applications', 'console', 'owners'].some(key => typeof checks[key] !== 'boolean') || typeof note !== 'string' || note.length > 500
+      || !(expectedUpdatedAt === null || (typeof expectedUpdatedAt === 'string' && expectedUpdatedAt.length <= 100))) return res.status(400).json({ error: 'Supply the three manual checks, notes up to 500 characters, and the prior notes timestamp.' });
+    const notes = { checks: { applications: checks.applications, console: checks.console, owners: checks.owners }, note: note.trim(),
+      updatedBy: req.session.username, updatedAt: new Date().toISOString() };
+    res.json(publicMaintenanceRun(await operationalStore.updateMaintenanceRun(req.params.serverId, req.params.runId, { notes }, { expectedNotesAt: expectedUpdatedAt })));
   }));
   const save = asyncHandler(async (req, res) => {
     const server = await serverFor(req, res); if (!server) return;

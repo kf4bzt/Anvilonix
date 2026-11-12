@@ -34,6 +34,10 @@ application availability or cluster quorum. Incus retains its own operation
 semantics. There is no force-shutdown option in reviewed actions, and no host
 reboot, restore, delete, or bulk-maintenance execution in this flow.
 
+After a submitted action, [Maintenance follow-up](MAINTENANCE_FOLLOWUP.md) keeps
+request outcome separate from state observations and human-reported service checks.
+Records can be reopened under Topology → Maintenance history.
+
 ## Freshness and binding
 
 The action-review GET issues a random, five-minute, single-use token bound to
