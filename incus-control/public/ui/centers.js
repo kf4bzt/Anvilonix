@@ -83,10 +83,10 @@ export async function loadLoadBalancersCenter() {
 export async function loadTopologyCenter() {
   $('#center-overview').innerHTML = `<div class="center-grid">${centerMetric('Visualization', 'Dependencies', 'Prerequisite → consumer')}${centerMetric('Evidence', 'Source labelled', 'Observed, declared, or inferred')}<article class="center-card center-wide"><h3>Infrastructure Topology</h3><p>Select a resource to see its prerequisites and potential dependents. Impact previews cover loaded and declared relationships; they do not predict outages or assess failover.</p></article></div>`;
   $('#center-health-label').textContent = 'Ready'; $('#center-health-score').textContent = 'Graph view';
-  $('#center-recommendation-title').textContent = 'Explore your topology'; $('#center-recommendation-text').textContent = 'Select a resource, then choose Show potential impact. Administrators can declare public services and their dependencies.';
-  $('#center-health').innerHTML = `<div class="center-grid"><div class="center-empty center-wide">The topology graph is available in the Overview tab.</div></div>`;
-  $('#center-resources').innerHTML = `<div class="center-card center-wide"><p class="muted">Open Overview to inspect hosts, storage pools, networks, workloads, and declared services.</p></div>`;
-  $('#center-actions').innerHTML = `<div class="center-card"><h3>Workspace actions</h3><div class="center-actions-list"><button class="primary op-only" type="button" id="center-open-topology">Open Topology</button><button class="ghost" type="button" id="center-refresh-topology">Refresh</button></div><p>Returns to Overview and refreshes the topology graph.</p></div>`;
+  $('#center-recommendation-title').textContent = 'Explore your topology'; $('#center-recommendation-text').textContent = 'Open the Map tab, select a resource, then choose Show potential impact. Administrators can declare public services and their dependencies.';
+  $('#center-health').innerHTML = `<div class="center-grid"><div class="center-empty center-wide">The topology graph is available in the Map tab.</div></div>`;
+  $('#center-resources').innerHTML = `<div class="center-card center-wide"><p class="muted">Open Map to inspect hosts, storage pools, networks, workloads, and declared services.</p></div>`;
+  $('#center-actions').innerHTML = `<div class="center-card"><h3>Workspace actions</h3><div class="center-actions-list"><button class="primary op-only" type="button" id="center-open-topology">Open Topology</button><button class="ghost" type="button" id="center-refresh-topology">Refresh</button></div><p>Opens the Map tab and refreshes the topology graph.</p></div>`;
   const { loadTopologyBoard } = await import('./topology.js');
   await loadTopologyBoard();
 }
@@ -376,9 +376,9 @@ export function wireCenters() {
     // Topology center actions
     if (appState.activeCenter === 'topology') {
       const openTopologyBtn = event.target.closest('#center-open-topology');
-      if (openTopologyBtn) { event.preventDefault(); const { openTopology } = await import('./topology.js'); openTopology(); return; }
+      if (openTopologyBtn) { event.preventDefault(); setCenterTab('map'); return; }
       const refreshTopologyBtn = event.target.closest('#center-refresh-topology');
-      if (refreshTopologyBtn) { event.preventDefault(); openCenter('topology'); return; }
+      if (refreshTopologyBtn) { event.preventDefault(); setCenterTab('map'); const { loadTopologyBoard } = await import('./topology.js'); await loadTopologyBoard(); return; }
     }
     if (!['networks', 'storage', 'profiles'].includes(appState.activeCenter)) return;
     const editBtn = event.target.closest('[data-center-edit]');

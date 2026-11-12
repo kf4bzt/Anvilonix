@@ -13,7 +13,7 @@ test('topology is a hidden workspace inside main rather than a global dialog', (
   assert.match(main, /<section id="topology-view" class="hidden"/);
   assert.doesNotMatch(html, /id="topo-dialog"/);
   assert.match(css, /#topology-view\s*\{[^}]*display: none;/);
-  assert.match(css, /#center-overview > #topology-view:not\(\.hidden\)/);
+  assert.match(css, /#center-map > #topology-view:not\(\.hidden\)/);
 });
 
 test('dashboard hides topology and graph initialization precedes rendering', () => {
@@ -22,7 +22,7 @@ test('dashboard hides topology and graph initialization precedes rendering', () 
   const open = topology.slice(topology.indexOf('export async function openTopology'));
   assert.ok(open.indexOf('initInteractions();') < open.indexOf('renderTopology();'));
   assert.match(open, /return openCenter\('topology'\)/);
-  assert.match(open, /\$\('#center-overview'\)\.prepend\(\$\('#topology-view'\)\)/);
+  assert.match(open, /\$\('#center-map'\)\.prepend\(\$\('#topology-view'\)\)/);
   assert.doesNotMatch(topology, /\$\('#topology-view'\)\.showModal\(/);
   assert.match(topology, /\$\('#topo-service-dialog'\)\.showModal\(/);
 });

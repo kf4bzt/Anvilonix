@@ -384,7 +384,7 @@ function initInteractions() {
 
   // Keyboard
   document.addEventListener('keydown', e => {
-    if (appState.activeCenter !== 'topology' || !$('#center-overview').classList.contains('active')) return;
+    if (appState.activeCenter !== 'topology' || !$('#center-map').classList.contains('active')) return;
     if (e.target.closest('input, select, textarea, [contenteditable]')) return;
     if (e.key === '+' || e.key === '=') { e.preventDefault(); zoomView(1.25); }
     if (e.key === '-') { e.preventDefault(); zoomView(0.8); }
@@ -402,7 +402,8 @@ export async function openTopology() {
 
 export async function loadTopologyBoard() {
   const request = ++topologyRequest;
-  $('#center-overview').prepend($('#topology-view'));
+  $('#center-map').prepend($('#topology-view'));
+  autoFit = true;
   $('#topology-view').classList.remove('hidden');
   selectedNodeId = null;
   if (!svg) {

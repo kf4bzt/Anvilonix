@@ -1,6 +1,7 @@
 # Dependency-aware topology
 
-Open **Topology** for the selected Incus environment. Select a resource on the
+Open **Topology → Map** for the selected Incus environment. Overview contains
+the summary; the Map tab holds the graph and all its controls. Select a resource on the
 map or in the Resource selector. The details pane lists its prerequisites
 (**Depends on**) and transitive consumers (**Potentially affected**), including
 path length and evidence. **Show potential impact** highlights the selected

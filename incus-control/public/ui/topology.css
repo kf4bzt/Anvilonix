@@ -13,7 +13,7 @@
   flex-direction: column;
 }
 
-#center-overview > #topology-view:not(.hidden) { display: flex; }
+#center-map > #topology-view:not(.hidden) { display: flex; }
 
 #topo-header {
   display: flex;
@@ -199,7 +199,7 @@
 #topo-toolbar span { font-size: 11px; color: var(--muted); }
 #topology-view:fullscreen { width: 100vw; height: 100dvh; border-radius: 0; }
 
-#center-overview > #topology-view { margin-bottom: 16px; }
+#center-map > #topology-view { margin-bottom: 16px; }
 
 /* Dependency evidence and impact preview */
 #topo-sidebar { width: 360px; max-width: 42vw; }

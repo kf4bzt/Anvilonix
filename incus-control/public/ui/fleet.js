@@ -144,6 +144,7 @@ export async function openCenter(kind) {
   $('#center-title').textContent = meta.title; $('#center-eyebrow').textContent = meta.eyebrow; $('#center-description').textContent = meta.description;
   $('.topbar .eyebrow').textContent = meta.eyebrow; $('.topbar h1').textContent = meta.title;
   const navId = kind === 'images' ? 'browse-images' : kind === 'health' ? 'health-btn' : `nav-${kind}`; setActiveNav(navId);
+  $('#tab-topology-map').classList.toggle('hidden', kind !== 'topology');
   setCenterTab('overview');
   $('#tab-jarvis').classList.toggle('hidden', kind !== 'operations');
   $('#tab-gitops-audit').classList.toggle('hidden', kind !== 'gitops');
@@ -171,6 +172,8 @@ export async function openCenter(kind) {
   window.scrollTo({ top: 0, behavior: 'smooth' });
 }
 export function setCenterTab(tab) {
+  if (tab === 'map' && appState.activeCenter !== 'topology') return;
+  $('.center-recommendation').classList.toggle('hidden', tab === 'map');
   document.querySelectorAll('[data-center-tab]').forEach((b) => b.classList.toggle('active', b.dataset.centerTab === tab));
   document.querySelectorAll('.center-panel').forEach((p) => p.classList.toggle('active', p.id === `center-${tab}`));
 }

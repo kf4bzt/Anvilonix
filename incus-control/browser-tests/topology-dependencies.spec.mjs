@@ -10,6 +10,9 @@ async function withTopology(page, scenario, action) {
     await page.getByRole('button', { name: 'Sign in', exact: true }).click();
     await expect(page.locator('#instances-tbody')).toContainText('test-vm');
     await page.locator('#nav-topology').click();
+    await expect(page.locator('#topology-view')).not.toBeVisible();
+    await page.locator('#tab-topology-map').click();
+    await expect(page.locator('#topology-view')).toBeVisible();
     await expect(page.locator('#topo-node-jump')).toContainText('test-vm');
     await action(fixture); expect(errors).toEqual([]);
   } finally { await page.close(); await fixture.close(); }
@@ -68,5 +71,30 @@ test('failed pool discovery leaves workloads and explicit unknown pool reference
     await page.locator('#topo-node-jump').selectOption('pool:shared');
     await expect(page.locator('#topo-sidebar')).toContainText('live details or availability are not confirmed');
     await expect(page.locator('#topo-sidebar')).toContainText('Potentially affected (2)');
+  });
+});
+
+test('Map has its own tab and preserves the graph across workspace tabs', async ({ page }) => {
+  await withTopology(page, 'topology', async () => {
+    await expect(page.locator('[data-center-tab]')).toHaveText(['Overview', 'Map', 'Health', 'Resources', 'Activity', 'Actions', 'Jarvis AI', 'GitOps Audit']);
+    await page.locator('#topo-node-jump').selectOption('host:member-a');
+    await page.locator('#topo-impact').click();
+    const camera = await page.locator('.topo-content').getAttribute('transform');
+    await page.locator('[data-center-tab="overview"]').click();
+    await expect(page.locator('#topology-view')).not.toBeVisible();
+    await expect(page.locator('#center-overview')).toContainText('Infrastructure Topology');
+    await page.locator('[data-center-tab="health"]').click();
+    await expect(page.locator('#topology-view')).not.toBeVisible();
+    await page.locator('#tab-topology-map').click();
+    await expect(page.locator('#topology-view')).toBeVisible();
+    await expect(page.locator('#topo-impact')).toHaveAttribute('aria-pressed', 'true');
+    await expect(page.locator('.topo-content')).toHaveAttribute('transform', camera);
+    await page.locator('#nav-topology').click();
+    await expect(page.locator('#topology-view')).not.toBeVisible();
+    await page.locator('#tab-topology-map').click();
+    await expect(page.locator('.topo-node-instance')).toHaveCount(2);
+    await page.locator('#nav-networks').click();
+    await expect(page.locator('#tab-topology-map')).not.toBeVisible();
+    await expect(page.locator('#topology-view')).not.toBeVisible();
   });
 });
