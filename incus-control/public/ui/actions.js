@@ -1,3 +1,4 @@
+import { reviewMaintenanceAction } from './maintenanceActionReview.js';
 import { openConnectionDoctor } from './connectionDoctor.js';
 import { chooseBackupDestination } from '../backupDestination.js';
 import { appState } from './state.js';
@@ -40,8 +41,11 @@ export function toggleRowMenu(inst, anchorBtn) {
 function protectedActionLabel(action) {
   return action === 'delete' ? 'Before deleting instance' : action === 'restart' ? 'Before restart' : action === 'stop' ? 'Before stopping instance' : 'Before change';
 }
-export function openProtectedAction(name, action) {
-  appState.pendingProtectedAction = { name, action };
+export async function openProtectedAction(name, action, { serverId = appState.currentServer } = {}) {
+  if (serverId !== appState.currentServer) return;
+  const review = ['stop', 'restart'].includes(action) ? await reviewMaintenanceAction({ serverId, nodeId: `inst:${encodeURIComponent(name)}`, action }) : null;
+  if ((['stop', 'restart'].includes(action) && !review) || appState.currentServer !== serverId) return;
+  appState.pendingProtectedAction = { name, action, serverId, review };
   $('#protected-action-title').textContent = `${action[0].toUpperCase()}${action.slice(1)} ${name}`;
   $('#protected-action-copy').textContent = `A recovery point gives you a known place to return to before this ${action} operation.`;
   $('#protected-action-label').value = protectedActionLabel(action);
@@ -54,22 +58,26 @@ export async function runProtectedAction(withRecovery) {
   const anyway = $('#protected-action-anyway');
   primary.disabled = anyway.disabled = true;
   try {
+    if (pending.serverId !== appState.currentServer) throw new Error('The selected environment changed. Close this confirmation and review the action again.');
+    if (pending.review && Date.now() >= Date.parse(pending.review.expiresAt)) throw new Error('The impact review expired. Close this confirmation and review the action again.');
     if (withRecovery) {
-      await createRecoveryPoint(pending.name, { purpose: 'maintenance', label: $('#protected-action-label').value.trim() || protectedActionLabel(pending.action) });
+      await createRecoveryPoint(pending.name, { purpose: 'maintenance', label: $('#protected-action-label').value.trim() || protectedActionLabel(pending.action), serverId: pending.serverId });
       toast('Recovery point created. Continuing operation…', 'success');
     }
+    if (pending.serverId !== appState.currentServer) throw new Error('The selected environment changed after recovery creation. No maintenance action was sent.');
     $('#protected-action-dialog').close();
     appState.pendingProtectedAction = null;
     if (pending.action === 'delete') await del(pending.name, { confirmed: true });
-    else await act(pending.name, pending.action);
+    else await act(pending.name, pending.action, { serverId: pending.serverId, maintenanceReviewToken: pending.review?.reviewToken });
   } catch (e) { toast(e.message, 'error'); }
   finally { primary.disabled = anyway.disabled = false; }
 }
 
-export async function act(name, action) {
+export async function act(name, action, { serverId = appState.currentServer, maintenanceReviewToken } = {}) {
   markInstancePending(name, action);
   try {
-    await api('POST', `/api/servers/${appState.currentServer}/instances/${name}/action`, { action });
+    if (serverId !== appState.currentServer) throw new Error('The selected environment changed. Review this action again.');
+    await api('POST', `/api/servers/${encodeURIComponent(serverId)}/instances/${encodeURIComponent(name)}/action`, { action, ...(maintenanceReviewToken ? { maintenanceReviewToken } : {}) });
     const verb = action === 'start' ? 'started' : action === 'stop' ? 'stopped' : 'restarted';
     toast(`${name} ${action} request completed.`, 'success', 'Instance updated');
     logEvent(`Instance ${name} ${verb}`, 'success');

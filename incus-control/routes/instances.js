@@ -26,7 +26,7 @@ const LOG_TABS = {
   oci: [{ source: 'console', label: 'Console (stdout/stderr)' }],
 };
 
-export function instanceRoutes({ getServerStore, clientFactory, getUpdatesStore, invalidateDashboard = () => {}, fetchAnvilonixStatus, triggerAnvilonixBackup, getAnvilonixUrl, getAnvilonixStatusToken, getAnvilonixTriggerToken }) {
+export function instanceRoutes({ maintenanceActions, getServerStore, clientFactory, getUpdatesStore, invalidateDashboard = () => {}, fetchAnvilonixStatus, triggerAnvilonixBackup, getAnvilonixUrl, getAnvilonixStatusToken, getAnvilonixTriggerToken }) {
   const router = Router();
   const operator = requireRole('operator');
 
@@ -53,7 +53,8 @@ export function instanceRoutes({ getServerStore, clientFactory, getUpdatesStore,
   router.post('/api/servers/:serverId/instances/:name/action', operator, asyncHandler(async (req, res) => {
     const { action, force, timeout } = req.body || {};
     if (!ACTIONS.has(action)) return res.status(400).json({ error: 'invalid action' });
-    const c = await clientFor(req, res); if (!c) return;
+    const reviewedServer = req.body?.maintenanceReviewToken !== undefined ? await maintenanceActions.validate({ token: req.body.maintenanceReviewToken, username: req.session.username, serverId: req.params.serverId, nodeId: `inst:${encodeURIComponent(req.params.name)}`, action, force }) : null;
+    const c = reviewedServer ? await clientFactory(reviewedServer) : await clientFor(req, res); if (!c) return;
     const result = await c.instanceAction(req.params.name, action, { force, timeout });
     invalidateDashboard(req.params.serverId);
     res.json(result);

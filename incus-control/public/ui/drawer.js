@@ -223,9 +223,9 @@ export async function loadDrawerSnapshots({ force = false } = {}) {
   }
 }
 
-export async function createRecoveryPoint(instanceName, { purpose = 'custom', label = 'Manual recovery point', milestone = false, notes = '' } = {}) {
+export async function createRecoveryPoint(instanceName, { purpose = 'custom', label = 'Manual recovery point', milestone = false, notes = '', serverId = appState.currentServer } = {}) {
   const name = recoverySnapshotName({ purpose, label, milestone });
-  await api('POST', `/api/servers/${appState.currentServer}/instances/${encodeURIComponent(instanceName)}/snapshots`, { name, purpose, label, milestone, notes });
+  await api('POST', `/api/servers/${encodeURIComponent(serverId)}/instances/${encodeURIComponent(instanceName)}/snapshots`, { name, purpose, label, milestone, notes });
   logEvent(`${instanceName}: created recovery point ${name}`, 'success');
   return name;
 }

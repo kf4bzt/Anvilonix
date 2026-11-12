@@ -30,6 +30,7 @@ import { resourceMgmtRoutes } from './routes/resourceMgmt.js';
 import { createRemoteImages } from './lib/simplestreams.js';
 import { imageRoutes } from './routes/images.js';
 import { consoleRoutes } from './routes/console.js';
+import { createMaintenanceActions } from './lib/maintenanceActions.js';
 import { topologyRoutes } from './routes/topology.js';
 import { createTopologyDeclarationStore } from './lib/topologyDeclarations.js';
 import { connectionDiagnosticRoutes } from './routes/connectionDiagnostics.js';
@@ -144,6 +145,7 @@ export function createApp({ configPath, usersPath, serversPath, templatesPath, t
   app.locals.pendingActionTickets = pendingActionTickets;
 
   const resolvedClientFactory = clientFactory || makeClientFactory({ getConfig });
+  const maintenanceActions = createMaintenanceActions({ getServerStore, clientFactory: resolvedClientFactory, getLoadBalancerStore: () => app.locals.loadBalancerStore, declarations: topologyDeclarations, readRecoveryStatus: () => fetchAnvilonixStatus({ url: anvilonixUrl, token: anvilonixStatusToken }) });
   const resolvedCephClientFactory = cephClientFactory || makeCephClientFactory();
   const resolvedFetchRemoteImages = fetchRemoteImages || createRemoteImages();
   const discoverCredsLoader = makeCredsLoader({ getConfig });
@@ -350,6 +352,7 @@ export function createApp({ configPath, usersPath, serversPath, templatesPath, t
   app.use(templateRoutes({ getTemplateStore }));
   const invalidateDashboard = (serverId) => { dashboardSnapshotCache.invalidate(serverId); assistantFleetCache.invalidate(serverId); };
   app.use(instanceRoutes({
+    maintenanceActions,
     getServerStore, clientFactory: resolvedClientFactory, getUpdatesStore: () => updatesStore, invalidateDashboard,
     fetchAnvilonixStatus, triggerAnvilonixBackup, getAnvilonixUrl: () => anvilonixUrl, getAnvilonixStatusToken: () => anvilonixStatusToken, getAnvilonixTriggerToken: () => anvilonixTriggerToken,
   }));
@@ -361,7 +364,7 @@ export function createApp({ configPath, usersPath, serversPath, templatesPath, t
   app.use(monitoringRoutes({ getServerStore, clientFactory: resolvedClientFactory }));
   app.use(updateRoutes({ getUpdatesStore: () => updatesStore, getUpdateScanner: () => updateScanner }));
   app.use(healthRoutes({ getServerStore, clientFactory: resolvedClientFactory }));
-  app.use(topologyRoutes({ getServerStore, clientFactory: resolvedClientFactory, getLoadBalancerStore: () => app.locals.loadBalancerStore, declarations: topologyDeclarations, readRecoveryStatus: () => fetchAnvilonixStatus({ url: anvilonixUrl, token: anvilonixStatusToken }) }));
+  app.use(topologyRoutes({ maintenanceActions, getServerStore, clientFactory: resolvedClientFactory, getLoadBalancerStore: () => app.locals.loadBalancerStore, declarations: topologyDeclarations, readRecoveryStatus: () => fetchAnvilonixStatus({ url: anvilonixUrl, token: anvilonixStatusToken }) }));
   app.use(cephRoutes({ getServerStore, cephClientFactory: resolvedCephClientFactory }));
   app.use(resourceMgmtRoutes({ getServerStore, clientFactory: resolvedClientFactory, invalidateDashboard }));
   app.use(loadBalancerRoutes({ getServerStore, clientFactory: resolvedClientFactory, getLoadBalancerStore: () => app.locals.loadBalancerStore, invalidateDashboard }));
@@ -371,7 +374,7 @@ export function createApp({ configPath, usersPath, serversPath, templatesPath, t
   app.use(confidenceRoutes({ getServerStore, clientFactory: resolvedClientFactory, getUpdatesStore: () => updatesStore, getConfidenceCache: () => confidenceCache, fetchAnvilonixStatus, getAnvilonixUrl: () => anvilonixUrl, getAnvilonixStatusToken: () => anvilonixStatusToken }));
   app.use(overviewRoutes({ getServerStore, clientFactory: resolvedClientFactory, getUpdatesStore: () => updatesStore, getConfidenceCache: () => confidenceCache, getAlertStore: () => alertStore, fetchAnvilonixStatus, getAnvilonixUrl: () => anvilonixUrl, getAnvilonixStatusToken: () => anvilonixStatusToken }));
   app.use(backupStatusRoutes({ getServerStore, fetchAnvilonixStatus, getAnvilonixUrl: () => anvilonixUrl, getAnvilonixStatusToken: () => anvilonixStatusToken, getAnvilonixPublicUrl: () => anvilonixPublicUrl }));
-  app.use(clusterRoutes({ getServerStore, clientFactory: resolvedClientFactory, discoverFingerprint: resolvedDiscoverFingerprint, getUpdatesStore: () => updatesStore }));
+  app.use(clusterRoutes({ maintenanceActions, getServerStore, clientFactory: resolvedClientFactory, discoverFingerprint: resolvedDiscoverFingerprint, getUpdatesStore: () => updatesStore }));
   app.use(operationsRoutes({ getOperationalStore: () => operationalStore }));
   app.use(assistantRoutes({ triggerAnvilonixBackup, getAnvilonixTriggerToken: () => anvilonixTriggerToken, resolveAssistant: doResolveAssistant, buildSnapshot: doBuildSnapshot, getServerStore, clientFactory: resolvedClientFactory, getPendingActionTickets: () => pendingActionTickets, fetchRemoteImages: resolvedFetchRemoteImages, getUpdatesStore: () => updatesStore, fetchAnvilonixStatus, getAnvilonixUrl: () => anvilonixUrl, getAnvilonixStatusToken: () => anvilonixStatusToken, getAssistantConfigStore: () => assistantConfigStore, getConfidenceCache: () => confidenceCache, getAlertStore: () => alertStore, getAssistantUsageStore: () => assistantUsageStore }));
   app.use(assistantConfigRoutes({ getAssistantConfigStore: () => assistantConfigStore, getBackupSecret: () => backupSecret, getAssistantUsageStore: () => assistantUsageStore }));

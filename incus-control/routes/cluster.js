@@ -5,7 +5,7 @@ import { normalizeMember, sumMemberStorage } from '../lib/clusterView.js';
 import { isValidMemberName, isValidHostPort } from '../lib/validate.js';
 import { buildJoinToken } from '../lib/clusterToken.js';
 
-export function clusterRoutes({ getServerStore, clientFactory, discoverFingerprint, getUpdatesStore }) {
+export function clusterRoutes({ maintenanceActions, getServerStore, clientFactory, discoverFingerprint, getUpdatesStore }) {
   const router = Router();
   const admin = requireRole('admin');
 
@@ -43,7 +43,8 @@ export function clusterRoutes({ getServerStore, clientFactory, discoverFingerpri
 
   for (const action of ['evacuate', 'restore']) {
     router.post(`/api/servers/:serverId/cluster/members/:member/${action}`, admin, asyncHandler(async (req, res) => {
-      const c = await clientFor(req, res); if (!c) return;
+      const reviewedServer = req.body?.maintenanceReviewToken !== undefined ? await maintenanceActions.validate({ token: req.body.maintenanceReviewToken, username: req.session.username, serverId: req.params.serverId, nodeId: `host:${encodeURIComponent(req.params.member)}`, action, confirmMember: req.body.confirmMember }) : null;
+      const c = reviewedServer ? await clientFactory(reviewedServer) : await clientFor(req, res); if (!c) return;
       res.json(await c.updateClusterMemberState(req.params.member, action));
     }));
   }

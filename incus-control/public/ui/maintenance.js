@@ -28,8 +28,16 @@ function renderReport() {
     <section><h3>Reported recovery information</h3><p>Source: ${escapeHtml(report.recovery.status)}. Archive freshness uses a ${report.recovery.referenceHours}-hour planning reference, not your recovery policy. Restore success remains unverified.</p>
       ${report.recovery.workloads.length ? `<ul>${report.recovery.workloads.map(item => `<li><strong>${escapeHtml(item.name)}</strong> · ${escapeHtml(item.state)}${item.latestBackupAt ? ` · ${escapeHtml(new Date(item.latestBackupAt).toLocaleString())}` : ''}<p>${escapeHtml(item.detail)}</p></li>`).join('')}</ul>` : '<p>No workload recovery records to assess.</p>'}</section>
     <section><h3>Uncertainties to resolve</h3>${list(report.uncertainties)}</section>
+    ${['admin','operator'].includes(document.body.dataset.role) ? `<section><h3>Continue with a reviewed action</h3><p>Each option collects a fresh action review and opens the existing confirmation. Checklist ticks do not authorize actions.</p><div class="maintenance-actions">${report.target.type === 'instance' ? '<button type="button" data-maintenance-action="stop">Review stop…</button><button type="button" data-maintenance-action="restart">Review restart…</button>' : document.body.dataset.role === 'admin' && report.target.id !== 'host:standalone' ? '<button type="button" data-maintenance-action="evacuate">Review evacuation…</button>' : '<p>Standalone host shutdown has no action in this workflow. Use your independent host controls.</p>'}</div></section>` : ''}
     <section><h3>Maintenance checklist</h3>${report.checklist.map((phase, phaseIndex) => `<fieldset><legend>${escapeHtml(phase.phase)}</legend>${phase.items.map((item, index) => `<label class="maintenance-task"><input type="checkbox" data-maintenance-task="${phaseIndex}:${index}" /><span>${escapeHtml(item)}</span></label>`).join('')}</fieldset>`).join('')}</section>
   `;
+  $('#maintenance-content').querySelectorAll('[data-maintenance-action]').forEach(button => button.addEventListener('click', async () => {
+    if (!context || !report) return;
+    const target = report.target, serverId = context.serverId, action = button.dataset.maintenanceAction;
+    $('#maintenance-dialog').close();
+    if (action === 'evacuate') { const { memberAction } = await import('./cluster.js'); memberAction(target.name, action, { serverId }); }
+    else { const { openProtectedAction } = await import('./actions.js'); openProtectedAction(target.name, action, { serverId }); }
+  }));
   updateAge();
 }
 

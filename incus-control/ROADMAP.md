@@ -2,6 +2,8 @@
 
 ## Completed
 
+- Guided maintenance actions (v0.2.0-alpha.51): fresh impact review before interactive stop/restart/evacuation, existing final confirmations, and single-use server-validated review tokens.
+
 - Read-only maintenance planning (v0.2.0-alpha.50): fresh topology impact, readiness observations, reported Anvilonix recovery information, uncertainties, and an exportable manual checklist.
 
 - Milestone 1 — Modern Foundation (v0.2).

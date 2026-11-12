@@ -19,3 +19,8 @@
 .maintenance-stale { color: #f59e0b; font-weight: 600; }
 #maintenance-status, #maintenance-age { font-size: 13px; }
 @media (max-width: 650px) { .maintenance-checks { grid-template-columns: 1fr; } }
+
+#maintenance-action-dialog { width: min(820px, calc(100vw - 40px)); max-height: 90dvh; overflow: auto; }
+#maintenance-action-content { font-size: 13px; line-height: 1.6; }
+#maintenance-action-content li { margin: 6px 0; overflow-wrap: anywhere; }
+#maintenance-action-name { display: block; width: min(100%, 420px); margin: 8px 0 16px; box-sizing: border-box; }

@@ -3,7 +3,9 @@
 Open **Topology → Map**, select a host or workload, and choose **Plan maintenance**
 in its details. The preview collects fresh topology rather than relying on the
 map's existing snapshot. No start, stop, reboot, migration, evacuation, backup,
-restore, or guest command is performed by this workflow.
+restore, or guest command runs while collecting or reading this preview.
+**Review stop/restart/evacuation** begins a separate, explicitly confirmed
+[guided action workflow](GUIDED_MAINTENANCE_ACTIONS.md).
 
 The preview contains:
 

@@ -918,6 +918,18 @@
     <div class="snap-row"><button type="button" id="bulk-confirm-cancel">Cancel</button><button type="button" id="bulk-confirm-go" class="danger">Confirm</button></div>
   </dialog>
 
+  <dialog id="maintenance-action-dialog" aria-labelledby="maintenance-action-title">
+    <form method="dialog">
+      <h2 id="maintenance-action-title">Review maintenance action</h2>
+      <p id="maintenance-action-status" role="status" aria-live="polite"></p>
+      <div id="maintenance-action-content"></div>
+      <label class="maintenance-task"><input id="maintenance-action-ack" type="checkbox" /><span>I reviewed the impact and uncertainties and accept the possible service interruption.</span></label>
+      <label for="maintenance-action-name">Type the resource name to confirm your review</label>
+      <input id="maintenance-action-name" autocomplete="off" />
+      <div class="maintenance-actions"><button value="cancel" class="ghost">Cancel</button><button id="maintenance-action-continue" value="reviewed" disabled>Continue to final confirmation</button></div>
+    </form>
+  </dialog>
+
   <dialog id="maintenance-dialog" aria-labelledby="maintenance-title">
     <header class="maintenance-header"><div><p class="eyebrow">Read-only preview</p><h2 id="maintenance-title">Plan maintenance</h2></div><button id="maintenance-close" type="button" class="ghost">Close</button></header>
     <p id="maintenance-target" class="muted"></p>
@@ -925,7 +937,7 @@
     <p id="maintenance-age" role="status"></p>
     <div id="maintenance-content"></div>
     <footer class="maintenance-actions"><button id="maintenance-refresh" type="button">Refresh preview</button><button id="maintenance-download" type="button" class="ghost" disabled>Download plan</button><button id="maintenance-doctor" type="button" class="ghost op-only" disabled>Open Connection Doctor</button></footer>
-    <p class="muted">Checklist ticks are personal notes for this open preview. Refreshing or closing clears them. No maintenance actions run from this window.</p>
+    <p class="muted">Checklist ticks are personal notes for this open preview. Refreshing or closing clears them. Action handoffs require a fresh review and separate final confirmation.</p>
   </dialog>
 
   <dialog id="topo-service-dialog" aria-labelledby="topo-service-title">

@@ -26,7 +26,8 @@ export async function startDashboard(scenario = 'healthy') {
   const cert = await readFile(join(tlsDir, 'cert')), key = await readFile(join(tlsDir, 'key'));
   const fingerprint = new X509Certificate(cert).fingerprint256;
   const operations = new Map();
-  let inputFrames = 0, cancelledOperations = 0;
+  let inputFrames = 0, cancelledOperations = 0, placement = 'member-a';
+  const instanceActions = [], memberActions = [], snapshots = [];
   const incusWs = new WebSocketServer({ noServer: true });
   const incus = https.createServer({ cert, key, ca: cert, requestCert: true, rejectUnauthorized: true }, async (req, res) => {
     res.setHeader('Content-Type', 'application/json');
@@ -84,13 +85,16 @@ export async function startDashboard(scenario = 'healthy') {
   const client = {
     serverInfo: pinnedClient.serverInfo,
     listInstances: async () => scenario.startsWith('topology') ? [
-      { ...vm, location: 'member-a', expanded_devices: { root: { type: 'disk', pool: 'shared', path: '/' }, eth0: { type: 'nic', network: 'br0' } }, state: { network: { eth0: { addresses: [{ address: '10.20.0.2', scope: 'global' }] } } } },
+      { ...vm, location: placement, expanded_devices: { root: { type: 'disk', pool: 'shared', path: '/' }, eth0: { type: 'nic', network: 'br0' } }, state: { network: { eth0: { addresses: [{ address: '10.20.0.2', scope: 'global' }] } } } },
       { ...vm, name: 'other-vm', location: 'member-b', expanded_devices: { root: { type: 'disk', pool: 'shared', path: '/' }, eth0: { type: 'nic', network: 'br0' } } },
     ] : [vm], getInstance: pinnedClient.getInstance,
     listNetworks: async () => scenario.startsWith('topology') ? [{ name: 'br0', managed: true, type: 'bridge' }] : [], listProfiles: async () => [], listImages: async () => [], listStoragePools: async () => { if (scenario === 'topology-partial') throw new Error('Synthetic unavailable pool'); return scenario.startsWith('topology') ? [{ name: 'shared', driver: 'ceph', status: 'Created' }] : []; },
     listNetworkForwards: async () => [{ listen_address: '203.0.113.1', ports: [{ protocol: 'tcp', listen_port: '443', target_address: '10.20.0.2', target_port: '443' }] }],
     listClusterMembers: async () => scenario === 'topology-last-member' ? [{ server_name: 'member-a', status: 'Online' }] : [{ server_name: 'member-a', status: 'Online' }, { server_name: 'member-b', status: 'Online' }],
     getResources: async () => ({}), getCluster: async () => ({ enabled: scenario.startsWith('topology') }), listSnapshots: async () => [],
+    instanceAction: async (name, action) => { instanceActions.push({ name, action }); return {}; },
+    updateClusterMemberState: async (name, action) => { memberActions.push({ name, action }); return {}; },
+    createSnapshot: async (name, snapshot) => { snapshots.push({ name, snapshot }); if (scenario === 'topology-change-during-recovery') placement = 'member-b'; return {}; },
     execNonInteractive: async () => {
       if (scenario === 'agent') throw new Error("VM agent isn't currently running PRIVATE");
       return { returnCode: 0, stdout: 'incus-control-connection-ok\n' };
@@ -129,7 +133,8 @@ export async function startDashboard(scenario = 'healthy') {
   return {
     url: `http://127.0.0.1:${port}`, serverId: target.id,
     busy: () => app.locals.consoleSessions.busy(target.id, vm.name),
-    stats: () => ({ inputFrames, cancelledOperations }),
+    stats: () => ({ inputFrames, cancelledOperations, instanceActions: [...instanceActions], memberActions: [...memberActions], snapshots: [...snapshots] }),
+    changePlacement: name => { placement = name; },
     async close() {
       for (const socket of sockets) socket.destroy();
       for (const wss of [consoleWs, incusWs]) { for (const ws of wss.clients) ws.terminate(); wss.close(); }

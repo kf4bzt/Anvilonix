@@ -1,3 +1,4 @@
+import { reviewMaintenanceAction } from './maintenanceActionReview.js';
 import { cephMigrationBlock } from '../cephMigrationBlock.js';
 import { appState } from './state.js';
 import { $, alertDialog, api, confirmDialog, escapeHtml, promptDialog } from './core.js';
@@ -76,13 +77,19 @@ async function loadCluster() {
   document.querySelectorAll('[data-remove]').forEach((b) => b.addEventListener('click', () => removeMember(b.dataset.remove)));
 }
 
-async function memberAction(member, action) {
-  if (action === 'evacuate' && isLastAvailableMember(member)) {
+export async function memberAction(member, action, { serverId = appState.currentServer } = {}) {
+  if (serverId !== appState.currentServer) return;
+  const review = action === 'evacuate' ? await reviewMaintenanceAction({ serverId, nodeId: `host:${encodeURIComponent(member)}`, action }) : null;
+  if ((action === 'evacuate' && !review) || serverId !== appState.currentServer) return;
+  const lastMember = action === 'evacuate' && isLastAvailableMember(member);
+  if (lastMember || review?.lastMember) {
     if (!(await confirmEvacuateLastMember(member))) return;
   } else if (!(await confirmDialog(`${action === 'evacuate' ? 'Evacuate' : 'Restore'} member ${member}?`))) {
     return;
   }
-  try { await api('POST', `/api/servers/${appState.currentServer}/cluster/members/${encodeURIComponent(member)}/${action}`); toast(`${member} ${action} requested.`, 'success'); await loadCluster(); }
+  try {
+    if (serverId !== appState.currentServer) throw new Error('The selected environment changed. Review this action again.');
+    await api('POST', `/api/servers/${encodeURIComponent(serverId)}/cluster/members/${encodeURIComponent(member)}/${action}`, review ? { maintenanceReviewToken: review.reviewToken, ...(review.lastMember ? { confirmMember: member } : {}) } : undefined); toast(`${member} ${action} requested.`, 'success'); if (appState.currentServer === serverId) await loadCluster(); }
   catch (e) { toast(e.message, 'error'); }
 }
 

@@ -5,7 +5,7 @@ import { requireRole } from '../auth/auth.js';
 import { buildTopologySnapshot } from '../lib/topologySnapshot.js';
 import { validateTopologyService } from '../lib/topologyDeclarations.js';
 
-export function topologyRoutes({ getServerStore, clientFactory, getLoadBalancerStore, declarations, readRecoveryStatus = async () => null }) {
+export function topologyRoutes({ getServerStore, clientFactory, getLoadBalancerStore, declarations, maintenanceActions, readRecoveryStatus = async () => null }) {
   const router = Router();
   const admin = requireRole('admin');
   const serverFor = async (req, res) => {
@@ -30,6 +30,11 @@ export function topologyRoutes({ getServerStore, clientFactory, getLoadBalancerS
     const preview = buildMaintenancePlan(options);
     const recovery = await collectMaintenanceRecovery({ server, names: preview.workloads.map(workload => workload.name), readStatus: readRecoveryStatus });
     res.json(buildMaintenancePlan({ ...options, recovery }));
+  }));
+  router.get('/api/servers/:serverId/topology/maintenance-action-review', requireRole('operator'), asyncHandler(async (req, res) => {
+    res.set('Cache-Control', 'no-store');
+    res.json(await maintenanceActions.issue({ username: req.session.username, role: req.session.role,
+      serverId: req.params.serverId, nodeId: req.query.nodeId, action: req.query.action }));
   }));
   const save = asyncHandler(async (req, res) => {
     const server = await serverFor(req, res); if (!server) return;
