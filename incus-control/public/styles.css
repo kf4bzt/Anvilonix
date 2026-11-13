@@ -1,4 +1,4 @@
-:root{--bg:#0b1120;--sidebar:#0d1424;--panel:#111a2d;--panel2:#162138;--edge:#26334c;--text:#eef3fb;--muted:#8fa0ba;--primary:#4f8cff;--primary2:#78a8ff;--success:#35c989;--warning:#f5b942;--danger:#ff667d;--vm-accent:#a37cff;--oci-accent:#f5a742;--shadow:0 18px 45px rgba(0,0,0,.24)}
+:root{--bg:#0f172a;--sidebar:#0c1322;--panel:#131c2e;--panel2:#1a2540;--edge:#2a3a52;--text:#e2e8f0;--muted:#94a3b8;--primary:#06b6d4;--primary2:#22d3ee;--success:#10b981;--warning:#f59e0b;--danger:#ef4444;--vm-accent:#8b5cf6;--oci-accent:#f97316;--shadow:0 18px 45px rgba(0,0,0,.24)}
 *{box-sizing:border-box}html{color-scheme:dark}body{margin:0;background:var(--bg);color:var(--text);font:14px/1.5 Inter,ui-sans-serif,system-ui,-apple-system,"Segoe UI",sans-serif}.hidden{display:none!important}button,input,select,textarea{font:inherit}.app-shell{min-height:100vh;display:grid;grid-template-columns:250px minmax(0,1fr)}
 
 /* Sidebar */
