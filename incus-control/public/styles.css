@@ -679,7 +679,7 @@ body[data-theme] :is(dialog,.instance-drawer,.fleet-recovery-card,.workload-cent
 body[data-theme] :is(input,select,textarea,.search-control){background:var(--panel2);border-color:var(--edge)}
 body[data-theme] :is(.fleet-recovery-card,.workload-center-item):hover{background:var(--panel2)}
 .metric-bar-fill,.drawer-meter span{background:var(--infrastructure);color:var(--infrastructure);box-shadow:0 0 8px color-mix(in srgb,var(--infrastructure) 35%,transparent)}
-.confidence-score-orb{border-color:var(--infrastructure);background:var(--panel);box-shadow:0 0 20px color-mix(in srgb,var(--infrastructure) 15%,transparent)}
+.confidence-score-orb{border-color:var(--infrastructure);background:var(--panel);box-shadow:0 0 12px color-mix(in srgb,var(--infrastructure) 25%,transparent)}
 .confidence-score-orb[data-confidence="good"]{border-color:var(--infrastructure)}
 .confidence-score-orb[data-confidence="attention"]{border-color:var(--warning)}
 
@@ -703,9 +703,9 @@ body[data-theme] .jarvis-panel .primary:not(.danger):hover{filter:brightness(1.1
 body[data-theme] #instances-table :is(.status-pill.running,.status-pill.pending,.status-pill.stopped),
 body[data-theme] :is(.status-pill.running,.status-pill.pending,.status-pill.stopped,.recovery-shield.good,.recovery-shield.warn,.recovery-shield.risk,.confidence-pill.good,.confidence-pill.excellent,.confidence-pill.attention,.confidence-pill.risk){
   display:inline-flex;align-items:center;gap:6px;padding:3px 9px;border-radius:999px;
-  color:var(--status-color);border:1px solid color-mix(in srgb,var(--status-color) 50%,transparent);
-  background:color-mix(in srgb,var(--status-color) 9%,var(--panel));
-  box-shadow:0 0 10px color-mix(in srgb,var(--status-color) 13%,transparent);
+  color:var(--status-color);border:1px solid var(--status-color);
+  background:color-mix(in srgb,var(--status-color) 15%,transparent);
+  box-shadow:0 0 12px color-mix(in srgb,var(--status-color) 25%,transparent);
 }
 #instances-table .status-pill.stopped::before{background:var(--danger)}
 #instances-table tr:has(.status-pill.running) td:first-child{box-shadow:inset 3px 0 var(--success)}
@@ -722,3 +722,11 @@ body[data-theme] .cluster-card:has(.fleet-dot.good){border-left:3px solid var(--
 body[data-theme] .cluster-card:has(.fleet-dot.risk){border-left:3px solid var(--danger)}
 .fleet-dot.good{background:var(--success);box-shadow:0 0 8px color-mix(in srgb,var(--success) 35%,transparent)}
 .fleet-dot.risk{background:var(--danger);box-shadow:0 0 8px color-mix(in srgb,var(--danger) 35%,transparent)}
+
+/* Assistant input retains its violet identity at rest and while focused. */
+body[data-theme] #jarvis-input,
+body[data-theme] #jarvis-input:focus{
+  border:1px solid var(--intelligence);
+  box-shadow:0 0 12px color-mix(in srgb,var(--intelligence) 25%,transparent);
+}
+body[data-theme] #jarvis-input:focus-visible{outline-color:var(--intelligence)}
