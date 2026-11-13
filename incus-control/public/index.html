@@ -163,20 +163,44 @@
               <h2 id="infrastructure-confidence-title">Infrastructure Confidence</h2>
               <p id="confidence-summary">Evaluating operational signals across this environment.</p>
             </div>
-            <div class="confidence-score-orb" data-confidence="unknown">
-              <strong id="confidence-score">—</strong><span>/100</span><small id="confidence-label">Evaluating</small>
+            <div class="confidence-score-pill">
+              <div class="confidence-score-orb" data-confidence="unknown" aria-hidden="true">
+                <svg viewBox="0 0 44 44" class="confidence-gauge">
+                  <circle class="confidence-gauge-track" cx="22" cy="22" r="19" />
+                  <circle class="confidence-gauge-progress" cx="22" cy="22" r="19" pathLength="100" />
+                </svg>
+                <strong id="confidence-gauge-score">—</strong>
+              </div>
+              <div class="confidence-score-copy" role="status">
+                <div><strong id="confidence-score">—</strong><span>/100</span></div>
+                <small id="confidence-label" data-confidence="unknown">Evaluating</small>
+              </div>
             </div>
           </div>
           <div class="confidence-category-grid" aria-label="Confidence categories">
-            <article><span>Workload state</span><strong id="confidence-state">—</strong></article>
-            <article><span>Recovery</span><strong id="confidence-recovery">—</strong></article>
-            <article><span>Host health</span><strong id="confidence-host">—</strong></article>
-            <article><span>Storage</span><strong id="confidence-storage">—</strong></article>
-            <article><span>Networking</span><strong id="confidence-network">—</strong></article>
-            <article><span>Resources</span><strong id="confidence-resources">—</strong></article>
+            <article class="confidence-pillar-state" data-confidence="unknown"><span>Workload state</span><div class="confidence-pillar-value"><strong id="confidence-state">—</strong><i aria-hidden="true"></i></div></article>
+            <article class="confidence-pillar-recovery" data-confidence="unknown"><span>Recovery</span><div class="confidence-pillar-value"><strong id="confidence-recovery">—</strong><i aria-hidden="true"></i></div></article>
+            <article class="confidence-pillar-host" data-confidence="unknown"><span>Host health</span><div class="confidence-pillar-value"><strong id="confidence-host">—</strong><i aria-hidden="true"></i></div></article>
+            <article class="confidence-pillar-storage" data-confidence="unknown"><span>Storage</span><div class="confidence-pillar-value"><strong id="confidence-storage">—</strong><i aria-hidden="true"></i></div></article>
+            <article class="confidence-pillar-network" data-confidence="unknown"><span>Networking</span><div class="confidence-pillar-value"><strong id="confidence-network">—</strong><i aria-hidden="true"></i></div></article>
+            <article class="confidence-pillar-resources" data-confidence="unknown"><span>Resources</span><div class="confidence-pillar-value"><strong id="confidence-resources">—</strong><i aria-hidden="true"></i></div></article>
           </div>
-          <div id="confidence-advisor" class="confidence-advisor"><strong>Confidence Advisor</strong><p>Collecting enough information to recommend the highest-value next action.</p></div>
-          <div id="confidence-placement-risk" class="confidence-advisor confidence-placement-risk hidden"><strong>Placement risk</strong><p id="confidence-placement-risk-text"></p></div>
+          <div id="confidence-advisor" class="confidence-advisor">
+            <div class="confidence-advisor-copy">
+              <strong class="confidence-advisor-title">Confidence Advisor</strong>
+              <p id="confidence-advisor-message">Collecting enough information to recommend the highest-value next action.</p>
+              <div id="confidence-placement-risk" class="confidence-placement-risk hidden"><strong>Placement risk</strong><p id="confidence-placement-risk-text"></p></div>
+            </div>
+            <div class="confidence-advisor-actions">
+              <button id="confidence-why" class="ghost" type="button" aria-expanded="false" aria-controls="confidence-details" disabled>Why this score?</button>
+              <button id="confidence-jarvis" class="primary" type="button" disabled>Ask Jarvis to fix</button>
+            </div>
+          </div>
+          <div id="confidence-details" class="confidence-details hidden">
+            <h3>Why this score?</h3>
+            <p>The environment score is the rounded mean of evaluated workload scores. Each workload combines weighted state, recovery, off-site backup, host health, storage, networking, resource pressure, and maintenance factors. Six summary pillars are shown above; off-site backup and maintenance also contribute to the total.</p>
+            <p>Placement risk is a separate advisory and does not change the score. Potential gains describe the recommended workload improvement, not a guaranteed fleet-wide increase.</p>
+          </div>
         </section>
 
         <section class="today-focus panel-card dashboard-only" aria-labelledby="today-focus-title">

@@ -139,33 +139,60 @@ export function renderOpsStrip() {
 }
 
 export function renderConfidence() {
-  const data = appState.confidenceData.infrastructure;
+  const data = appState.confidenceData?.infrastructure;
   const scoreEl = $('#confidence-score');
   if (!scoreEl) return;
-  if (!data) {
-    scoreEl.textContent = '—'; $('#confidence-label').textContent = 'Unavailable';
-    $('#confidence-summary').textContent = 'Operational confidence could not be evaluated for this environment.';
-    $('#confidence-placement-risk')?.classList.add('hidden');
-    return;
-  }
-  scoreEl.textContent = String(data.score);
-  $('#confidence-label').textContent = data.label;
-  $('#confidence-summary').textContent = `Explainable confidence across ${data.workloadCount} workload${data.workloadCount === 1 ? '' : 's'}.`;
+  const score = Number.isFinite(data?.score) ? Math.max(0, Math.min(100, Math.round(data.score))) : null;
+  const available = score !== null;
+  const state = available ? confidenceClass(score) : 'unknown';
+  const label = available ? data.label : 'Unavailable';
+  scoreEl.textContent = available ? String(score) : '—';
+  $('#confidence-gauge-score').textContent = scoreEl.textContent;
+  $('#confidence-label').textContent = label;
+  $('#confidence-label').dataset.confidence = state;
+  $('#confidence-summary').textContent = available
+    ? `Explainable confidence across ${data.workloadCount} workload${data.workloadCount === 1 ? '' : 's'}.`
+    : 'Operational confidence could not be evaluated for this environment.';
   const orb = document.querySelector('.confidence-score-orb');
-  if (orb) orb.dataset.confidence = data.score >= 90 ? 'excellent' : data.score >= 75 ? 'good' : data.score >= 55 ? 'attention' : 'risk';
-  for (const key of ['state','recovery','host','storage','network','resources']) {
-    const el = $(`#confidence-${key}`); if (el) el.textContent = `${data.categories?.[key] ?? 0}%`;
+  if (orb) {
+    orb.dataset.confidence = state;
+    orb.style.setProperty('--confidence-value', available ? score : 0);
   }
-  const top = data.recommendations?.[0];
-  $('#confidence-advisor').innerHTML = top
-    ? `<strong>Confidence Advisor</strong><p><b>${escapeHtml(top.workload)}:</b> ${escapeHtml(top.title || top.category)} — ${escapeHtml(top.text)} <span class="confidence-gain">Potential +${top.potentialGain} · ≈${top.estimatedMinutes || 5} min</span></p>`
-    : '<strong>Confidence Advisor</strong><p>No immediate confidence improvements were identified.</p>';
-  // Placement skew is a cluster-wide HA risk, not a scored factor — rebalancing instances
-  // across members doesn't move the infrastructure score above, so it's surfaced as its
-  // own advisory rather than folded into the Confidence Advisor recommendation.
-  const risk = data.placementRisk;
+  for (const key of ['state','recovery','host','storage','network','resources']) {
+    const el = $(`#confidence-${key}`);
+    if (!el) continue;
+    const value = available && Number.isFinite(data.categories?.[key])
+      ? Math.max(0, Math.min(100, Math.round(data.categories[key]))) : null;
+    el.textContent = value === null ? '—' : `${value}%`;
+    el.closest('article').dataset.confidence = value === null ? 'unknown' : confidenceClass(value);
+  }
+  const top = available ? data.recommendations?.[0] : null;
+  $('#confidence-advisor-message').innerHTML = !available
+    ? 'Recommendations are unavailable until operational confidence can be evaluated.'
+    : top
+      ? `<b>${escapeHtml(top.workload)}:</b> ${escapeHtml(top.title || top.category)} — ${escapeHtml(top.text)} <span class="confidence-gain">Workload potential +${escapeHtml(top.potentialGain)} · ≈${escapeHtml(top.estimatedMinutes || 5)} min</span>`
+      : 'No immediate confidence improvements were identified.';
+  // Placement risk is advisory; it is not a scored factor or an assumed Low state.
+  const risk = available ? data.placementRisk : null;
   $('#confidence-placement-risk')?.classList.toggle('hidden', !risk);
-  if (risk) $('#confidence-placement-risk-text').textContent = risk.message;
+  $('#confidence-placement-risk-text').textContent = risk?.message || '';
+  const why = $('#confidence-why');
+  why.disabled = !available;
+  if (!available) {
+    $('#confidence-details').classList.add('hidden');
+    why.setAttribute('aria-expanded', 'false');
+  }
+  why.onclick = () => {
+    const hidden = $('#confidence-details').classList.toggle('hidden');
+    why.setAttribute('aria-expanded', String(!hidden));
+  };
+  const jarvis = $('#confidence-jarvis');
+  jarvis.disabled = !available || !top || !appState.assistantEnabled;
+  jarvis.title = !appState.assistantEnabled ? 'Configure Jarvis to request a fix proposal.' : !top ? 'No confidence improvement is currently recommended.' : 'Ask Jarvis to propose a fix for this recommendation.';
+  jarvis.onclick = () => {
+    if (jarvis.disabled) return;
+    askJarvisAbout(`Review this Confidence Advisor recommendation and propose a fix. Explain the steps and use the existing approval flow before changes.\n${JSON.stringify({ workload: top.workload, recommendation: top.title || top.category, reason: top.text, signal: top.signal, workloadPotentialGain: top.potentialGain, infrastructureScore: score })}`);
+  };
 }
 
 export function confidenceClass(score) { return score >= 90 ? 'excellent' : score >= 75 ? 'good' : score >= 55 ? 'attention' : 'risk'; }
