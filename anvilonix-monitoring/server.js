@@ -11,7 +11,7 @@ import { createNotifier } from './notifier.js';
 const packageVersion = JSON.parse(await readFile(new URL('./package.json',import.meta.url),'utf8')).version;
 
 export function createHandler({ getState, username, password, demo = false, sso = null }) {
-  const assets = new Map([['/',['index.html','text/html']],['/app.js',['app.js','text/javascript']],['/style.css',['style.css','text/css']]]);
+  const assets = new Map([['/',['index.html','text/html']],['/app.js',['app.js','text/javascript']],['/style.css',['style.css','text/css']],['/anvilonix-palette.css',['anvilonix-palette.css','text/css']]]);
   return async (req,res) => {
     res.setHeader('Cache-Control','no-store');
     res.setHeader('X-Content-Type-Options','nosniff');

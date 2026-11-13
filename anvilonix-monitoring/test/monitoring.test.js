@@ -37,6 +37,8 @@ test('dashboard HTTP auth, read-only methods, health and strict static allowlist
   const response=await fetch(base+'/api/snapshot',{headers});assert.equal(response.status,200);assert.equal(response.headers.get('cache-control'),'no-store');
   assert.equal((await fetch(base+'/.env',{headers})).status,404);
   assert.equal((await fetch(base+'/api/snapshot',{headers,method:'POST'})).status,405);
+  const palette=await fetch(base+'/anvilonix-palette.css',{headers});
+  assert.equal(palette.status,200);assert.match(palette.headers.get('content-type'),/text\/css/);assert.match(await palette.text(),/--anvilonix-canvas: #060913/);
   const html=await fetch(base+'/',{headers});assert.equal(html.status,200);assert.match(html.headers.get('content-security-policy'),/frame-ancestors 'none'/);
 });
 test('the image copies every module server.js imports',async()=>{

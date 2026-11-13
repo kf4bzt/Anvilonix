@@ -1,18 +1,18 @@
-/* Matches incus-control's daily Standard theme: a charcoal field, one teal
-   accent, and status colors reserved for state. Flat panels, no glow. */
+@import url("/anvilonix-palette.css");
+/* Shared deep-space palette; application layout and controls remain local. */
 :root {
   color-scheme: dark;
-  --bg: #101418;
-  --panel: #171d22;
-  --panel2: #1e262c;
-  --edge: #2c3840;
-  --text: #e7eef2;
-  --muted: #8b9aa3;
-  --primary: #2ec4b6;
-  --primary2: #7ee0d6;
-  --success: #3dbe86;
-  --warning: #e0a34a;
-  --danger: #e36b7a;
+  --bg: var(--anvilonix-canvas);
+  --panel: var(--anvilonix-surface);
+  --panel2: var(--anvilonix-elevated);
+  --edge: var(--anvilonix-border);
+  --text: var(--anvilonix-text);
+  --muted: var(--anvilonix-muted);
+  --primary: var(--anvilonix-primary);
+  --primary2: var(--anvilonix-primary-hover);
+  --success: var(--anvilonix-success);
+  --warning: var(--anvilonix-warning);
+  --danger: var(--anvilonix-danger);
   --shadow: none;
 }
 * { box-sizing: border-box; }
@@ -27,7 +27,7 @@ body {
 header {
   display: flex; justify-content: space-between; align-items: center;
   height: 56px; padding: 0 22px; border-bottom: 1px solid var(--edge);
-  background: rgba(16, 20, 24, .96);
+  background: color-mix(in srgb,var(--anvilonix-canvas) 96%,transparent);
 }
 header h1 { font-size: 18px; font-weight: 650; margin: 0; }
 main { max-width: 1100px; margin: 0 auto; padding: 18px 22px 28px; }
@@ -45,7 +45,7 @@ section {
 table { width: 100%; border-collapse: collapse; font-size: 13px; }
 th, td { text-align: left; padding: 7px 10px; border-bottom: 1px solid var(--edge); }
 th { color: var(--muted); font-weight: 620; font-size: 12px; }
-thead { background: #141b20; }
+thead { background: var(--anvilonix-canvas); }
 tbody tr:hover { background: var(--panel2); }
 a { color: var(--primary2); text-decoration: none; }
 a:hover { text-decoration: underline; }
@@ -54,7 +54,7 @@ form.inline { display: flex; gap: .6rem; flex-wrap: wrap; align-items: center; m
 form.inline textarea { flex: 1 1 100%; font-family: ui-monospace, monospace; font-size: .8rem; white-space: pre; }
 
 button, input, select, textarea {
-  font: inherit; color: var(--text); background: #12181c;
+  font: inherit; color: var(--text); background: var(--anvilonix-elevated);
   border: 1px solid var(--edge); border-radius: 8px; padding: .55rem .7rem;
 }
 input:focus, select:focus, textarea:focus {
@@ -62,14 +62,14 @@ input:focus, select:focus, textarea:focus {
   box-shadow: 0 0 0 2px color-mix(in srgb, var(--primary) 28%, transparent);
 }
 button { cursor: pointer; }
-button:hover { border-color: #3d4f59; background: #1a2228; }
+button:hover { border-color: var(--anvilonix-border); background: var(--anvilonix-elevated); }
 button:disabled { cursor: wait; opacity: .7; }
 button.primary {
   background: var(--primary);
-  border-color: transparent; color: #06211e; font-weight: 650;
+  border-color: transparent; color: var(--anvilonix-canvas); font-weight: 650;
   box-shadow: none;
 }
-button.primary:hover { background: #49d0c4; border-color: transparent; color: #06211e; }
+button.primary:hover { background: var(--anvilonix-primary-hover); border-color: transparent; color: var(--anvilonix-canvas); }
 button.ghost { background: transparent; color: var(--muted); }
 button.ghost:hover { background: var(--panel2); color: var(--text); }
 button.danger { color: var(--danger); background: transparent; }
@@ -96,3 +96,9 @@ tr.needs-attention td.protection { color: var(--warning); font-weight: 650; }
 #login-view form { display: flex; flex-direction: column; gap: .7rem; }
 
 .run-location{overflow-wrap:anywhere;max-width:32rem;min-width:16rem}
+
+/* Shared semantic badges and primary actions. */
+button.primary{box-shadow:var(--anvilonix-glow-primary)}
+.status-pill.running,.status-pill.success{--badge-color:var(--anvilonix-success)}
+.status-pill.failed{--badge-color:var(--anvilonix-danger)}
+.status-pill.running,.status-pill.success,.status-pill.failed{padding:3px 9px;border:1px solid var(--badge-color);border-radius:999px;background:color-mix(in srgb,var(--badge-color) 15%,transparent);color:var(--badge-color);box-shadow:0 0 12px color-mix(in srgb,var(--badge-color) 25%,transparent)}

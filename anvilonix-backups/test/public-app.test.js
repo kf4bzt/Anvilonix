@@ -96,12 +96,14 @@ test('index.html links a real stylesheet, not an inline <style> block', () => {
   assert.doesNotMatch(html, /<style>/);
 });
 
-test('the stylesheet matches incus-control\'s daily Standard theme tokens', () => {
-  assert.match(css, /--bg:\s*#101418/);
-  assert.match(css, /--panel:\s*#171d22/);
-  assert.match(css, /--edge:\s*#2c3840/);
-  assert.match(css, /--primary:\s*#2ec4b6/);
-  assert.match(css, /--danger:\s*#e36b7a/);
+test('the stylesheet uses the shared Anvilonix palette shipped with the app', () => {
+  const palette = readFileSync(new URL('../public/anvilonix-palette.css', import.meta.url), 'utf8');
+  assert.match(palette, /--anvilonix-canvas:/);
+  assert.match(palette, /--anvilonix-primary:/);
+  assert.match(css, /@import url\("\/anvilonix-palette\.css"\)/);
+  assert.match(css, /--bg:\s*var\(--anvilonix-canvas\)/);
+  assert.match(css, /--primary:\s*var\(--anvilonix-primary\)/);
+  assert.match(css, /--danger:\s*var\(--anvilonix-danger\)/);
   assert.match(css, /Inter,\s*ui-sans-serif,\s*system-ui/);
 });
 

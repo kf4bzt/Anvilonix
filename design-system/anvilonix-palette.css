@@ -1,0 +1,29 @@
+/* Shared Anvilonix palette. Edit design-system/anvilonix-palette.css, then run
+   python3 deploy/ci/sync-anvilonix-palette.py. App copies ship independently. */
+:root {
+  color-scheme: dark;
+  --anvilonix-canvas: #060913;
+  --anvilonix-surface: #0e1528;
+  --anvilonix-elevated: #17223f;
+  --anvilonix-border: #23335c;
+  --anvilonix-text: #e6f7ff;
+  --anvilonix-muted: #94adc6;
+  --anvilonix-primary: #00f0ff;
+  --anvilonix-primary-hover: #80f8ff;
+  --anvilonix-ai: #a855f7;
+  --anvilonix-ai-secondary: #ec4899;
+  --anvilonix-infrastructure: #3b82f6;
+  --anvilonix-success: #00e676;
+  --anvilonix-warning: #ffab00;
+  --anvilonix-danger: #ff1744;
+  --anvilonix-primary-rgb: 0,240,255;
+  --anvilonix-ai-rgb: 168,85,247;
+  --anvilonix-ai-secondary-rgb: 236,72,153;
+  --anvilonix-infrastructure-rgb: 59,130,246;
+  --anvilonix-success-rgb: 0,230,118;
+  --anvilonix-warning-rgb: 255,171,0;
+  --anvilonix-danger-rgb: 255,23,68;
+  --anvilonix-glow-primary: 0 0 12px rgba(var(--anvilonix-primary-rgb),.25);
+  --anvilonix-glow-ai: 0 0 12px rgba(var(--anvilonix-ai-rgb),.25);
+  --anvilonix-glow-danger: 0 0 12px rgba(var(--anvilonix-danger-rgb),.25);
+}

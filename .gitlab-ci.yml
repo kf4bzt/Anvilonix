@@ -30,6 +30,7 @@ stages:
         - $APP/**/*
         - .gitlab-ci.yml
         - deploy/ci/**/*
+        - design-system/**/*
 
 .node-test:
   extends: .per-app-rules
@@ -54,6 +55,20 @@ stages:
     DOCKER_TLS_CERTDIR: "/certs"
   script:
     - sh deploy/ci/build-image.sh "$APP"
+
+# Keep the distributed theme assets identical to the canonical source.
+test:anvilonix-palette:
+  stage: test
+  image: python:3.12-slim
+  script:
+    - python3 deploy/ci/sync-anvilonix-palette.py --check
+  rules:
+    - changes:
+        - .gitlab-ci.yml
+        - design-system/**/*
+        - deploy/ci/sync-anvilonix-palette.py
+        - incus-control/public/anvilonix-palette.css
+        - anvilonix-*/public/anvilonix-palette.css
 
 # --- incus-control ---------------------------------------------------------
 
@@ -82,7 +97,7 @@ browser:incus-control:
 image:incus-control:
   extends: .image
   variables: {APP: incus-control, RELEASE_TAG: '/^incus-control-v/'}
-  needs: [test:incus-control, browser:incus-control]
+  needs: [test:incus-control, browser:incus-control, {job: "test:anvilonix-palette", optional: true}]
 
 # --- anvilonix-backups -----------------------------------------------------
 
@@ -93,7 +108,7 @@ test:anvilonix-backups:
 image:anvilonix-backups:
   extends: .image
   variables: {APP: anvilonix-backups, RELEASE_TAG: '/^anvilonix-backups-v/'}
-  needs: [test:anvilonix-backups]
+  needs: [test:anvilonix-backups, {job: "test:anvilonix-palette", optional: true}]
 
 # --- anvilonix-deploy ------------------------------------------------------
 
@@ -104,7 +119,7 @@ test:anvilonix-deploy:
 image:anvilonix-deploy:
   extends: .image
   variables: {APP: anvilonix-deploy, RELEASE_TAG: '/^anvilonix-deploy-v/'}
-  needs: [test:anvilonix-deploy]
+  needs: [test:anvilonix-deploy, {job: "test:anvilonix-palette", optional: true}]
 
 # --- anvilonix-dashboard ---------------------------------------------------
 
@@ -115,7 +130,7 @@ test:anvilonix-dashboard:
 image:anvilonix-dashboard:
   extends: .image
   variables: {APP: anvilonix-dashboard, RELEASE_TAG: '/^anvilonix-dashboard-v/'}
-  needs: [test:anvilonix-dashboard]
+  needs: [test:anvilonix-dashboard, {job: "test:anvilonix-palette", optional: true}]
 
 # --- anvilonix-gateway -----------------------------------------------------
 
@@ -141,7 +156,7 @@ test:anvilonix-monitoring:
 image:anvilonix-monitoring:
   extends: .image
   variables: {APP: anvilonix-monitoring, RELEASE_TAG: '/^anvilonix-monitoring-v/'}
-  needs: [test:anvilonix-monitoring]
+  needs: [test:anvilonix-monitoring, {job: "test:anvilonix-palette", optional: true}]
 
 # --- anvilonix-site --------------------------------------------------------
 
@@ -152,7 +167,7 @@ test:anvilonix-site:
 image:anvilonix-site:
   extends: .image
   variables: {APP: anvilonix-site, RELEASE_TAG: '/^anvilonix-site-v/'}
-  needs: [test:anvilonix-site]
+  needs: [test:anvilonix-site, {job: "test:anvilonix-palette", optional: true}]
 
 # --- homepage-bookmarks ----------------------------------------------------
 
