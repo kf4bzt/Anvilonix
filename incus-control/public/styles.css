@@ -419,12 +419,12 @@ input:focus,select:focus,textarea:focus,.search-control:focus-within{border-colo
 /* Alpha 23: administrator-selectable visual intensity. Standard is the calm default. */
 .theme-toggle{min-width:76px;font-size:.78rem}
 body[data-theme="standard"]{
-  --bg:#0b1220;--sidebar:#0d1523;--panel:#111c2d;--panel2:#142135;--edge:#263a52;
-  --primary:#5aa7ff;--primary2:#9ac8ff;--shadow:0 12px 28px rgba(0,0,0,.28);
+  /* Inherit the shared palette; Standard only reduces visual intensity. */
+  --shadow:0 12px 28px rgba(0,0,0,.28);
   background:var(--bg);
 }
 body[data-theme="standard"] .sidebar{background:var(--sidebar);border-right-color:var(--edge);box-shadow:none}
-body[data-theme="standard"] .topbar{background:rgba(11,18,32,.96);border-bottom-color:var(--edge)}
+body[data-theme="standard"] .topbar{background:color-mix(in srgb,var(--bg) 96%,transparent);border-bottom-color:var(--edge)}
 body[data-theme="standard"] .brand-mark,
 body[data-theme="standard"] .server-picker,
 body[data-theme="standard"] .instance-toolbar,
