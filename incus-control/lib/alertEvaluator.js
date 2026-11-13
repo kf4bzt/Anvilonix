@@ -12,8 +12,10 @@ export function createAlertEvaluator({ listServers, gather, alertStore, fetchAnv
       const nowIso = new Date(clock()).toISOString();
       let seenRunning = evaluatorState.seenRunning || [];
       let allFiring = [];
+      const evaluatedServerIds = [];
       for (const server of await listServers()) {
         const signals = await gather(server);
+        evaluatedServerIds.push(server.id);
         const r = evaluateServer(signals, config, seenRunning);
         seenRunning = r.seenRunning;
         allFiring = allFiring.concat(r.firing);
@@ -77,7 +79,7 @@ export function createAlertEvaluator({ listServers, gather, alertStore, fetchAnv
       }
 
       const historyAppend = [...toFire.map((a) => ({ ...a })), ...toResolve, ...backupEvents];
-      await alertStore.persistEvaluation({ active: nextActive, historyAppend, evaluatorState: { seenRunning, backupRunCursor } });
+      await alertStore.persistEvaluation({ active: nextActive, historyAppend, evaluatorState: { seenRunning, backupRunCursor }, evaluation: { startedAt: nowIso, completedAt: new Date(clock()).toISOString(), serverIds: evaluatedServerIds } });
     } finally { ticking = false; }
   }
 

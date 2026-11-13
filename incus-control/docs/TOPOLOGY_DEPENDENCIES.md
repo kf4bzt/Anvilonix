@@ -19,6 +19,10 @@ cluster member.
 Select a host or workload and choose **Plan maintenance** for a fresh, read-only
 impact/readiness preview and checklist. See [Maintenance planning](MAINTENANCE_PLANNING.md).
 
+The **Health** tab and optional **Show alert signals** map badges connect existing
+alerts to exact resources and prerequisite paths. See
+[Dependency-aware alert context](TOPOLOGY_ALERT_CONTEXT.md) for freshness and limits.
+
 ## Evidence and discovery
 
 - **Observed (solid):** Incus instance placement, expanded NIC network/parent and

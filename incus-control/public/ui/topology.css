@@ -235,3 +235,19 @@
   #topo-sidebar { width: 240px; max-width: 45vw; padding: 10px; }
   .topo-legend, #topo-observed-at { font-size: 10px; }
 }
+
+#topo-alert-source { margin: 0; padding: 5px 16px; font-size: 11px; color: var(--muted); }
+.topo-alert-card { border: 1px solid var(--edge); border-radius: 8px; padding: 12px; margin: 10px 0; font-size: 12px; overflow-wrap: anywhere; }
+.topo-alert-card p, .topo-alert-card small { color: var(--muted); }
+.topo-health-head { display: flex; align-items: center; flex-wrap: wrap; gap: 12px; }
+.topo-alert-badge circle { fill: #f59e0b; stroke: var(--bg); stroke-width: 2; }
+.topo-alert-critical circle { fill: #ef4444; }
+.topo-alert-info circle { fill: #38bdf8; }
+.topo-alert-unconfirmed circle { fill: #64748b; stroke-dasharray: 2 2; }
+.topo-alert-badge text { fill: #08101a; font-size: 11px; font-weight: 700; }
+.topo-node:hover .topo-alert-badge circle, .topo-node:focus-visible .topo-alert-badge circle { stroke: var(--bg); stroke-width: 2; }
+
+.topo-alert-card-critical { border-left: 3px solid #ef4444; }
+.topo-alert-card-warning { border-left: 3px solid #f59e0b; }
+.topo-alert-card-info { border-left: 3px solid #38bdf8; }
+.topo-alert-card-unconfirmed { border-left: 3px dashed #64748b; }

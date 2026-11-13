@@ -34,7 +34,7 @@ test('renderer sizes SVG to the container and transforms nodes and links togethe
   let layoutCalls = 0;
   let dimensions = { width: 800, height: 600 };
   const context = {
-    impactMode: false, includeInferred: false, svg, container: { getBoundingClientRect: () => dimensions },
+    showAlertSignals: false, impactMode: false, includeInferred: false, svg, container: { getBoundingClientRect: () => dimensions },
     topologyData: { nodes: [{ id: 'n', label: 'web', type: 'instance', x: 200, y: 200 }], edges: [] },
     layoutForce: nodes => { layoutCalls++; return nodes; }, selectedNodeId: null, layoutCache: null,
     document: { createElementNS: element }, pan: { x: 25, y: 40 }, zoom: 2,
@@ -84,7 +84,7 @@ for (const useSnapshot of [false, true]) {
     const latest = { ...selected, status: 'Stopped' };
     let opened;
     const context = {
-      topologyDependencies, includeInferred: false, $: () => sidebar, selectedNodeId: 'inst:chosen-vm',
+      topologyAlertDetails: () => '', alertModel: {}, topologyAlerts: {}, topologyDependencies, includeInferred: false, $: () => sidebar, selectedNodeId: 'inst:chosen-vm',
       topologyData: { edges: [], nodes: [{ id: 'inst:chosen-vm', type: 'instance',
         label: selected.name, sublabel: selected.status, data: selected }] },
       appState: { currentInstances: [{ name: 'other' }, ...(useSnapshot ? [latest] : [])] },
@@ -103,7 +103,8 @@ test('a late refresh cannot replace a newer topology snapshot', async () => {
   const pending = [];
   const jump = { replaceChildren() {}, append() {} };
   const context = {
-    appState: { currentServer: 'server' }, topologyRequest: 1, topologyData: { nodes: [], edges: [] },
+    appState: { currentServer: 'server', activeCenter: 'topology' }, topologyRequest: 1, topologyData: { nodes: [], edges: [] },
+    loadTopologyAlertContext: async () => ({ status: 'unavailable', items: [] }), mapTopologyAlerts: () => ({}), updateTopologyHealth: () => {}, topologySignalSummary: () => '',
     api: () => {}, loadTopologyData: () => new Promise(resolve => pending.push(resolve)),
     buildTopologyGraph: data => ({ nodes: [], edges: [], warnings: [], marker: data.marker }),
     $: selector => selector === '#topo-node-jump' ? jump : { textContent: '' },

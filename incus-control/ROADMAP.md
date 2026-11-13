@@ -2,6 +2,8 @@
 
 ## Completed
 
+- Dependency-aware alert context (v0.2.0-alpha.54): direct map signal badges, prerequisite alert paths, a useful Topology Health tab, and explicit stale/unmatched/environment-level signals.
+
 - Maintenance history data integrity (v0.2.0-alpha.53): malformed operational data fails before maintenance submission and is preserved for repair.
 
 - Maintenance history and follow-up (v0.2.0-alpha.52): persistent guided-action baselines and outcomes, read-only state comparisons, attributed service-check notes and record export.

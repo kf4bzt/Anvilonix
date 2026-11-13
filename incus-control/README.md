@@ -10,6 +10,7 @@ Read the project constitution in [MANIFESTO.md](MANIFESTO.md) and the architectu
 
 ## Features
 
+- [Dependency-aware alert context](docs/TOPOLOGY_ALERT_CONTEXT.md) connects recorded resource signals to topology paths with explicit age, scope and uncertainty
 - [Maintenance history and follow-up](docs/MAINTENANCE_FOLLOWUP.md) separate request outcomes, fresh state observations and attributed manual service checks
 - [Guided maintenance actions](docs/GUIDED_MAINTENANCE_ACTIONS.md) connect fresh impact reviews to existing stop/restart/evacuation confirmations, with server-side freshness and replay checks
 - [Maintenance planning](docs/MAINTENANCE_PLANNING.md) provides read-only impact, readiness and recovery previews with a downloadable checklist

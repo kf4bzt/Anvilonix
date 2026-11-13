@@ -108,6 +108,14 @@ export async function startDashboard(scenario = 'healthy') {
   const admin = await loggedInAgent(app);
   const { body: target } = await admin.post('/api/servers').send({ name: 'Browser test environment', apiUrl: `https://127.0.0.1:${incusPort}`, fingerprint });
   if (scenario.startsWith('topology')) app.locals.loadBalancerStore = { list: () => [] };
+  if (scenario.startsWith('topology-alerts')) {
+    const evaluatedAt = new Date(Date.now() - (scenario === 'topology-alerts-stale' ? 600000 : 0)).toISOString();
+    const signal = (rule, subject, severity, title, serverId = target.id) => ({ key: `${serverId}:${rule}:${subject}`, serverId, rule, subject, severity, title, message: 'Synthetic alert evidence', state: 'active', firstSeen: evaluatedAt, lastSeen: evaluatedAt });
+    const alerts = [signal('member-storage-pressure', 'member-a/shared', 'critical', 'Member pool pressure'), signal('instance-disk-pressure', 'test-vm', 'warning', 'Guest disk pressure'), signal('server-unreachable', '', 'critical', 'Environment API signal'), signal('gitops-stale-drift', 'drift-123', 'warning', 'Pending drift mentions test-vm'), signal('instance-down', 'test-vm', 'critical', 'OTHER ENVIRONMENT', 'other-server')];
+    await app.locals.alertStore.persistEvaluation({ active: Object.fromEntries(alerts.map(alert => [alert.key, alert])), historyAppend: [], evaluatorState: {}, evaluation: { startedAt: evaluatedAt, completedAt: evaluatedAt, serverIds: [target.id] } });
+    await app.locals.topologyDeclarations.save(target.id, { label: 'Public site', url: 'https://site.example.com/', dependsOn: ['inst:test-vm'] });
+    if (scenario === 'topology-alerts-unavailable') app.locals.alertStore = { topologySnapshot: async () => { throw new Error('PRIVATE synthetic source failure'); } };
+  }
   const dashboard = http.createServer(app);
   const consoleWs = attachConsole(dashboard, { tickets: app.locals.consoleTickets, consoleSessions: app.locals.consoleSessions,
     getServerStore: () => app.locals.serverStore, loadCreds: async () => ({ cert, key }) });

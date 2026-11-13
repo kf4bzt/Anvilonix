@@ -383,12 +383,14 @@
       <label for="topo-node-jump">Resource</label>
       <select id="topo-node-jump"><option value="">Inspect a resource…</option></select>
       <label><input id="topo-include-inferred" type="checkbox" /> Include inferred paths</label>
+      <label><input id="topo-show-alerts" type="checkbox" checked /> Show alert signals</label>
       <label for="topo-spacing">Node spacing</label>
       <input id="topo-spacing" type="range" min="1" max="2.5" step="0.1" value="1.2" />
       <span>Scroll to zoom · Drag empty space to move · Select a node, then Focus selected</span>
     </div>
-    <p class="topo-legend">Arrows: prerequisite → consumer · Solid: observed · Dashed: declared · Dotted: inferred</p>
+    <p class="topo-legend">Arrows: prerequisite → consumer · Solid: observed · Dashed: declared · Dotted: inferred · Numbered badges: direct alert signals · Grey badges: freshness or coverage unconfirmed</p>
     <p id="topo-observed-at" class="topo-scope-note"></p>
+    <p id="topo-alert-source" class="topo-scope-note" role="status"></p>
     <p id="topo-status" role="status" aria-live="polite"></p>
     <div id="topo-main">
       <div id="topo-container" tabindex="0" aria-label="Topology map: scroll to zoom, drag empty space to move">

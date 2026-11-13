@@ -1,15 +1,23 @@
+import { alertContextFreshness, mapTopologyAlerts } from '/topologyAlertContext.js';
+import { renderTopologyHealth, topologyAlertDetails, topologySignalSummary } from './topologyHealth.js';
 import { buildTopologyGraph, topologyDependencies } from '/topologyGraph.js';
 import { layoutTopology, fitTopology, zoomTopology, topologyLabel } from '/topologyLayout.js';
-import { loadTopologyData } from '/topologyData.js';
+import { loadTopologyData, loadTopologyAlertContext } from '/topologyData.js';
 import { showDashboard } from './nav.js';
 // Visual Topology — interactive infrastructure graph
 
 import { appState } from './state.js';
 import { $, api, confirmDialog, escapeHtml } from './core.js';
-import { openCenter } from './fleet.js';
+import { openCenter, setCenterTab } from './fleet.js';
 import { openInstanceDrawer } from './drawer.js';
 
 let topologyData = { nodes: [], edges: [] };
+let topologyAlerts = { status: 'unavailable', items: [] };
+let alertModel = { byNode: new Map(), mapped: [], environment: [], unmatched: [] };
+let showAlertSignals = true;
+let alertAgeTimer = null;
+let alertFreshnessState = 'unavailable';
+let topologyServer = null;
 let selectedNodeId = null;
 let topologyRequest = 0;
 let layoutCache = null;
@@ -32,11 +40,16 @@ async function fetchTopology(request) {
 
   try {
     const serverId = appState.currentServer;
-    const snapshot = await loadTopologyData(api, serverId);
-    if (appState.currentServer !== serverId || request !== topologyRequest) return null;
-    topologyData = buildTopologyGraph(snapshot);
+    const [result, alerts] = await Promise.all([loadTopologyData(api, serverId).then(value => ({ value }), error => ({ error })), loadTopologyAlertContext(api, serverId)]);
+    const snapshot = result.value;
+    if (appState.currentServer !== serverId || request !== topologyRequest || appState.activeCenter !== 'topology') return null;
+    topologyData = snapshot ? buildTopologyGraph(snapshot) : { nodes: [], edges: [], warnings: [] };
+    topologyServer = serverId; topologyAlerts = alerts; alertModel = mapTopologyAlerts(topologyData, alerts);
+    updateTopologyHealth();
+    if (result.error) throw result.error;
     const issues = Object.values(snapshot.sources).filter(source => source.status !== 'available');
     $('#topo-status').textContent = [...issues.map(source => source.message || `${source.label} is incomplete.`), ...topologyData.warnings].join(' ');
+    $('#topo-alert-source').textContent = topologySignalSummary(topologyAlerts);
     $('#topo-observed-at').textContent = `Snapshot: ${new Date(snapshot.generatedAt).toLocaleString()}. Impact covers loaded and declared relationships; unmapped external services are not included.`;
     const jump = $('#topo-node-jump');
     jump.replaceChildren();
@@ -49,6 +62,8 @@ async function fetchTopology(request) {
     if (request !== topologyRequest) return null;
     topologyData = { nodes: [], edges: [] };
     $('#topo-status').textContent = `Unable to load topology: ${e.message}`;
+    $('#topo-observed-at').textContent = 'Topology snapshot unavailable; alert mapping may be incomplete.';
+    $('#topo-node-jump').replaceChildren();
     return topologyData;
   }
 }
@@ -185,6 +200,17 @@ function renderTopology() {
     g.setAttribute('aria-pressed', String(n.id === selectedNodeId));
     g.style.transform = `translate(${n.x}px, ${n.y}px)`;
 
+    const nodeSignals = showAlertSignals ? alertModel.byNode.get(n.id) || [] : [];
+    if (nodeSignals.length) {
+      const severity = nodeSignals.some(signal => signal.severity === 'critical') ? 'critical' : nodeSignals.some(signal => signal.severity === 'warning') ? 'warning' : 'info';
+      const badge = document.createElementNS('http://www.w3.org/2000/svg', 'g'); badge.classList.add('topo-alert-badge', `topo-alert-${severity}`);
+      const badgeTitle = document.createElementNS('http://www.w3.org/2000/svg', 'title'); badgeTitle.textContent = `${nodeSignals.length} recorded direct alert signal(s). Source: ${alertContextFreshness(topologyAlerts)}. See Health for context.`; badge.appendChild(badgeTitle);
+      if (alertContextFreshness(topologyAlerts) !== 'recent') badge.classList.add('topo-alert-unconfirmed');
+      const dot = document.createElementNS('http://www.w3.org/2000/svg', 'circle'); dot.setAttribute('cx', '24'); dot.setAttribute('cy', '-24'); dot.setAttribute('r', '11');
+      const count = document.createElementNS('http://www.w3.org/2000/svg', 'text'); count.setAttribute('x', '24'); count.setAttribute('y', '-20'); count.setAttribute('text-anchor', 'middle'); count.textContent = String(nodeSignals.length);
+      badge.appendChild(dot); badge.appendChild(count); g.appendChild(badge);
+      g.setAttribute('aria-label', `${n.type}: ${n.label}, ${nodeSignals.length} recorded direct alert signal(s)`);
+    }
     const title = document.createElementNS('http://www.w3.org/2000/svg', 'title');
     title.textContent = `${n.label} — ${n.sublabel}`;
     g.appendChild(title);
@@ -227,6 +253,8 @@ function renderTopology() {
     sub.setAttribute('class', 'topo-sublabel');
     sub.textContent = topologyLabel(n.sublabel, 36);
     g.appendChild(sub);
+
+    const signalBadge = g.querySelector?.('.topo-alert-badge'); if (signalBadge) g.appendChild(signalBadge);
 
     // Click handler
     g.addEventListener('keydown', event => {
@@ -296,6 +324,7 @@ function updateSidebar() {
       ${publicUrl ? `<a class="topo-service-link" href="${escapeHtml(publicUrl)}" target="_blank" rel="noopener noreferrer">Open service URL ↗</a>` : ''}
       ${adminService ? '<button class="ghost" data-action="service:edit">Edit declaration</button><button class="ghost" data-action="service:remove">Remove declaration</button>' : ''}
     </div>
+    ${topologyAlertDetails(topologyData, alertModel, topologyAlerts, node.id, { includeInferred })}
     <section class="topo-relationship-section"><h3>Depends on (${relationships.prerequisites.length})</h3>${relatedList(relationships.prerequisites)}</section>
     <section class="topo-relationship-section"><h3>Potentially affected (${relationships.dependents.length})</h3><p class="topo-scope-note">Dependency reachability, not an outage prediction. Redundancy, failover, and application health are not assessed.${includeInferred ? ' Inferred paths are included.' : ' Inferred paths are excluded.'}</p>${relatedList(relationships.dependents)}</section>
     <details class="topo-evidence-details"><summary>Direct dependency evidence (${direct.length})</summary>${direct.map(edge => `<p><strong>${edge.kind}: ${escapeHtml(edge.label)}</strong><br>${edge.evidence.map(escapeHtml).join('<br>')}</p>`).join('') || '<p>No direct dependency evidence in this snapshot.</p>'}</details>
@@ -337,6 +366,19 @@ function openServiceDeclaration(service = null) {
     select.append(option);
   }
   $('#topo-service-dialog').showModal();
+}
+
+function updateTopologyHealth() {
+  alertFreshnessState = alertContextFreshness(topologyAlerts);
+  renderTopologyHealth(topologyData, alertModel, topologyAlerts, {
+    refresh: loadTopologyBoard,
+    inspect: id => {
+      setCenterTab('map');
+      if (selectedNodeId !== id) selectNode(id); else renderTopology();
+      focusSelected();
+    },
+  });
+  $('#topo-alert-source').textContent = topologySignalSummary(topologyAlerts);
 }
 
 // ─── Pan/Zoom ───
@@ -458,6 +500,12 @@ export async function registerTopologyCommand() {
 export function wireTopology() {
   $('#topo-close')?.addEventListener('click', closeTopology);
   $('#topo-refresh')?.addEventListener('click', loadTopologyBoard);
+  $('#topo-show-alerts')?.addEventListener('change', event => { showAlertSignals = event.target.checked; renderTopology(); });
+  clearInterval(alertAgeTimer); alertAgeTimer = setInterval(() => {
+    if (appState.activeCenter !== 'topology' || appState.currentServer !== topologyServer) return;
+    const freshness = alertContextFreshness(topologyAlerts);
+    if (freshness !== alertFreshnessState) { updateTopologyHealth(); renderTopology(); updateSidebar(); }
+  }, 15000);
   $('#topo-reset')?.addEventListener('click', resetView);
   $('#topo-impact')?.addEventListener('click', () => {
     impactMode = !impactMode;

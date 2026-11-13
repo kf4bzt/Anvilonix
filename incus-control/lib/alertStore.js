@@ -48,13 +48,22 @@ export function createAlertStore(path) {
       });
     },
     async getEvaluatorInputs() { const d = await read(); return { config: d.config, active: d.active || {}, evaluatorState: d.evaluatorState || { seenRunning: [], backupRunCursor: {} } }; },
-    async persistEvaluation({ active, historyAppend, evaluatorState }) {
+    async persistEvaluation({ active, historyAppend, evaluatorState, evaluation }) {
       return mutate((data) => {
         data.active = active;
         data.history = [...(historyAppend || []).map((h) => ({ ...h, at: h.resolvedAt || h.lastSeen || new Date().toISOString() })), ...(data.history || [])].slice(0, HISTORY_CAP);
         data.evaluatorState = evaluatorState;
+        if (evaluation) data.evaluation = evaluation;
         return true;
       });
+    },
+    async topologySnapshot(serverId) {
+      await queue;
+      const data = await read();
+      if (!data || typeof data !== 'object' || Array.isArray(data) || (data.active !== undefined && (!data.active || typeof data.active !== 'object' || Array.isArray(data.active)))) throw new Error('Invalid alert source');
+      return { active: Object.values(data.active || {}).filter(alert => alert?.serverId === serverId),
+        evaluation: Array.isArray(data.evaluation?.serverIds) && data.evaluation.serverIds.includes(serverId)
+          ? { startedAt: data.evaluation.startedAt, completedAt: data.evaluation.completedAt } : null };
     },
     async snapshot() { const d = await read(); return { active: Object.values(d.active || {}), history: d.history || [] }; },
     async ack(key) {

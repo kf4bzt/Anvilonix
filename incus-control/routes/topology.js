@@ -1,3 +1,4 @@
+import { collectTopologyAlerts } from '../lib/topologyAlerts.js';
 import { compareMaintenanceState, maintenanceServerIdentity, publicMaintenanceRun } from '../lib/maintenanceVerification.js';
 import { buildMaintenancePlan, collectMaintenanceRecovery } from '../lib/maintenancePlan.js';
 import { Router } from 'express';
@@ -6,7 +7,7 @@ import { requireRole } from '../auth/auth.js';
 import { buildTopologySnapshot } from '../lib/topologySnapshot.js';
 import { validateTopologyService } from '../lib/topologyDeclarations.js';
 
-export function topologyRoutes({ getServerStore, clientFactory, getLoadBalancerStore, declarations, maintenanceActions, operationalStore, readRecoveryStatus = async () => null }) {
+export function topologyRoutes({ getServerStore, clientFactory, getLoadBalancerStore, declarations, maintenanceActions, operationalStore, getAlertStore, readRecoveryStatus = async () => null }) {
   const router = Router();
   const admin = requireRole('admin');
   const serverFor = async (req, res) => {
@@ -19,6 +20,10 @@ export function topologyRoutes({ getServerStore, clientFactory, getLoadBalancerS
     const server = await serverFor(req, res); if (!server) return;
     res.json(await buildTopologySnapshot({ server, clientFactory, declarations,
       loadBalancers: () => getLoadBalancerStore().list() }));
+  }));
+  router.get('/api/servers/:serverId/topology/alert-context', asyncHandler(async (req, res) => {
+    res.set('Cache-Control', 'no-store'); if (!await serverFor(req, res)) return;
+    res.json(await collectTopologyAlerts(getAlertStore(), req.params.serverId));
   }));
   router.get('/api/servers/:serverId/topology/maintenance-plan', asyncHandler(async (req, res) => {
     res.set('Cache-Control', 'no-store');
