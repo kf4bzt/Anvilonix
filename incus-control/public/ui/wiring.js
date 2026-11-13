@@ -28,6 +28,12 @@ export function wireWiring() {
   $('#jarvis-messages')?.addEventListener('click', async (e) => {
     const retryText = e.target?.dataset?.jarvisRetry;
     if (retryText) { sendJarvisMessage(retryText); return; }
+    const explainId = e.target?.dataset?.actionExplain;
+    if (explainId) {
+      const proposal = jarvisMessages.find(message => message.pendingAction?.id === explainId)?.pendingAction;
+      if (proposal) await sendJarvisMessage(`Explain this proposed action, its risks, and rollback without executing it or creating another proposal.\n${JSON.stringify({ description: proposal.description, rollback: proposal.rollback })}`);
+      return;
+    }
     const approveId = e.target?.dataset?.actionApprove;
     const rejectId = e.target?.dataset?.actionReject;
     const id = approveId || rejectId;

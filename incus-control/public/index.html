@@ -475,14 +475,27 @@
 
   <aside id="jarvis-panel" class="jarvis-panel" aria-label="Jarvis chat">
     <header class="jarvis-panel-head">
-      <h2>Jarvis</h2>
+      <div class="jarvis-identity">
+        <div class="jarvis-avatar" aria-hidden="true">J</div>
+        <div class="jarvis-heading">
+          <div class="jarvis-heading-line"><h2>Jarvis</h2><span class="jarvis-ops-badge">AI Ops</span></div>
+          <p>Context-aware Incus &amp; Ceph assistant</p>
+        </div>
+      </div>
       <button id="jarvis-close" class="ghost" type="button" aria-label="Close Jarvis chat">×</button>
     </header>
-    <div id="jarvis-messages" class="jarvis-messages"></div>
-    <form id="jarvis-form" class="jarvis-input-row">
-      <input id="jarvis-input" type="text" placeholder="Ask Jarvis…" autocomplete="off" />
-      <button class="primary" type="submit">Send</button>
-    </form>
+    <div id="jarvis-messages" class="jarvis-messages" aria-label="Jarvis conversation"></div>
+    <footer class="jarvis-composer">
+      <div class="jarvis-quick-prompts" role="group" aria-label="Jarvis quick prompts">
+        <button class="ghost" type="button" data-jarvis-prompt="Audit stale snapshots in the selected environment. Report snapshot age and coverage, and suggest read-only checks before proposing changes.">Audit stale snapshots</button>
+        <button class="ghost" type="button" data-jarvis-prompt="Explain topology alerts in the selected environment. Distinguish direct signals, dependency context, and unconfirmed freshness; suggest read-only checks.">Explain topology alerts</button>
+      </div>
+      <form id="jarvis-form" class="jarvis-input-row">
+        <label class="sr-only" for="jarvis-input">Message Jarvis</label>
+        <input id="jarvis-input" type="text" placeholder="Ask Jarvis about workloads, logs, or recovery…" autocomplete="off" />
+        <button class="primary" type="submit">Send</button>
+      </form>
+    </footer>
   </aside>
 
   <div id="instance-drawer-backdrop" class="drawer-backdrop hidden" aria-hidden="true"></div>

@@ -20,6 +20,8 @@ async function fromPlan(page, nodeId, action) {
   await expect(page.locator('#maintenance-action-status')).toContainText('Review the impact');
 }
 async function acknowledge(page, name) {
+  // A checked field in the previous, closed dialog can otherwise satisfy check().
+  await expect(page.locator('#maintenance-action-dialog')).toBeVisible();
   await page.locator('#maintenance-action-ack').check(); await page.locator('#maintenance-action-name').fill(name);
   await expect(page.locator('#maintenance-action-continue')).toBeEnabled(); await page.locator('#maintenance-action-continue').click();
 }

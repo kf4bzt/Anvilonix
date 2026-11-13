@@ -38,7 +38,7 @@ function renderJarvisActionCard(m) {
   if (pa.resolved === 'rejected') return `<div class="jarvis-action-card jarvis-action-resolved">Declined: ${escapeHtml(pa.description)}</div>`;
   if (pa.resolved === 'expired') return `<div class="jarvis-action-card jarvis-action-resolved">This proposal expired: ${escapeHtml(pa.description)}</div>`;
   if (pa.resolved && pa.resolved.startsWith('error:')) return `<div class="jarvis-action-card jarvis-action-resolved">Failed: ${escapeHtml(pa.description)} (${escapeHtml(pa.resolved.slice(6))})</div>`;
-  return `<div class="jarvis-action-card"><p>${escapeHtml(pa.description)}</p>${rollbackLine}<div class="jarvis-action-buttons"><button class="primary" type="button" data-action-approve="${escapeHtml(pa.id)}">Approve</button><button class="ghost" type="button" data-action-reject="${escapeHtml(pa.id)}">Reject</button></div></div>`;
+  return `<div class="jarvis-action-card"><strong class="jarvis-action-heading">Recommended Action</strong><p>${escapeHtml(pa.description)}</p>${rollbackLine}<div class="jarvis-action-buttons"><button class="primary" type="button" data-action-approve="${escapeHtml(pa.id)}">Approve</button><button class="ghost" type="button" data-action-reject="${escapeHtml(pa.id)}">Reject</button><button class="ghost" type="button" data-action-explain="${escapeHtml(pa.id)}">Explain</button></div></div>`;
 }
 // A message carrying `retryText` is a failed/interrupted turn the human can safely
 // re-ask verbatim — see sendJarvisMessage()'s catch block for when this gets set.
@@ -118,12 +118,12 @@ function renderJarvisMarkdown(text) {
 export function renderJarvisMessages() {
   const list = $('#jarvis-messages');
   list.innerHTML = jarvisMessages.map((m) => {
-    // displayRole lets a message be sent to the model as role:'user' (server strips
-    // role:'system' before it ever reaches the model — see server.js) while still
-    // rendering with the muted, centered system-notice style, not as a fake human bubble.
+    // System notices may use role:user for provider context without looking like human turns.
     const visualRole = m.displayRole || m.role;
-    const bubble = m.content ? `<div class="jarvis-msg jarvis-msg-${escapeHtml(visualRole)}">${renderJarvisMarkdown(m.content)}</div>` : '';
-    return bubble + renderJarvisActionCard(m) + renderJarvisRetryButton(m);
+    const heading = visualRole === 'assistant' ? '<div class="jarvis-msg-head"><span>Jarvis Analysis</span></div>' : '';
+    const bubble = m.content || m.pendingAction
+      ? `<div class="jarvis-msg jarvis-msg-${escapeHtml(visualRole)}">${heading}${m.content ? renderJarvisMarkdown(m.content) : ''}${renderJarvisActionCard(m)}</div>` : '';
+    return bubble + renderJarvisRetryButton(m);
   }).join('');
   list.scrollTop = list.scrollHeight;
   // Capped at write time only — bounds localStorage growth over a long-lived tab without
@@ -246,6 +246,12 @@ export function askJarvisAbout(promptText) {
 }
 
 export function wireJarvis() {
+  document.querySelectorAll('[data-jarvis-prompt]').forEach(button => button.addEventListener('click', () => {
+    const input = $('#jarvis-input');
+    if (!input) return;
+    input.value = button.dataset.jarvisPrompt;
+    input.focus();
+  }));
   // Paint any conversation restored from localStorage immediately — nothing else triggers
   // a render until the human next sends a message or approves/rejects an action, so without
   // this the panel would look empty on open despite jarvisMessages already holding history.
