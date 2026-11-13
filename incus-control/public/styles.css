@@ -619,28 +619,14 @@ body[data-theme="standard"] button:hover{box-shadow:none}
 body[data-theme="standard"] .primary{background:var(--primary);border-color:transparent;color:#06211e}
 body[data-theme="standard"] .brand-mark{background:transparent;border-color:var(--edge);color:var(--primary)}
 
-/* Standard theme: charcoal field, one teal accent, status colors reserved for state. */
+/* Standard theme: shared palette with flat surfaces and restrained accents. */
 body[data-theme="standard"]{
-  --bg:#101418;
-  --sidebar:#0d1114;
-  --panel:#171d22;
-  --panel2:#1e262c;
-  --edge:#2c3840;
-  --text:#e7eef2;
-  --muted:#8b9aa3;
-  --primary:#2ec4b6;
-  --primary2:#7ee0d6;
-  --success:#3dbe86;
-  --warning:#e0a34a;
-  --danger:#e36b7a;
-  --vm-accent:#b794f6;
-  --oci-accent:#93c5fd;
   --shadow:none;
   background:var(--bg);
   color:var(--text);
 }
 body[data-theme="standard"] .sidebar{background:var(--sidebar)}
-body[data-theme="standard"] .topbar{background:rgba(16,20,24,.96);border-bottom-color:var(--edge)}
+body[data-theme="standard"] .topbar{background:color-mix(in srgb,var(--bg) 96%,transparent);border-bottom-color:var(--edge)}
 body[data-theme="standard"] .server-picker,
 body[data-theme="standard"] .instance-toolbar,
 body[data-theme="standard"] .instances-table-wrap,
@@ -652,14 +638,14 @@ body[data-theme="standard"] .server-menu[open] .server-actions{background:var(--
 body[data-theme="standard"] button,
 body[data-theme="standard"] input,
 body[data-theme="standard"] select,
-body[data-theme="standard"] textarea{background:#12181c;border-color:var(--edge);color:var(--text)}
+body[data-theme="standard"] textarea{background:var(--sidebar);border-color:var(--edge);color:var(--text)}
 body[data-theme="standard"] .ghost,
 body[data-theme="standard"] .nav-item,
 body[data-theme="standard"] .nav-subitem,
 body[data-theme="standard"] .ops-stat,
 body[data-theme="standard"] .search-control input{background:transparent}
-body[data-theme="standard"] .search-control{background:#12181c;border-color:var(--edge)}
-body[data-theme="standard"] button:hover{background:#1a2228;border-color:#3d4f59}
+body[data-theme="standard"] .search-control{background:var(--sidebar);border-color:var(--edge)}
+body[data-theme="standard"] button:hover{background:var(--panel2);border-color:var(--edge)}
 body[data-theme="standard"] .ghost:hover,
 body[data-theme="standard"] .nav-item:hover,
 body[data-theme="standard"] .nav-subitem:hover,
@@ -676,7 +662,7 @@ body[data-theme="standard"] .nav-subitem.active{
   box-shadow:none;
 }
 body[data-theme="standard"] .primary{background:var(--primary);border-color:transparent;color:#06211e}
-body[data-theme="standard"] .primary:hover{background:#49d0c4;border-color:transparent;color:#06211e}
+body[data-theme="standard"] .primary:hover{background:var(--primary2);border-color:transparent;color:#06211e}
 body[data-theme="standard"] input:focus,
 body[data-theme="standard"] select:focus,
 body[data-theme="standard"] textarea:focus,
