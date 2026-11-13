@@ -814,3 +814,79 @@ body[data-theme] #jarvis-form #jarvis-input,body[data-theme] #jarvis-form #jarvi
 body[data-theme] #jarvis-form .primary{flex-shrink:0;padding:7px 14px;border-radius:8px;font-size:12px}
 body[data-theme] .jarvis-panel.embedded{box-shadow:none;border:1px solid color-mix(in srgb,var(--intelligence) 40%,transparent)}
 .jarvis-panel.embedded .jarvis-msg-assistant,.jarvis-panel.embedded .jarvis-msg-user{max-width:min(80%,760px)}
+
+
+/* Workloads workspace: shared header, filter pills, selection controls, and rows. */
+#workloads-workspace{border:1px solid var(--edge);border-radius:16px;background:var(--panel);box-shadow:0 16px 40px rgba(0,0,0,.2);overflow:hidden;margin-bottom:20px}
+.workloads-workspace-head{display:flex;align-items:flex-start;justify-content:space-between;flex-wrap:wrap;gap:16px;padding:20px 24px;border-bottom:1px solid var(--edge)}
+.workload-dashboard-heading{margin:0;font-size:18px}
+main.workload-mode .workload-dashboard-heading{display:none}
+#workloads-workspace #workload-hero{flex:1;min-width:240px;margin:0;padding:0;border:0;border-radius:0;background:transparent;grid-template-columns:minmax(0,1fr);gap:8px}
+#workloads-workspace .workload-hero-copy h2{margin:0 0 4px;font-size:18px}
+#workloads-workspace .workload-hero-copy .eyebrow{display:none}
+#workloads-workspace .workload-hero-copy p{font-size:12px}
+#workloads-workspace .workload-metrics{display:flex;align-items:center;flex-wrap:wrap;gap:8px 16px;margin:0;grid-column:auto}
+#workloads-workspace .workload-metrics :is(article,button){width:auto;display:inline-flex;align-items:baseline;gap:5px;padding:0;border:0;border-radius:0;background:transparent;box-shadow:none;font-size:12px}
+#workloads-workspace .workload-metrics :is(span,strong){display:inline;font-size:12px;margin:0}
+#workloads-workspace .workload-metrics article:nth-child(2),#workloads-workspace .workload-metrics article:nth-child(2) span{color:var(--success)}
+#workloads-workspace #workload-attention-card,#workloads-workspace #workload-attention-card span{color:var(--warning)}
+#workloads-workspace #workload-attention-card.is-active{text-decoration:underline;text-underline-offset:4px}
+.workload-context{font-size:11px;color:var(--muted)}
+.workload-context summary{cursor:pointer}
+#workloads-workspace .workload-context .workload-health{align-items:flex-start;text-align:left;padding:8px 0;border:0;background:transparent}
+#workloads-workspace .workload-context .workload-health strong{font-size:16px}
+#workloads-workspace .workload-recommendation{margin-top:8px;padding:12px;background:var(--bg);border:1px solid var(--edge);border-radius:8px}
+#workloads-workspace .workload-recommendation h3{font-size:13px}
+.workload-primary-actions{display:flex;align-items:center;flex-wrap:wrap;gap:10px}
+#workloads-workspace #new-instance{font-size:12px;box-shadow:0 0 12px color-mix(in srgb,var(--primary) 25%,transparent)}
+#workloads-workspace #refresh-instances{font-size:12px;background:var(--panel2)}
+#workloads-workspace .instance-toolbar{position:static;display:flex;flex-wrap:wrap;gap:10px;margin:0;padding:12px 24px;border:0;border-bottom:1px solid var(--edge);border-radius:0;background:color-mix(in srgb,var(--bg) 50%,var(--panel));box-shadow:none}
+#workloads-workspace #cat-tabs{display:flex;gap:2px;padding:3px;border:1px solid var(--edge);border-radius:8px;background:var(--panel)}
+#workloads-workspace #cat-tabs button{padding:5px 9px;border:0;border-radius:6px;font-size:11px;background:transparent;color:var(--muted)}
+#workloads-workspace #cat-tabs button.active{background:var(--panel2);color:var(--primary)}
+#workloads-workspace .search-control{flex:1;min-width:180px;max-width:300px;background:var(--panel2)}
+#workloads-workspace .search-control input{font-size:12px}
+.workload-status-filters{display:flex;gap:2px;padding:3px;border:1px solid var(--edge);border-radius:8px;background:var(--panel)}
+body[data-theme] .workload-status-filters button{padding:5px 9px;border:0;border-radius:6px;font-size:11px;background:transparent;color:var(--muted)}
+body[data-theme] .workload-status-filters button[aria-pressed="true"]{background:var(--panel2);color:var(--primary)}
+#workloads-workspace :is(#instance-sort,#attention-filter,.column-picker summary){min-width:0;font-size:11px;padding:6px 9px}
+#workloads-workspace .toolbar-meta{margin:0;padding:8px 24px;border-bottom:1px solid var(--edge);font-size:11px}
+#workloads-workspace #bulk-bar{flex:1 0 100%;flex-wrap:wrap;gap:6px;margin:0;padding:8px 0 0;border:0;border-top:1px solid var(--edge);border-radius:0;background:transparent}
+#workloads-workspace #bulk-bar button{font-size:11px;padding:5px 10px}
+#workloads-workspace #bulk-count{font-size:11px}
+body[data-theme] #workloads-workspace [data-bulk="start"]{color:var(--success);border-color:color-mix(in srgb,var(--success) 40%,transparent);background:color-mix(in srgb,var(--success) 15%,transparent)}
+body[data-theme] #workloads-workspace [data-bulk="snapshot"]{color:var(--primary);background:var(--panel2)}
+body[data-theme] #workloads-workspace [data-bulk="delete"]{color:var(--danger);border-color:color-mix(in srgb,var(--danger) 40%,transparent);background:color-mix(in srgb,var(--danger) 15%,transparent);box-shadow:0 0 12px color-mix(in srgb,var(--danger) 25%,transparent)}
+body[data-theme] #workloads-workspace [data-bulk="start"]:hover{background:var(--success);color:var(--bg)}
+body[data-theme] #workloads-workspace [data-bulk="delete"]:hover{background:var(--danger);color:#fff}
+#workloads-workspace .instances-table-wrap{margin:0;border:0;border-radius:0;background:var(--panel);box-shadow:none}
+#workloads-workspace #instances-table{min-width:1040px;font-size:12px}
+#workloads-workspace #instances-table th{padding:12px;font-size:10px;letter-spacing:.07em;background:var(--bg)}
+#workloads-workspace #instances-table td{padding:14px 12px;border-bottom:1px solid color-mix(in srgb,var(--edge) 70%,transparent)}
+#workloads-workspace #instances-table td:first-child,#workloads-workspace #instances-table th:first-child{padding-left:24px}
+#workloads-workspace #instances-table tr:has(.row-check:checked){background:color-mix(in srgb,var(--panel2) 30%,var(--panel))}
+#workloads-workspace #instances-table tbody tr:hover{background:var(--panel2)}
+#workloads-workspace input[type="checkbox"]{accent-color:var(--primary)}
+.workload-type-badge{--type-color:var(--infrastructure);display:inline-block;padding:2px 7px;border:1px solid color-mix(in srgb,var(--type-color) 40%,transparent);border-radius:5px;background:color-mix(in srgb,var(--type-color) 15%,transparent);color:var(--type-color);font:11px ui-monospace,monospace;white-space:nowrap}
+.workload-type-badge.type-vm{--type-color:var(--intelligence)}
+.workload-type-badge.type-oci{--type-color:var(--primary)}
+.workload-attention-badge{display:inline-block;margin:4px 0 0;padding:2px 7px;border:1px solid color-mix(in srgb,var(--warning) 40%,transparent);border-radius:999px;background:color-mix(in srgb,var(--warning) 15%,transparent);color:var(--warning);font-size:10px;font-weight:650;white-space:nowrap}
+#workloads-workspace #instances-table .workload-attention-badge{display:block;width:max-content}
+#workloads-workspace #instances-table tr.needs-attention td:first-child{box-shadow:inset 3px 0 var(--warning)}
+body[data-theme] #workloads-workspace :is(.confidence-pill,.recovery-shield){padding:0;border:0;background:transparent;box-shadow:none;font-size:12px;white-space:nowrap}
+body[data-theme] #workloads-workspace :is(.confidence-pill.good,.confidence-pill.excellent){color:var(--primary)}
+#workloads-workspace .metric-cell{text-align:right;font-variant-numeric:tabular-nums}
+#workloads-workspace .metric-bar{margin-left:auto}
+#workloads-workspace #instances-cards{padding:12px}
+#workloads-workspace .instance-card{background:var(--panel);border-color:var(--edge)}
+#workloads-workspace .instance-card:has(.row-check:checked){background:var(--panel2)}
+#workloads-workspace .instance-card-pills{flex-wrap:wrap}
+@media(max-width:680px){
+  .workloads-workspace-head{padding:16px;gap:12px}
+  #workloads-workspace #workload-hero{min-width:0;width:100%;flex-basis:100%}
+  .workload-primary-actions{width:100%}.workload-primary-actions button{flex:1}
+  #workloads-workspace .instance-toolbar{padding:12px;gap:8px}
+  #workloads-workspace .search-control{max-width:none;width:100%;flex-basis:100%}
+  #workloads-workspace #bulk-clear{margin-left:0}
+  #workloads-workspace .toolbar-meta{padding:8px 12px}
+}

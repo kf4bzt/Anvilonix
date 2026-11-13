@@ -217,24 +217,117 @@
           </div>
         </section>
 
-        <section id="workload-hero" class="workload-hero panel-card hidden" aria-labelledby="workload-title">
-          <div class="workload-hero-copy">
-            <p class="eyebrow" id="workload-eyebrow">Workload workspace</p>
-            <h2 id="workload-title">All Workloads</h2>
-            <p id="workload-description">Manage the workloads running in the selected environment.</p>
-          </div>
-          <div class="workload-health"><span id="workload-health-label">Evaluating</span><strong id="workload-health-score">—</strong></div>
-          <div class="workload-metrics" aria-label="Workload summary">
-            <article><span>Total</span><strong id="workload-total">0</strong></article>
-            <article><span>Running</span><strong id="workload-running">0</strong></article>
-            <article><span>Stopped</span><strong id="workload-stopped">0</strong></article>
-            <button id="workload-attention-card" type="button"><span>Needs attention</span><strong id="workload-attention">0</strong></button>
-          </div>
-          <div class="workload-recommendation">
-            <div><p class="eyebrow">Recommendation</p><h3 id="workload-recommendation-title">Reviewing workloads</h3><p id="workload-recommendation-text">Anvilonix is evaluating this workload type.</p></div>
-            <button id="workload-show-attention" class="ghost hidden" type="button">Show</button>
-          </div>
+        <section id="ops-strip" class="ops-strip" aria-label="Environment status">
+          <div class="ops-stat"><span>Environment</span><strong id="strip-environment">—</strong></div>
+          <button id="strip-confidence-btn" class="ops-stat" type="button" title="Show confidence breakdown"><span>Confidence</span><strong id="strip-confidence">—</strong></button>
+          <button id="strip-storage-btn" class="ops-stat" type="button" title="Open storage"><span>Storage</span><strong id="strip-storage">—</strong></button>
+          <button id="strip-alerts-btn" class="ops-stat" type="button" title="Open alerts"><span>Alerts</span><strong id="strip-alert-count">0</strong></button>
         </section>
+        <p id="attention-line" class="attention-line is-clear" role="status"></p>
+
+        <section id="workloads-workspace" class="workloads-workspace" aria-label="Workloads workspace">
+          <header class="workloads-workspace-head">
+            <h2 class="workload-dashboard-heading">Workloads</h2>
+            <section id="workload-hero" class="workload-hero hidden" aria-labelledby="workload-title">
+              <div class="workload-hero-copy">
+                <p class="eyebrow" id="workload-eyebrow">Workload workspace</p>
+                <h2 id="workload-title">All Workloads</h2>
+                <p id="workload-description">Manage the workloads running in the selected environment.</p>
+              </div>
+              <div class="workload-metrics" aria-label="Workload summary">
+                <article><span>Total</span><strong id="workload-total">0</strong></article>
+                <article><span>Running</span><strong id="workload-running">0</strong></article>
+                <article><span>Stopped</span><strong id="workload-stopped">0</strong></article>
+                <button id="workload-attention-card" type="button"><span>Needs attention</span><strong id="workload-attention">0</strong></button>
+              </div>
+              <details class="workload-context"><summary>Operational context</summary>
+                <div class="workload-health"><span id="workload-health-label">Evaluating</span><strong id="workload-health-score">—</strong></div>
+                <div class="workload-recommendation">
+                  <div><p class="eyebrow">Recommendation</p><h3 id="workload-recommendation-title">Reviewing workloads</h3><p id="workload-recommendation-text">Anvilonix is evaluating this workload type.</p></div>
+                  <button id="workload-show-attention" class="ghost hidden" type="button">Show</button>
+                </div>
+              </details>
+            </section>
+            <div class="workload-primary-actions">
+              <button id="refresh-instances" class="ghost refresh-button" type="button" title="Refresh instances">↻ Refresh</button>
+              <button id="new-instance" class="primary op-only" type="button">+ New instance</button>
+            </div>
+          </header>
+          <section class="instance-toolbar" aria-label="Instance controls">
+            <div class="tabs cat-tabs" id="cat-tabs">
+              <button type="button" class="tab active" data-cat="all">All</button>
+              <button type="button" class="tab" data-cat="container">Containers</button>
+              <button type="button" class="tab" data-cat="vm">VMs</button>
+              <button type="button" class="tab" data-cat="oci">OCI</button>
+            </div>
+            <label class="search-control">
+              <span aria-hidden="true">⌕</span>
+              <input id="instance-search" type="search" aria-label="Filter workloads" placeholder="Search name, image, IP, or host" autocomplete="off" />
+            </label>
+            <div class="workload-status-filters" role="group" aria-label="Workload status filters">
+              <button type="button" data-status-filter="all" aria-pressed="true">All statuses</button>
+              <button type="button" data-status-filter="running" aria-pressed="false">Running</button>
+              <button type="button" data-status-filter="stopped" aria-pressed="false">Stopped</button>
+            </div>
+            <select id="instance-status-filter" class="sr-only" tabindex="-1" aria-label="Filter instances by status">
+              <option value="all">All statuses</option>
+              <option value="running">Running</option>
+              <option value="stopped">Stopped</option>
+            </select>
+            <select id="instance-sort" aria-label="Sort instances">
+              <option value="name-asc">Name (A–Z)</option>
+              <option value="name-desc">Name (Z–A)</option>
+              <option value="status">Status</option>
+              <option value="created">Newest</option>
+              <option value="disk-desc">Disk (largest first)</option>
+            </select>
+            <button id="attention-filter" class="ghost" type="button" aria-pressed="false">Needs attention</button>
+            <details id="column-picker" class="column-picker">
+              <summary>Columns</summary>
+              <div class="column-picker-menu">
+                <label><input type="checkbox" data-col="type" /> Type</label>
+                <label><input type="checkbox" data-col="ports" /> Ports</label>
+                <label><input type="checkbox" data-col="image" /> Image</label>
+                <label><input type="checkbox" data-col="created" /> Created</label>
+                <label><input type="checkbox" data-col="cpu" /> CPU</label>
+                <label><input type="checkbox" data-col="memory" /> Memory</label>
+                <label><input type="checkbox" data-col="disk" /> Disk</label>
+              </div>
+            </details>
+          <div id="bulk-bar" class="bulk-bar op-only hidden" role="toolbar" aria-label="Bulk actions">
+            <span id="bulk-count">0 selected</span>
+            <button type="button" data-bulk="start">▶ Start</button>
+            <button type="button" data-bulk="stop">■ Stop</button>
+            <button type="button" data-bulk="restart">↻ Restart</button>
+            <button type="button" data-bulk="snapshot">◆ Snapshot</button>
+            <button type="button" data-bulk="move">⇄ Migrate</button>
+            <button type="button" class="danger" data-bulk="delete">🗑 Delete</button>
+            <button type="button" id="bulk-clear" class="ghost">Clear</button>
+          </div>
+
+          </section>
+          <div class="toolbar-meta">
+            <span id="instance-result-count">0 shown</span>
+            <span id="last-refreshed" class="last-refreshed" aria-live="polite"></span>
+          </div>
+          <div id="dashboard-loading" class="dashboard-loading hidden" aria-hidden="true">
+            <div class="skeleton-row"></div><div class="skeleton-row"></div><div class="skeleton-row"></div>
+          </div>
+
+          <div class="instances-table-wrap">
+            <table id="instances-table">
+              <thead>
+                <tr>
+                  <th class="check-col"><input type="checkbox" id="select-all-instances" aria-label="Select all instances" /></th><th>Name</th><th>Node</th><th class="col-type">Type</th><th>Status</th><th>Recovery</th><th>Confidence</th><th>IP Address</th><th class="col-ports">Ports</th><th class="col-image">Image</th><th class="col-created">Created</th><th class="col-cpu">CPU</th><th class="col-memory">Memory</th><th class="col-disk">Disk</th><th></th>
+                </tr>
+              </thead>
+              <tbody id="instances-tbody"></tbody>
+            </table>
+          </div>
+          <div id="instances-cards"></div>
+          <p id="empty" class="hidden empty-state"></p>
+        </section>
+
         <section id="workload-center-insights" class="workload-center-insights hidden" aria-label="Workload Center insights">
           <article class="panel-card workload-center-panel">
             <div class="panel-card-head"><div><p class="eyebrow">Prioritized health</p><h2>Recommendations</h2></div><span id="workload-recommendation-count" class="muted small-label">0 actions</span></div>
@@ -245,85 +338,6 @@
             <div id="workload-center-activity" class="workload-center-list"><p class="muted">No workload activity has been recorded in this session.</p></div>
           </article>
         </section>
-
-        <section id="ops-strip" class="ops-strip" aria-label="Environment status">
-          <div class="ops-stat"><span>Environment</span><strong id="strip-environment">—</strong></div>
-          <button id="strip-confidence-btn" class="ops-stat" type="button" title="Show confidence breakdown"><span>Confidence</span><strong id="strip-confidence">—</strong></button>
-          <button id="strip-storage-btn" class="ops-stat" type="button" title="Open storage"><span>Storage</span><strong id="strip-storage">—</strong></button>
-          <button id="strip-alerts-btn" class="ops-stat" type="button" title="Open alerts"><span>Alerts</span><strong id="strip-alert-count">0</strong></button>
-        </section>
-        <p id="attention-line" class="attention-line is-clear" role="status"></p>
-
-        <section class="instance-toolbar" aria-label="Instance controls">
-          <div class="tabs cat-tabs" id="cat-tabs">
-            <button type="button" class="tab active" data-cat="all">Overview</button>
-            <button type="button" class="tab" data-cat="container">Containers</button>
-            <button type="button" class="tab" data-cat="vm">Virtual Machines</button>
-            <button type="button" class="tab" data-cat="oci">Docker OCI</button>
-          </div>
-          <label class="search-control">
-            <span aria-hidden="true">⌕</span>
-            <input id="instance-search" type="search" placeholder="Search name, image, IP, or host" autocomplete="off" />
-          </label>
-          <select id="instance-status-filter" aria-label="Filter instances by status">
-            <option value="all">All statuses</option>
-            <option value="running">Running</option>
-            <option value="stopped">Stopped</option>
-          </select>
-          <select id="instance-sort" aria-label="Sort instances">
-            <option value="name-asc">Name (A–Z)</option>
-            <option value="name-desc">Name (Z–A)</option>
-            <option value="status">Status</option>
-            <option value="created">Newest</option>
-            <option value="disk-desc">Disk (largest first)</option>
-          </select>
-          <button id="attention-filter" class="ghost" type="button" aria-pressed="false">Needs attention</button>
-          <details id="column-picker" class="column-picker">
-            <summary>Columns</summary>
-            <div class="column-picker-menu">
-              <label><input type="checkbox" data-col="type" /> Type</label>
-              <label><input type="checkbox" data-col="ports" /> Ports</label>
-              <label><input type="checkbox" data-col="image" /> Image</label>
-              <label><input type="checkbox" data-col="created" /> Created</label>
-              <label><input type="checkbox" data-col="cpu" /> CPU</label>
-              <label><input type="checkbox" data-col="memory" /> Memory</label>
-              <label><input type="checkbox" data-col="disk" /> Disk</label>
-            </div>
-          </details>
-          <button id="refresh-instances" class="ghost refresh-button" type="button" title="Refresh instances">↻ Refresh</button>
-          <button id="new-instance" class="primary op-only" type="button">+ New instance</button>
-        </section>
-        <div class="toolbar-meta">
-          <span id="instance-result-count">0 shown</span>
-          <span id="last-refreshed" class="last-refreshed" aria-live="polite"></span>
-        </div>
-        <div id="bulk-bar" class="bulk-bar op-only hidden" role="toolbar" aria-label="Bulk actions">
-          <span id="bulk-count">0 selected</span>
-          <button type="button" data-bulk="start">▶ Start</button>
-          <button type="button" data-bulk="stop">■ Stop</button>
-          <button type="button" data-bulk="restart">↻ Restart</button>
-          <button type="button" data-bulk="snapshot">◆ Snapshot</button>
-          <button type="button" data-bulk="move">⇄ Migrate</button>
-          <button type="button" class="danger" data-bulk="delete">🗑 Delete</button>
-          <button type="button" id="bulk-clear" class="ghost">Clear</button>
-        </div>
-
-        <div id="dashboard-loading" class="dashboard-loading hidden" aria-hidden="true">
-          <div class="skeleton-row"></div><div class="skeleton-row"></div><div class="skeleton-row"></div>
-        </div>
-
-        <div class="instances-table-wrap">
-          <table id="instances-table">
-            <thead>
-              <tr>
-                <th class="check-col"><input type="checkbox" id="select-all-instances" aria-label="Select all instances" /></th><th>Name</th><th>Node</th><th class="col-type">Type</th><th>Status</th><th>Recovery</th><th>Confidence</th><th>IP Address</th><th class="col-ports">Ports</th><th class="col-image">Image</th><th class="col-created">Created</th><th class="col-cpu">CPU</th><th class="col-memory">Memory</th><th class="col-disk">Disk</th><th></th>
-              </tr>
-            </thead>
-            <tbody id="instances-tbody"></tbody>
-          </table>
-        </div>
-        <div id="instances-cards"></div>
-        <p id="empty" class="hidden empty-state"></p>
 
         <section class="bottom-grid dashboard-only">
           <article class="panel-card resource-usage-card">

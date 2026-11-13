@@ -4,7 +4,7 @@ import { confidenceByInstance, recommendationStates, recoveryHealthByInstance, s
 import { updateBulkBar } from './bulk.js';
 import { eventsLog, pendingInstanceActions, pendingLabel, toast } from './feedback.js';
 import { confidenceClass } from './alerts.js';
-import { openInstanceDrawer, setDrawerTab } from './drawer.js';
+import { openInstanceDrawer, relativeRecoveryTime, setDrawerTab } from './drawer.js';
 import { act, closeRowMenu, openConsole, openProtectedAction, toggleRowMenu } from './actions.js';
 import { dashboardPoller } from './widgets.js';
 import { setActiveNav } from './nav.js';
@@ -45,6 +45,7 @@ function formatPorts(inst) {
   }).join(', ');
 }
 function columnPreset(view) {
+  if (view === 'all') return ['type', 'cpu', 'memory'];
   if (view === 'container') return ['image'];
   if (view === 'vm') return ['image', 'cpu', 'memory'];
   if (view === 'oci') return ['image', 'ports'];
@@ -96,7 +97,7 @@ function needsAttention(inst) {
   const recovery = recoveryHealthByInstance.get(inst.name);
   const confidence = confidenceByInstance.get(inst.name);
   const unusual = inst.status !== 'Running' && inst.status !== 'Stopped';
-  return unusual || (recovery ? recovery.score < 45 : false) || (confidence ? confidence.score < 55 : false);
+  return unusual || (recovery ? recovery.score < 80 : false) || (confidence ? confidence.score < 75 : false);
 }
 function metricSignature(kind, inst) {
   if (kind === 'cpu') {
@@ -136,11 +137,12 @@ export function renderInstances() {
   $('#empty').classList.add('hidden');
   const query = ($('#instance-search')?.value || '').trim().toLowerCase();
   const statusFilter = $('#instance-status-filter')?.value || 'all';
+  document.querySelectorAll('[data-status-filter]').forEach(button => button.setAttribute('aria-pressed', String(button.dataset.statusFilter === statusFilter)));
   const pins = pinnedNames();
   const filtered = sortInstances(appState.currentInstances.filter((inst) => {
     const matchesStatus = statusFilter === 'all'
       || (statusFilter === 'running' && inst.status === 'Running')
-      || (statusFilter === 'stopped' && inst.status !== 'Running');
+      || (statusFilter === 'stopped' && inst.status === 'Stopped');
     const matchesCat = appState.categoryFilter === 'all' || inst.category === appState.categoryFilter;
     const matchesAttention = !appState.attentionOnly || needsAttention(inst);
     const haystack = [inst.name, inst.image, inst.ipv4, inst.host, inst.type, inst.category].filter(Boolean).join(' ').toLowerCase();
@@ -206,6 +208,20 @@ function updateInstanceRow(tr, inst) {
   if (consoleBtn) consoleBtn.disabled = inst.status !== 'Running';
   tr.querySelector('.row-pin')?.classList.toggle('is-pinned', pinnedNames().has(inst.name));
   tr.classList.toggle('is-pinned', pinnedNames().has(inst.name));
+  applyWorkloadAttention(tr, inst);
+}
+
+function applyWorkloadAttention(tr, inst) {
+  const attention = needsAttention(inst);
+  tr.classList.toggle('needs-attention', attention);
+  let badge = tr.querySelector('.workload-attention-badge');
+  if (!badge) {
+    badge = document.createElement('span');
+    badge.className = 'workload-attention-badge';
+    badge.textContent = 'Needs attention';
+    tr.children[4].append(badge);
+  }
+  badge.classList.toggle('hidden', !attention);
 }
 
 export function applyStatusPill(pill, inst) {
@@ -220,15 +236,15 @@ export function applyStatusPill(pill, inst) {
 }
 function applyRecoveryShield(shield, inst) {
   const recovery = recoveryHealthByInstance.get(inst.name);
-  const shieldState = !recovery ? 'unknown' : recovery.score >= 80 ? 'good' : recovery.score >= 45 ? 'warn' : 'risk';
+  const shieldState = !recovery ? 'unknown' : recovery.score >= 80 ? 'good' : recovery.score >= 55 ? 'warn' : 'risk';
   shield.className = `recovery-shield ${shieldState}`;
-  shield.textContent = recovery ? String(recovery.score) : '—';
+  shield.textContent = recovery ? `${recovery.state}${recovery.newest ? ` (${relativeRecoveryTime(recovery.newest)})` : ''}` : 'Not evaluated';
   shield.title = recovery ? `${recovery.state}. Open Recovery Center.` : 'Recovery health has not been checked yet.';
 }
 function applyConfidencePill(pill, inst) {
   const confidence = confidenceByInstance.get(inst.name);
   pill.className = `confidence-pill ${confidence ? confidenceClass(confidence.score) : 'unknown'}`;
-  pill.textContent = confidence ? String(confidence.score) : '—';
+  pill.textContent = confidence ? `${confidence.score}/100` : '—';
   pill.title = confidence ? `${confidence.label}. Open the workload to see why.` : 'Confidence has not been evaluated.';
 }
 
@@ -263,7 +279,7 @@ function updateWorkloadWorkspace() {
   const meta = workloadMeta[appState.categoryFilter] || workloadMeta.all;
   const items = workloadItems();
   const running = items.filter((item) => item.status === 'Running').length;
-  const stopped = items.filter((item) => item.status !== 'Running').length;
+  const stopped = items.filter((item) => item.status === 'Stopped').length;
   const attention = items.filter(needsAttention).length;
   $('#workload-title').textContent = meta.title;
   $('#workload-eyebrow').textContent = meta.eyebrow;
@@ -458,7 +474,11 @@ function instanceRow(inst) {
 
   const typeTd = document.createElement('td');
   typeTd.className = 'col-type';
-  typeTd.textContent = inst.category === 'vm' ? 'Virtual Machine' : inst.category === 'oci' ? 'Docker OCI' : 'Container';
+  const typeBadge = document.createElement('span');
+  typeBadge.className = `workload-type-badge type-${inst.category}`;
+  typeBadge.textContent = inst.category === 'vm' ? 'VM' : inst.category === 'oci' ? 'OCI' : 'CT';
+  typeBadge.title = inst.category === 'vm' ? 'Virtual Machine' : inst.category === 'oci' ? 'Docker OCI' : 'Container';
+  typeTd.append(typeBadge);
 
   const statusTd = document.createElement('td');
   const pill = document.createElement('span'); applyStatusPill(pill, inst);
@@ -514,6 +534,7 @@ function instanceRow(inst) {
   tr.classList.toggle('is-pinned', pinnedNames().has(inst.name));
 
   tr.append(checkTd, nameTd, nodeTd, typeTd, statusTd, recoveryTd, confidenceTd, ipTd, portsTd, imgTd, createdTd, cpuTd, memTd, diskTd, actTd);
+  applyWorkloadAttention(tr, inst);
   tr.tabIndex = 0;
   tr.setAttribute('role', 'button');
   tr.setAttribute('aria-label', `Open details for ${inst.name}`);
@@ -578,7 +599,14 @@ function instanceCard(inst) {
   const confidencePill = document.createElement('button'); confidencePill.type = 'button';
   applyConfidencePill(confidencePill, inst);
   confidencePill.addEventListener('click', (event) => { event.stopPropagation(); openInstanceDrawer(current()); });
-  pillsRow.append(statusPill, confidencePill);
+  const recoveryPill = document.createElement('button'); recoveryPill.type = 'button';
+  applyRecoveryShield(recoveryPill, inst);
+  recoveryPill.addEventListener('click', event => { event.stopPropagation(); openInstanceDrawer(current()); setDrawerTab('snapshots'); });
+  pillsRow.append(statusPill, confidencePill, recoveryPill);
+  if (needsAttention(inst)) {
+    const attentionBadge = document.createElement('span'); attentionBadge.className = 'workload-attention-badge'; attentionBadge.textContent = 'Needs attention';
+    pillsRow.append(attentionBadge);
+  }
 
   const metricsRow = document.createElement('div'); metricsRow.className = 'instance-card-metrics';
   const cpuWrap = document.createElement('div'); cpuWrap.className = 'metric-cell'; cpuWrap.append(cpuMetricEl(inst));

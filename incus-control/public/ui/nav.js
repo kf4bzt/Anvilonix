@@ -101,6 +101,10 @@ export function wireNav() {
   $('#strip-alerts-btn')?.addEventListener('click', openAlerts);
   applySavedColumns();
   $('#instance-status-filter').addEventListener('change', renderInstances);
+  document.querySelectorAll('[data-status-filter]').forEach(button => button.addEventListener('click', () => {
+    $('#instance-status-filter').value = button.dataset.statusFilter;
+    renderInstances();
+  }));
   $('#instance-sort').addEventListener('change', renderInstances);
   $('#select-all-instances')?.addEventListener('change', (e) => {
     const on = e.target.checked;
