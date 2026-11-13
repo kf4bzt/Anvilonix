@@ -79,18 +79,18 @@
 
 /* Edges */
 .topo-edge {
-  stroke: var(--edge);
+  stroke: var(--primary);
   stroke-width: 1.5;
   fill: none;
   opacity: 0.6;
   transition: opacity 0.2s, stroke-width 0.2s;
 }
 .topo-edge:hover { opacity: 1; stroke-width: 2.5; }
-.topo-edge-backend { stroke: #8b5cf6; stroke-dasharray: 4 4; }
-.topo-edge-target { stroke: #f59e0b; stroke-dasharray: 4 4; }
-.topo-edge-nic { stroke: #3b82f6; }
-.topo-edge-lb { stroke: #8b5cf6; }
-.topo-edge-forward { stroke: #f59e0b; }
+.topo-edge-backend { stroke: var(--primary); stroke-dasharray: 4 4; }
+.topo-edge-target { stroke: var(--primary); stroke-dasharray: 4 4; }
+.topo-edge-nic { stroke: var(--primary); }
+.topo-edge-lb { stroke: var(--primary); }
+.topo-edge-forward { stroke: var(--primary); }
 
 /* Nodes */
 .topo-node { cursor: pointer; }
@@ -98,8 +98,8 @@
 .topo-node.selected {
   filter: url(#glow);
 }
-.topo-node-selected circle {
-  stroke: var(--primary);
+.topo-node-selected > circle,.topo-node.selected > circle {
+  stroke: var(--infrastructure);
   stroke-width: 3;
 }
 .topo-node circle {
@@ -169,24 +169,6 @@
 }
 .topo-sidebar-actions button { width: 100%; }
 
-/* Dark theme */
-@media (prefers-color-scheme: dark) {
-  :root:not([data-theme="light"]) {
-    --topo-bg: #08101a;
-  }
-  #topology-view { background: var(--surface-2); }
-  #topo-container { background: var(--topo-bg); }
-}
-
-/* Light theme */
-:root[data-theme="light"] #topology-view,
-@media (prefers-color-scheme: light) {
-  :root:not([data-theme="dark"]) #topology-view { background: #fff; border-color: #e0e4eb; }
-  :root[data-theme="light"] #topo-container,
-  @media (prefers-color-scheme: light) { #topo-container { background: #f8fafc; } }
-  :root[data-theme="light"] .topo-edge,
-  @media (prefers-color-scheme: light) { .topo-edge { stroke: #cbd5e1; } }
-}
 #topo-status { margin: 0; padding: 8px 16px; color: var(--muted); }
 #topo-status:empty { display: none; }
 
@@ -209,10 +191,10 @@
 .topo-evidence-observed { stroke-dasharray: none; }
 .topo-evidence-declared { stroke-dasharray: 7 4; }
 .topo-evidence-inferred { stroke-dasharray: 2 5; }
-.topo-impact-edge { stroke: #f59e0b; stroke-width: 2.5; opacity: 1; }
+.topo-impact-edge { stroke: var(--warning); stroke-width: 2.5; opacity: 1; }
 .topo-muted-edge { opacity: .12; }
 .topo-node-muted { opacity: .25; }
-.topo-node-affected circle { stroke: #f59e0b; stroke-width: 3; }
+.topo-node-affected > circle { stroke: var(--warning); stroke-width: 3; }
 .topo-node-unknown circle { stroke-dasharray: 4 3; }
 .topo-node:focus-visible circle { stroke: var(--primary); stroke-width: 4; }
 #topo-impact[aria-pressed="true"] { background: var(--primary); color: var(--bg); }
@@ -230,7 +212,7 @@
 #topo-service-form { display: grid; gap: 10px; }
 #topo-service-form input, #topo-service-form select { width: 100%; box-sizing: border-box; }
 .topo-dialog-actions { display: flex; gap: 8px; justify-content: flex-end; }
-#topo-service-error { color: #ef4444; }
+#topo-service-error { color: var(--danger); }
 @media (max-width: 700px) {
   #topo-sidebar { width: 240px; max-width: 45vw; padding: 10px; }
   .topo-legend, #topo-observed-at { font-size: 10px; }
@@ -240,14 +222,14 @@
 .topo-alert-card { border: 1px solid var(--edge); border-radius: 8px; padding: 12px; margin: 10px 0; font-size: 12px; overflow-wrap: anywhere; }
 .topo-alert-card p, .topo-alert-card small { color: var(--muted); }
 .topo-health-head { display: flex; align-items: center; flex-wrap: wrap; gap: 12px; }
-.topo-alert-badge circle { fill: #f59e0b; stroke: var(--bg); stroke-width: 2; }
-.topo-alert-critical circle { fill: #ef4444; }
-.topo-alert-info circle { fill: #38bdf8; }
+.topo-alert-badge circle { fill: var(--warning); stroke: var(--bg); stroke-width: 2; }
+.topo-alert-critical circle { fill: var(--danger); }
+.topo-alert-info circle { fill: var(--infrastructure); }
 .topo-alert-unconfirmed circle { fill: #64748b; stroke-dasharray: 2 2; }
-.topo-alert-badge text { fill: #08101a; font-size: 11px; font-weight: 700; }
+.topo-alert-badge text { fill: var(--bg); font-size: 11px; font-weight: 700; }
 .topo-node:hover .topo-alert-badge circle, .topo-node:focus-visible .topo-alert-badge circle { stroke: var(--bg); stroke-width: 2; }
 
-.topo-alert-card-critical { border-left: 3px solid #ef4444; }
-.topo-alert-card-warning { border-left: 3px solid #f59e0b; }
-.topo-alert-card-info { border-left: 3px solid #38bdf8; }
+.topo-alert-card-critical { border-left: 3px solid var(--danger); }
+.topo-alert-card-warning { border-left: 3px solid var(--warning); }
+.topo-alert-card-info { border-left: 3px solid var(--infrastructure); }
 .topo-alert-card-unconfirmed { border-left: 3px dashed #64748b; }

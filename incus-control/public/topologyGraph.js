@@ -9,7 +9,7 @@ export function buildTopologyGraph(snapshot) {
   const addNode = node => { if (!nodes.has(node.id)) nodes.set(node.id, node); return nodes.get(node.id); };
   const resource = (id, type, label, sublabel, data = {}, known = true) => addNode({ id, type, label, sublabel, data, known,
     icon: { host: '🖥️', pool: '💾', network: '🌐', instance: '📦', loadbalancer: '🔷', forward: '🔀', service: '🔗', endpoint: '◉', unresolved: '?' }[type],
-    color: { host: '#06b6d4', pool: '#a78bfa', network: '#3b82f6', instance: '#22c55e', loadbalancer: '#8b5cf6', forward: '#f59e0b', service: '#14b8a6', endpoint: '#64748b', unresolved: '#64748b' }[type] });
+    color: { host: 'var(--primary)', pool: 'var(--infrastructure)', network: 'var(--primary)', instance: 'var(--infrastructure)', loadbalancer: 'var(--infrastructure)', forward: 'var(--primary)', service: 'var(--primary)', endpoint: 'var(--muted)', unresolved: 'var(--muted)' }[type] });
   const edge = (source, target, type, kind, label, evidence) => {
     if (source === target || !nodes.has(source) || !nodes.has(target)) return;
     const id = JSON.stringify([source, target, type, kind]);

@@ -1,4 +1,4 @@
-:root{--bg:#050816;--sidebar:#070b1c;--panel:#0c1428;--panel2:#14213b;--edge:#263c59;--edge-soft:rgba(103,232,249,.18);--text:#e6f7ff;--muted:#94adc6;--primary:#00f5d4;--primary2:#67ffe9;--success:#39ff88;--warning:#ffd166;--danger:#ff5c93;--vm-accent:#b794ff;--oci-accent:#38bdf8;--neon-cyan:0,245,212;--neon-green:57,255,136;--neon-purple:183,148,255;--neon-amber:255,209,102;--brand-orange:var(--primary);--neon-orange:0,245,212;--shadow:0 18px 45px rgba(0,0,0,.32)}
+:root{--bg:#060913;--sidebar:#060913;--panel:#0e1528;--panel2:#17223f;--surface-2:var(--panel);--edge:#23335c;--edge-soft:rgba(0,240,255,.18);--text:#e6f7ff;--muted:#94adc6;--primary:#00f0ff;--primary2:#80f8ff;--intelligence:#a855f7;--intelligence2:#ec4899;--infrastructure:#3b82f6;--success:#00e676;--warning:#ffab00;--danger:#ff1744;--vm-accent:#3b82f6;--oci-accent:#22d3ee;--neon-cyan:0,240,255;--neon-green:0,230,118;--neon-purple:168,85,247;--neon-amber:255,171,0;--brand-orange:var(--primary);--neon-orange:0,240,255;--shadow:0 18px 45px rgba(0,0,0,.32)}
 *{box-sizing:border-box}html{color-scheme:dark}body{margin:0;background:var(--bg);color:var(--text);font:14px/1.5 Inter,ui-sans-serif,system-ui,-apple-system,"Segoe UI",sans-serif}.hidden{display:none!important}button,input,select,textarea{font:inherit}.app-shell{min-height:100vh;display:grid;grid-template-columns:250px minmax(0,1fr)}
 
 /* Sidebar */
@@ -379,7 +379,7 @@ button,input,select,textarea{background:#081321;border-color:var(--edge)}
 button:hover{border-color:#475569;background:#0d1d31;box-shadow:none}
 .primary{background:rgba(var(--neon-orange),.14);border-color:var(--brand-orange);color:#fff;box-shadow:0 0 9px rgba(var(--neon-orange),.32),inset 0 0 10px rgba(var(--neon-orange),.1)}
 .primary:hover{background:rgba(var(--neon-orange),.24);box-shadow:0 0 14px rgba(var(--neon-orange),.42),inset 0 0 12px rgba(var(--neon-orange),.14)}
-#login h1,.brand-block strong{background:linear-gradient(90deg,var(--primary),var(--primary2),var(--vm-accent));-webkit-background-clip:text;background-clip:text;-webkit-text-fill-color:transparent;color:var(--brand-orange)}
+#login h1,.brand-block strong{background:linear-gradient(90deg,var(--primary),var(--primary2));-webkit-background-clip:text;background-clip:text;-webkit-text-fill-color:transparent;color:var(--brand-orange)}
 input:focus,select:focus,textarea:focus,.search-control:focus-within{border-color:var(--primary);box-shadow:0 0 0 2px rgba(var(--neon-orange),.12),0 0 12px rgba(var(--neon-orange),.18)}
 .instances-table-wrap,#instances-table th,#instances-table td,.status-row,.event-item{border-color:var(--edge)}
 #instances-table thead{background:#091728}
@@ -672,3 +672,53 @@ body[data-theme="standard"] #login h1{
 .backup-destination-dialog{width:min(540px,calc(100vw - 32px));max-height:85vh;overflow:auto}
 .backup-destination-dialog form{display:grid;gap:12px}
 .backup-destination-dialog select{width:100%}
+
+
+/* Deep-space surfaces and distinct infrastructure, intelligence, and status roles. */
+body[data-theme] :is(dialog,.instance-drawer,.fleet-recovery-card,.workload-center-item){background:var(--panel);border-color:var(--edge)}
+body[data-theme] :is(input,select,textarea,.search-control){background:var(--panel2);border-color:var(--edge)}
+body[data-theme] :is(.fleet-recovery-card,.workload-center-item):hover{background:var(--panel2)}
+.metric-bar-fill,.drawer-meter span{background:var(--infrastructure);color:var(--infrastructure);box-shadow:0 0 8px color-mix(in srgb,var(--infrastructure) 35%,transparent)}
+.confidence-score-orb{border-color:var(--infrastructure);background:var(--panel);box-shadow:0 0 20px color-mix(in srgb,var(--infrastructure) 15%,transparent)}
+.confidence-score-orb[data-confidence="good"]{border-color:var(--infrastructure)}
+.confidence-score-orb[data-confidence="attention"]{border-color:var(--warning)}
+
+/* Violet-to-magenta belongs to assistant surfaces and generation triggers. */
+body[data-theme] :is(.jarvis-panel,#explain-dialog){border-color:var(--intelligence);box-shadow:0 0 24px color-mix(in srgb,var(--intelligence) 16%,transparent)}
+.jarvis-panel-head{background:linear-gradient(110deg,color-mix(in srgb,var(--intelligence) 18%,var(--panel)),color-mix(in srgb,var(--intelligence2) 12%,var(--panel)));border-bottom-color:var(--intelligence)}
+.jarvis-panel-head h2{color:var(--text)}
+.jarvis-msg-user{background:color-mix(in srgb,var(--intelligence) 24%,var(--panel));color:var(--text);border:1px solid var(--intelligence)}
+body[data-theme] :is(#jarvis-launcher,#c-suggest,#drawer-confidence-explain,#drawer-confidence-suggest,#logs-explain,[data-explain-audit],[data-explain-alert],[data-explain-daemon],[data-explain-image],[data-explain-guest]){
+  color:var(--text);border-color:var(--intelligence);
+  background:linear-gradient(110deg,color-mix(in srgb,var(--intelligence) 28%,var(--panel)),color-mix(in srgb,var(--intelligence2) 22%,var(--panel)));
+  box-shadow:0 0 12px color-mix(in srgb,var(--intelligence) 18%,transparent);
+}
+body[data-theme] .jarvis-panel .primary:not(.danger){background:linear-gradient(110deg,var(--intelligence),var(--intelligence2));border-color:var(--intelligence);color:#060913;box-shadow:0 0 14px color-mix(in srgb,var(--intelligence) 24%,transparent)}
+body[data-theme] .jarvis-panel .primary:not(.danger):hover{filter:brightness(1.12)}
+
+/* Keep labels and dots alongside color so states remain distinguishable. */
+.status-pill.running,.recovery-shield.good,.confidence-pill.good,.confidence-pill.excellent{--status-color:var(--success)}
+.status-pill.pending,.recovery-shield.warn,.confidence-pill.attention{--status-color:var(--warning)}
+.status-pill.stopped,.recovery-shield.risk,.confidence-pill.risk{--status-color:var(--danger)}
+body[data-theme] #instances-table :is(.status-pill.running,.status-pill.pending,.status-pill.stopped),
+body[data-theme] :is(.status-pill.running,.status-pill.pending,.status-pill.stopped,.recovery-shield.good,.recovery-shield.warn,.recovery-shield.risk,.confidence-pill.good,.confidence-pill.excellent,.confidence-pill.attention,.confidence-pill.risk){
+  display:inline-flex;align-items:center;gap:6px;padding:3px 9px;border-radius:999px;
+  color:var(--status-color);border:1px solid color-mix(in srgb,var(--status-color) 50%,transparent);
+  background:color-mix(in srgb,var(--status-color) 9%,var(--panel));
+  box-shadow:0 0 10px color-mix(in srgb,var(--status-color) 13%,transparent);
+}
+#instances-table .status-pill.stopped::before{background:var(--danger)}
+#instances-table tr:has(.status-pill.running) td:first-child{box-shadow:inset 3px 0 var(--success)}
+#instances-table tr:has(.status-pill.pending) td:first-child{box-shadow:inset 3px 0 var(--warning)}
+#instances-table tr:has(.status-pill.stopped) td:first-child{box-shadow:inset 3px 0 var(--danger)}
+body[data-theme] :is(.fleet-recovery-card[data-health="good"]){border-left:3px solid var(--success)}
+body[data-theme] :is(.fleet-recovery-card[data-health="warn"]){border-left:3px solid var(--warning)}
+body[data-theme] :is(.fleet-recovery-card[data-health="risk"]){border-left:3px solid var(--danger)}
+body[data-theme] :is(.danger,[data-evac],#evac-guard-confirm){color:var(--danger);border-color:var(--danger);background:color-mix(in srgb,var(--danger) 9%,var(--panel))}
+body[data-theme] :is(.danger,[data-evac],#evac-guard-confirm):hover{color:var(--danger);border-color:var(--danger);background:color-mix(in srgb,var(--danger) 18%,var(--panel));box-shadow:0 0 12px color-mix(in srgb,var(--danger) 18%,transparent)}
+
+body[data-theme] .cluster-card{background:var(--panel);border-color:var(--edge)}
+body[data-theme] .cluster-card:has(.fleet-dot.good){border-left:3px solid var(--success)}
+body[data-theme] .cluster-card:has(.fleet-dot.risk){border-left:3px solid var(--danger)}
+.fleet-dot.good{background:var(--success);box-shadow:0 0 8px color-mix(in srgb,var(--success) 35%,transparent)}
+.fleet-dot.risk{background:var(--danger);box-shadow:0 0 8px color-mix(in srgb,var(--danger) 35%,transparent)}

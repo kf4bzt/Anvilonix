@@ -215,7 +215,7 @@ export function applyStatusPill(pill, inst) {
     pill.textContent = pendingLabel(pending);
     return;
   }
-  pill.className = `status-pill ${inst.status === 'Running' ? 'running' : ''}`;
+  pill.className = `status-pill ${inst.status === 'Running' ? 'running' : inst.status === 'Stopped' ? 'stopped' : ''}`;
   pill.textContent = inst.status;
 }
 function applyRecoveryShield(shield, inst) {
