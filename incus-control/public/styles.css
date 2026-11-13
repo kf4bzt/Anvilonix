@@ -1,4 +1,4 @@
-:root{--bg:#111318;--sidebar:#111318;--panel:#1b1e28;--panel2:#252938;--edge:#353b4d;--edge-soft:rgba(156,163,181,.22);--text:#e8eaf0;--muted:#9ca3b5;--primary:#818cf8;--primary2:#a5b4fc;--success:#10b981;--warning:#f59e0b;--danger:#f43f5e;--vm-accent:#38bdf8;--oci-accent:#fb923c;--shadow:0 18px 45px rgba(0,0,0,.24)}
+:root{--bg:#050816;--sidebar:#070b1c;--panel:#0c1428;--panel2:#14213b;--edge:#263c59;--edge-soft:rgba(103,232,249,.18);--text:#e6f7ff;--muted:#94adc6;--primary:#00f5d4;--primary2:#67ffe9;--success:#39ff88;--warning:#ffd166;--danger:#ff5c93;--vm-accent:#b794ff;--oci-accent:#38bdf8;--neon-cyan:0,245,212;--neon-green:57,255,136;--neon-purple:183,148,255;--neon-amber:255,209,102;--brand-orange:var(--primary);--neon-orange:0,245,212;--shadow:0 18px 45px rgba(0,0,0,.32)}
 *{box-sizing:border-box}html{color-scheme:dark}body{margin:0;background:var(--bg);color:var(--text);font:14px/1.5 Inter,ui-sans-serif,system-ui,-apple-system,"Segoe UI",sans-serif}.hidden{display:none!important}button,input,select,textarea{font:inherit}.app-shell{min-height:100vh;display:grid;grid-template-columns:250px minmax(0,1fr)}
 
 /* Sidebar */
@@ -351,28 +351,7 @@ main.workload-mode #workload-center-insights{display:grid!important}
 /* Alpha 22: production neon outline system
    Restrained glows communicate focus and status without reducing readability. */
 body[data-theme="neon"]{
-  --bg:#080d1a;
-  --sidebar:#0d1424;
-  --panel:#0f172a;
-  --panel2:#1e293b;
-  --edge:#1e293b;
-  --edge-soft:rgba(148,163,184,.22);
-  --text:#f3f4f6;
-  --muted:#94a3b8;
-  --primary:#f97316;
-  --primary2:#fb923c;
-  --success:#34d399;
-  --warning:#fbbf24;
-  --danger:#fb7185;
-  --vm-accent:#c084fc;
-  --oci-accent:#f59e0b;
-  --neon-cyan:6,182,212;
-  --neon-green:16,185,129;
-  --neon-purple:168,85,247;
-  --neon-amber:245,158,11;
-  --brand-orange:#f97316;
-  --neon-orange:249,115,22;
-  --shadow:0 16px 42px rgba(0,0,0,.34);
+  --shadow:0 16px 42px rgba(0,0,0,.44);
 }
 body{
   background:var(--bg);
@@ -400,7 +379,7 @@ button,input,select,textarea{background:#081321;border-color:var(--edge)}
 button:hover{border-color:#475569;background:#0d1d31;box-shadow:none}
 .primary{background:rgba(var(--neon-orange),.14);border-color:var(--brand-orange);color:#fff;box-shadow:0 0 9px rgba(var(--neon-orange),.32),inset 0 0 10px rgba(var(--neon-orange),.1)}
 .primary:hover{background:rgba(var(--neon-orange),.24);box-shadow:0 0 14px rgba(var(--neon-orange),.42),inset 0 0 12px rgba(var(--neon-orange),.14)}
-#login h1,.brand-block strong{background:linear-gradient(90deg,#fb923c,#fde68a,#22d3ee);-webkit-background-clip:text;background-clip:text;-webkit-text-fill-color:transparent;color:var(--brand-orange)}
+#login h1,.brand-block strong{background:linear-gradient(90deg,var(--primary),var(--primary2),var(--vm-accent));-webkit-background-clip:text;background-clip:text;-webkit-text-fill-color:transparent;color:var(--brand-orange)}
 input:focus,select:focus,textarea:focus,.search-control:focus-within{border-color:var(--primary);box-shadow:0 0 0 2px rgba(var(--neon-orange),.12),0 0 12px rgba(var(--neon-orange),.18)}
 .instances-table-wrap,#instances-table th,#instances-table td,.status-row,.event-item{border-color:var(--edge)}
 #instances-table thead{background:#091728}
@@ -617,9 +596,9 @@ body[data-theme="standard"] .brand-mark,
 body[data-theme="standard"] .primary,
 body[data-theme="standard"] button:hover{box-shadow:none}
 body[data-theme="standard"] .primary{background:var(--primary);border-color:transparent;color:var(--bg)}
-body[data-theme="standard"] .brand-mark{background:transparent;border-color:var(--edge);color:var(--primary)}
+body[data-theme="standard"] .brand-mark{background:color-mix(in srgb,var(--primary) 6%,var(--panel));border-color:color-mix(in srgb,var(--primary) 40%,var(--edge));color:var(--primary);box-shadow:0 0 14px color-mix(in srgb,var(--primary) 12%,transparent)}
 
-/* Standard theme: shared palette with flat surfaces and restrained accents. */
+/* Bioluminescent deep-space palette; Standard keeps glows limited to active controls. */
 body[data-theme="standard"]{
   --shadow:none;
   background:var(--bg);
@@ -662,7 +641,7 @@ body[data-theme="standard"] .nav-subitem.active{
   box-shadow:none;
 }
 body[data-theme="standard"] .primary{background:var(--primary);border-color:transparent;color:var(--bg)}
-body[data-theme="standard"] .primary:hover{background:var(--primary2);border-color:transparent;color:var(--bg)}
+body[data-theme="standard"] .primary:hover{background:var(--primary2);border-color:transparent;color:var(--bg);box-shadow:0 0 16px color-mix(in srgb,var(--primary) 24%,transparent)}
 body[data-theme="standard"] input:focus,
 body[data-theme="standard"] select:focus,
 body[data-theme="standard"] textarea:focus,
