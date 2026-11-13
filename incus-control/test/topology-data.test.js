@@ -5,6 +5,7 @@ import vm from 'node:vm';
 import { loadTopologyData } from '../public/topologyData.js';
 import { topologyDependencies } from '../public/topologyGraph.js';
 import { topologyLabel } from '../public/topologyLayout.js';
+import { topologyNodeSize, topologyEdgeStyles, topologyEdgeEndpoints } from '../public/topologyPresentation.js';
 
 const snapshot = () => ({ schemaVersion: 1, instances: [], networks: [], pools: [], members: [], loadbalancers: [], forwards: [], services: [], sources: { pools: { status: 'unavailable' } } });
 test('loader preserves partial snapshot metadata', async () => {
@@ -34,6 +35,8 @@ test('renderer sizes SVG to the container and transforms nodes and links togethe
   let layoutCalls = 0;
   let dimensions = { width: 800, height: 600 };
   const context = {
+    appState: { assistantEnabled: false }, $: () => ({ disabled: false, textContent: '' }),
+    topologyNodeSize, topologyEdgeStyles, topologyEdgeEndpoints,
     showAlertSignals: false, impactMode: false, includeInferred: false, svg, container: { getBoundingClientRect: () => dimensions },
     topologyData: { nodes: [{ id: 'n', label: 'web', type: 'instance', x: 200, y: 200 }], edges: [] },
     layoutForce: nodes => { layoutCalls++; return nodes; }, selectedNodeId: null, layoutCache: null,
@@ -84,6 +87,7 @@ for (const useSnapshot of [false, true]) {
     const latest = { ...selected, status: 'Stopped' };
     let opened;
     const context = {
+      confidenceByInstance: new Map(),
       topologyAlertDetails: () => '', alertModel: {}, topologyAlerts: {}, topologyDependencies, includeInferred: false, $: () => sidebar, selectedNodeId: 'inst:chosen-vm',
       topologyData: { edges: [], nodes: [{ id: 'inst:chosen-vm', type: 'instance',
         label: selected.name, sublabel: selected.status, data: selected }] },

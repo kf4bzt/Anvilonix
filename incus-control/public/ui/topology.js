@@ -6,7 +6,8 @@ import { loadTopologyData, loadTopologyAlertContext } from '/topologyData.js';
 import { showDashboard } from './nav.js';
 // Visual Topology — interactive infrastructure graph
 
-import { appState } from './state.js';
+import { appState, confidenceByInstance } from './state.js';
+import { topologyEdgeStyles, topologyNodeSize, topologyEdgeEndpoints } from '/topologyPresentation.js';
 import { $, api, confirmDialog, escapeHtml } from './core.js';
 import { openCenter, setCenterTab } from './fleet.js';
 import { openInstanceDrawer } from './drawer.js';
@@ -114,6 +115,7 @@ function focusSelected() {
 // ─── Rendering ───
 function renderTopology() {
   if (!svg) return;
+  $('#topo-analyze').disabled = !appState.assistantEnabled || !topologyData.nodes.length;
   svg.replaceChildren();
   if (!topologyData.nodes.length) {
     layoutCache = null;
@@ -168,12 +170,13 @@ function renderTopology() {
     if (!source || !target) return;
 
     const line = document.createElementNS('http://www.w3.org/2000/svg', 'line');
-    const distance = Math.hypot(target.x - source.x, target.y - source.y) || 1;
-    const dx = (target.x - source.x) / distance, dy = (target.y - source.y) / distance;
-    line.setAttribute('x1', source.x + dx * 30);
-    line.setAttribute('y1', source.y + dy * 30);
-    line.setAttribute('x2', target.x - dx * 32);
-    line.setAttribute('y2', target.y - dy * 32);
+    const endpoints = topologyEdgeEndpoints(source, target);
+    if (!endpoints) return;
+    for (const [key, value] of Object.entries(endpoints)) line.setAttribute(key, value);
+    const style = topologyEdgeStyles[e.kind] || topologyEdgeStyles.inferred;
+    line.style.setProperty('--topo-evidence-color', style.stroke);
+    line.style.setProperty('--topo-evidence-dash', style.strokeDasharray);
+    line.style.setProperty('--topo-evidence-opacity', style.opacity);
     line.classList.add('topo-edge', `topo-edge-${e.type}`, `topo-evidence-${e.kind}`);
     if (impactMode && selectedNodeId) line.classList.add(affectedEdges.has(e.id) ? 'topo-impact-edge' : 'topo-muted-edge');
     const title = document.createElementNS('http://www.w3.org/2000/svg', 'title');
@@ -206,8 +209,8 @@ function renderTopology() {
       const badge = document.createElementNS('http://www.w3.org/2000/svg', 'g'); badge.classList.add('topo-alert-badge', `topo-alert-${severity}`);
       const badgeTitle = document.createElementNS('http://www.w3.org/2000/svg', 'title'); badgeTitle.textContent = `${nodeSignals.length} recorded direct alert signal(s). Source: ${alertContextFreshness(topologyAlerts)}. See Health for context.`; badge.appendChild(badgeTitle);
       if (alertContextFreshness(topologyAlerts) !== 'recent') badge.classList.add('topo-alert-unconfirmed');
-      const dot = document.createElementNS('http://www.w3.org/2000/svg', 'circle'); dot.setAttribute('cx', '24'); dot.setAttribute('cy', '-24'); dot.setAttribute('r', '11');
-      const count = document.createElementNS('http://www.w3.org/2000/svg', 'text'); count.setAttribute('x', '24'); count.setAttribute('y', '-20'); count.setAttribute('text-anchor', 'middle'); count.textContent = String(nodeSignals.length);
+      const dot = document.createElementNS('http://www.w3.org/2000/svg', 'circle'); dot.setAttribute('cx', '104'); dot.setAttribute('cy', '-44'); dot.setAttribute('r', '11');
+      const count = document.createElementNS('http://www.w3.org/2000/svg', 'text'); count.setAttribute('x', '104'); count.setAttribute('y', '-40'); count.setAttribute('text-anchor', 'middle'); count.textContent = String(nodeSignals.length);
       badge.appendChild(dot); badge.appendChild(count); g.appendChild(badge);
       g.setAttribute('aria-label', `${n.type}: ${n.label}, ${nodeSignals.length} recorded direct alert signal(s)`);
     }
@@ -215,19 +218,21 @@ function renderTopology() {
     title.textContent = `${n.label} — ${n.sublabel}`;
     g.appendChild(title);
 
-    // Circle
-    const circle = document.createElementNS('http://www.w3.org/2000/svg', 'circle');
-    circle.setAttribute('r', '28');
-    circle.setAttribute('fill', n.color);
-    circle.setAttribute('stroke', 'var(--bg)');
-    circle.setAttribute('stroke-width', '2');
-    if (n.id === selectedNodeId) circle.setAttribute('filter', 'url(#glow)');
-    g.appendChild(circle);
+    // Card surface; resource identity stays in the icon, label, and inspector.
+    const card = document.createElementNS('http://www.w3.org/2000/svg', 'rect');
+    card.setAttribute('class', 'topo-node-card');
+    card.setAttribute('x', -topologyNodeSize.width / 2);
+    card.setAttribute('y', -topologyNodeSize.height / 2);
+    card.setAttribute('width', topologyNodeSize.width);
+    card.setAttribute('height', topologyNodeSize.height);
+    card.setAttribute('rx', '12');
+    g.appendChild(card);
 
     // Icon
     const text = document.createElementNS('http://www.w3.org/2000/svg', 'text');
     text.setAttribute('text-anchor', 'middle');
     text.setAttribute('dominant-baseline', 'central');
+    text.setAttribute('y', '-22');
     text.setAttribute('font-size', '20');
     text.textContent = n.icon;
     g.appendChild(text);
@@ -235,7 +240,7 @@ function renderTopology() {
     // Label
     const label = document.createElementNS('http://www.w3.org/2000/svg', 'text');
     label.setAttribute('x', '0');
-    label.setAttribute('y', '42');
+    label.setAttribute('y', '8');
     label.setAttribute('text-anchor', 'middle');
     label.setAttribute('font-size', '11');
     label.setAttribute('fill', 'var(--text)');
@@ -246,7 +251,7 @@ function renderTopology() {
     // Sublabel
     const sub = document.createElementNS('http://www.w3.org/2000/svg', 'text');
     sub.setAttribute('x', '0');
-    sub.setAttribute('y', '56');
+    sub.setAttribute('y', '28');
     sub.setAttribute('text-anchor', 'middle');
     sub.setAttribute('font-size', '9');
     sub.setAttribute('fill', 'var(--muted)');
@@ -302,6 +307,8 @@ function updateSidebar() {
   const direct = topologyData.edges.filter(edge => edge.target === node.id && (includeInferred || edge.kind !== 'inferred'));
   const details = Object.entries(node.data || {}).filter(([key, value]) => ['name','type','status','driver','network','ipv4','host','url','listenAddress','listenPort','targetAddress','targetPort','updatedAt'].includes(key)
     && ['string','number','boolean'].includes(typeof value));
+  const confidence = node.type === 'instance' ? confidenceByInstance.get(node.data.name) : null;
+  const confidenceScore = Number.isFinite(confidence?.score) ? `${Math.round(confidence.score)}/100` : '—/100';
   const adminService = node.type === 'service' && document.body.dataset.role === 'admin';
   let publicUrl = '';
   if (node.type === 'service' && node.data.url) {
@@ -310,6 +317,7 @@ function updateSidebar() {
   sidebar.innerHTML = `
     <div class="topo-sidebar-head"><span class="topo-sidebar-icon">${node.icon}</span><div><strong>${escapeHtml(node.label)}</strong><span class="topo-sidebar-type">${node.type}</span></div></div>
     <div class="topo-sidebar-detail">${escapeHtml(node.sublabel)}</div>
+    <div class="topo-sidebar-confidence"><span>Operational confidence</span><strong>${confidenceScore}</strong><small>${escapeHtml(confidence?.label || 'Not evaluated for this resource')}</small></div>
     ${!node.known ? '<p class="topo-scope-note">Referenced resource; live details or availability are not confirmed.</p>' : ''}
     ${node.placementUnknown ? '<p class="topo-scope-note">Host placement is unknown and is excluded from host-impact paths.</p>' : ''}
     ${details.map(([key, value]) => `<div class="topo-sidebar-row"><span class="topo-sidebar-key">${escapeHtml(key)}</span><span>${escapeHtml(value)}</span></div>`).join('')}
@@ -500,6 +508,21 @@ export async function registerTopologyCommand() {
 export function wireTopology() {
   $('#topo-close')?.addEventListener('click', closeTopology);
   $('#topo-refresh')?.addEventListener('click', loadTopologyBoard);
+  $('#topo-analyze')?.addEventListener('click', async () => {
+    if (!appState.assistantEnabled || !topologyData.nodes.length) return;
+    const selected = topologyData.nodes.find(node => node.id === selectedNodeId);
+    const relationships = selected ? topologyDependencies(topologyData, selected.id, { includeInferred }) : null;
+    const context = {
+      resource: selected ? { type: selected.type, label: selected.label } : null,
+      nodes: topologyData.nodes.length,
+      edges: Object.fromEntries(['observed', 'declared', 'inferred'].map(kind => [kind, topologyData.edges.filter(edge => edge.kind === kind).length])),
+      includeInferred, alertSource: topologySignalSummary(topologyAlerts),
+      prerequisites: relationships?.prerequisites.map(item => ({ label: item.node.label, evidence: item.kind })),
+      dependents: relationships?.dependents.map(item => ({ label: item.node.label, evidence: item.kind })),
+    };
+    const { askJarvisAbout } = await import('./jarvis.js');
+    askJarvisAbout(`Analyze this infrastructure topology context. Distinguish observed configuration, declared dependencies, and heuristic inference. Do not treat reachability as an outage prediction or configuration as live traffic. Suggest read-only checks.\n${JSON.stringify(context)}`);
+  });
   $('#topo-show-alerts')?.addEventListener('change', event => { showAlertSignals = event.target.checked; renderTopology(); });
   clearInterval(alertAgeTimer); alertAgeTimer = setInterval(() => {
     if (appState.activeCenter !== 'topology' || appState.currentServer !== topologyServer) return;

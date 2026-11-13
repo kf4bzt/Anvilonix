@@ -98,3 +98,49 @@ test('Map has its own tab and preserves the graph across workspace tabs', async 
     await expect(page.locator('#topology-view')).not.toBeVisible();
   });
 });
+
+
+test('map uses evidence colors, cyan card selection, amber impact, and reduced motion', async ({ page }) => {
+  await withTopology(page, 'topology', async () => {
+    await expect(page.locator('#topo-container')).toHaveCSS('background-color', 'rgb(6, 9, 19)');
+    await expect(page.locator('#topo-container')).toHaveCSS('background-image', /radial-gradient/);
+    await expect(page.locator('.topo-node-card').first()).toHaveCSS('fill', 'rgb(14, 21, 40)');
+    await expect(page.locator('.topo-evidence-observed').first()).toHaveCSS('stroke', 'rgb(0, 240, 255)');
+    await expect(page.locator('.topo-evidence-observed').first()).toHaveCSS('opacity', '0.8');
+    await expect(page.locator('.topo-evidence-inferred').first()).toHaveCSS('stroke', 'rgb(168, 85, 247)');
+    await expect(page.locator('.topo-evidence-inferred').first()).toHaveCSS('stroke-dasharray', '2px, 4px');
+    await expect(page.locator('.topo-legend')).toContainText('Freshness or coverage unconfirmed');
+    await page.locator('#topo-node-jump').selectOption('host:member-a');
+    await expect(node(page, 'host:member-a').locator('.topo-node-card')).toHaveCSS('stroke', 'rgb(0, 240, 255)');
+    await expect(page.locator('.topo-sidebar-confidence')).toContainText('—/100');
+    await page.locator('#topo-impact').click();
+    await expect(page.locator('.topo-impact-edge').first()).toHaveCSS('stroke', 'rgb(255, 171, 0)');
+    await expect(page.locator('.topo-impact-edge').first()).toHaveCSS('animation-name', 'topo-impact-pulse');
+    await page.emulateMedia({ reducedMotion: 'reduce' });
+    await expect(page.locator('.topo-impact-edge').first()).toHaveCSS('animation-name', 'none');
+    await page.setViewportSize({ width: 390, height: 844 });
+    await expect(page.locator('#topo-main')).toHaveCSS('flex-direction', 'column');
+    const widths = await page.locator('#topo-main').evaluate(el => ({ viewport: el.clientWidth, sidebar: el.querySelector('#topo-sidebar').getBoundingClientRect().width }));
+    expect(widths.sidebar).toBeLessThanOrEqual(widths.viewport + 1);
+  });
+});
+
+test('declared edges match the legend and Jarvis analysis passes selected context', async ({ page }) => {
+  await withTopology(page, 'topology', async () => {
+    await page.locator('#topo-node-jump').selectOption('inst:test-vm');
+    await page.locator('#topo-add-service').click();
+    await page.locator('#topo-service-label').fill('GitLab runner');
+    await page.locator('#topo-service-save').click();
+    await expect(page.locator('.topo-evidence-declared').first()).toHaveCSS('stroke', 'rgb(59, 130, 246)');
+    await expect(page.locator('.topo-evidence-declared').first()).toHaveCSS('stroke-dasharray', '6px, 4px');
+    await page.evaluate(async () => { (await import('/ui/state.js')).appState.assistantEnabled = true; });
+    await page.locator('#topo-node-jump').selectOption('host:member-a');
+    await expect(page.locator('#topo-analyze')).toBeEnabled();
+    await page.route('**/api/assistant/chat/stream', route => route.fulfill({ status: 200, contentType: 'text/event-stream', body: 'data: {"done":true}\n\n' }));
+    const request = page.waitForRequest(req => req.url().endsWith('/api/assistant/chat/stream') && req.method() === 'POST');
+    await page.locator('#topo-analyze').click();
+    const body = (await request).postDataJSON();
+    expect(JSON.stringify(body)).toContain('member-a');
+    expect(JSON.stringify(body)).toContain('Do not treat reachability as an outage prediction');
+  });
+});

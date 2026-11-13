@@ -688,7 +688,7 @@ body[data-theme] :is(.jarvis-panel,#explain-dialog){border-color:var(--intellige
 .jarvis-panel-head{background:linear-gradient(110deg,color-mix(in srgb,var(--intelligence) 18%,var(--panel)),color-mix(in srgb,var(--intelligence2) 12%,var(--panel)));border-bottom-color:var(--intelligence)}
 .jarvis-panel-head h2{color:var(--text)}
 .jarvis-msg-user{background:color-mix(in srgb,var(--intelligence) 24%,var(--panel));color:var(--text);border:1px solid var(--intelligence)}
-body[data-theme] :is(#jarvis-launcher,#c-suggest,#drawer-confidence-explain,#drawer-confidence-suggest,#logs-explain,[data-explain-audit],[data-explain-alert],[data-explain-daemon],[data-explain-image],[data-explain-guest]){
+body[data-theme] :is(#jarvis-launcher,#topo-analyze,#c-suggest,#drawer-confidence-explain,#drawer-confidence-suggest,#logs-explain,[data-explain-audit],[data-explain-alert],[data-explain-daemon],[data-explain-image],[data-explain-guest]){
   color:var(--text);border-color:var(--intelligence);
   background:linear-gradient(110deg,color-mix(in srgb,var(--intelligence) 28%,var(--panel)),color-mix(in srgb,var(--intelligence2) 22%,var(--panel)));
   box-shadow:0 0 12px color-mix(in srgb,var(--intelligence) 18%,transparent);

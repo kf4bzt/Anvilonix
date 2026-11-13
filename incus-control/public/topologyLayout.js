@@ -1,3 +1,5 @@
+import { topologyNodeSize } from './topologyPresentation.js';
+
 export function topologyLabel(value, limit = 32) {
   const text = String(value || '');
   return text.length > limit ? `${text.slice(0, limit - 1)}…` : text;
@@ -5,7 +7,7 @@ export function topologyLabel(value, limit = 32) {
 
 function footprint(node) {
   return {
-    width: Math.max(96, topologyLabel(node.label).length * 7, topologyLabel(node.sublabel, 36).length * 6) + 24,
+    width: Math.max(topologyNodeSize.width, topologyLabel(node.label).length * 7, topologyLabel(node.sublabel, 36).length * 6) + 24,
     height: 132,
   };
 }

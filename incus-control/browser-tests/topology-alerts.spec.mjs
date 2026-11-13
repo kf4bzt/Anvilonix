@@ -20,6 +20,8 @@ const positions = page => page.locator('.topo-node').evaluateAll(nodes => nodes.
 test('alert badges and dependency details preserve member scope, inference choices and map positions', async ({ page }) => {
   await withSignals(page, 'topology-alerts', async () => {
     await page.locator('#tab-topology-map').click(); await expect(page.locator('.topo-alert-badge')).toHaveCount(2);
+    await expect(page.locator('.topo-alert-badge circle').first()).toHaveCSS('fill', 'rgb(255, 23, 68)');
+    await expect(page.locator('.topo-alert-badge text').first()).toHaveCSS('fill', 'rgb(255, 255, 255)');
     const before = await positions(page); await page.locator('#topo-show-alerts').uncheck(); await expect(page.locator('.topo-alert-badge')).toHaveCount(0);
     expect(await positions(page)).toEqual(before); await page.locator('#topo-show-alerts').check();
     await page.locator('#topo-node-jump').selectOption('inst:test-vm'); await expect(page.locator('#topo-sidebar')).toContainText('On prerequisites (1)');
@@ -39,6 +41,8 @@ test('stale alert observations remain visible with unconfirmed badges', async ({
   await withSignals(page, 'topology-alerts-stale', async () => {
     await expect(page.locator('#topo-health-source')).toContainText('Alert source: stale');
     await page.locator('#tab-topology-map').click(); await expect(page.locator('.topo-alert-unconfirmed')).toHaveCount(2);
+    await expect(page.locator('.topo-alert-unconfirmed circle').first()).toHaveCSS('fill', 'rgb(23, 34, 63)');
+    await expect(page.locator('.topo-alert-unconfirmed text').first()).toHaveCSS('fill', 'rgb(148, 163, 184)');
     await page.locator('[data-center-tab="health"]').click(); await expect(page.locator('#center-health')).toContainText('Member pool pressure');
   });
 });
