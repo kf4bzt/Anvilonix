@@ -30,7 +30,7 @@ const publicRecord = r => ({id:r.id,origin:'native',instanceName:r.instanceName,
 export function createNativeModule({dataDir,controlUrl,clock=Date.now}) {
   const {jobs,deployments,customTemplates}=createStores(dataDir), templateReviews=new Map();
   const findTemplate=async id=>builtinTemplates.find(t=>t.id===id)||await customTemplates.get(id);
-  const active=new Set(), sessions=new Map(), checking=new Set(), profileReviews=new Map(), bridgeReviews=new Map(), poolReviews=new Map(), networkReviews=new Map(), settingsReviews=new Map(), checkpointReviews=new Map(), nicReviews=new Map(), resourceReviews=new Map(), diskReviews=new Map(), startupReviews=new Map(), snapshotPolicyReviews=new Map(), snapshotExpiryReviews=new Map();
+  const active=new Set(), sessions=new Map(), checking=new Set(), profileReviews=new Map(), bridgeReviews=new Map(), poolReviews=new Map(), networkReviews=new Map(), settingsReviews=new Map(), checkpointReviews=new Map(), nicReviews=new Map(), resourceReviews=new Map(), diskReviews=new Map(), startupReviews=new Map(), snapshotPolicyReviews=new Map(), snapshotExpiryReviews=new Map(), imageCleanupReviews=new Map();
   let count=0, gate=Promise.resolve();
   const initialized=(async()=>{for(const j of await jobs.list())if(['queued','running'].includes(j.status))await jobs.update(j.id,{status:'needs-attention',finishedAt:new Date(clock()).toISOString(),message:'Application restarted. Check the target before retrying; work was not replayed.'});for(const d of await deployments.list())if(['submitting','deleting'].includes(d.status))await deployments.update(d.id,{status:d.status==='deleting'?'delete-uncertain':'needs-attention'});})();
   const path=(s,n='')=>`/api/servers/${enc(s)}${n?`/instances/${enc(n)}`:''}`;
@@ -47,7 +47,8 @@ export function createNativeModule({dataDir,controlUrl,clock=Date.now}) {
       if(count>=2)fail('Two operations are already running. Wait for one to finish.',409);
       if(rows.length>=5000)fail('Operation history capacity reached; contact the administrator',503);
       const resource=`${serverId}/${resourceKey||instanceName||'connection'}`;
-      if(active.has(resource))fail('Another operation is running for this resource',409);
+      const cleanupLock=`${serverId}/image-cleanup`;
+      if(active.has(resource)||active.has(cleanupLock)||(resource===cleanupLock&&[...active].some(key=>key.startsWith(serverId+'/'))))fail('Another operation is running for this resource or image cleanup connection',409);
       const job={id:randomUUID(),requestId,digest,kind,serverId,instanceName,...(intent?{intent}:{}),username:session.user.username,status:'queued',deployedAt:new Date(clock()).toISOString(),message:'Waiting to start'};
       const registry=await session.control.request('/api/servers'),target=registry.find(s=>s.id===serverId);if(!target)fail('Server is no longer registered',409);
       const bound={apiUrl:target.apiUrl,fingerprint:target.fingerprint};
@@ -241,6 +242,29 @@ export function createNativeModule({dataDir,controlUrl,clock=Date.now}) {
     const registry=await req.dashboard.control.request('/api/servers'),target=registry.find(s=>s.id===serverId);if(!target||target.apiUrl!==ticket.connection.apiUrl||target.fingerprint!==ticket.connection.fingerprint)fail('Connection changed; review again',409);
     const r=ticket.review,body={...Object.fromEntries(['snapshotName','expiresAt'].map(k=>[k,r[k]])),expectedUuid:r.instance.uuid,revision:r.revision,confirmName:name,confirmSnapshot:r.snapshotName};ticket.requestId=req.body.requestId;
     res.status(202).json(await enqueue(req,{kind:'snapshot-expiry',serverId,instanceName:name,body},async s=>{if(ticket.expires<=clock())fail('Snapshot expiry review expired before execution',409);await reviewedRequest(s,snapshotExpiryPath(serverId,name),{method:'POST',body:JSON.stringify(body),timeoutMs:90000});return {message:'Snapshot expiry confirmed. Other snapshots and the instance schedule are unchanged.'};}));
+  }));
+  const imageCleanupPath=server=>`${path(server)}/image-cleanup`;
+  router.get('/servers/:serverId/image-cleanup/options',wrap(async(req,res)=>{res.set('Cache-Control','no-store');res.json(await reviewedRequest(req.dashboard,imageCleanupPath(req.params.serverId)+'/options',{timeoutMs:30000}));}));
+  router.post('/servers/:serverId/image-cleanup/preview',wrap(async(req,res)=>{
+    for(const[id,r]of imageCleanupReviews)if(r.expires<=clock())imageCleanupReviews.delete(id);
+    if(imageCleanupReviews.size>=100||[...imageCleanupReviews.values()].filter(r=>r.session===req.dashboard).length>=10)fail('Too many pending image cleanup reviews',429);
+    const {serverId}=req.params,registry=await req.dashboard.control.request('/api/servers'),target=registry.find(s=>s.id===serverId);if(!target)fail('Connection not found',404);
+    const review=await reviewedRequest(req.dashboard,imageCleanupPath(serverId)+'/preview',{method:'POST',body:'{}',timeoutMs:30000});
+    if(typeof review.revision!=='string'||!Array.isArray(review.candidates)||!review.candidates.length||review.candidates.length>100||review.candidates.some(i=>typeof i.fingerprint!=='string'||!/^[a-f0-9]{64}$/.test(i.fingerprint)))fail('Image cleanup review unavailable',503);
+    const reviewId=randomUUID(),expires=clock()+300000;imageCleanupReviews.set(reviewId,{session:req.dashboard,serverId,review,expires,connection:{name:target.name,apiUrl:target.apiUrl,fingerprint:target.fingerprint}});
+    const {revision,...publicReview}=review;res.json({...publicReview,connectionName:target.name,reviewId,expiresAt:new Date(expires).toISOString()});
+  }));
+  router.post('/servers/:serverId/image-cleanup',wrap(async(req,res)=>{
+    const {serverId}=req.params,ticket=imageCleanupReviews.get(req.body?.reviewId);
+    if(!ticket||ticket.session!==req.dashboard||ticket.serverId!==serverId||ticket.expires<=clock())fail('Image cleanup review expired or does not match; review again',409);
+    if(req.body.confirmName!==ticket.connection.name)fail('Confirm the exact connection name');if(ticket.requestId&&ticket.requestId!==req.body.requestId)fail('Review already submitted',409);
+    const registry=await req.dashboard.control.request('/api/servers'),target=registry.find(s=>s.id===serverId);if(!target||target.name!==ticket.connection.name||target.apiUrl!==ticket.connection.apiUrl||target.fingerprint!==ticket.connection.fingerprint)fail('Connection changed; review again',409);
+    const body={revision:ticket.review.revision,fingerprints:ticket.review.candidates.map(i=>i.fingerprint),confirmServerId:serverId};ticket.requestId=req.body.requestId;
+    res.status(202).json(await enqueue(req,{kind:'image-cleanup',serverId,resourceKey:'image-cleanup',body},async s=>{
+      if(ticket.expires<=clock())fail('Image cleanup review expired before execution',409);
+      const result=await reviewedRequest(s,imageCleanupPath(serverId),{method:'POST',body:JSON.stringify(body),timeoutMs:300000});
+      return {message:`Image cleanup confirmed: ${result.removed} cached image(s) removed. Instances and snapshots were retained; image sizes do not guarantee reclaimed space.`};
+    }));
   }));
   const nicPath=(server,name)=>`${path(server,name)}/network-interfaces`;
   router.get('/servers/:serverId/instances/:name/network-interfaces/options',wrap(async(req,res)=>res.json(await reviewedRequest(req.dashboard,nicPath(req.params.serverId,req.params.name)+'/options',{timeoutMs:30000}))));

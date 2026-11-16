@@ -5,9 +5,9 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { createApp } from '../../app.js';
 
-export async function startLogDashboard({ stopped = false, snapshotPolicy = false, snapshotExpiry = false } = {}) {
+export async function startLogDashboard({ stopped = false, snapshotPolicy = false, snapshotExpiry = false, imageCleanup = false } = {}) {
     const dataDir = await mkdtemp(join(tmpdir(), 'dashboard-live-logs-'));
-    const counts = { opened: 0, closed: 0, follow: 0, input: 0 }, calls = [], expiryWrites = [];
+    const counts = { opened: 0, closed: 0, follow: 0, input: 0 }, calls = [], expiryWrites = [], imageWrites = [];
     let releaseRead, releaseFollow, delayRead = false, delayFollow = false;
     const upstream = http.createServer(), peers = new WebSocketServer({ server: upstream });
     peers.on('connection', socket => {
@@ -34,6 +34,13 @@ export async function startLogDashboard({ stopped = false, snapshotPolicy = fals
             if(snapshotExpiry && path.endsWith('/snapshot-expiry/options'))return {instance:{name:'web',uuid:'synthetic-web'},snapshotName:'snap0',snapshot:{name:'snap0',createdAt:'2029-01-01T00:00:00Z',expiresAt:'2030-02-01T00:00:00Z'},warnings:[]};
             if(snapshotExpiry && path.endsWith('/snapshot-expiry/preview')){const intent=JSON.parse(options.body);return {instance:{name:'web',uuid:'synthetic-web'},snapshotName:'snap0',snapshot:{name:'snap0',expiresAt:'2030-02-01T00:00:00Z'},revision:'synthetic-expiry',expiresAt:intent.expiresAt,shortensRetention:intent.expiresAt!==null&&Date.parse(intent.expiresAt)<Date.parse('2030-02-01T00:00:00Z'),warnings:['Only this snapshot expiry changes.']};}
             if(snapshotExpiry && path.endsWith('/snapshot-expiry') && options.method==='POST'){expiryWrites.push(JSON.parse(options.body));return {ok:true};}
+            if(imageCleanup && (path.endsWith('/image-cleanup/options')||path.endsWith('/image-cleanup/preview'))){
+                const eligible={fingerprint:'a'.repeat(64),alias:'cached-linux',description:'Cached Linux',type:'container',size:1024**3,cached:true,eligible:true,reasons:[]};
+                const protectedImage={...eligible,fingerprint:'b'.repeat(64),alias:'keep-me',description:'Aliased Linux',eligible:false,reasons:['Has aliases']};
+                const candidates=imageCleanup==='empty'?[]:[eligible];
+                return {revision:'image-review',images:imageCleanup==='empty'?[protectedImage]:[eligible,protectedImage],candidates,estimatedBytes:candidates.length*1024**3,blockers:imageCleanup==='busy'?['Wait for active Incus operations to finish before reviewing image cleanup.']:[],warnings:['Deletion does not remove instances or snapshots. Image sizes do not guarantee reclaimed space.']};
+            }
+            if(imageCleanup && path.endsWith('/image-cleanup')&&options.method==='POST'){imageWrites.push(JSON.parse(options.body));return {removed:1,estimatedBytes:1024**3};}
             if (path === '/api/alerts') return { active: [], history: [] };
             if (path.endsWith('/logs')) return { tabs: [{ source: 'console' }, { source: 'lxc.log' }] };
             if (path.endsWith('/logs/console')) {
@@ -55,7 +62,7 @@ export async function startLogDashboard({ stopped = false, snapshotPolicy = fals
     const server = http.createServer(app); app.locals.attachConsoles(server);
     await new Promise(resolve => server.listen(0, '127.0.0.1', resolve));
     return {
-        url: `http://127.0.0.1:${server.address().port}`, counts, calls, expiryWrites,
+        url: `http://127.0.0.1:${server.address().port}`, counts, calls, expiryWrites, imageWrites,
         send(data) { for (const socket of peers.clients) if (socket.readyState === WebSocket.OPEN) socket.send(data); },
         disconnect() { for (const socket of peers.clients) socket.close(); },
         delayFollow() { delayFollow = true; },

@@ -1,3 +1,4 @@
+import { imageCleanupOptions, imageCleanupPreview, applyImageCleanup } from '../lib/reviewedImagePrune.js';
 import { Router } from 'express';
 import { asyncHandler } from '../lib/asyncHandler.js';
 import { normalizeLocalImage } from '../lib/imageNormalize.js';
@@ -45,6 +46,21 @@ export function imageRoutes({ getServerStore, clientFactory, fetchRemoteImages, 
     const result = await pruneCachedImages(c);
     invalidateDashboard(req.params.serverId);
     res.json(result);
+  }));
+
+  const cleanupPath='/api/servers/:serverId/image-cleanup',cleaning=new Set();
+  router.get(cleanupPath+'/options',admin,asyncHandler(async(req,res)=>{
+    const c=await clientFor(req,res);if(c)res.set('Cache-Control','no-store').json(await imageCleanupOptions(c));
+  }));
+  router.post(cleanupPath+'/preview',admin,asyncHandler(async(req,res)=>{
+    const c=await clientFor(req,res);if(c)res.set('Cache-Control','no-store').json(await imageCleanupPreview(c));
+  }));
+  router.post(cleanupPath,admin,asyncHandler(async(req,res)=>{
+    if(req.body?.confirmServerId!==req.params.serverId)return res.status(400).json({error:'Confirm the exact connection ID'});
+    if(cleaning.has(req.params.serverId))return res.status(409).json({error:'Image cleanup is already running'});
+    const c=await clientFor(req,res);if(!c)return;
+    cleaning.add(req.params.serverId);
+    try{res.json(await applyImageCleanup(c,req.body));}finally{invalidateDashboard(req.params.serverId);cleaning.delete(req.params.serverId);}
   }));
 
   return router;

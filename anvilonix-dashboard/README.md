@@ -336,3 +336,5 @@ Next milestone candidates: see the [Incus Control parity audit](docs/control-par
 Administrators can acknowledge alerts and see Incus, image and guest update status (with rescan and per-instance checks); every signed-in role can change its own Control password. See [alerts, updates and password](docs/tier1-alerts-updates-password.md).
 
 The instance Diagnostics workflow supports bounded live console logs with pause/resume, local search and download. See [live logs](docs/live-logs.md).
+
+Local image inventory and reviewed cached-image cleanup: [workflow and safeguards](docs/local-images.md).

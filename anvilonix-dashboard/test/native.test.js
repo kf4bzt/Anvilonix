@@ -178,3 +178,32 @@ integration('expired snapshot expiry review and uncertain update are not dispatc
  await agent.post(url).send(body).expect(202);assert.equal((await finished(agent)).status,'needs-attention');await agent.post(url).send(body).expect(202);assert.equal(writes,1);
  const second=await agent.post(url+'/preview').send({snapshotName:'snap0',expiresAt:null}).expect(200);now+=300001;await agent.post(url).send({...body,reviewId:second.body.reviewId,requestId:'expiry-expired-12345'}).expect(409);assert.equal(writes,1);
 });
+
+integration('image cleanup requires exact connection confirmation and uses only server-reviewed fingerprints once',async t=>{
+ let writes=0,sent;const fp='a'.repeat(64),review={revision:'private-revision',candidates:[{fingerprint:fp}],estimatedBytes:1024,warnings:[],blockers:[]};
+ const {agent,app,role}=await setup(t,async(p,o)=>{if(p.endsWith('/image-cleanup/preview'))return review;if(p.endsWith('/image-cleanup')&&o.method==='POST'){writes++;sent=JSON.parse(o.body);return {removed:1};}});
+ const url='/api/workspace/servers/lab/image-cleanup',r=await agent.post(url+'/preview').send({fingerprints:['attacker']}).expect(200);assert.equal(r.body.revision,undefined);assert.equal(r.body.connectionName,'Lab');
+ const body={reviewId:r.body.reviewId,confirmName:'Lab',requestId:'image-cleanup-12345678',fingerprints:['attacker']};
+ await agent.post(url).send({...body,confirmName:'wrong'}).expect(400);await agent.post(url.replace('/lab/','/other/')).send(body).expect(409);
+ const stranger=request.agent(app);await stranger.post('/api/auth/login').send({username:'alice',password:'pw'}).expect(200);await stranger.post(url).send(body).expect(409);
+ await agent.post(url).send(body).expect(202);assert.equal((await finished(agent)).status,'succeeded');assert.deepEqual(sent,{revision:'private-revision',fingerprints:[fp],confirmServerId:'lab'});
+ await agent.post(url).send(body).expect(202);assert.equal(writes,1);await agent.post(url).send({...body,requestId:'image-cleanup-87654321'}).expect(409);role('viewer');await agent.get(url+'/options').expect(403);await agent.post(url+'/preview').send({}).expect(403);
+});
+integration('image cleanup rejects expired and renamed connection reviews',async t=>{
+ let now=Date.now(),changed=false,writes=0;const {agent}=await setup(t,async(p,o)=>{if(p==='/api/servers'&&changed)return [{id:'lab',name:'Renamed',apiUrl:'https://10.0.0.1:8443',fingerprint:'a'.repeat(64)}];if(p.endsWith('/preview'))return {revision:'r',candidates:[{fingerprint:'a'.repeat(64)}]};if(o.method==='POST')writes++;},()=>now);
+ const url='/api/workspace/servers/lab/image-cleanup',r=await agent.post(url+'/preview').send({}).expect(200),body={reviewId:r.body.reviewId,confirmName:'Lab',requestId:'image-cleanup-expired1'};
+ changed=true;await agent.post(url).send(body).expect(409);changed=false;now+=300001;await agent.post(url).send(body).expect(409);assert.equal(writes,0);
+});
+integration('uncertain image cleanup is durable needs-attention and never replayed',async t=>{
+ let writes=0;const {agent}=await setup(t,async(p,o)=>{if(p.endsWith('/preview'))return {revision:'r',candidates:[{fingerprint:'a'.repeat(64)}]};if(p.endsWith('/image-cleanup')&&o.method==='POST'){writes++;throw Object.assign(new Error('Cleanup stopped after one deletion; inspect inventory'),{statusCode:409,expose:true});}});
+ const url='/api/workspace/servers/lab/image-cleanup',r=await agent.post(url+'/preview').send({}).expect(200),body={reviewId:r.body.reviewId,confirmName:'Lab',requestId:'image-cleanup-partial1'};
+ await agent.post(url).send(body).expect(202);assert.equal((await finished(agent)).status,'needs-attention');await agent.post(url).send(body).expect(202);assert.equal(writes,1);
+});
+integration('image cleanup serializes with other native mutations on the same connection',async t=>{
+ let release;const pending=new Promise(resolve=>{release=resolve;});t.after(()=>release());
+ const {agent}=await setup(t,async(p,o)=>{if(p.endsWith('/preview'))return {revision:'r',candidates:[{fingerprint:'a'.repeat(64)}]};if(p.endsWith('/image-cleanup')&&o.method==='POST'){await pending;return {removed:1};}});
+ const url='/api/workspace/servers/lab/image-cleanup',r=await agent.post(url+'/preview').send({}).expect(200);
+ await agent.post(url).send({reviewId:r.body.reviewId,confirmName:'Lab',requestId:'cleanup-connection-lock1'}).expect(202);
+ await agent.post('/api/workspace/servers/lab/instances/web/action').send({action:'start',confirmName:'web',requestId:'blocked-power-12345678'}).expect(409);
+ release();assert.equal((await finished(agent)).status,'succeeded');
+});
