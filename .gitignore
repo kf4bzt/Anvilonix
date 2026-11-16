@@ -28,3 +28,7 @@ __pycache__/
 # Browser test output
 incus-control/playwright-report/
 incus-control/test-results/
+
+# Dashboard browser regression artifacts
+anvilonix-dashboard/playwright-report/
+anvilonix-dashboard/test-results/

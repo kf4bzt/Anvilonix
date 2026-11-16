@@ -189,7 +189,7 @@ function openTemplate(id) {
   $('#instance-actions').innerHTML=appLink('deploy','Configure in Deploy','primary');$('#instance-dialog').showModal();
 }
 function api(path,options={}) { return requestJSON(path,{...(path.startsWith('/api/auth/')?{timeoutMs:15000}:path==='/api/dashboard'?{timeoutMs:60000}:{}),...options}); }
-function signin(message='') { document.querySelectorAll('dialog[open]').forEach(d=>d.close());clearInterval(timer);$('#shell').hidden=true;$('#signin').hidden=false;$('#login-error').textContent=message; }
+function signin(message='') { native.close();document.querySelectorAll('dialog[open]').forEach(d=>d.close());clearInterval(timer);$('#shell').hidden=true;$('#signin').hidden=false;$('#login-error').textContent=message; }
 async function refresh() {
   if(busy)return;busy=true;$('#refresh').disabled=true;
   try { snapshot=await api('/api/dashboard');readOnly=!!snapshot.readOnly;if(snapshot.capabilities?.native){await alertRules.load();try{const catalog=await native.load();if(catalog)templates=catalog;}catch{snapshot.capabilities.native=false;$('#notice').hidden=false;$('#notice').textContent='Native tools unavailable. Previously loaded data may be stale.';}}render();if(selected&&$('#instance-dialog').open)renderInstance();if(!readOnly)alertRules.load().catch(()=>{});monitor.refresh();if(snapshot.operations?.some(j=>['queued','running'].includes(j.status)))native.watch(); }
@@ -198,7 +198,7 @@ async function refresh() {
 }
 async function enter(identity) { const q=new URLSearchParams(location.search);if(q.has('app')&&q.has('state')){location.assign('/sso/authorize?'+q);return;} user=identity;$('#shell').hidden=false;$('#signin').hidden=true;$('#identity').innerHTML=`${esc(identity.username)}<small>${esc(identity.role)} · Control identity</small>`;await refresh();clearInterval(timer);timer=setInterval(()=>{if(!document.hidden)refresh();},30000); }
 $('#signin-form').onsubmit=async e=>{e.preventDefault();const button=e.currentTarget.querySelector('button');button.disabled=true;const form=new FormData(e.currentTarget);try{const identity=await api('/api/auth/login',{method:'POST',body:JSON.stringify({username:form.get('username'),password:form.get('password')})});e.target.reset();await enter(identity);}catch(error){$('#login-error').textContent=error.message;}finally{button.disabled=false;}};
-$('#signout').onclick=async()=>{try{await api('/api/auth/logout',{method:'POST'});$('#instance-dialog').close();signin();}catch{$('#notice').hidden=false;$('#notice').textContent='Sign-out failed. Try again.';}};
+$('#signout').onclick=async()=>{native.close();try{await api('/api/auth/logout',{method:'POST'});$('#instance-dialog').close();signin();}catch{$('#notice').hidden=false;$('#notice').textContent='Sign-out failed. Try again.';}};
 $('#header-signout').onclick=$('#signout').onclick;
 $('#change-password').onclick=()=>native.changePassword();
 $('#refresh').onclick=()=>{$('#notice').hidden=true;refresh();};

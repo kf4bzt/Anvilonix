@@ -23,11 +23,21 @@ export function createClient(baseUrl, { loginPath = '/login', authorization } = 
     const wsUrl=new URL('/console',url);wsUrl.protocol=url.protocol==='https:'?'wss:':'ws:';wsUrl.searchParams.set('ticket',ticket);
     return new Promise((resolve,reject)=>{const ws=new WebSocket(wsUrl,{headers:{cookie:[...cookies].map(([k,v])=>`${k}=${v}`).join('; '),origin:url.origin},handshakeTimeout:12000,maxPayload:1024*1024,perMessageDeflate:false});ws.once('open',()=>resolve(ws));ws.on('error',()=>{ws.terminate();reject(new Error('Upstream console unavailable'));});});
   }
+  async function logFollowSocket(serverId,name) {
+    const {ticket}=await request(`/api/servers/${encodeURIComponent(serverId)}/instances/${encodeURIComponent(name)}/logs/follow`,{method:'POST',body:'{}'});
+    if(typeof ticket!=='string'||!/^[A-Za-z0-9_-]{1,256}$/.test(ticket))throw new Error('Invalid upstream log ticket');
+    const target=new URL('/logs-follow',url);target.protocol=url.protocol==='https:'?'wss:':'ws:';target.searchParams.set('ticket',ticket);
+    // Return the connecting socket so the gateway installs its output listener before
+    // the first data frame. Closing during ticket acquisition is handled by the gateway.
+    const ws=new WebSocket(target,{headers:{cookie:[...cookies].map(([k,v])=>`${k}=${v}`).join('; '),origin:url.origin},handshakeTimeout:12000,maxPayload:65536,perMessageDeflate:false});
+    ws.on('error',()=>{});
+    return ws;
+  }
   async function graphicalSocket(id) {
     const {ticket}=await request(`/api/spice/${id}/tickets`,{method:'POST',body:'{}'});
     if(typeof ticket!=='string'||ticket.length>256)throw new Error('Invalid graphical ticket');
     const u=new URL('/spice',url);u.protocol=url.protocol==='https:'?'wss:':'ws:';u.searchParams.set('ticket',ticket);
     return new Promise((resolve,reject)=>{const ws=new WebSocket(u,'binary',{headers:{cookie:[...cookies].map(([k,v])=>`${k}=${v}`).join('; '),origin:url.origin},handshakeTimeout:12000,maxPayload:16*1024*1024,perMessageDeflate:false});ws.once('open',()=>resolve(ws));ws.on('error',()=>{ws.terminate();reject(new Error('Graphical console unavailable'));});});
   }
-  return { request, consoleSocket, graphicalSocket, login: (username,password) => request(loginPath, {method:'POST',body:JSON.stringify({username,password})}) };
+  return { request, consoleSocket, graphicalSocket, logFollowSocket, login: (username,password) => request(loginPath, {method:'POST',body:JSON.stringify({username,password})}) };
 }

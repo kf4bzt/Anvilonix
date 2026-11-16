@@ -6,6 +6,7 @@ import { createIdentityRouter } from './lib/identity.js';
 import { updatesView } from './lib/updates.js';
 import { createGraphicalGateway } from './lib/graphicalGateway.js';
 import { createConsoleGateway } from './lib/consoleGateway.js';
+import { createLogFollowGateway } from './lib/logFollowGateway.js';
 import { createNativeModule } from './lib/native.js';
 import cookieSession from 'cookie-session';
 import { fileURLToPath } from 'node:url';
@@ -48,7 +49,7 @@ export function createApp(config, {clientFactory=createClient,clock=Date.now}={}
     }catch {return res.status(401).json({error:'Incus Control session unavailable. Sign in again.'});}
   }
   const auth=(req,res,next)=>authAny(req,res,err=>err?next(err):req.dashboardRole==='admin'?next():res.status(403).json({error:'Administrator access required'}));
-  if(native){const consoles=createConsoleGateway({audit:native.consoleAudit,clock}),graphical=createGraphicalGateway({audit:native.consoleAudit,clock});app.use('/api/workspace',auth,consoles.router,graphical.router,native.router);app.locals.attachConsoles=server=>{consoles.attach(server);graphical.attach(server);};}
+  if(native){const consoles=createConsoleGateway({audit:native.consoleAudit,clock}),graphical=createGraphicalGateway({audit:native.consoleAudit,clock}),logs=createLogFollowGateway({audit:(session,serverId,name)=>native.consoleAudit(session,serverId,name,'log-follow'),clock});app.use('/api/workspace',auth,consoles.router,graphical.router,logs.router,native.router);app.locals.attachConsoles=server=>{consoles.attach(server);graphical.attach(server);logs.attach(server);};}
   const gateway=config.dataDir?createGateway({dataDir:config.dataDir,adminUrl:config.gatewayAdminUrl,httpUrl:config.gatewayHttpUrl,httpsUrl:config.gatewayHttpsUrl,caFile:config.gatewayCAFile,lanAddress:config.gatewayLanAddress,dnsZone:config.gatewayDNSZone,accessProfilesFile:config.gatewayAccessProfilesFile,backendTrustFile:config.gatewayBackendTrustFile,clock}):null;
   if(gateway)app.use('/api/workspace/gateway',auth,gateway.router);
   app.locals.gateway=gateway;

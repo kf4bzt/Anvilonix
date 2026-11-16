@@ -127,10 +127,28 @@ test:anvilonix-dashboard:
   extends: .node-test
   variables: {APP: anvilonix-dashboard, RELEASE_TAG: '/^anvilonix-dashboard-v/'}
 
+browser:anvilonix-dashboard:
+  extends: .per-app-rules
+  stage: test
+  image: mcr.microsoft.com/playwright:v1.64.1-noble
+  variables: {APP: anvilonix-dashboard, RELEASE_TAG: '/^anvilonix-dashboard-v/'}
+  script:
+    - cd anvilonix-dashboard
+    - npm ci --no-audit --no-fund
+    - npm run test:browser
+  artifacts:
+    when: always
+    paths:
+      - anvilonix-dashboard/playwright-report/
+      - anvilonix-dashboard/test-results/
+    reports:
+      junit: anvilonix-dashboard/test-results/browser-junit.xml
+    expire_in: 7 days
+
 image:anvilonix-dashboard:
   extends: .image
   variables: {APP: anvilonix-dashboard, RELEASE_TAG: '/^anvilonix-dashboard-v/'}
-  needs: [test:anvilonix-dashboard, {job: "test:anvilonix-palette", optional: true}]
+  needs: [test:anvilonix-dashboard, browser:anvilonix-dashboard, {job: "test:anvilonix-palette", optional: true}]
 
 # --- anvilonix-gateway -----------------------------------------------------
 

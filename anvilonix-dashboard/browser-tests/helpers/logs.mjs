@@ -1,0 +1,70 @@
+import http from 'node:http';
+import { WebSocket, WebSocketServer } from 'ws';
+import { mkdtemp, rm } from 'node:fs/promises';
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
+import { createApp } from '../../app.js';
+
+export async function startLogDashboard({ stopped = false } = {}) {
+    const dataDir = await mkdtemp(join(tmpdir(), 'dashboard-live-logs-'));
+    const counts = { opened: 0, closed: 0, follow: 0, input: 0 }, calls = [];
+    let releaseRead, releaseFollow, delayRead = false, delayFollow = false;
+    const upstream = http.createServer(), peers = new WebSocketServer({ server: upstream });
+    peers.on('connection', socket => {
+        counts.opened++; socket.send(Buffer.from('live connection started\n'));
+        socket.on('message', () => counts.input++); socket.on('close', () => counts.closed++);
+    });
+    await new Promise(resolve => upstream.listen(0, '127.0.0.1', resolve));
+    const instance = { name: 'web', status: stopped ? 'Stopped' : 'Running', type: 'container', host: 'member-a', config: { 'volatile.uuid': 'synthetic-web' } };
+    const control = {
+        login: async () => ({ username: 'alice', role: 'admin' }),
+        async request(path, options = {}) {
+            calls.push({ path, method: options.method || 'GET' });
+            if (path === '/api/me') return { username: 'alice', role: 'admin' };
+            if (path === '/api/servers') return [{ id: 'lab', name: 'Synthetic lab', apiUrl: 'https://control.invalid:8443', fingerprint: 'a'.repeat(64) }];
+            if (path === '/api/servers/lab/instances') return [instance];
+            if (path === '/api/servers/lab/instances/web') {
+                if (delayFollow) await new Promise(resolve => { releaseFollow = resolve; });
+                return instance;
+            }
+            if (path === '/api/alerts') return { active: [], history: [] };
+            if (path.endsWith('/logs')) return { tabs: [{ source: 'console' }, { source: 'lxc.log' }] };
+            if (path.endsWith('/logs/console')) {
+                if (delayRead) await new Promise(resolve => { releaseRead = resolve; });
+                return { content: 'boot line\nnormal line\n' };
+            }
+            if (path.endsWith('/logs/lxc.log')) return { content: 'container startup snapshot\n' };
+            if (path.endsWith('/cluster')) return { enabled: false, members: [] };
+            return [];
+        },
+        async logFollowSocket() {
+            counts.follow++;
+            const socket = new WebSocket(`ws://127.0.0.1:${upstream.address().port}`);
+            socket.on('error', () => {}); return socket;
+        },
+    };
+    const app = createApp({ dataDir, sessionSecret: 'test-log-session-'.repeat(4), controlUrl: 'https://control.invalid', apps: {} }, { clientFactory: () => control });
+    await app.locals.native.ready;
+    const server = http.createServer(app); app.locals.attachConsoles(server);
+    await new Promise(resolve => server.listen(0, '127.0.0.1', resolve));
+    return {
+        url: `http://127.0.0.1:${server.address().port}`, counts, calls,
+        send(data) { for (const socket of peers.clients) if (socket.readyState === WebSocket.OPEN) socket.send(data); },
+        disconnect() { for (const socket of peers.clients) socket.close(); },
+        delayFollow() { delayFollow = true; },
+        releaseFollow() { delayFollow = false; releaseFollow?.(); },
+        delayRead() { delayRead = true; },
+        releaseRead() { delayRead = false; releaseRead?.(); },
+        async close() {
+            releaseRead?.(); releaseFollow?.(); for (const socket of peers.clients) socket.terminate(); peers.close();
+            server.closeAllConnections?.(); upstream.closeAllConnections?.(); server.close(); upstream.close();
+            // The stream-close audit finishes asynchronously after page.close().
+            for (let attempt = 0; attempt < 100; attempt++) {
+                const jobs = await app.locals.native.operations();
+                if (!jobs.some(job => job.kind === 'log-follow-session' && job.status === 'running')) break;
+                await new Promise(resolve => setTimeout(resolve, 10));
+            }
+            await rm(dataDir, { recursive: true, force: true, maxRetries: 5, retryDelay: 20 });
+        },
+    };
+}

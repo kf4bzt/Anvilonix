@@ -26,7 +26,7 @@ Question: what can Incus Control do that the Dashboard cannot, and which of thos
 **Tier 3: day-two instance operations (medium value, moderate size)**
 
 6. **Proxy ports after deployment** (`GET/POST/DELETE …/instances/:name/ports`). Deploy sets published ports at creation, but they cannot be listed, added or removed afterwards in Dashboard. Relevant to the Gateway work as well.
-7. **Live log follow** (`POST …/instances/:name/logs/follow`, a WebSocket). Dashboard has read-only boot output; Control can tail logs live.
+7. **Live log follow — delivered** (`POST …/instances/:name/logs/follow`, a WebSocket). Dashboard now provides console follow/pause/resume, local search, and captured-tail download through a session-bound read-only gateway. Container/QEMU files remain snapshots. See [live logs](live-logs.md).
 8. **Automatic snapshot schedules and snapshot expiry** (`PUT …/snapshot-schedule`, `PUT …/snapshots/:snap/metadata`). Dashboard does one-off reviewed checkpoints but cannot set a schedule or change a snapshot's expiry.
 9. **Local images and prune** (`GET …/images/local`, `POST …/images/prune`). Disk hygiene for cached images; prune needs a review because it deletes.
 
