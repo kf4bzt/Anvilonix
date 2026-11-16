@@ -30,7 +30,7 @@ const publicRecord = r => ({id:r.id,origin:'native',instanceName:r.instanceName,
 export function createNativeModule({dataDir,controlUrl,clock=Date.now}) {
   const {jobs,deployments,customTemplates}=createStores(dataDir), templateReviews=new Map();
   const findTemplate=async id=>builtinTemplates.find(t=>t.id===id)||await customTemplates.get(id);
-  const active=new Set(), sessions=new Map(), checking=new Set(), profileReviews=new Map(), bridgeReviews=new Map(), poolReviews=new Map(), networkReviews=new Map(), settingsReviews=new Map(), checkpointReviews=new Map(), nicReviews=new Map(), resourceReviews=new Map(), diskReviews=new Map(), startupReviews=new Map(), snapshotPolicyReviews=new Map();
+  const active=new Set(), sessions=new Map(), checking=new Set(), profileReviews=new Map(), bridgeReviews=new Map(), poolReviews=new Map(), networkReviews=new Map(), settingsReviews=new Map(), checkpointReviews=new Map(), nicReviews=new Map(), resourceReviews=new Map(), diskReviews=new Map(), startupReviews=new Map(), snapshotPolicyReviews=new Map(), snapshotExpiryReviews=new Map();
   let count=0, gate=Promise.resolve();
   const initialized=(async()=>{for(const j of await jobs.list())if(['queued','running'].includes(j.status))await jobs.update(j.id,{status:'needs-attention',finishedAt:new Date(clock()).toISOString(),message:'Application restarted. Check the target before retrying; work was not replayed.'});for(const d of await deployments.list())if(['submitting','deleting'].includes(d.status))await deployments.update(d.id,{status:d.status==='deleting'?'delete-uncertain':'needs-attention'});})();
   const path=(s,n='')=>`/api/servers/${enc(s)}${n?`/instances/${enc(n)}`:''}`;
@@ -222,6 +222,25 @@ export function createNativeModule({dataDir,controlUrl,clock=Date.now}) {
     const registry=await req.dashboard.control.request('/api/servers'),target=registry.find(s=>s.id===serverId);if(!target||target.apiUrl!==ticket.connection.apiUrl||target.fingerprint!==ticket.connection.fingerprint)fail('Connection changed; review again',409);
     const r=ticket.review,body={...Object.fromEntries(['schedule','expiry'].map(k=>[k,r.after[k]])),expectedUuid:r.instance.uuid,revision:r.revision,confirmName:name};ticket.requestId=req.body.requestId;
     res.status(202).json(await enqueue(req,{kind:'snapshot-policy',serverId,instanceName:name,body},async s=>{if(ticket.expires<=clock())fail('Snapshot policy review expired before execution',409);await reviewedRequest(s,snapshotPolicyPath(serverId,name),{method:'POST',body:JSON.stringify(body),timeoutMs:90000});return {message:'Snapshot policy confirmed. Existing snapshot expiry dates are unchanged.'};}));
+  }));
+  const snapshotExpiryPath=(server,name)=>`${path(server,name)}/snapshot-expiry`;
+  router.post('/servers/:serverId/instances/:name/snapshot-expiry/options',wrap(async(req,res)=>{res.set('Cache-Control','no-store');res.json(await reviewedRequest(req.dashboard,snapshotExpiryPath(req.params.serverId,req.params.name)+'/options',{method:'POST',body:JSON.stringify({snapshotName:req.body?.snapshotName})}));}));
+  router.post('/servers/:serverId/instances/:name/snapshot-expiry/preview',wrap(async(req,res)=>{
+    for(const[id,r]of snapshotExpiryReviews)if(r.expires<=clock())snapshotExpiryReviews.delete(id);
+    if(snapshotExpiryReviews.size>=100||[...snapshotExpiryReviews.values()].filter(r=>r.session===req.dashboard).length>=10)fail('Too many pending snapshot expiry reviews',429);
+    const {serverId,name}=req.params,registry=await req.dashboard.control.request('/api/servers'),target=registry.find(s=>s.id===serverId);if(!target)fail('Connection not found',404);
+    const intent=Object.fromEntries(['snapshotName','expiresAt'].map(k=>[k,req.body?.[k]])),review=await reviewedRequest(req.dashboard,snapshotExpiryPath(serverId,name)+'/preview',{method:'POST',body:JSON.stringify(intent)});
+    if(review.instance?.name!==name||!review.instance.uuid||typeof review.revision!=='string'||review.snapshotName!==intent.snapshotName||review.expiresAt!==intent.expiresAt)fail('Snapshot expiry review unavailable',503);
+    const reviewId=randomUUID(),expires=clock()+300000;snapshotExpiryReviews.set(reviewId,{session:req.dashboard,serverId,name,review,expires,connection:{apiUrl:target.apiUrl,fingerprint:target.fingerprint}});
+    const {revision,...publicReview}=review;res.json({...publicReview,reviewId,reviewExpiresAt:new Date(expires).toISOString()});
+  }));
+  router.post('/servers/:serverId/instances/:name/snapshot-expiry',wrap(async(req,res)=>{
+    const {serverId,name}=req.params,ticket=snapshotExpiryReviews.get(req.body?.reviewId);
+    if(!ticket||ticket.session!==req.dashboard||ticket.serverId!==serverId||ticket.name!==name||ticket.expires<=clock())fail('Snapshot expiry review expired or does not match; review again',409);
+    if(req.body.confirmName!==name||req.body.confirmSnapshot!==ticket.review.snapshotName)fail('Confirm the exact instance and snapshot names');if(ticket.requestId&&ticket.requestId!==req.body.requestId)fail('Review already submitted',409);
+    const registry=await req.dashboard.control.request('/api/servers'),target=registry.find(s=>s.id===serverId);if(!target||target.apiUrl!==ticket.connection.apiUrl||target.fingerprint!==ticket.connection.fingerprint)fail('Connection changed; review again',409);
+    const r=ticket.review,body={...Object.fromEntries(['snapshotName','expiresAt'].map(k=>[k,r[k]])),expectedUuid:r.instance.uuid,revision:r.revision,confirmName:name,confirmSnapshot:r.snapshotName};ticket.requestId=req.body.requestId;
+    res.status(202).json(await enqueue(req,{kind:'snapshot-expiry',serverId,instanceName:name,body},async s=>{if(ticket.expires<=clock())fail('Snapshot expiry review expired before execution',409);await reviewedRequest(s,snapshotExpiryPath(serverId,name),{method:'POST',body:JSON.stringify(body),timeoutMs:90000});return {message:'Snapshot expiry confirmed. Other snapshots and the instance schedule are unchanged.'};}));
   }));
   const nicPath=(server,name)=>`${path(server,name)}/network-interfaces`;
   router.get('/servers/:serverId/instances/:name/network-interfaces/options',wrap(async(req,res)=>res.json(await reviewedRequest(req.dashboard,nicPath(req.params.serverId,req.params.name)+'/options',{timeoutMs:30000}))));

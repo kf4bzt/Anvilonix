@@ -1,3 +1,4 @@
+import { snapshotExpiryOptions, snapshotExpiryPreview, applySnapshotExpiry } from '../lib/snapshotExpiry.js';
 import { snapshotPolicyOptions, snapshotPolicyPreview, applySnapshotPolicy } from '../lib/snapshotPolicy.js';
 import { Router } from 'express';
 import { asyncHandler } from '../lib/asyncHandler.js';
@@ -80,6 +81,22 @@ export function snapshotRoutes({ getServerStore, getRecoveryMetadataStore, clien
     const c=await clientFor(req,res);if(!c)return;
     policyWrites.add(key);
     try{res.json(await applySnapshotPolicy(c,req.params.name,req.body));invalidateDashboard(req.params.serverId);}
+    finally{policyWrites.delete(key);}
+  }));
+
+  const expiryPath = '/api/servers/:serverId/instances/:name/snapshot-expiry';
+  router.post(expiryPath+'/options', admin, asyncHandler(async(req,res)=>{
+    const c=await clientFor(req,res);if(c)res.set('Cache-Control','no-store').json(await snapshotExpiryOptions(c,req.params.name,req.body?.snapshotName));
+  }));
+  router.post(expiryPath+'/preview', admin, asyncHandler(async(req,res)=>{
+    const c=await clientFor(req,res);if(c)res.set('Cache-Control','no-store').json(await snapshotExpiryPreview(c,req.params.name,req.body));
+  }));
+  router.post(expiryPath, admin, asyncHandler(async(req,res)=>{
+    const key=JSON.stringify([req.params.serverId,req.params.name]);
+    if(policyWrites.has(key))return res.status(409).json({error:'Snapshot settings update already running'});
+    const c=await clientFor(req,res);if(!c)return;
+    policyWrites.add(key);
+    try{const result=await applySnapshotExpiry(c,req.params.name,req.body);invalidateDashboard(req.params.serverId);res.json(result);}
     finally{policyWrites.delete(key);}
   }));
 

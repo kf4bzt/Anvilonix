@@ -62,6 +62,14 @@ export function createIncusClient({ request }) {
     renameInstance: (name, newName) => call('POST', `/1.0/instances/${enc(name)}`, { name: newName }),
     listSnapshots: (name) => call('GET', `/1.0/instances/${enc(name)}/snapshots?recursion=1`),
     getSnapshot: (name, snap) => call('GET', `/1.0/instances/${enc(name)}/snapshots/${enc(snap)}`),
+    getSnapshotWithEtag: async (name, snap) => {
+      const response = await callRawResponse('GET', `/1.0/instances/${enc(name)}/snapshots/${enc(snap)}`);
+      return { snapshot: response.json?.metadata, etag: response.headers.etag };
+    },
+    updateSnapshotExpiry: (name, snap, expiresAt, etag) => {
+      if (typeof etag !== 'string' || !etag || /[\r\n]/.test(etag)) throw new Error('Snapshot ETag is required');
+      return call('PUT', `/1.0/instances/${enc(name)}/snapshots/${enc(snap)}`, { expires_at: expiresAt || '0001-01-01T00:00:00Z' }, { ifMatch: etag });
+    },
     listOperations: () => call('GET', '/1.0/operations?recursion=1'),
     createSnapshot: (name, snap, stateful = false) => call('POST', `/1.0/instances/${enc(name)}/snapshots`, { name: snap, stateful }),
     deleteSnapshot: (name, snap) => call('DELETE', `/1.0/instances/${enc(name)}/snapshots/${enc(snap)}`),

@@ -255,3 +255,11 @@ test('forward discovery requests objects instead of URL strings', async () => {
   const client = createIncusClient({ request });
   assert.equal((await client.listNetworkForwards('br0'))[0].listen_address, '192.0.2.1');
 });
+
+test('snapshot expiry uses the returned ETag and sends only expiry with If-Match',async()=>{
+  const calls=[];const client=createIncusClient({request:async options=>{calls.push(options);return options.method==='GET'?{statusCode:200,json:{type:'sync',metadata:{name:'web/snap0'}},headers:{etag:'"snapshot-version"'}}:{statusCode:200,json:{type:'sync',metadata:{}}};}});
+  const r=await client.getSnapshotWithEtag('web','snap0');assert.equal(r.etag,'"snapshot-version"');
+  await client.updateSnapshotExpiry('web','snap0',null,r.etag);
+  assert.equal(calls[1].path,'/1.0/instances/web/snapshots/snap0');assert.equal(calls[1].ifMatch,r.etag);assert.deepEqual(calls[1].body,{expires_at:'0001-01-01T00:00:00Z'});
+  assert.throws(()=>client.updateSnapshotExpiry('web','snap0',null,''),/ETag/);
+});

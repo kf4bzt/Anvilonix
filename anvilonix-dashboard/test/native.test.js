@@ -156,3 +156,25 @@ integration('startup reviews reject changed connection, other session and expira
   const url='/api/workspace/servers/lab/instances/web/snapshot-policy',r=await agent.post(url+'/preview').send({schedule:'@daily',expiry:'7d'}).expect(200);now+=300001;
   await agent.post(url).send({reviewId:r.body.reviewId,confirmName:'web',requestId:'expired-policy-12345'}).expect(409);assert.equal(writes,0);
  });
+
+integration('snapshot expiry binds both confirmations and applies only reviewed expiry once',async t=>{
+ for(const expiresAt of [null,'2030-03-01T00:00:00.000Z']){
+  let writes=0,sent;const review={instance:{name:'web',uuid:'original'},snapshotName:'snap0',snapshot:{name:'snap0',expiresAt:'2030-02-01T00:00:00Z'},revision:'private-revision',expiresAt,shortensRetention:false,warnings:[]};
+  const {agent,app,role}=await setup(t,async(p,o)=>{if(p.endsWith('/snapshot-expiry/preview'))return review;if(p.endsWith('/snapshot-expiry')&&o.method==='POST'){writes++;sent=JSON.parse(o.body);return {ok:true};}});
+  const url='/api/workspace/servers/lab/instances/web/snapshot-expiry',r=await agent.post(url+'/preview').send({snapshotName:'snap0',expiresAt}).expect(200);
+  assert.equal(r.body.expiresAt,expiresAt);assert.ok(r.body.reviewExpiresAt);assert.equal(r.body.revision,undefined);
+  const body={reviewId:r.body.reviewId,confirmName:'web',confirmSnapshot:'snap0',requestId:'expiry-review-12345678',expiresAt:'2031-01-01T00:00:00.000Z',snapshotName:'other'};
+  await agent.post(url).send({...body,confirmSnapshot:'wrong'}).expect(400);await agent.post(url).send({...body,confirmName:'wrong'}).expect(400);
+  await agent.post(url.replace('/web/','/other/')).send(body).expect(409);
+  const stranger=request.agent(app);await stranger.post('/api/auth/login').send({username:'alice',password:'pw'}).expect(200);await stranger.post(url).send(body).expect(409);
+  await agent.post(url).send(body).expect(202);assert.equal((await finished(agent)).status,'succeeded');assert.equal(sent.expiresAt,expiresAt);assert.equal(sent.snapshotName,'snap0');assert.equal(sent.revision,'private-revision');
+  await agent.post(url).send(body).expect(202);assert.equal(writes,1);await agent.post(url).send({...body,requestId:'expiry-review-87654321'}).expect(409);
+  role('viewer');await agent.post(url+'/preview').send({snapshotName:'snap0',expiresAt}).expect(403);
+ }
+});
+integration('expired snapshot expiry review and uncertain update are not dispatched again',async t=>{
+ let now=Date.now(),writes=0;const {agent}=await setup(t,async(p,o)=>{if(p.endsWith('/preview'))return {instance:{name:'web',uuid:'id'},snapshotName:'snap0',revision:'r',expiresAt:null};if(p.endsWith('/snapshot-expiry')&&o.method==='POST'){writes++;throw Error('private details');}},()=>now);
+ const url='/api/workspace/servers/lab/instances/web/snapshot-expiry',r=await agent.post(url+'/preview').send({snapshotName:'snap0',expiresAt:null}).expect(200),body={reviewId:r.body.reviewId,confirmName:'web',confirmSnapshot:'snap0',requestId:'expiry-uncertain-12345'};
+ await agent.post(url).send(body).expect(202);assert.equal((await finished(agent)).status,'needs-attention');await agent.post(url).send(body).expect(202);assert.equal(writes,1);
+ const second=await agent.post(url+'/preview').send({snapshotName:'snap0',expiresAt:null}).expect(200);now+=300001;await agent.post(url).send({...body,reviewId:second.body.reviewId,requestId:'expiry-expired-12345'}).expect(409);assert.equal(writes,1);
+});

@@ -5,9 +5,9 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { createApp } from '../../app.js';
 
-export async function startLogDashboard({ stopped = false, snapshotPolicy = false } = {}) {
+export async function startLogDashboard({ stopped = false, snapshotPolicy = false, snapshotExpiry = false } = {}) {
     const dataDir = await mkdtemp(join(tmpdir(), 'dashboard-live-logs-'));
-    const counts = { opened: 0, closed: 0, follow: 0, input: 0 }, calls = [];
+    const counts = { opened: 0, closed: 0, follow: 0, input: 0 }, calls = [], expiryWrites = [];
     let releaseRead, releaseFollow, delayRead = false, delayFollow = false;
     const upstream = http.createServer(), peers = new WebSocketServer({ server: upstream });
     peers.on('connection', socket => {
@@ -27,10 +27,13 @@ export async function startLogDashboard({ stopped = false, snapshotPolicy = fals
                 if (delayFollow) await new Promise(resolve => { releaseFollow = resolve; });
                 return instance;
             }
-            if(snapshotPolicy && path.endsWith('/checkpoints/options'))return {instance:{name:'web',status:'Running'},snapshots:[],pool:{name:'default',driver:'btrfs'},blockers:['Synthetic checkpoint creation disabled'],warnings:[],excludedDisks:[]};
+            if((snapshotPolicy||snapshotExpiry) && path.endsWith('/checkpoints/options'))return {instance:{name:'web',status:'Running'},snapshots:snapshotExpiry?[{name:'snap0',createdAt:'2029-01-01T00:00:00Z',expiresAt:'2030-02-01T00:00:00Z',stateful:false}]:[],pool:{name:'default',driver:'btrfs'},blockers:['Synthetic checkpoint creation disabled'],warnings:[],excludedDisks:[]};
             if(snapshotPolicy && path.endsWith('/snapshot-policy/options'))return {local:{schedule:'',expiry:''},effective:{schedule:'@weekly',expiry:'4w'},stopped:'false',pattern:'snap%d',manualExpiry:null,warnings:['Expiry policy applies to future snapshots; retained snapshot expiry dates are unchanged.']};
             if(snapshotPolicy && path.endsWith('/snapshot-policy/preview')){const after=JSON.parse(options.body);return {instance:{name:'web',uuid:'synthetic-web'},revision:'synthetic-review',after,changes:Object.entries(after).map(([field,after])=>({field,before:'',after})),warnings:['Retained snapshot expiry dates are unchanged.']};}
             if(snapshotPolicy && path.endsWith('/snapshot-policy') && options.method==='POST')return {ok:true};
+            if(snapshotExpiry && path.endsWith('/snapshot-expiry/options'))return {instance:{name:'web',uuid:'synthetic-web'},snapshotName:'snap0',snapshot:{name:'snap0',createdAt:'2029-01-01T00:00:00Z',expiresAt:'2030-02-01T00:00:00Z'},warnings:[]};
+            if(snapshotExpiry && path.endsWith('/snapshot-expiry/preview')){const intent=JSON.parse(options.body);return {instance:{name:'web',uuid:'synthetic-web'},snapshotName:'snap0',snapshot:{name:'snap0',expiresAt:'2030-02-01T00:00:00Z'},revision:'synthetic-expiry',expiresAt:intent.expiresAt,shortensRetention:intent.expiresAt!==null&&Date.parse(intent.expiresAt)<Date.parse('2030-02-01T00:00:00Z'),warnings:['Only this snapshot expiry changes.']};}
+            if(snapshotExpiry && path.endsWith('/snapshot-expiry') && options.method==='POST'){expiryWrites.push(JSON.parse(options.body));return {ok:true};}
             if (path === '/api/alerts') return { active: [], history: [] };
             if (path.endsWith('/logs')) return { tabs: [{ source: 'console' }, { source: 'lxc.log' }] };
             if (path.endsWith('/logs/console')) {
@@ -52,7 +55,7 @@ export async function startLogDashboard({ stopped = false, snapshotPolicy = fals
     const server = http.createServer(app); app.locals.attachConsoles(server);
     await new Promise(resolve => server.listen(0, '127.0.0.1', resolve));
     return {
-        url: `http://127.0.0.1:${server.address().port}`, counts, calls,
+        url: `http://127.0.0.1:${server.address().port}`, counts, calls, expiryWrites,
         send(data) { for (const socket of peers.clients) if (socket.readyState === WebSocket.OPEN) socket.send(data); },
         disconnect() { for (const socket of peers.clients) socket.close(); },
         delayFollow() { delayFollow = true; },

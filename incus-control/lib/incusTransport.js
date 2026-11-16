@@ -111,6 +111,7 @@ export function createHttpsTransport({
     method,
     path,
     body,
+    ifMatch,
     headerTimeoutMs: requestHeaderTimeoutMs = headerTimeoutMs,
     totalTimeoutMs: requestTotalTimeoutMs = totalTimeoutMs,
   }) {
@@ -177,6 +178,7 @@ export function createHttpsTransport({
           agent: createPinnedAgent(want),
           headers: {
             'content-type': 'application/json',
+            ...(ifMatch ? { 'if-match': ifMatch } : {}),
             ...(data ? { 'content-length': Buffer.byteLength(data) } : {}),
           },
         }, (res) => {

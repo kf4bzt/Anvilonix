@@ -365,3 +365,11 @@ test('openPinnedStream retains its 600000 ms socket timeout', async (t) => {
   assert.equal(await result, response);
   assert.equal(socketTimeout, 600000);
 });
+
+test('conditional snapshot writes forward If-Match through the real transport',async t=>{
+  const req=fakeRequest(),response=fakeResponse();let options;
+  t.mock.method(https,'request',(o,callback)=>{options=o;queueMicrotask(()=>{callback(response);emitJson(response,{type:'sync',metadata:{}});});return req;});
+  const request=createHttpsTransport({apiUrl:API_URL,fingerprint:FINGERPRINT,clientCert:'cert',clientKey:'key'});
+  await request({method:'PUT',path:'/1.0/instances/web/snapshots/snap0',body:{expires_at:'0001-01-01T00:00:00Z'},ifMatch:'"snapshot-version"'});
+  assert.equal(options.headers['if-match'],'"snapshot-version"');
+});

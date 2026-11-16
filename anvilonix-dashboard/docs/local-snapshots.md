@@ -68,3 +68,15 @@ Expiry policy affects future snapshots only. Existing retained expiry dates are 
 Deploy both the matching Control and Dashboard images before using the new workflow. Older Control images do not supply the reviewed policy endpoints.
 
 Reference: [Incus snapshot scheduling and configuration](https://linuxcontainers.org/incus/docs/main/reference/instance_options/#snapshot-scheduling-and-configuration).
+
+## Individual retained snapshot expiry — 2026-11-16
+
+In the unified workspace, open Infrastructure → select an instance → Recovery → Snapshots → Edit expiry beside a retained snapshot. Choose a date/time in the browser's local time zone or Keep indefinitely. Review shows the current and proposed expiry, including UTC; shortening retention displays an explicit automatic-deletion warning. Both the exact instance name and snapshot name are required. Review expires in five minutes, and chosen dates must still be at least one minute in the future when applied.
+
+This uses separate reviewed `snapshot-expiry/options`, `/preview` and apply endpoints. Dashboard binds the review to the administrator session, connection and instance, retains the reviewed values on the server, shares its instance action lock and records an idempotent durable operation. Control verifies the instance UUID, snapshot name/creation time and a hash of the private snapshot object. Snapshot GET must provide an ETag; the expiry-only PUT sends If-Match. A stale conditional write fails without retry or an unconditional fallback. Result verification checks the UUID, retained snapshot fields and requested expiry. A failed or uncertain result requires inspection before another review.
+
+Only the selected snapshot's actual Incus expiry timestamp changes. Instance schedules, future-expiry policy, other snapshots and Control recovery metadata are preserved. Indefinite retention clears automatic expiry; it does not prevent manual deletion or storage loss. No new checkpoint is created and no snapshot is restored or deleted for testing. Snapshots can still disappear through Incus expiry or an external client while being reviewed. Conditional snapshot writes do not atomically lock the parent instance against external replacement or lifecycle changes.
+
+Deploy matching Control and Dashboard images before using Edit expiry. Validation uses synthetic HTTP/WebSocket/browser fixtures, without production snapshot mutations.
+
+References: [Incus snapshot expiry](https://linuxcontainers.org/incus/docs/main/api-extensions/#snapshot-expiry), [Incus conditional writes](https://linuxcontainers.org/incus/docs/main/rest-api/#put-vs-patch).
