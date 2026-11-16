@@ -5,7 +5,7 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { createApp } from '../../app.js';
 
-export async function startLogDashboard({ stopped = false } = {}) {
+export async function startLogDashboard({ stopped = false, snapshotPolicy = false } = {}) {
     const dataDir = await mkdtemp(join(tmpdir(), 'dashboard-live-logs-'));
     const counts = { opened: 0, closed: 0, follow: 0, input: 0 }, calls = [];
     let releaseRead, releaseFollow, delayRead = false, delayFollow = false;
@@ -27,6 +27,10 @@ export async function startLogDashboard({ stopped = false } = {}) {
                 if (delayFollow) await new Promise(resolve => { releaseFollow = resolve; });
                 return instance;
             }
+            if(snapshotPolicy && path.endsWith('/checkpoints/options'))return {instance:{name:'web',status:'Running'},snapshots:[],pool:{name:'default',driver:'btrfs'},blockers:['Synthetic checkpoint creation disabled'],warnings:[],excludedDisks:[]};
+            if(snapshotPolicy && path.endsWith('/snapshot-policy/options'))return {local:{schedule:'',expiry:''},effective:{schedule:'@weekly',expiry:'4w'},stopped:'false',pattern:'snap%d',manualExpiry:null,warnings:['Expiry policy applies to future snapshots; retained snapshot expiry dates are unchanged.']};
+            if(snapshotPolicy && path.endsWith('/snapshot-policy/preview')){const after=JSON.parse(options.body);return {instance:{name:'web',uuid:'synthetic-web'},revision:'synthetic-review',after,changes:Object.entries(after).map(([field,after])=>({field,before:'',after})),warnings:['Retained snapshot expiry dates are unchanged.']};}
+            if(snapshotPolicy && path.endsWith('/snapshot-policy') && options.method==='POST')return {ok:true};
             if (path === '/api/alerts') return { active: [], history: [] };
             if (path.endsWith('/logs')) return { tabs: [{ source: 'console' }, { source: 'lxc.log' }] };
             if (path.endsWith('/logs/console')) {

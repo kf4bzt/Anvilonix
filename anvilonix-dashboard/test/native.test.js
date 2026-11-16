@@ -136,3 +136,23 @@ integration('resource readings forward only a fixed read and stay out of operati
 
 integration('startup review binds saved intent, confirmations and UUID while deduplicating durable submissions',async t=>{let sent,writes=0;const {agent}=await setup(t,async(p,o)=>{if(p.endsWith('/startup-settings/preview'))return {instance:{name:'web',uuid:'original'},revision:'private',after:{autostart:'false',priority:'10',delay:'2'},changes:[{field:'priority',before:'',after:'10'}]};if(p.endsWith('/startup-settings')){sent=JSON.parse(o.body);writes++;return {ok:true};}});const url='/api/workspace/servers/lab/instances/web/startup-settings',r=await agent.post(url+'/preview').send({autostart:'false',priority:'10',delay:'2',force:true}).expect(200);assert.equal(r.body.revision,undefined);const b={reviewId:r.body.reviewId,requestId:'startup-request-123456',confirmName:'web',autostart:'true',priority:'999',force:true};await agent.post(url).send({...b,confirmName:'wrong'}).expect(400);await agent.post(url).send(b).expect(202);assert.equal((await finished(agent)).status,'succeeded');assert.deepEqual(sent,{autostart:'false',priority:'10',delay:'2',expectedUuid:'original',revision:'private',confirmName:'web'});await agent.post(url).send(b).expect(202);assert.equal(writes,1);});
 integration('startup reviews reject changed connection, other session and expiration without writes',async t=>{let now=Date.now(),address='https://original.test',writes=0;const {agent,app}=await setup(t,async(p,o)=>{if(p==='/api/servers')return [{id:'lab',apiUrl:address,fingerprint:'a'.repeat(64)}];if(p.endsWith('/startup-settings/preview'))return {instance:{name:'web',uuid:'original'},revision:'private',after:{autostart:'false',priority:'',delay:''},changes:[{}]};if(p.endsWith('/startup-settings')){writes++;return {ok:true};}},()=>now);const url='/api/workspace/servers/lab/instances/web/startup-settings',r=await agent.post(url+'/preview').send({autostart:'false',priority:'',delay:''}).expect(200),b={reviewId:r.body.reviewId,confirmName:'web',requestId:'startup-bound-123456'};const other=request.agent(app);await other.post('/api/auth/login').send({username:'alice',password:'private'}).expect(200);await other.post(url).send(b).expect(409);address='https://changed.test';await agent.post(url).send(b).expect(409);address='https://original.test';now+=300001;await agent.post(url).send(b).expect(409);assert.equal(writes,0);});
+
+ integration('snapshot policy reviews bind session, target, exact name and idempotent reviewed values',async t=>{
+  let writes=0,sent;const review={instance:{name:'web',uuid:'original'},revision:'private-revision',after:{schedule:'@daily',expiry:'7d'},changes:[{field:'schedule',before:'',after:'@daily'}],warnings:[]};
+  const {agent,app,role}=await setup(t,async(p,o)=>{if(p.endsWith('/snapshot-policy/preview'))return review;if(p.endsWith('/snapshot-policy')&&o.method==='POST'){writes++;sent=JSON.parse(o.body);return {ok:true};}});
+  const url='/api/workspace/servers/lab/instances/web/snapshot-policy';
+  await request(app).get(url+'/options').expect(401);
+  const r=await agent.post(url+'/preview').send(review.after).expect(200);assert.equal(r.body.revision,undefined);
+  const body={reviewId:r.body.reviewId,confirmName:'web',requestId:'snapshot-policy-123456',schedule:'@hourly',expiry:'1d'};
+  await agent.post(url).send({...body,confirmName:'wrong'}).expect(400);
+  await agent.post(url.replace('/web/','/other/')).send(body).expect(409);
+  const stranger=request.agent(app);await stranger.post('/api/auth/login').send({username:'alice',password:'pw'}).expect(200);await stranger.post(url).send(body).expect(409);
+  await agent.post(url).send(body).expect(202);assert.equal((await finished(agent)).status,'succeeded');assert.equal(sent.schedule,'@daily');assert.equal(sent.expiry,'7d');assert.equal(sent.revision,'private-revision');
+  await agent.post(url).send(body).expect(202);assert.equal(writes,1);await agent.post(url).send({...body,requestId:'snapshot-policy-654321'}).expect(409);
+  role('viewer');await agent.post(url+'/preview').send(review.after).expect(403);
+ });
+ integration('snapshot policy reviews expire without sending a write',async t=>{
+  let now=Date.now(),writes=0;const {agent}=await setup(t,async(p,o)=>{if(p.endsWith('/preview'))return {instance:{name:'web',uuid:'id'},revision:'r',after:{schedule:'@daily',expiry:'7d'},changes:[]};if(o.method==='POST')writes++;},()=>now);
+  const url='/api/workspace/servers/lab/instances/web/snapshot-policy',r=await agent.post(url+'/preview').send({schedule:'@daily',expiry:'7d'}).expect(200);now+=300001;
+  await agent.post(url).send({reviewId:r.body.reviewId,confirmName:'web',requestId:'expired-policy-12345'}).expect(409);assert.equal(writes,0);
+ });

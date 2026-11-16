@@ -1,3 +1,4 @@
+import { snapshotPolicyOptions, snapshotPolicyPreview, applySnapshotPolicy } from '../lib/snapshotPolicy.js';
 import { Router } from 'express';
 import { asyncHandler } from '../lib/asyncHandler.js';
 import { requireRole } from '../auth/auth.js';
@@ -63,6 +64,23 @@ export function snapshotRoutes({ getServerStore, getRecoveryMetadataStore, clien
     await c.patchInstance(req.params.name, { config: buildScheduleConfig(req.body || {}) });
     invalidateDashboard(req.params.serverId);
     res.json({ ok: true });
+  }));
+
+  const admin = requireRole('admin'), policyWrites = new Set();
+  const policyPath = '/api/servers/:serverId/instances/:name/snapshot-policy';
+  router.get(policyPath+'/options', admin, asyncHandler(async(req,res)=>{
+    const c=await clientFor(req,res);if(c)res.set('Cache-Control','no-store').json(await snapshotPolicyOptions(c,req.params.name));
+  }));
+  router.post(policyPath+'/preview', admin, asyncHandler(async(req,res)=>{
+    const c=await clientFor(req,res);if(c)res.set('Cache-Control','no-store').json(await snapshotPolicyPreview(c,req.params.name,req.body));
+  }));
+  router.post(policyPath, admin, asyncHandler(async(req,res)=>{
+    const key=JSON.stringify([req.params.serverId,req.params.name]);
+    if(policyWrites.has(key))return res.status(409).json({error:'Snapshot policy update already running'});
+    const c=await clientFor(req,res);if(!c)return;
+    policyWrites.add(key);
+    try{res.json(await applySnapshotPolicy(c,req.params.name,req.body));invalidateDashboard(req.params.serverId);}
+    finally{policyWrites.delete(key);}
   }));
 
   return router;
