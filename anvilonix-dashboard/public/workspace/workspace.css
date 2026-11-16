@@ -61,3 +61,14 @@ progress::-moz-progress-bar{background:var(--anvilonix-infrastructure)}
 .live-log-output{max-height:50vh;min-height:160px;overflow:auto;white-space:pre;font:12px/1.6 ui-monospace,monospace;background:var(--bg)}
 [data-log-retention]{font-size:11px;margin:8px 0}
 @media(max-width:600px){.log-viewer-controls label{flex-basis:100%}.log-viewer-controls button{flex:1;white-space:normal}.live-log-output{max-height:42vh}}
+
+/* Resource controls stay inside the drawer, independent of inventory length. */
+.workflow-actions{flex-wrap:wrap}
+.workflow-actions>button{min-width:0;max-width:100%;white-space:normal;overflow-wrap:anywhere}
+#workflow-dialog.resource-workflow[open]{display:flex;flex-direction:column;overflow:hidden}
+.resource-workflow>.drawer-top,.resource-workflow>.form-error{flex-shrink:0}
+.resource-workflow>.drawer-top>div{min-width:0}
+.resource-workflow>.drawer-top>.icon-button{flex-shrink:0}
+.resource-workflow>.workflow-body{flex:1;min-height:0;min-width:0;overflow-y:auto;overflow-x:hidden}
+.resource-workflow .table-wrap{max-width:100%;margin-left:0;margin-right:0}
+.resource-inventory-actions{position:sticky;top:0;z-index:2;margin-bottom:12px;padding:12px 0;border-top:0;border-bottom:1px solid var(--line);background:var(--surface)}

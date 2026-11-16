@@ -5,7 +5,7 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { createApp } from '../../app.js';
 
-export async function startLogDashboard({ stopped = false, snapshotPolicy = false, snapshotExpiry = false, imageCleanup = false } = {}) {
+export async function startLogDashboard({ stopped = false, snapshotPolicy = false, snapshotExpiry = false, imageCleanup = false, resources = false } = {}) {
     const dataDir = await mkdtemp(join(tmpdir(), 'dashboard-live-logs-'));
     const counts = { opened: 0, closed: 0, follow: 0, input: 0 }, calls = [], expiryWrites = [], imageWrites = [];
     let releaseRead, releaseFollow, delayRead = false, delayFollow = false;
@@ -41,6 +41,10 @@ export async function startLogDashboard({ stopped = false, snapshotPolicy = fals
                 return {revision:'image-review',images:imageCleanup==='empty'?[protectedImage]:[eligible,protectedImage],candidates,estimatedBytes:candidates.length*1024**3,blockers:imageCleanup==='busy'?['Wait for active Incus operations to finish before reviewing image cleanup.']:[],warnings:['Deletion does not remove instances or snapshots. Image sizes do not guarantee reclaimed space.']};
             }
             if(imageCleanup && path.endsWith('/image-cleanup')&&options.method==='POST'){imageWrites.push(JSON.parse(options.body));return {removed:1,estimatedBytes:1024**3};}
+            if(resources && path.endsWith('/resources'))return {networks:Array.from({length:35},(_,n)=>({name:'incusbr'+n,type:'bridge',managed:true})),pools:[{name:'default',driver:'btrfs',status:'Created',used:1024**3,total:100*1024**3}],profiles:[{name:'default',description:'Shared default profile',usedBy:1}]};
+            if(resources && path.endsWith('/cluster'))return {enabled:true,members:[{name:'member-with-a-long-infrastructure-hostname',status:'Online',roles:['database','database-leader'],cpuThreads:32,memoryTotal:128*1024**3,incusVersion:'6.20-long-version-for-layout-check'}]};
+            if(resources && /\/networks\/incusbr[0-9]+$/.test(path))return {name:path.split('/').pop(),type:'bridge',managed:true,status:'Created',config:{'ipv4.address':'10.0.0.1/24'},used_by:[]};
+            if(resources && path.endsWith('/profiles/default'))return {name:'default',description:'Shared default profile',config:{'limits.cpu':'2'},devices:{root:{type:'disk',pool:'default',path:'/'}},used_by:[]};
             if (path === '/api/alerts') return { active: [], history: [] };
             if (path.endsWith('/logs')) return { tabs: [{ source: 'console' }, { source: 'lxc.log' }] };
             if (path.endsWith('/logs/console')) {
