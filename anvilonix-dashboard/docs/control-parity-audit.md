@@ -32,7 +32,7 @@ Question: what can Incus Control do that the Dashboard cannot, and which of thos
 
 **Tier 4: insight (read-only, small to medium)**
 
-10. **Infrastructure confidence, recommendations and health** (`GET …/confidence`, `GET/PUT /api/operations/recommendations`, `GET …/health`). Control computes a confidence score and recommendations (its operations store holds them) that the Dashboard does not show. Surface them on Overview; dismissing a recommendation is the only write.
+10. **Infrastructure confidence, recommendations and health — delivered** (`GET …/confidence`, `GET/PUT /api/operations/recommendations`, `GET …/health`). Overview now provides per-connection confidence, all eight signal scores and evidence coverage, placement risk, endpoint health/storage and advice. Recommendation dismissal/reopening changes only the signed-in user’s visibility preference. See [infrastructure confidence](infrastructure-confidence.md).
 
 **Keep in Control, or drop (not recommended for the Dashboard now)**
 

@@ -1,3 +1,4 @@
+import { createInsightsReader } from './insights.js';
 import { infrastructureInventory, resourceDetail } from './infrastructure.js';
 import { Router } from 'express';
 import { instanceChoices, validateInstanceCreate } from './instanceCreate.js';
@@ -242,6 +243,17 @@ export function createNativeModule({dataDir,controlUrl,clock=Date.now}) {
     const registry=await req.dashboard.control.request('/api/servers'),target=registry.find(s=>s.id===serverId);if(!target||target.apiUrl!==ticket.connection.apiUrl||target.fingerprint!==ticket.connection.fingerprint)fail('Connection changed; review again',409);
     const r=ticket.review,body={...Object.fromEntries(['snapshotName','expiresAt'].map(k=>[k,r[k]])),expectedUuid:r.instance.uuid,revision:r.revision,confirmName:name,confirmSnapshot:r.snapshotName};ticket.requestId=req.body.requestId;
     res.status(202).json(await enqueue(req,{kind:'snapshot-expiry',serverId,instanceName:name,body},async s=>{if(ticket.expires<=clock())fail('Snapshot expiry review expired before execution',409);await reviewedRequest(s,snapshotExpiryPath(serverId,name),{method:'POST',body:JSON.stringify(body),timeoutMs:90000});return {message:'Snapshot expiry confirmed. Other snapshots and the instance schedule are unchanged.'};}));
+  }));
+  const insights=createInsightsReader({clock});
+  router.get('/servers/:serverId/insights',wrap(async(req,res)=>{res.set('Cache-Control','no-store');res.json(await insights.get(req.dashboard,req.params.serverId,{force:req.query.refresh==='1'}));}));
+  router.put('/servers/:serverId/recommendations/:key',wrap(async(req,res)=>{
+    const {serverId,key}=req.params,status=req.body?.status;
+    if(!['open','dismissed'].includes(status)||!key||key.length>300||/[\x00-\x1f\x7f]/.test(key))fail('Choose Dismiss or Reopen for a current recommendation');
+    const data=await insights.get(req.dashboard,serverId);
+    if(data.confidence.status!=='connected'||data.recommendations.status!=='connected')fail('Recommendation data is unavailable; refresh before changing its visibility',503);
+    if(!data.confidence.data.recommendations.some(r=>r.id===key))fail('Recommendation no longer appears in the current advice; refresh first',409);
+    await reviewedRequest(req.dashboard,'/api/operations/recommendations/'+enc(key),{method:'PUT',body:JSON.stringify({serverId,status})});
+    insights.invalidate(req.dashboard,serverId);res.json({ok:true,status});
   }));
   const imageCleanupPath=server=>`${path(server)}/image-cleanup`;
   router.get('/servers/:serverId/image-cleanup/options',wrap(async(req,res)=>{res.set('Cache-Control','no-store');res.json(await reviewedRequest(req.dashboard,imageCleanupPath(req.params.serverId)+'/options',{timeoutMs:30000}));}));

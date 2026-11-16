@@ -1,3 +1,4 @@
+import {insightsUI} from './insights-ui.js';
 import {deploymentRouteSuggestion} from './gateway-publish.js';
 import {gatewayUI} from './gateway-ui.js';
 import {renderInstanceActions} from './instance-actions.js';
@@ -29,6 +30,7 @@ function metric(label,value,detail,icon) { return `<div class="metric"><div clas
 const gateway=gatewayUI({api,getSnapshot:()=>snapshot,heading,panel,changed:()=>{if(snapshot&&page()==='gateway')render();},notice:message=>{$('#notice').hidden=false;$('#notice').textContent=message;}});
 const monitor=monitoringUI({getSnapshot:()=>snapshot,heading,panel,metric,bytes,stamp,pill,esc,empty,source,appLink,alertList});
 const alertRules = alertRulesUI({ api, heading, panel, empty, source, rerender: () => render(), notify: text => { $('#notice').hidden = false; $('#notice').textContent = text; } });
+const insights=insightsUI({api,changed:()=>{if(snapshot&&!readOnly&&page()==='overview')render();}});
 function evidence(d) { return d ? pill(readinessLabels[d.serviceStatus] || 'Not verified', d.serviceStatus==='ready'?'good':['setup-failed','timed-out'].includes(d.serviceStatus)?'bad':'warn') : pill('Not tracked'); }
 function canMoveInstance(instance,snapshot){
   if(!snapshot.fleet.data)return false;
@@ -75,6 +77,7 @@ function overview() {
   return heading('Workspace overview','A clear view of your lab. A shorter path to your next action.', `<a class="secondary" href="#infrastructure">View infrastructure</a><a class="primary" href="#deploy">＋ Deploy a service</a>`)
   + `<div class="source-line"><span class="live-dot"></span><span>${known?(unreachable?'Partial fleet data · some servers unavailable':'Connected to your infrastructure'):'Fleet data unavailable'}</span><span>·</span><span>Checked ${esc(ago(snapshot.generatedAt))}</span><span class="right">Updates every 30 seconds</span></div>`
   + `<div class="metrics">${metric('Instances',known?instances.length:'—',known?`${running} running · ${servers.length} registered clusters / servers${unreachable?` · ${unreachable} unreachable, excluded`:''}`:'Control source unavailable','▦')}${metric('Verified services',['connected','partial'].includes(snapshot.deployments.status)?ready.length:'—',`${deploy.length} tracked deployments · readiness checked separately`,'✓')}${metric('Stored backups',snapshot.backups.status==='connected'?(snapshot.backups.data.storage?.backupCount??resources.reduce((n,r)=>n+(r.backupCount||0),0)):'—','Stored copies · restore verification not reported','▣')}${metric('Active alerts',alertsKnown?active.length:'—',alertsKnown?(active.length?'Review current alerts':'No active alerts reported'):'Alert source unavailable','◉')}</div>`
+  + (!readOnly?insights.render(servers):'')
   + `<div class="columns"><div>${panel('Your infrastructure','Select an instance to see the complete picture.',table(instances,6),'<a class="text-link" href="#infrastructure">View all →</a>')}${panel('Recent activity','Across operations and deployments.',activityList(activities()),source(snapshot.audit))}</div><div>${panel('Needs attention','Live alerts from Incus Control.',alertList(3),source(snapshot.alerts))}${panel('Protection at a glance','Stored backups and last recorded runs.',snapshot.backups.status!=='connected'?empty('Protection data unavailable','Connect or check the Backups status integration.'):resources.length?resources.slice(0,3).map(r=>`<div class="mini-row"><span class="instance-icon">▣</span><div>${esc(r.instance)}<small>Latest copy ${esc(ago(r.latestBackup?.createdAt))}</small></div><div class="push">${esc(r.backupCount)} copies<small>${esc(r.lastRun?.status || 'Run not reported')}</small></div></div>`).join('')+`<div class="panel-foot">Restore verification is not reported.</div>`:empty('No stored backups reported','Create a protection plan in Backups.'),'<a class="text-link" href="#protection">Protection →</a>')}</div></div>`
   + panel('One continuous workflow','The modules share the same workspace and instance context.',`<div class="journey"><a href="#deploy">01 / Deploy<span>Choose a service template</span></a><a href="#infrastructure">02 / Operate<span>Inspect instance and readiness</span></a><a href="#monitoring">03 / Observe<span>Review health and alerts</span></a><a href="#protection">04 / Protect<span>Inspect backups and recovery</span></a></div>`);
 }
@@ -112,6 +115,7 @@ function render() {
 function bindContent() {
   document.querySelectorAll('[data-publish-deployment]').forEach(b=>b.onclick=()=>gateway.publish(b.dataset.publishDeployment));
   native.bind();
+  if(!readOnly&&page()==='overview')insights.bind();
   document.querySelectorAll('[data-native-move]').forEach(b=>b.onclick=()=>native.instanceMove(selected.serverId,selected.name));
   document.querySelectorAll('[data-alert-ack]').forEach(b=>b.onclick=async()=>{b.disabled=true;try{await api('/api/workspace/alerts/ack',{method:'POST',body:JSON.stringify({key:b.dataset.alertAck})});$('#notice').hidden=false;$('#notice').textContent='Alert cleared. Control raises it again on its next check if the condition continues.';await refresh();}catch(e){$('#notice').hidden=false;$('#notice').textContent=e.message;b.disabled=false;}});
   document.querySelector('[data-updates-rescan]')?.addEventListener('click',async e=>{e.target.disabled=true;e.target.textContent='Rescanning…';try{await api('/api/workspace/updates/rescan',{method:'POST',body:'{}',timeoutMs:190000});await refresh();}catch(err){$('#notice').hidden=false;$('#notice').textContent=err.message;e.target.disabled=false;e.target.textContent='Rescan';}});
@@ -189,7 +193,7 @@ function openTemplate(id) {
   $('#instance-actions').innerHTML=appLink('deploy','Configure in Deploy','primary');$('#instance-dialog').showModal();
 }
 function api(path,options={}) { return requestJSON(path,{...(path.startsWith('/api/auth/')?{timeoutMs:15000}:path==='/api/dashboard'?{timeoutMs:60000}:{}),...options}); }
-function signin(message='') { native.close();document.querySelectorAll('dialog[open]').forEach(d=>d.close());clearInterval(timer);$('#shell').hidden=true;$('#signin').hidden=false;$('#login-error').textContent=message; }
+function signin(message='') { insights.reset();native.close();document.querySelectorAll('dialog[open]').forEach(d=>d.close());clearInterval(timer);$('#shell').hidden=true;$('#signin').hidden=false;$('#login-error').textContent=message; }
 async function refresh() {
   if(busy)return;busy=true;$('#refresh').disabled=true;
   try { snapshot=await api('/api/dashboard');readOnly=!!snapshot.readOnly;if(snapshot.capabilities?.native){await alertRules.load();try{const catalog=await native.load();if(catalog)templates=catalog;}catch{snapshot.capabilities.native=false;$('#notice').hidden=false;$('#notice').textContent='Native tools unavailable. Previously loaded data may be stale.';}}render();if(selected&&$('#instance-dialog').open)renderInstance();if(!readOnly)alertRules.load().catch(()=>{});monitor.refresh();if(snapshot.operations?.some(j=>['queued','running'].includes(j.status)))native.watch(); }
@@ -198,7 +202,7 @@ async function refresh() {
 }
 async function enter(identity) { const q=new URLSearchParams(location.search);if(q.has('app')&&q.has('state')){location.assign('/sso/authorize?'+q);return;} user=identity;$('#shell').hidden=false;$('#signin').hidden=true;$('#identity').innerHTML=`${esc(identity.username)}<small>${esc(identity.role)} · Control identity</small>`;await refresh();clearInterval(timer);timer=setInterval(()=>{if(!document.hidden)refresh();},30000); }
 $('#signin-form').onsubmit=async e=>{e.preventDefault();const button=e.currentTarget.querySelector('button');button.disabled=true;const form=new FormData(e.currentTarget);try{const identity=await api('/api/auth/login',{method:'POST',body:JSON.stringify({username:form.get('username'),password:form.get('password')})});e.target.reset();await enter(identity);}catch(error){$('#login-error').textContent=error.message;}finally{button.disabled=false;}};
-$('#signout').onclick=async()=>{native.close();try{await api('/api/auth/logout',{method:'POST'});$('#instance-dialog').close();signin();}catch{$('#notice').hidden=false;$('#notice').textContent='Sign-out failed. Try again.';}};
+$('#signout').onclick=async()=>{insights.reset();native.close();try{await api('/api/auth/logout',{method:'POST'});$('#instance-dialog').close();signin();}catch{$('#notice').hidden=false;$('#notice').textContent='Sign-out failed. Try again.';}};
 $('#header-signout').onclick=$('#signout').onclick;
 $('#change-password').onclick=()=>native.changePassword();
 $('#refresh').onclick=()=>{$('#notice').hidden=true;refresh();};

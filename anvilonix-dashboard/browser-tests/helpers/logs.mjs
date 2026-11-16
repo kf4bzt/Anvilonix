@@ -5,10 +5,10 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { createApp } from '../../app.js';
 
-export async function startLogDashboard({ stopped = false, snapshotPolicy = false, snapshotExpiry = false, imageCleanup = false, resources = false } = {}) {
+export async function startLogDashboard({ stopped = false, snapshotPolicy = false, snapshotExpiry = false, imageCleanup = false, resources = false, insights = false } = {}) {
     const dataDir = await mkdtemp(join(tmpdir(), 'dashboard-live-logs-'));
-    const counts = { opened: 0, closed: 0, follow: 0, input: 0 }, calls = [], expiryWrites = [], imageWrites = [];
-    let releaseRead, releaseFollow, delayRead = false, delayFollow = false;
+    const counts = { opened: 0, closed: 0, follow: 0, input: 0 }, calls = [], expiryWrites = [], imageWrites = [], recommendationWrites = [], recommendationStates = {};
+    let releaseInsights, releaseRead, releaseFollow, delayRead = false, delayFollow = false;
     const upstream = http.createServer(), peers = new WebSocketServer({ server: upstream });
     peers.on('connection', socket => {
         counts.opened++; socket.send(Buffer.from('live connection started\n'));
@@ -21,7 +21,7 @@ export async function startLogDashboard({ stopped = false, snapshotPolicy = fals
         async request(path, options = {}) {
             calls.push({ path, method: options.method || 'GET' });
             if (path === '/api/me') return { username: 'alice', role: 'admin' };
-            if (path === '/api/servers') return [{ id: 'lab', name: 'Synthetic lab', apiUrl: 'https://control.invalid:8443', fingerprint: 'a'.repeat(64) }];
+            if (path === '/api/servers') return [{ id: 'lab', name: 'Synthetic lab', apiUrl: 'https://control.invalid:8443', fingerprint: 'a'.repeat(64) },...(insights==='switch'||insights==='delayed'?[{id:'other',name:'Other lab',apiUrl:'https://other.invalid:8443',fingerprint:'b'.repeat(64)}]:[])];
             if (path === '/api/servers/lab/instances') return [instance];
             if (path === '/api/servers/lab/instances/web') {
                 if (delayFollow) await new Promise(resolve => { releaseFollow = resolve; });
@@ -45,6 +45,15 @@ export async function startLogDashboard({ stopped = false, snapshotPolicy = fals
             if(resources && path.endsWith('/cluster'))return {enabled:true,members:[{name:'member-with-a-long-infrastructure-hostname',status:'Online',roles:['database','database-leader'],cpuThreads:32,memoryTotal:128*1024**3,incusVersion:'6.20-long-version-for-layout-check'}]};
             if(resources && /\/networks\/incusbr[0-9]+$/.test(path))return {name:path.split('/').pop(),type:'bridge',managed:true,status:'Created',config:{'ipv4.address':'10.0.0.1/24'},used_by:[]};
             if(resources && path.endsWith('/profiles/default'))return {name:'default',description:'Shared default profile',config:{'limits.cpu':'2'},devices:{root:{type:'disk',pool:'default',path:'/'}},used_by:[]};
+            if(insights && path.endsWith('/confidence')){
+                if(insights==='unavailable'||insights==='partial')throw Error('Synthetic confidence unavailable');
+                if(insights==='delayed'&&path.includes('/lab/'))await new Promise(resolve=>{releaseInsights=resolve;});
+                const empty=insights==='empty',other=path.includes('/other/'),keys=['state','recovery','offsiteBackup','host','storage','network','resources','maintenance'];
+                return {infrastructure:{score:empty?0:other?95:80,label:other?'Excellent':'Good',workloadCount:empty?0:1,categories:Object.fromEntries(keys.map(k=>[k,80])),recommendations:empty?[]:[{id:'web:recovery',workload:'web',category:'Recovery',signal:'recovery',title:'Create a recovery point',text:'Enable scheduled snapshots on web',reason:'No recent recovery point',priority:'high',estimatedMinutes:2,potentialGain:5}],evaluatedAt:'2026-11-16T12:00:00Z'},workloads:empty?[]:[{name:'web',confidence:{coverage:75,factors:keys.map(key=>({key,available:key!=='recovery'}))}}]};
+            }
+            if(insights && path.endsWith('/health')){if(insights==='unavailable')throw Error('Synthetic health unavailable');return {cpuThreads:8,memoryUsed:1024**3,memoryTotal:8*1024**3,version:'6.20',pools:[{name:'default',driver:'btrfs',status:'Created',used:10*1024**3,total:100*1024**3}]};}
+            if(insights && path.startsWith('/api/operations/recommendations?')){if(insights==='unavailable')throw Error('Synthetic states unavailable');return {...recommendationStates};}
+            if(insights && path.startsWith('/api/operations/recommendations/')&&options.method==='PUT'){const body=JSON.parse(options.body);recommendationWrites.push(body);recommendationStates[decodeURIComponent(path.split('/').pop())]={status:body.status};return {status:body.status};}
             if (path === '/api/alerts') return { active: [], history: [] };
             if (path.endsWith('/logs')) return { tabs: [{ source: 'console' }, { source: 'lxc.log' }] };
             if (path.endsWith('/logs/console')) {
@@ -66,7 +75,8 @@ export async function startLogDashboard({ stopped = false, snapshotPolicy = fals
     const server = http.createServer(app); app.locals.attachConsoles(server);
     await new Promise(resolve => server.listen(0, '127.0.0.1', resolve));
     return {
-        url: `http://127.0.0.1:${server.address().port}`, counts, calls, expiryWrites, imageWrites,
+        url: `http://127.0.0.1:${server.address().port}`, counts, calls, expiryWrites, imageWrites, recommendationWrites,
+        releaseInsights(){releaseInsights?.();},
         send(data) { for (const socket of peers.clients) if (socket.readyState === WebSocket.OPEN) socket.send(data); },
         disconnect() { for (const socket of peers.clients) socket.close(); },
         delayFollow() { delayFollow = true; },
@@ -74,7 +84,7 @@ export async function startLogDashboard({ stopped = false, snapshotPolicy = fals
         delayRead() { delayRead = true; },
         releaseRead() { delayRead = false; releaseRead?.(); },
         async close() {
-            releaseRead?.(); releaseFollow?.(); for (const socket of peers.clients) socket.terminate(); peers.close();
+            releaseInsights?.(); releaseRead?.(); releaseFollow?.(); for (const socket of peers.clients) socket.terminate(); peers.close();
             server.closeAllConnections?.(); upstream.closeAllConnections?.(); server.close(); upstream.close();
             // The stream-close audit finishes asynchronously after page.close().
             for (let attempt = 0; attempt < 100; attempt++) {

@@ -207,3 +207,17 @@ integration('image cleanup serializes with other native mutations on the same co
  await agent.post('/api/workspace/servers/lab/instances/web/action').send({action:'start',confirmName:'web',requestId:'blocked-power-12345678'}).expect(409);
  release();assert.equal((await finished(agent)).status,'succeeded');
 });
+
+integration('insights read safe independent sources and dismiss recommendations using current admin identity',async t=>{
+ let sent,writes=0,states={};const score={infrastructure:{score:75,label:'Good',workloadCount:1,categories:{},recommendations:[{id:'web:recovery',workload:'web',category:'Recovery',title:'Protect',text:'Create a snapshot',priority:'high'}]},workloads:[{name:'web',confidence:{coverage:60,factors:[]}}]};
+ const {agent,app,role}=await setup(t,async(p,o)=>{if(p.endsWith('/confidence'))return score;if(p.endsWith('/health'))return {cpuThreads:8,pools:[],memoryTotal:1024,memoryUsed:0,config:{secret:'private'}};if(p.startsWith('/api/operations/recommendations?'))return states;if(p.startsWith('/api/operations/recommendations/')&&o.method==='PUT'){writes++;sent=JSON.parse(o.body);states={'web:Recovery':{status:sent.status,note:'private'}};return {};}});
+ const base='/api/workspace/servers/lab';await request(app).get(base+'/insights').expect(401);const r=await agent.get(base+'/insights').expect(200);assert.equal(r.headers['cache-control'],'no-store');assert.equal(r.body.confidence.data.score,75);assert.ok(!JSON.stringify(r.body).includes('private'));
+ await agent.put(base+'/recommendations/web%3ARecovery').send({status:'resolved'}).expect(400);await agent.put(base+'/recommendations/unknown').send({status:'dismissed'}).expect(409);
+ await agent.put(base+'/recommendations/web%3ARecovery').send({status:'dismissed',serverId:'other',note:'do-not-forward'}).expect(200);assert.deepEqual(sent,{serverId:'lab',status:'dismissed'});assert.equal(writes,1);
+ const refreshed=await agent.get(base+'/insights').expect(200);assert.equal(refreshed.body.recommendations.data['web:Recovery'].status,'dismissed');assert.ok(!JSON.stringify(refreshed.body).includes('private'));
+ await agent.put(base+'/recommendations/web%3ARecovery').send({status:'open'}).expect(200);assert.equal(writes,2);role('viewer');await agent.get(base+'/insights').expect(403);await agent.put(base+'/recommendations/web%3ARecovery').send({status:'dismissed'}).expect(403);
+});
+integration('unavailable recommendation history refuses dismissal without calling upstream writes',async t=>{
+ let writes=0;const {agent}=await setup(t,async(p,o)=>{if(o.method==='PUT')writes++;if(p.endsWith('/confidence'))return {infrastructure:{score:0,label:'At risk',workloadCount:0,recommendations:[]},workloads:[]};if(p.startsWith('/api/operations/recommendations?'))throw Error('unavailable');});
+ await agent.put('/api/workspace/servers/lab/recommendations/key').send({status:'dismissed'}).expect(503);assert.equal(writes,0);
+});

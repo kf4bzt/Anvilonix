@@ -338,3 +338,5 @@ Administrators can acknowledge alerts and see Incus, image and guest update stat
 The instance Diagnostics workflow supports bounded live console logs with pause/resume, local search and download. See [live logs](docs/live-logs.md).
 
 Local image inventory and reviewed cached-image cleanup: [workflow and safeguards](docs/local-images.md).
+
+Overview confidence, endpoint health and reversible recommendation dismissal: [workflow and data coverage](docs/infrastructure-confidence.md).
