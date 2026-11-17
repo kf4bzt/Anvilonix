@@ -58,7 +58,7 @@ test('the inspector panel loads a simulation for host nodes only and escapes nam
  assert.ok(rendered>=2);
  assert.match(html,/Needs restore/);assert.match(html,/Fits on <strong>two<\/strong>/);assert.match(html,/CPU overcommit/);
  assert.ok(html.includes('&lt;web&gt;'));assert.ok(!html.includes('<web>'));
- assert.match(html,/Restore success is not verified/);
+ assert.match(html,/Never drilled/);
 });
 
 test('the inspector panel reports a simulation for another host as an error',async()=>{

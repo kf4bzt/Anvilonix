@@ -65,6 +65,15 @@ and UUID are checked again before deleting.
 - Backups never lists, schedules or backs up drill copies.
 - The browser cannot attach a drill ID to an ordinary recovery request.
 
+## Where results appear
+
+The latest finished drill (its outcome, date and recovery time) is shown:
+- on each recovery point in Recovery points, replacing "Restore not verified"
+- next to each workload in the topology maintenance preview
+- on *needs restore* rows of the host failure simulation ("Never drilled" until a drill exists)
+
+The Restore drills panel summarises the last 30 days.
+
 ## What a drill does not prove
 
 A drill does not prove:

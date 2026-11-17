@@ -164,3 +164,18 @@ integration('leftover drill copies are listed and deleted only when label and UU
  await request(x.app).post('/drills/leftovers/drill-web-abcdef/delete').send({serverId:'lab',expectedUuid:'u-1',confirmName:'drill-web-abcdef'}).expect(200);
  assert.equal(x.state.copy,null);
 });
+
+test('drill evidence uses the latest finished drill per instance or backup',async()=>{
+ const {latestDrills,drillBadge,drillSummary}=await import('../public/workspace/drills-ui.js');
+ const rows=[
+  {instance:'web',sourceId:'src',backupName:'b2',status:'running',outcome:null,startedAt:'2026-11-17T03:00:00Z'},
+  {instance:'web',sourceId:'src',backupName:'b2',status:'needs-attention',outcome:'degraded',startedAt:'2026-11-17T02:00:00Z',finishedAt:'2026-11-17T02:05:00Z',timings:{recoverySeconds:260}},
+  {instance:'web',sourceId:'src',backupName:'b1',status:'completed',outcome:'passed',startedAt:'2026-11-16T02:00:00Z',finishedAt:'2026-11-16T02:04:00Z'},
+  {instance:'db',sourceId:'src',backupName:'d1',status:'completed',outcome:'passed',startedAt:'2026-09-01T02:00:00Z',finishedAt:'2026-09-01T02:04:00Z'},
+ ];
+ assert.equal(latestDrills(rows).get('web').outcome,'degraded');
+ assert.equal(latestDrills(rows,{byBackup:true}).get('src/web/b1').outcome,'passed');
+ assert.match(drillBadge(latestDrills(rows).get('web')),/pill warn">Drill degraded · .* · 4m20s/);
+ assert.match(drillBadge(undefined,{empty:'Never drilled'}),/Never drilled/);
+ assert.deepEqual(drillSummary(rows,Date.parse('2026-11-17T12:00:00Z')),{proven:1,drilled:1,runs:2});
+});

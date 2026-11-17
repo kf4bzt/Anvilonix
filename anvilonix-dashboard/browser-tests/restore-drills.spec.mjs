@@ -23,3 +23,15 @@ test('a leftover drill copy is deleted only after typing its exact name',async({
   expect(f.calls.filter(c=>c.method==='DELETE').map(c=>c.path)).toEqual(['/api/servers/lab/instances/drill-web-abcdef']);
  }finally{await page.close();await f.close();}
 });
+test('the drills panel summarises the last 30 days',async({page})=>{
+ const f=await startLogDashboard({drills:true});try{
+  await enter(page,f);await expect(page.locator('[data-drills-panel]')).toContainText(/Last 30 days: \d+ drill\(s\) across \d+ instance\(s\)/);
+ }finally{await page.close();await f.close();}
+});
+test('maintenance preview shows the latest drill for each workload',async({page})=>{
+ const f=await startLogDashboard({topology:true,drills:true});try{
+  await page.goto(f.url+'/workspace/#topology');await page.locator('#signin-form [name="username"]').fill('alice');await page.locator('#signin-form [name="password"]').fill('pw');await page.locator('#signin-form button').click();
+  await page.locator('[data-topology-picker]').selectOption('inst:web');await page.locator('[data-maintenance-load]').click();
+  await expect(page.locator('.maintenance-preview')).toContainText('Drill degraded');
+ }finally{await page.close();await f.close();}
+});

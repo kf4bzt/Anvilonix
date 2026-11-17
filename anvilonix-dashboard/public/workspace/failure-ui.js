@@ -1,3 +1,4 @@
+import {drillBadge,readLatestDrills} from './drills-ui.js';
 const esc=v=>String(v??'').replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
 const gib=v=>v==null?'unknown':(v/1024**3).toFixed(1)+' GiB';
 export const OUTCOMES={'needs-restore':['Needs restore','bad'],direct:['Down with host','bad'],pinned:['Pinned device','bad'],'no-capacity':['No capacity','bad'],unknown:['Unknown','warn'],relocatable:['Relocatable','good']};
@@ -5,8 +6,8 @@ const pill=o=>{const [label,tone]=OUTCOMES[o]||OUTCOMES.unknown;return `<span cl
 const quorumText={kept:['Cluster database quorum is kept.','good'],lost:['Cluster database quorum would be lost. Survivors cannot be managed through the cluster API until it is restored.','bad'],unknown:['Quorum is unknown: member database roles were not reported.','warn'],'not-applicable':['Standalone server: there is no other host to fail over to.','warn']};
 // Read-only "what if this host failed now?" panel for host nodes in the topology inspector.
 export function failureUI({api,changed}){
- let context=null,data=null,error='',loading=false,reserve='10',generation=0,controller;
- function reset(){generation++;controller?.abort();context=null;data=null;error='';loading=false;}
+ let drills=new Map(),context=null,data=null,error='',loading=false,reserve='10',generation=0,controller;
+ function reset(){generation++;controller?.abort();context=null;data=null;drills=new Map();error='';loading=false;}
  function setContext(next){
   if(context?.serverId===next.serverId&&context?.node?.id===next.node?.id&&context?.includeInferred===next.includeInferred&&context?.graph===next.graph)return;
   reset();context=next;
@@ -17,13 +18,14 @@ export function failureUI({api,changed}){
   try{
    const q=new URLSearchParams({member:current.node.label,reservePercent:reserve,includeInferred:String(current.includeInferred)});
    const result=await api(`/api/workspace/servers/${encodeURIComponent(current.serverId)}/topology/failure-simulation?${q}`,{signal:controller.signal,timeoutMs:35000});
-   if(version!==generation)return;if(result.member!==current.node.label||result.readOnly!==true)throw Error('Simulation target mismatch');data=result;
+   if(version!==generation)return;if(result.member!==current.node.label||result.readOnly!==true)throw Error('Simulation target mismatch');
+   const latest=await readLatestDrills(api,current.serverId);if(version!==generation)return;drills=latest;data=result;
   }catch(e){if(version!==generation)return;error=e.status&&e.status<500&&e.message?e.message:'Failure simulation could not be read. The host may have changed or Incus Control may need an update. Refresh and retry.';}
   finally{if(version===generation){loading=false;changed();}}
  }
  function workloads(rows){
   if(!rows.length)return '<p>No workloads are placed on this host.</p>';
-  return `<div class="table-wrap"><table><thead><tr><th>WORKLOAD</th><th>OUTCOME</th><th>DETAIL</th></tr></thead><tbody>${rows.map(w=>`<tr><td>${esc(w.name)}<small>${esc(w.status)}${w.demandBytes!=null?' · '+gib(w.demandBytes)+(w.unbounded?' (estimated)':''):''}</small></td><td>${pill(w.outcome)}</td><td>${w.placement?`Fits on <strong>${esc(w.placement)}</strong>`:esc(w.reason)}${w.recovery?`<small>${w.recovery.latestBackupAt?`Last backup ${esc(w.recovery.latestBackupAt)} · run ${esc(w.recovery.lastRunStatus)}`:'No dated backup reported'}${w.recovery.ambiguous?' · multiple matching records':''}. Restore success is not verified.</small>`:''}</td></tr>`).join('')}</tbody></table></div>`;
+  return `<div class="table-wrap"><table><thead><tr><th>WORKLOAD</th><th>OUTCOME</th><th>DETAIL</th></tr></thead><tbody>${rows.map(w=>`<tr><td>${esc(w.name)}<small>${esc(w.status)}${w.demandBytes!=null?' · '+gib(w.demandBytes)+(w.unbounded?' (estimated)':''):''}</small></td><td>${pill(w.outcome)}</td><td>${w.placement?`Fits on <strong>${esc(w.placement)}</strong>`:esc(w.reason)}${w.recovery?`<small>${w.recovery.latestBackupAt?`Last backup ${esc(w.recovery.latestBackupAt)} · run ${esc(w.recovery.lastRunStatus)}`:'No dated backup reported'}${w.recovery.ambiguous?' · multiple matching records':''}</small><small>${drillBadge(drills.get(w.name),{empty:'Never drilled'})}</small>`:''}</td></tr>`).join('')}</tbody></table></div>`;
  }
  function render(){
   if(context?.node?.type!=='host')return '';

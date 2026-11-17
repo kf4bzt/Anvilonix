@@ -9,7 +9,7 @@ for(const width of [1440,390,320])test(`failure simulation stays readable and re
   await page.locator('[data-topology-picker]').selectOption('host:standalone');
   const p=page.locator('.failure-simulation');await p.locator('[data-failure-reserve]').selectOption('20');await p.locator('[data-failure-load]').click();
   await expect(p).toContainText('Model of an unplanned loss of host-a');await expect(p).toContainText('reserve 20%');await expect(p).toContainText('Needs restore');
-  await expect(p).toContainText('Standalone server');await expect(p).toContainText('Frontend');await expect(p).toContainText('Restore success is not verified');await expect(p).toContainText('pools: unavailable');
+  await expect(p).toContainText('Standalone server');await expect(p).toContainText('Frontend');await expect(p).toContainText('Never drilled');await expect(p).toContainText('pools: unavailable');
   await expect(p).not.toContainText('do-not-copy');await expect(page.locator('.maintenance-preview')).toHaveCount(1);
   expect(await p.evaluate(el=>el.scrollWidth<=el.clientWidth+1)).toBe(true);
   expect(f.calls.find(c=>c.path.includes('failure-simulation')).path).toContain('member=host-a&reservePercent=20');

@@ -164,6 +164,13 @@ These differences from the design above were made during implementation:
 - **Drill records always use `drills.json`,** including when `WORKSPACE_STORE=sqlite` is set.
 
 **Not yet done:**
-- Drill results in the maintenance preview, the failure simulation's *needs restore* rows, recovery-point badges and an Overview "restores proven" figure.
 - Live validation on a lab member.
 - Scheduled drills, which need a scoped identity (see Future).
+
+**Drill evidence (added 2026-11-17, after v1):** the latest finished drill per instance now appears in four places:
+- recovery points, per backup: this replaces the fixed "Restore not verified"
+- the maintenance preview's workload list
+- the failure simulation's *needs restore* rows: shown as "Never drilled" until a drill exists
+- a 30-day summary in Protection → Restore drills
+
+The Overview figure from the design was not built, so the Overview poll does not make an extra request.
