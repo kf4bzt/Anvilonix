@@ -283,6 +283,7 @@ export function createApp({
   app.locals.snapshotScheduler = snapshotScheduler;
   if (process.env.NODE_ENV !== 'test') snapshotScheduler.start();
 
+  app.get('/build-info.json', (_req, res) => res.set('Cache-Control', 'no-store').sendFile(join(__dirname, 'public/build-info.json')));
   app.get('/healthz', (_req, res) => res.json({ status: 'ok', service: 'anvilonix-backups', version: packageVersion }));
   // Token-gated, not session-cookie-gated — mounted ahead of the session/auth
   // middleware below so it never depends on a browser login.

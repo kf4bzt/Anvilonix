@@ -49,3 +49,8 @@ test('the image copies every module server.js imports',async()=>{
     for(const [,dep] of (await readFile(new URL(file,root),'utf8')).matchAll(/from\s+'\.\/([^']+)'/g))queue.push(dep);}
   for(const file of seen)assert.ok(copied.includes(file)||copied.includes('*.js'),`Dockerfile does not copy ${file}`);
 });
+test('public build metadata reports image identity without opening protected monitoring data',async t=>{
+ const metadata={schemaVersion:1,app:'anvilonix-monitoring',version:'1.0.0',revision:'a'.repeat(40),paletteSha256:'b'.repeat(64),builtAt:'2026-11-16T00:00:00Z'};
+ const server=http.createServer(createHandler({getState:()=>({private:true}),username:'viewer',password:'secret-password',getBuildInfo:async()=>metadata}));await new Promise(resolve=>server.listen(0,'127.0.0.1',resolve));t.after(()=>new Promise(resolve=>server.close(resolve)));
+ const base=`http://127.0.0.1:${server.address().port}`,r=await fetch(base+'/build-info.json');assert.equal(r.status,200);assert.deepEqual(await r.json(),metadata);assert.equal(r.headers.get('cache-control'),'no-store');assert.equal((await fetch(base+'/api/snapshot')).status,401);assert.equal((await fetch(base+'/build-info.json',{method:'POST'})).status,405);
+});

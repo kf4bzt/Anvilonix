@@ -37,7 +37,7 @@ function send(res, status, body, headers) {
 
 // Map a request path to a file inside PUBLIC_DIR, refusing anything that would
 // escape it. Returns null when the path is not addressable.
-function resolveFile(urlPath) {
+function resolveFile(urlPath, publicDir = PUBLIC_DIR) {
   let pathname;
   try {
     pathname = decodeURIComponent(String(urlPath).split('?')[0]);
@@ -46,12 +46,12 @@ function resolveFile(urlPath) {
   }
   if (pathname === '/') pathname = '/index.html';
   const safe = normalize(pathname).replace(/^([/\\]|\.\.)+/, '');
-  const full = join(PUBLIC_DIR, safe);
-  if (full !== PUBLIC_DIR && !full.startsWith(PUBLIC_DIR + sep)) return null;
+  const full = join(publicDir, safe);
+  if (full !== publicDir && !full.startsWith(publicDir + sep)) return null;
   return full;
 }
 
-export function createHandler() {
+export function createHandler({ publicDir = PUBLIC_DIR } = {}) {
   return async function handler(req, res) {
     if (req.method !== 'GET' && req.method !== 'HEAD') {
       return send(res, 405, 'Method Not Allowed', {
@@ -66,7 +66,7 @@ export function createHandler() {
       });
     }
 
-    const full = resolveFile(req.url);
+    const full = resolveFile(req.url, publicDir);
     if (!full) return send(res, 403, 'Forbidden', { 'content-type': 'text/plain; charset=utf-8' });
 
     try {
@@ -79,7 +79,7 @@ export function createHandler() {
         'content-type': MIME[ext] || 'application/octet-stream',
         'x-content-type-options': 'nosniff',
         'referrer-policy': 'no-referrer',
-        'cache-control': ext === '.html' ? 'no-cache' : 'public, max-age=3600',
+        'cache-control': target === join(publicDir, 'build-info.json') ? 'no-store' : ext === '.html' ? 'no-cache' : 'public, max-age=3600',
       });
     } catch {
       return send(res, 404, 'Not Found', { 'content-type': 'text/plain; charset=utf-8' });

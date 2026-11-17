@@ -340,3 +340,5 @@ The instance Diagnostics workflow supports bounded live console logs with pause/
 Local image inventory and reviewed cached-image cleanup: [workflow and safeguards](docs/local-images.md).
 
 Overview confidence, endpoint health and reversible recommendation dismissal: [workflow and data coverage](docs/infrastructure-confidence.md).
+
+Administration release versions, health probes and palette checksums: [App releases](docs/app-releases.md).

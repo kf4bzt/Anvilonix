@@ -1,3 +1,5 @@
+import {createHash} from 'node:crypto';
+import {readFileSync} from 'node:fs';
 import http from 'node:http';
 import { WebSocket, WebSocketServer } from 'ws';
 import { mkdtemp, rm } from 'node:fs/promises';
@@ -5,7 +7,8 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { createApp } from '../../app.js';
 
-export async function startLogDashboard({ stopped = false, snapshotPolicy = false, snapshotExpiry = false, imageCleanup = false, resources = false, insights = false } = {}) {
+export async function startLogDashboard({ stopped = false, snapshotPolicy = false, snapshotExpiry = false, imageCleanup = false, resources = false, insights = false, releases = false } = {}) {
+    const releasePalette=createHash('sha256').update(readFileSync(new URL('../../public/anvilonix-palette.css',import.meta.url))).digest('hex');
     const dataDir = await mkdtemp(join(tmpdir(), 'dashboard-live-logs-'));
     const counts = { opened: 0, closed: 0, follow: 0, input: 0 }, calls = [], expiryWrites = [], imageWrites = [], recommendationWrites = [], recommendationStates = {};
     let releaseInsights, releaseRead, releaseFollow, delayRead = false, delayFollow = false;
@@ -54,6 +57,8 @@ export async function startLogDashboard({ stopped = false, snapshotPolicy = fals
             if(insights && path.endsWith('/health')){if(insights==='unavailable')throw Error('Synthetic health unavailable');return {cpuThreads:8,memoryUsed:1024**3,memoryTotal:8*1024**3,version:'6.20',pools:[{name:'default',driver:'btrfs',status:'Created',used:10*1024**3,total:100*1024**3}]};}
             if(insights && path.startsWith('/api/operations/recommendations?')){if(insights==='unavailable')throw Error('Synthetic states unavailable');return {...recommendationStates};}
             if(insights && path.startsWith('/api/operations/recommendations/')&&options.method==='PUT'){const body=JSON.parse(options.body);recommendationWrites.push(body);recommendationStates[decodeURIComponent(path.split('/').pop())]={status:body.status};return {status:body.status};}
+            if(releases && path==='/healthz')return {ok:true,app:'incus-control'};
+            if(releases && path==='/build-info.json')return {schemaVersion:1,app:'incus-control',version:'0.2.0',revision:'a'.repeat(40),paletteSha256:releasePalette,builtAt:'2026-11-16T00:00:00Z'};
             if (path === '/api/alerts') return { active: [], history: [] };
             if (path.endsWith('/logs')) return { tabs: [{ source: 'console' }, { source: 'lxc.log' }] };
             if (path.endsWith('/logs/console')) {
@@ -70,7 +75,20 @@ export async function startLogDashboard({ stopped = false, snapshotPolicy = fals
             socket.on('error', () => {}); return socket;
         },
     };
-    const app = createApp({ dataDir, sessionSecret: 'test-log-session-'.repeat(4), controlUrl: 'https://control.invalid', apps: {} }, { clientFactory: () => control });
+    const peerApps=releases?Object.fromEntries(['backups','deploy','monitoring'].map(id=>[id,{name:id,publicUrl:`https://${id}.invalid`}])):{};
+    const app = createApp({ dataDir, sessionSecret: 'test-log-session-'.repeat(4), controlUrl: 'https://control.invalid', siteUrl:releases?'https://site.invalid':undefined, apps: peerApps }, { clientFactory: origin => {
+        if(!releases||origin==='https://control.invalid')return control;
+        const id=new URL(origin).hostname.split('.')[0],app='anvilonix-'+id;
+        return {request:async path=>{
+            calls.push({path,method:'GET'});
+            if(path==='/healthz')return {ok:true,app,version:'1.0.0'};
+            if(path==='/build-info.json'){
+                if(id==='deploy'&&releases==='legacy')throw Object.assign(new Error('Metadata not found'),{status:404});
+                return {schemaVersion:1,app,version:'1.0.0',revision:(id==='monitoring'?'c':'a').repeat(40),paletteSha256:id==='monitoring'?'d'.repeat(64):releasePalette,builtAt:'2026-11-16T00:00:00Z',secret:'do-not-copy'};
+            }
+            return [];
+        }};
+    }});
     await app.locals.native.ready;
     const server = http.createServer(app); app.locals.attachConsoles(server);
     await new Promise(resolve => server.listen(0, '127.0.0.1', resolve));

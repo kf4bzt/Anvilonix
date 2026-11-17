@@ -70,6 +70,23 @@ test:anvilonix-palette:
         - incus-control/public/anvilonix-palette.css
         - anvilonix-*/public/anvilonix-palette.css
 
+# Build metadata must stay identical across independently built frontend images.
+test:anvilonix-build-info:
+  stage: test
+  image: node:22-bookworm-slim
+  script:
+    - node deploy/ci/sync-build-info.mjs --check
+    - node --test deploy/ci/test/build-info.test.cjs
+  rules:
+    - changes:
+        - .gitlab-ci.yml
+        - design-system/**/*
+        - deploy/ci/**/*
+        - incus-control/build-info.cjs
+        - anvilonix-*/build-info.cjs
+        - incus-control/Dockerfile
+        - anvilonix-*/Dockerfile
+
 # --- incus-control ---------------------------------------------------------
 
 test:incus-control:
@@ -97,7 +114,7 @@ browser:incus-control:
 image:incus-control:
   extends: .image
   variables: {APP: incus-control, RELEASE_TAG: '/^incus-control-v/'}
-  needs: [test:incus-control, browser:incus-control, {job: "test:anvilonix-palette", optional: true}]
+  needs: [test:incus-control, browser:incus-control, {job: "test:anvilonix-palette", optional: true}, {job: "test:anvilonix-build-info", optional: true}]
 
 # --- anvilonix-backups -----------------------------------------------------
 
@@ -108,7 +125,7 @@ test:anvilonix-backups:
 image:anvilonix-backups:
   extends: .image
   variables: {APP: anvilonix-backups, RELEASE_TAG: '/^anvilonix-backups-v/'}
-  needs: [test:anvilonix-backups, {job: "test:anvilonix-palette", optional: true}]
+  needs: [test:anvilonix-backups, {job: "test:anvilonix-palette", optional: true}, {job: "test:anvilonix-build-info", optional: true}]
 
 # --- anvilonix-deploy ------------------------------------------------------
 
@@ -119,7 +136,7 @@ test:anvilonix-deploy:
 image:anvilonix-deploy:
   extends: .image
   variables: {APP: anvilonix-deploy, RELEASE_TAG: '/^anvilonix-deploy-v/'}
-  needs: [test:anvilonix-deploy, {job: "test:anvilonix-palette", optional: true}]
+  needs: [test:anvilonix-deploy, {job: "test:anvilonix-palette", optional: true}, {job: "test:anvilonix-build-info", optional: true}]
 
 # --- anvilonix-dashboard ---------------------------------------------------
 
@@ -148,7 +165,7 @@ browser:anvilonix-dashboard:
 image:anvilonix-dashboard:
   extends: .image
   variables: {APP: anvilonix-dashboard, RELEASE_TAG: '/^anvilonix-dashboard-v/'}
-  needs: [test:anvilonix-dashboard, browser:anvilonix-dashboard, {job: "test:anvilonix-palette", optional: true}]
+  needs: [test:anvilonix-dashboard, browser:anvilonix-dashboard, {job: "test:anvilonix-palette", optional: true}, {job: "test:anvilonix-build-info", optional: true}]
 
 # --- anvilonix-gateway -----------------------------------------------------
 
@@ -174,7 +191,7 @@ test:anvilonix-monitoring:
 image:anvilonix-monitoring:
   extends: .image
   variables: {APP: anvilonix-monitoring, RELEASE_TAG: '/^anvilonix-monitoring-v/'}
-  needs: [test:anvilonix-monitoring, {job: "test:anvilonix-palette", optional: true}]
+  needs: [test:anvilonix-monitoring, {job: "test:anvilonix-palette", optional: true}, {job: "test:anvilonix-build-info", optional: true}]
 
 # --- anvilonix-site --------------------------------------------------------
 
@@ -185,7 +202,7 @@ test:anvilonix-site:
 image:anvilonix-site:
   extends: .image
   variables: {APP: anvilonix-site, RELEASE_TAG: '/^anvilonix-site-v/'}
-  needs: [test:anvilonix-site, {job: "test:anvilonix-palette", optional: true}]
+  needs: [test:anvilonix-site, {job: "test:anvilonix-palette", optional: true}, {job: "test:anvilonix-build-info", optional: true}]
 
 # --- homepage-bookmarks ----------------------------------------------------
 

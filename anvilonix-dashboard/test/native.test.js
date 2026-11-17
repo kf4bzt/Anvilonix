@@ -221,3 +221,7 @@ integration('unavailable recommendation history refuses dismissal without callin
  let writes=0;const {agent}=await setup(t,async(p,o)=>{if(o.method==='PUT')writes++;if(p.endsWith('/confidence'))return {infrastructure:{score:0,label:'At risk',workloadCount:0,recommendations:[]},workloads:[]};if(p.startsWith('/api/operations/recommendations?'))throw Error('unavailable');});
  await agent.put('/api/workspace/servers/lab/recommendations/key').send({status:'dismissed'}).expect(503);assert.equal(writes,0);
 });
+integration('release status is admin-only, probes fixed configured origins and exposes no credentials',async t=>{
+ const {agent,app,role,calls}=await setup(t,async(p)=>{if(p==='/healthz')return {status:'ok',service:'incus-control',version:'0.2.0'};if(p==='/build-info.json')return {schemaVersion:1,app:'incus-control',version:'0.2.0',revision:'a'.repeat(40),builtAt:'2026-11-16T00:00:00Z',paletteSha256:'b'.repeat(64),secret:'do-not-copy'};});
+ await request(app).get('/api/workspace/releases').expect(401);const r=await agent.get('/api/workspace/releases?url=http://untrusted.invalid').expect(200);assert.equal(r.body.apps.length,6);assert.equal(r.body.apps.find(a=>a.id==='control').revision,'a'.repeat(40));assert.equal(r.body.apps.find(a=>a.id==='site').health,'unconfigured');assert.ok(!JSON.stringify(r.body).includes('do-not-copy'));assert.ok(calls.every(c=>!c.path.includes('untrusted')));role('viewer');await agent.get('/api/workspace/releases').expect(403);
+});

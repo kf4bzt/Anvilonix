@@ -10,7 +10,7 @@ import { createNotifier } from './notifier.js';
 
 const packageVersion = JSON.parse(await readFile(new URL('./package.json',import.meta.url),'utf8')).version;
 
-export function createHandler({ getState, username, password, demo = false, sso = null }) {
+export function createHandler({ getState, username, password, demo = false, sso = null, getBuildInfo = async () => JSON.parse(await readFile(new URL('./public/build-info.json',import.meta.url),'utf8')) }) {
   const assets = new Map([['/',['index.html','text/html']],['/app.js',['app.js','text/javascript']],['/style.css',['style.css','text/css']],['/anvilonix-palette.css',['anvilonix-palette.css','text/css']]]);
   return async (req,res) => {
     res.setHeader('Cache-Control','no-store');
@@ -21,6 +21,10 @@ export function createHandler({ getState, username, password, demo = false, sso 
     const json = (status,data) => { res.writeHead(status,{'content-type':'application/json'});res.end(JSON.stringify(data)); };
     if (sso && await sso.handle(req,res)) return;
     if (req.method !== 'GET') { res.setHeader('Allow','GET'); return json(405,{error:'Method not allowed'}); }
+    if (path === '/build-info.json') {
+      try { return json(200,await getBuildInfo()); }
+      catch { return json(404,{error:'Build metadata unavailable'}); }
+    }
     if (path === '/healthz') return json(200,{ok:true,version:packageVersion});
     if (!demo) {
       const auth = req.headers.authorization || '';

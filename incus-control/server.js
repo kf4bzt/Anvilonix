@@ -260,6 +260,7 @@ export function createApp({ configPath, usersPath, serversPath, templatesPath, t
   app.locals.updateScanner = updateScanner;
 
   // Liveness probe — must not depend on session/config state (used by k8s probes).
+  app.get('/build-info.json', (_req, res) => res.set('Cache-Control', 'no-store').sendFile(join(__dirname, 'public/build-info.json')));
   app.get('/healthz', (_req, res) => res.json({ status: 'ok', service: 'incus-control' }));
   app.get('/readyz', async (_req, res) => {
     try {

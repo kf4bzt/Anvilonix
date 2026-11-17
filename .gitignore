@@ -32,3 +32,6 @@ incus-control/test-results/
 # Dashboard browser regression artifacts
 anvilonix-dashboard/playwright-report/
 anvilonix-dashboard/test-results/
+
+# Image-build output; generated from the commit and public palette.
+**/public/build-info.json

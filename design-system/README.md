@@ -39,3 +39,5 @@ palette asset through its existing authenticated static-file handler.
 A pipeline builds images; running applications must also pull the updated image
 tag. Default-branch builds publish `edge`, while fixed release tags stay pinned
 until a corresponding release is published. See `deploy/docker/README.md`.
+
+The shared `build-info.cjs` helper records public image identity and the palette SHA-256 during Docker builds. Synchronize copies with `node deploy/ci/sync-build-info.mjs` (or verify with `--check`). Generated metadata does not contain runtime configuration or credentials. See [App releases](../anvilonix-dashboard/docs/app-releases.md).

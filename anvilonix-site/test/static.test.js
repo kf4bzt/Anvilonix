@@ -52,3 +52,12 @@ test('HEAD returns headers without a body', async () => {
   assert.equal(res.status, 200);
   assert.equal(await res.text(), '');
 });
+
+
+test('public build metadata is JSON with no-store while regular assets remain cacheable', async t => {
+  const {mkdtemp,writeFile,rm}=await import('node:fs/promises'),{tmpdir}=await import('node:os'),{join}=await import('node:path');
+  const publicDir=await mkdtemp(join(tmpdir(),'site-release-'));t.after(()=>rm(publicDir,{recursive:true,force:true}));
+  await writeFile(join(publicDir,'build-info.json'),JSON.stringify({schemaVersion:1,app:'anvilonix-site',revision:'a'.repeat(40)}));await writeFile(join(publicDir,'style.css'),'body{}');
+  const temporary=createServer(createHandler({publicDir}));await new Promise(resolve=>temporary.listen(0,'127.0.0.1',resolve));t.after(()=>new Promise(resolve=>temporary.close(resolve)));
+  const origin=`http://127.0.0.1:${temporary.address().port}`,metadata=await fetch(origin+'/build-info.json');assert.equal(metadata.status,200);assert.match(metadata.headers.get('content-type'),/application\/json/);assert.equal(metadata.headers.get('cache-control'),'no-store');assert.equal((await metadata.json()).app,'anvilonix-site');assert.equal((await fetch(origin+'/style.css')).headers.get('cache-control'),'public, max-age=3600');assert.equal((await fetch(origin+'/..%2fserver.js')).status,404);
+});

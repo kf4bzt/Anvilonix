@@ -36,6 +36,7 @@ elif [ "${CI_PIPELINE_SOURCE:-}" != "merge_request_event" ] && [ "${CI_COMMIT_BR
 fi
 
 docker build --pull \
+  --build-arg "ANVILONIX_BUILD_REVISION=$CI_COMMIT_SHA" \
   --label "org.opencontainers.image.source=$CI_PROJECT_URL" \
   --label "org.opencontainers.image.revision=$CI_COMMIT_SHA" \
   --label "org.opencontainers.image.version=${VERSION:-$CI_COMMIT_SHORT_SHA}" \

@@ -78,6 +78,7 @@ async function main() {
   app.use(workspaceAccounts({ userStore }));
 
   // Health
+  app.get('/build-info.json', (_req, res) => res.set('Cache-Control', 'no-store').sendFile(join(ROOT, 'public/build-info.json')));
   app.get('/healthz', (req, res) => res.json({ ok: true, app: 'anvilonix-deploy' }));
 
   // API routes

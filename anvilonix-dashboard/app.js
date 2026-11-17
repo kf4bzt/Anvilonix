@@ -1,3 +1,4 @@
+import { createReleaseReader } from './lib/releases.js';
 import {createGateway} from './lib/gateway.js';
 import {createProtectionRouter} from './lib/protection.js';
 import express from 'express';
@@ -91,6 +92,14 @@ export function createApp(config, {clientFactory=createClient,clock=Date.now}={}
   }
   if(config.monitoringUrl&&config.monitorUsername&&config.monitorPassword)integrations.monitoring=clientFactory(config.monitoringUrl,{authorization:`Basic ${Buffer.from(`${config.monitorUsername}:${config.monitorPassword}`).toString('base64')}`});
   if(config.backupsUrl&&config.backupsToken)integrations.backups=clientFactory(config.backupsUrl,{authorization:`Bearer ${config.backupsToken}`});
+  const releaseClient=origin=>origin?clientFactory(origin):null;
+  const releasePeers={backups:releaseClient(config.backupsUrl||config.apps?.backups?.publicUrl),deploy:releaseClient(config.deployUrl||config.apps?.deploy?.publicUrl),monitoring:releaseClient(config.monitoringUrl||config.apps?.monitoring?.publicUrl),site:releaseClient(config.siteUrl)};
+  const releases=createReleaseReader({clock,targets:[
+    {id:'dashboard',name:'Dashboard',app:'anvilonix-dashboard'},
+    {id:'control',name:'Incus Control',app:'incus-control',request:s=>s.control.request},
+    ...['backups','deploy','monitoring','site'].map(id=>({id,name:{backups:'Backups',deploy:'Deploy',monitoring:'Monitoring',site:'Project site'}[id],app:'anvilonix-'+id,request:()=>releasePeers[id]?.request})),
+  ]});
+  app.get('/api/workspace/releases',auth,async(req,res,next)=>{try{res.json(await releases.get(req.dashboard,{force:req.query.refresh==='1'}));}catch(e){next(e);}});
   const appUsers=(session,id)=>{const url={deploy:config.deployUrl,backups:config.backupsUrl}[id];if(!config.apps[id]?.secret||!url)return Promise.resolve(null);const code=tickets.issue(id,{...session.user,scope:'identity-audit'});return clientFactory(url).request('/api/workspace-identity/users',{method:'POST',body:JSON.stringify({code}),timeoutMs:10000});};
   const appAccount=(session,id,action,body)=>{const url={deploy:config.deployUrl,backups:config.backupsUrl}[id];if(!config.apps[id]?.secret||!url)return Promise.resolve(null);const code=tickets.issue(id,{...session.user,scope:'account-management'});return clientFactory(url).request('/api/workspace-accounts/'+action,{method:'POST',body:JSON.stringify({code,...body}),timeoutMs:15000});};
   const appProvision=(session,id,account)=>appAccount(session,id,'provision',account);

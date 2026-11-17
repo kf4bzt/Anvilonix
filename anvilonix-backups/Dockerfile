@@ -12,6 +12,11 @@ EXPOSE 8080
 # securityContext.runAsUser/fsGroup references a known, self-defined value.
 RUN groupadd --gid 10001 appuser \
     && useradd --uid 10001 --gid appuser --no-create-home --shell /usr/sbin/nologin appuser
+# Immutable, public release metadata; local builds report an unknown commit.
+COPY build-info.cjs ./build-info.cjs
+ARG ANVILONIX_BUILD_REVISION=unknown
+RUN node build-info.cjs "$ANVILONIX_BUILD_REVISION"
+
 USER appuser
 
 CMD ["node", "server.js"]
