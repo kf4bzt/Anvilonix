@@ -1,3 +1,4 @@
+import {topologyFixture} from '../../test/fixtures/topology.js';
 import {createHash} from 'node:crypto';
 import {readFileSync} from 'node:fs';
 import http from 'node:http';
@@ -7,7 +8,7 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { createApp } from '../../app.js';
 
-export async function startLogDashboard({ stopped = false, snapshotPolicy = false, snapshotExpiry = false, imageCleanup = false, resources = false, insights = false, releases = false, diagnostics = false } = {}) {
+export async function startLogDashboard({ stopped = false, snapshotPolicy = false, snapshotExpiry = false, imageCleanup = false, resources = false, insights = false, releases = false, diagnostics = false, topology = false } = {}) {
     const releasePalette=createHash('sha256').update(readFileSync(new URL('../../public/anvilonix-palette.css',import.meta.url))).digest('hex');
     const dataDir = await mkdtemp(join(tmpdir(), 'dashboard-live-logs-'));
     const counts = { opened: 0, closed: 0, follow: 0, input: 0 }, calls = [], expiryWrites = [], imageWrites = [], recommendationWrites = [], recommendationStates = {};
@@ -30,8 +31,10 @@ export async function startLogDashboard({ stopped = false, snapshotPolicy = fals
         login: async () => ({ username: 'alice', role: 'admin' }),
         async request(path, options = {}) {
             calls.push({ path, method: options.method || 'GET' });
+            if(topology && path.endsWith('/topology/alert-context')){if(topology==='unavailable')throw Error('unavailable');return {status:'available',evaluatedAt:new Date().toISOString(),completedAt:new Date().toISOString(),items:[{key:'down-web',rule:'instance-down',subject:'web',severity:'warning',title:'Workload signal'}]};}
+            if(topology && path.endsWith('/topology'))return topologyFixture();
             if (path === '/api/me') return { username: 'alice', role: 'admin' };
-            if (path === '/api/servers') return [{ id: 'lab', name: 'Synthetic lab', apiUrl: 'https://control.invalid:8443', fingerprint: 'a'.repeat(64) },...(insights==='switch'||insights==='delayed'?[{id:'other',name:'Other lab',apiUrl:'https://other.invalid:8443',fingerprint:'b'.repeat(64)}]:[])];
+            if (path === '/api/servers') return [{ id: 'lab', name: 'Synthetic lab', apiUrl: 'https://control.invalid:8443', fingerprint: 'a'.repeat(64) },...(insights==='switch'||insights==='delayed'||topology==='switch'?[{id:'other',name:'Other lab',apiUrl:'https://other.invalid:8443',fingerprint:'b'.repeat(64)}]:[])];
             if (path === '/api/servers/lab/instances') return [instance];
             if (path === '/api/servers/lab/instances/web') {
                 if (delayFollow) await new Promise(resolve => { releaseFollow = resolve; });

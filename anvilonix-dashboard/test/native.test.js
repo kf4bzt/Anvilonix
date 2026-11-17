@@ -232,3 +232,9 @@ integration('operation history and observations are admin-only, projected and ne
  const d=await agent.get(base+'/'+stored.id).expect(200);assert.equal(d.body.canInspectSnapshot,true);assert.ok(!JSON.stringify(d.body).includes('expectedUuid'));
  const observed=await agent.get(base+'/'+stored.id+'/snapshot-observation').expect(200);assert.equal(observed.body.state,'snapshot-present');assert.equal((await agent.get(base+'/'+stored.id)).body.status,'needs-attention');assert.ok(calls.every(c=>!c.opts.method));await agent.get(base+'/history?status=bad').expect(400);role('viewer');await agent.get(base+'/'+stored.id).expect(403);await agent.get(base+'/'+stored.id+'/snapshot-observation').expect(403);
 });
+
+integration('topology is administrator-only, read-only and omits raw Control configuration',async t=>{
+ const {topologyFixture}=await import('./fixtures/topology.js');
+ const {agent,app,role,calls}=await setup(t,p=>p.endsWith('/topology')?topologyFixture():p.endsWith('/topology/alert-context')?{status:'unavailable',items:[]}:undefined);
+ const url='/api/workspace/servers/lab/topology';await request(app).get(url).expect(401);const response=await agent.get(url).expect(200);assert.equal(response.headers['cache-control'],'no-store');assert.ok(!JSON.stringify(response.body).includes('do-not-copy'));assert.ok(calls.every(c=>!c.opts.method));role('viewer');await agent.get(url).expect(403);
+});

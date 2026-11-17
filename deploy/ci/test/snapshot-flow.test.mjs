@@ -11,6 +11,7 @@ async function harness(t,{missing=false,uncertain=false}={}){
  const state={uuid:'original',status:'Running',snapshots:[],creates:0,restores:0,deletes:0};
  const root={root:{type:'disk',path:'/',pool:'data'}};
  const client={getInstance:async name=>({name,type:'container',status:state.status,location:'member-a',config:{'volatile.uuid':state.uuid},expanded_devices:root}),listSnapshots:async()=>structuredClone(state.snapshots),getSnapshot:async(_name,snapshotName)=>structuredClone(state.snapshots.find(s=>s.name===snapshotName)),getStoragePool:async()=>({driver:'btrfs'}),storagePoolResources:async()=>({space:{total:100*1024**3,used:10*1024**3}}),listOperations:async()=>({}),createSnapshot:async(_name,name,stateful)=>{assert.equal(stateful,false);state.creates++;state.snapshots.push({name,created_at:'2026-11-17T12:00:00Z',stateful:false,config:{'user.secret':'synthetic-private'},expanded_devices:root});if(uncertain)throw Error('Synthetic connection lost after dispatch');},restoreCheckpoint:async()=>{state.restores++;},deleteSnapshot:async(_name,name)=>{state.deletes++;state.snapshots=state.snapshots.filter(s=>s.name!==name);}};
+ Object.assign(client,{listInstances:async()=>[{name:'npm-proxy01',type:'container',status:'Running',expanded_devices:root,config:{'user.secret':'synthetic-private'}}],listNetworks:async()=>[],listStoragePools:async()=>[{name:'data',driver:'btrfs',status:'Created'}],serverInfo:async()=>({environment:{server_name:'host-a'}}),getCluster:async()=>({enabled:false})});
  const control=await makeApp({clientFactory:async()=>client}),admin=await loggedInAgent(control.app);
  const registered=await admin.post('/api/servers').send({name:'Synthetic lab',apiUrl:'https://incus.invalid:8443',fingerprint:'F'}).expect(201);
  const serverId=registered.body.id;
@@ -47,4 +48,8 @@ test('reviewed restore and deletion also traverse the real Control apply route',
  const f=await harness(t);f.state.status='Stopped';f.state.snapshots.push({name:'kept',created_at:'2026-11-17T12:00:00Z',stateful:false,config:{'user.secret':'private'},expanded_devices:{root:{type:'disk',path:'/',pool:'data'}}});
  for(const action of ['restore','delete']){const r=await f.request(f.url+'/action-preview',{method:'POST',body:{action,snapshotName:'kept'}});assert.equal(r.status,200);assert.equal((await f.request(f.url+'/action',{method:'POST',body:{...submit(r.body,'snapshot-'+action+'-request-1234'),confirmSnapshot:'kept'}})).status,202);assert.equal((await f.finished()).status,'succeeded');}
  assert.equal(f.state.restores,1);assert.equal(f.state.deletes,1);assert.equal(f.state.snapshots.length,0);assert.equal(f.state.status,'Stopped');
+});
+
+test('actual Dashboard and Control topology preserve configuration evidence and source coverage',async t=>{
+ const f=await harness(t),url=f.url.split('/instances/')[0]+'/topology';const r=await f.request(url);assert.equal(r.status,200);assert.ok(r.body.nodes.some(n=>n.id==='inst:npm-proxy01'));assert.ok(r.body.edges.some(e=>e.type==='storage'&&e.kind==='observed'));assert.equal(r.body.sources.instances.status,'available');assert.ok(!JSON.stringify(r.body).includes('synthetic-private'));assert.equal(f.state.creates,0);assert.equal(f.state.restores,0);assert.equal(f.state.deletes,0);
 });

@@ -87,6 +87,19 @@ test:anvilonix-build-info:
         - incus-control/Dockerfile
         - anvilonix-*/Dockerfile
 
+# Keep Dashboard dependency and alert semantics identical to Control.
+test:anvilonix-topology:
+  stage: test
+  image: node:22-bookworm-slim
+  script:
+    - node deploy/ci/sync-topology.mjs --check
+  rules:
+    - changes:
+        - .gitlab-ci.yml
+        - deploy/ci/sync-topology.mjs
+        - incus-control/public/topology*.js
+        - anvilonix-dashboard/public/workspace/topology*.js
+
 # Exercise the actual Dashboard -> Control HTTP snapshot workflow.
 test:dashboard-control-snapshots:
   stage: test
@@ -146,7 +159,7 @@ browser:incus-control:
 image:incus-control:
   extends: .image
   variables: {APP: incus-control, RELEASE_TAG: '/^incus-control-v/'}
-  needs: [test:incus-control, browser:incus-control, {job: "test:anvilonix-palette", optional: true}, {job: "test:anvilonix-build-info", optional: true}, {job: "test:dashboard-control-snapshots", optional: true}]
+  needs: [test:incus-control, browser:incus-control, {job: "test:anvilonix-palette", optional: true}, {job: "test:anvilonix-build-info", optional: true}, {job: "test:dashboard-control-snapshots", optional: true}, {job: "test:anvilonix-topology", optional: true}]
 
 # --- anvilonix-backups -----------------------------------------------------
 
@@ -197,7 +210,7 @@ browser:anvilonix-dashboard:
 image:anvilonix-dashboard:
   extends: .image
   variables: {APP: anvilonix-dashboard, RELEASE_TAG: '/^anvilonix-dashboard-v/'}
-  needs: [test:anvilonix-dashboard, browser:anvilonix-dashboard, {job: "test:anvilonix-palette", optional: true}, {job: "test:anvilonix-build-info", optional: true}, {job: "test:dashboard-control-snapshots", optional: true}]
+  needs: [test:anvilonix-dashboard, browser:anvilonix-dashboard, {job: "test:anvilonix-palette", optional: true}, {job: "test:anvilonix-build-info", optional: true}, {job: "test:dashboard-control-snapshots", optional: true}, {job: "test:anvilonix-topology", optional: true}]
 
 # --- anvilonix-gateway -----------------------------------------------------
 

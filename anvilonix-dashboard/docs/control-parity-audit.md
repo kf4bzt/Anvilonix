@@ -34,6 +34,8 @@ Question: what can Incus Control do that the Dashboard cannot, and which of thos
 
 10. **Infrastructure confidence, recommendations and health — delivered** (`GET …/confidence`, `GET/PUT /api/operations/recommendations`, `GET …/health`). Overview now provides per-connection confidence, all eight signal scores and evidence coverage, placement risk, endpoint health/storage and advice. Recommendation dismissal/reopening changes only the signed-in user’s visibility preference. See [infrastructure confidence](infrastructure-confidence.md).
 
+11. **Infrastructure topology — read-only view delivered**. Dashboard’s Topology module uses Control’s existing snapshot and alert-context APIs, with synchronized graph semantics, source coverage, dependency evidence and potential impact exploration. Service declarations and maintenance actions remain in Control. See [Infrastructure topology](infrastructure-topology.md).
+
 **Keep in Control, or drop (not recommended for the Dashboard now)**
 
 - **Jarvis assistant** (13 routes: chat, actions, config, policy, usage). Configured with OpenRouter and used 3 times. It holds an LLM provider key and its own approval flow; porting it is large and security-sensitive for little use. Keep it in Control, or decide to retire it.

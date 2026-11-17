@@ -1,3 +1,4 @@
+import {readTopology} from './topology.js';
 import {operationFailure,operationHistory,operationDetail,observeSnapshot} from './operationDiagnostics.js';
 import { createInsightsReader } from './insights.js';
 import { infrastructureInventory, resourceDetail } from './infrastructure.js';
@@ -251,6 +252,7 @@ export function createNativeModule({dataDir,controlUrl,clock=Date.now}) {
     res.status(202).json(await enqueue(req,{kind:'snapshot-expiry',serverId,instanceName:name,body},async s=>{if(ticket.expires<=clock())fail('Snapshot expiry review expired before execution',409);await reviewedRequest(s,snapshotExpiryPath(serverId,name),{method:'POST',body:JSON.stringify(body),timeoutMs:90000});return {message:'Snapshot expiry confirmed. Other snapshots and the instance schedule are unchanged.'};}));
   }));
   const insights=createInsightsReader({clock});
+  router.get('/servers/:serverId/topology',wrap(async(req,res)=>{res.set('Cache-Control','no-store').json(await readTopology(req.dashboard.control,req.params.serverId));}));
   router.get('/servers/:serverId/insights',wrap(async(req,res)=>{res.set('Cache-Control','no-store');res.json(await insights.get(req.dashboard,req.params.serverId,{force:req.query.refresh==='1'}));}));
   router.put('/servers/:serverId/recommendations/:key',wrap(async(req,res)=>{
     const {serverId,key}=req.params,status=req.body?.status;
