@@ -3,7 +3,7 @@ import { projectInstance } from './instanceView.js';
 import { normalizeNetwork } from './health.js';
 import { validateTopologyService } from './topologyDeclarations.js';
 
-export async function buildTopologySnapshot({ server, clientFactory, loadBalancers = () => [], declarations, timeoutMs = 8000 }) {
+export async function buildTopologySnapshot({ server, clientFactory, loadBalancers = () => [], declarations, includeIdentity = false, timeoutMs = 8000 }) {
   const sources = {};
   const observed = async (key, label, task, fallback, array = false) => {
     let timer;
@@ -61,6 +61,7 @@ export async function buildTopologySnapshot({ server, clientFactory, loadBalance
   // retained as a partial source rather than silently claiming no forwards.
   if (forwardPartial) sources.forwards = { ...sources.forwards, status: 'partial', message: 'Forward discovery failed on one or more supported networks; other results were preserved.' };
   const instances = rawInstances.filter(instance => instance && typeof instance.name === 'string').map(instance => ({
+    ...(includeIdentity ? { uuid: typeof instance.config?.['volatile.uuid'] === 'string' && instance.config['volatile.uuid'].length>0 && instance.config['volatile.uuid'].length<=128 ? instance.config['volatile.uuid'] : null } : {}),
     ...projectInstance(instance, server.name), location: instance.location && instance.location !== 'none' ? instance.location : null,
     storage: Object.entries(instance.expanded_devices || instance.devices || {})
       .filter(([, device]) => device?.type === 'disk' && device.pool)

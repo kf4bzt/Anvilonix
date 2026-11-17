@@ -350,3 +350,5 @@ Read-only configuration dependency graphs, source coverage and mapped alert sign
 Topology impact planning and existing reviewed maintenance handoffs: [Maintenance preview](docs/maintenance-preview.md).
 
 Reviewed creation, editing and deletion of topology dependencies: [Service declarations](docs/service-declarations.md).
+
+Recorded maintenance baselines, preparation checks and post-maintenance observations: [Maintenance runs](docs/maintenance-runs.md).

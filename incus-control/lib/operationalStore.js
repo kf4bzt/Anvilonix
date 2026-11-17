@@ -64,7 +64,11 @@ export function createOperationalStore(path) {
     },
     async startMaintenanceRun(record) {
       return mutate(data => {
-        const run = { ...record, id: randomUUID(), submittedAt: new Date().toISOString(), requestOutcome: 'submitting', verification: null, notes: null };
+        if (record.requestId) {
+          const previous = (data.maintenanceRuns || []).find(r => r.serverId === record.serverId && r.username === record.username && r.requestId === record.requestId);
+          if (previous) { if (previous.requestDigest !== record.requestDigest) throw Object.assign(new Error('Record request ID was already used for different work.'), {statusCode:409,expose:true}); return previous; }
+        }
+        const run = { ...record, id: randomUUID(), submittedAt: new Date().toISOString(), requestOutcome: record.action === 'baseline' ? 'not-submitted' : 'submitting', verification: null, notes: record.notes || null };
         data.maintenanceRuns ||= [];
         data.maintenanceRuns.unshift(run); data.maintenanceRuns = data.maintenanceRuns.slice(0, 500);
         return run;
@@ -75,6 +79,8 @@ export function createOperationalStore(path) {
         const run = (data.maintenanceRuns || []).find(item => item.serverId === serverId && item.id === id);
         if (!run) return null;
         if ('expectedNotesAt' in options && (run.notes?.updatedAt || null) !== options.expectedNotesAt) throw Object.assign(new Error('Notes changed. Reload the run before saving.'), { statusCode: 409, expose: true });
+        if ('expectedVerificationAt' in options && (run.verification?.checkedAt || null) !== options.expectedVerificationAt) throw Object.assign(new Error('Verification changed. Reload the run before verifying again.'), {statusCode:409,expose:true});
+        if (patch.verification) patch = {...patch, verification:{...patch.verification,checkedAt:new Date(Math.max(Date.now(),(Date.parse(run.verification?.checkedAt||'')||0)+1)).toISOString()}};
         // Only internal callers use this method; the HTTP API supplies a fixed
         // patch for notes or observations, never arbitrary request properties.
         if (patch.notes) {

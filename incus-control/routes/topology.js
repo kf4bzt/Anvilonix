@@ -1,3 +1,4 @@
+import {baselineInput,recordMaintenanceBaseline} from '../lib/maintenanceBaselines.js';
 import { collectTopologyAlerts } from '../lib/topologyAlerts.js';
 import { compareMaintenanceState, maintenanceServerIdentity, publicMaintenanceRun } from '../lib/maintenanceVerification.js';
 import { buildMaintenancePlan, collectMaintenanceRecovery } from '../lib/maintenancePlan.js';
@@ -47,32 +48,41 @@ export function topologyRoutes({ getServerStore, clientFactory, getLoadBalancerS
     if (!run) res.status(404).json({ error: 'unknown maintenance run' });
     return run;
   };
+  router.post('/api/servers/:serverId/topology/maintenance-runs', admin, asyncHandler(async(req,res)=>{
+    res.set('Cache-Control','no-store');const input=baselineInput(req.body),server=await serverFor(req,res);if(!server)return;
+    const snapshot=await buildTopologySnapshot({server,clientFactory,declarations,includeIdentity:true,loadBalancers:()=>getLoadBalancerStore().list()});
+    const run=await recordMaintenanceBaseline({snapshot,server,username:req.session.username,input,store:operationalStore});
+    res.status(201).json(publicMaintenanceRun(run,server));
+  }));
   router.get('/api/servers/:serverId/topology/maintenance-runs', asyncHandler(async (req, res) => {
-    res.set('Cache-Control', 'no-store'); if (!await serverFor(req, res)) return;
+    res.set('Cache-Control', 'no-store'); const server=await serverFor(req,res);if(!server)return;
     const runs = await operationalStore.listMaintenanceRuns(req.params.serverId);
-    res.json(runs.map(publicMaintenanceRun));
+    res.json(runs.map(run=>{const view=publicMaintenanceRun(run,server);if(req.query.summary!=='1')return view;const {id,serverId,serverName,username,action,target,submittedAt,requestOutcome,connectionState}=view;return{schemaVersion:2,id,serverId,serverName,username,action,target,submittedAt,requestOutcome,connectionState,verification:view.verification?{summary:view.verification.summary,checkedAt:view.verification.checkedAt}:null};}));
   }));
   router.get('/api/servers/:serverId/topology/maintenance-runs/:runId', asyncHandler(async (req, res) => {
-    res.set('Cache-Control', 'no-store'); if (!await serverFor(req, res)) return;
-    const run = await runFor(req, res); if (!run) return; res.json(publicMaintenanceRun(run));
+    res.set('Cache-Control', 'no-store');const server=await serverFor(req,res);if(!server)return;
+    const run = await runFor(req, res); if (!run) return; res.json(publicMaintenanceRun(run,server));
   }));
   router.post('/api/servers/:serverId/topology/maintenance-runs/:runId/verify', requireRole('operator'), asyncHandler(async (req, res) => {
     res.set('Cache-Control', 'no-store'); const server = await serverFor(req, res); if (!server) return;
     const run = await runFor(req, res); if (!run) return;
     if (maintenanceServerIdentity(server) !== run.serverIdentity) return res.status(409).json({ error: 'The registered Incus endpoint or certificate changed. This run cannot be compared reliably.' });
-    const snapshot = await buildTopologySnapshot({ server, clientFactory, declarations, loadBalancers: () => getLoadBalancerStore().list() });
+    const expectedVerificationAt=req.body?.expectedVerificationAt;
+    if(expectedVerificationAt!==undefined&&!(expectedVerificationAt===null||typeof expectedVerificationAt==='string'&&expectedVerificationAt.length<=100))return res.status(400).json({error:'Supply the prior verification timestamp.'});
+    const snapshot = await buildTopologySnapshot({ server, clientFactory, declarations, includeIdentity:true, loadBalancers: () => getLoadBalancerStore().list() });
     const verification = compareMaintenanceState(run, snapshot, req.session.username);
-    res.json(publicMaintenanceRun(await operationalStore.updateMaintenanceRun(server.id, run.id, { verification })));
+    res.json(publicMaintenanceRun(await operationalStore.updateMaintenanceRun(server.id, run.id, { verification },expectedVerificationAt===undefined?{}:{expectedVerificationAt}),server));
   }));
   router.put('/api/servers/:serverId/topology/maintenance-runs/:runId/notes', requireRole('operator'), asyncHandler(async (req, res) => {
-    res.set('Cache-Control', 'no-store'); if (!await serverFor(req, res)) return;
-    if (!await runFor(req, res)) return;
-    const { checks, note, expectedUpdatedAt } = req.body || {};
+    res.set('Cache-Control', 'no-store');const server=await serverFor(req,res);if(!server)return;
+    const prior=await runFor(req,res);if(!prior)return;
+    const { checks, note, expectedUpdatedAt, preparation } = req.body || {};
     if (!checks || ['applications', 'console', 'owners'].some(key => typeof checks[key] !== 'boolean') || typeof note !== 'string' || note.length > 500
       || !(expectedUpdatedAt === null || (typeof expectedUpdatedAt === 'string' && expectedUpdatedAt.length <= 100))) return res.status(400).json({ error: 'Supply the three manual checks, notes up to 500 characters, and the prior notes timestamp.' });
-    const notes = { checks: { applications: checks.applications, console: checks.console, owners: checks.owners }, note: note.trim(),
+    if(preparation!==undefined&&(!preparation||['window','recovery','access'].some(k=>typeof preparation[k]!=='boolean')))return res.status(400).json({error:'Supply the three preparation checks.'});
+    const notes = { ...(preparation?{preparation:Object.fromEntries(['window','recovery','access'].map(k=>[k,preparation[k]]))}:prior.notes?.preparation?{preparation:prior.notes.preparation}:{}),checks: { applications: checks.applications, console: checks.console, owners: checks.owners }, note: note.trim(),
       updatedBy: req.session.username, updatedAt: new Date().toISOString() };
-    res.json(publicMaintenanceRun(await operationalStore.updateMaintenanceRun(req.params.serverId, req.params.runId, { notes }, { expectedNotesAt: expectedUpdatedAt })));
+    res.json(publicMaintenanceRun(await operationalStore.updateMaintenanceRun(req.params.serverId, req.params.runId, { notes }, { expectedNotesAt: expectedUpdatedAt }),server));
   }));
   router.get('/api/servers/:serverId/topology/services', admin, asyncHandler(async (req, res) => {
     res.set('Cache-Control', 'no-store'); if (!await serverFor(req, res)) return;

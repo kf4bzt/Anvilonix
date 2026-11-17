@@ -41,7 +41,7 @@ Selection, inference changes, connection changes, graph refresh and logout clear
 and abort the prior preview. Late responses cannot replace the current context.
 A failed preview clears its result and offers a retry. Handoffs reject previews
 older than three minutes or with an invalid check timestamp or one more than a minute in the future; the separate
-action review still reads live state. Preview results are not persisted.
+action review still reads live state. Preview results are not persisted automatically. **Record maintenance run** separately captures a fresh baseline and preparation notes; see [maintenance runs](maintenance-runs.md).
 
 Implementation: `GET /api/workspace/servers/:serverId/topology/maintenance-preview`
 accepts `nodeId` and optional `includeInferred=true|false`. It validates inputs

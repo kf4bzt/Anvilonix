@@ -58,7 +58,8 @@ test('backup age, failed runs, future clocks and missing records never imply ver
 });
 test('removed, unsupported and referenced-only resources are handled explicitly', () => {
   assert.throws(() => plan({}, { nodeId: 'inst:removed' }), { statusCode: 404 });
-  assert.throws(() => plan({}, { nodeId: 'pool:shared' }), { statusCode: 400 });
+  assert.equal(plan({}, { nodeId: 'pool:shared' }).target.type, 'pool');
+  assert.equal(plan({}, { nodeId: 'net:br0' }).target.type, 'network');
   assert.throws(() => plan({ instances: [], sources: { instances: { status: 'unavailable' } } }, { nodeId: 'inst:web' }), { statusCode: 503 });
   assert.throws(() => plan({ instances: [], members: [], clusterEnabled: null }, { nodeId: 'host:standalone' }), { statusCode: 503 });
   const result = plan({ members: [] }); assert.equal(result.target.known, false); assert.equal(result.loadedInventoryComplete, false);

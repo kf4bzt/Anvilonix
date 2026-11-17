@@ -36,7 +36,7 @@ export function buildMaintenancePlan({ snapshot, nodeId, recovery, includeInferr
     const error = new Error('Resource inventory could not be loaded; presence is unknown. Retry when Incus read access is available.'); error.statusCode = 503; error.expose = true; throw error;
   }
   if (!target) { const error = new Error('Resource is no longer present. Refresh the map and select it again.'); error.statusCode = 404; error.expose = true; throw error; }
-  if (!['host', 'instance'].includes(target.type)) { const error = new Error('Maintenance previews support hosts and workloads.'); error.statusCode = 400; error.expose = true; throw error; }
+  if (!['host', 'instance', 'network', 'pool'].includes(target.type)) { const error = new Error('Maintenance previews support hosts, workloads, networks and storage pools.'); error.statusCode = 400; error.expose = true; throw error; }
   const relationships = topologyDependencies(graph, nodeId, { includeInferred });
   const project = node => ({ id: node.id, name: node.label, type: node.type, known: node.known,
     ...(node.type === 'instance' ? { baselineStatus: node.data.status, location: node.data.location || null } : {}) });

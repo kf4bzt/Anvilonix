@@ -54,5 +54,4 @@ Graph and [maintenance preview](maintenance-preview.md) reads create no operatio
 The maintenance preview can open existing migration and evacuation reviews;
 submitting those separate confirmation forms creates their normal durable operations.
 Administrators can manage [service declarations](service-declarations.md) through
-separate reviewed changes. Persisted maintenance plans and Jarvis settings remain
-in Control.
+separate reviewed changes. Recorded baselines and follow-up are available through [maintenance runs](maintenance-runs.md). Jarvis settings remain in Control.

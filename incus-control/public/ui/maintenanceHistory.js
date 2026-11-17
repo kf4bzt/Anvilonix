@@ -3,7 +3,7 @@ import { appState } from './state.js';
 
 let wired = false, context = null, run = null, generation = 0, listGeneration = 0, controller = null, notesVersion = null;
 const date = value => value ? new Date(value).toLocaleString() : 'Not recorded';
-const outcome = value => value === 'returned' ? 'Request returned successfully; service recovery is not established.' : value === 'unknown' ? 'Request failed or its outcome is unknown. Check state before retrying.' : 'Submission was recorded, but no final request outcome was recorded. Check state before retrying.';
+const outcome = value => value === 'not-submitted' ? 'Baseline recorded only; no infrastructure action was submitted.' : value === 'returned' ? 'Request returned successfully; service recovery is not established.' : value === 'unknown' ? 'Request failed or its outcome is unknown. Check state before retrying.' : 'Submission was recorded, but no final request outcome was recorded. Check state before retrying.';
 const endpoint = target => `/api/servers/${encodeURIComponent(target.serverId)}/topology/maintenance-runs/${encodeURIComponent(target.id)}`;
 
 export async function loadMaintenanceHistory() {
@@ -13,8 +13,8 @@ export async function loadMaintenanceHistory() {
   try {
     const rows = await api('GET', `/api/servers/${encodeURIComponent(serverId)}/topology/maintenance-runs`);
     if (request !== listGeneration || appState.currentServer !== serverId || appState.activeCenter !== 'topology') return;
-    panel.innerHTML = `<h3>Maintenance history</h3><p>Recent guided actions for this environment. Request outcomes, state observations and human-reported checks are separate. Only guided actions submitted since history was enabled are included.</p><button type="button" id="maintenance-history-refresh" class="ghost">Refresh history</button>
-      ${rows.length ? rows.map(item => `<article class="maintenance-run-card"><strong>${escapeHtml(item.action)} · ${escapeHtml(item.target.name)}</strong><p>${escapeHtml(date(item.submittedAt))} · requested by ${escapeHtml(item.username)}</p><p>${escapeHtml(outcome(item.requestOutcome))}</p><p>Latest state check: ${escapeHtml(item.verification?.summary || 'Not checked')} · ${escapeHtml(date(item.verification?.checkedAt))}</p><button type="button" data-maintenance-run="${escapeHtml(item.id)}">View follow-up</button></article>`).join('') : '<p>No guided maintenance actions have been recorded for this environment.</p>'}`;
+    panel.innerHTML = `<h3>Maintenance history</h3><p>Recent guided actions and recorded baselines for this environment. Request outcomes, state observations and human-reported checks are separate. Only retained records since history was enabled are included.</p><button type="button" id="maintenance-history-refresh" class="ghost">Refresh history</button>
+      ${rows.length ? rows.map(item => `<article class="maintenance-run-card"><strong>${escapeHtml(item.action)} · ${escapeHtml(item.target.name)}</strong><p>${escapeHtml(date(item.submittedAt))} · requested by ${escapeHtml(item.username)}</p><p>${escapeHtml(outcome(item.requestOutcome))}</p><p>Latest state check: ${escapeHtml(item.verification?.summary || 'Not checked')} · ${escapeHtml(date(item.verification?.checkedAt))}</p><button type="button" data-maintenance-run="${escapeHtml(item.id)}">View follow-up</button></article>`).join('') : '<p>No maintenance runs have been recorded for this environment.</p>'}`;
     $('#maintenance-history-refresh').addEventListener('click', loadMaintenanceHistory);
     panel.querySelectorAll('[data-maintenance-run]').forEach(button => button.addEventListener('click', () => openMaintenanceRun(serverId, button.dataset.maintenanceRun)));
   } catch (error) { if (request === listGeneration && appState.currentServer === serverId && appState.activeCenter === 'topology') panel.textContent = `Unable to load maintenance history: ${error.message}`; }

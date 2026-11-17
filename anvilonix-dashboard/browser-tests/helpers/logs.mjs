@@ -1,3 +1,4 @@
+import {maintenanceMemory} from '../../test/fixtures/maintenance-runs.js';
 import {declarationMemory} from '../../test/fixtures/declarations.js';
 import {topologyFixture} from '../../test/fixtures/topology.js';
 import {createHash} from 'node:crypto';
@@ -9,7 +10,8 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { createApp } from '../../app.js';
 
-export async function startLogDashboard({ stopped = false, snapshotPolicy = false, snapshotExpiry = false, imageCleanup = false, resources = false, insights = false, releases = false, diagnostics = false, topology = false, declarations = false } = {}) {
+export async function startLogDashboard({ stopped = false, snapshotPolicy = false, snapshotExpiry = false, imageCleanup = false, resources = false, insights = false, releases = false, diagnostics = false, topology = false, declarations = false, maintenanceRuns = false } = {}) {
+    const runMemory=maintenanceMemory();
     const serviceMemory=declarationMemory();
     const releasePalette=createHash('sha256').update(readFileSync(new URL('../../public/anvilonix-palette.css',import.meta.url))).digest('hex');
     const dataDir = await mkdtemp(join(tmpdir(), 'dashboard-live-logs-'));
@@ -33,6 +35,7 @@ export async function startLogDashboard({ stopped = false, snapshotPolicy = fals
         login: async () => ({ username: 'alice', role: 'admin' }),
         async request(path, options = {}) {
             calls.push({ path, method: options.method || 'GET' });
+            if(maintenanceRuns&&path.includes('/topology/maintenance-runs'))return runMemory.request(path,options);
             if(declarations&&path.includes('/topology/services')){if(declarations==='legacy')throw Object.assign(Error('missing'),{status:404});const result=await serviceMemory.request(path,options);if(declarations==='uncertain'&&options.method)throw Error('Synthetic lost response');return result;}
             if(topology && path.endsWith('/topology/alert-context')){if(topology==='unavailable')throw Error('unavailable');return {status:'available',evaluatedAt:new Date().toISOString(),completedAt:new Date().toISOString(),items:[{key:'down-web',rule:'instance-down',subject:'web',severity:'warning',title:'Workload signal'}]};}
             if(topology && path.endsWith('/topology')){const s=topologyFixture();if(declarations)s.services=serviceMemory.rows();if(topology==='cluster'){s.clusterEnabled=true;s.instances[0].location='member-a';s.members=[{name:'member-a',status:'Online'},{name:'member-b',status:'Online'}];s.sources.members={status:'available',checkedAt:new Date().toISOString()};}return s;}
@@ -109,7 +112,7 @@ export async function startLogDashboard({ stopped = false, snapshotPolicy = fals
     const server = http.createServer(app); app.locals.attachConsoles(server);
     await new Promise(resolve => server.listen(0, '127.0.0.1', resolve));
     return {
-        url: `http://127.0.0.1:${server.address().port}`, serviceMemory, counts, calls, expiryWrites, imageWrites, recommendationWrites,
+        url: `http://127.0.0.1:${server.address().port}`, serviceMemory, runMemory, counts, calls, expiryWrites, imageWrites, recommendationWrites,
         releaseInsights(){releaseInsights?.();},
         send(data) { for (const socket of peers.clients) if (socket.readyState === WebSocket.OPEN) socket.send(data); },
         disconnect() { for (const socket of peers.clients) socket.close(); },

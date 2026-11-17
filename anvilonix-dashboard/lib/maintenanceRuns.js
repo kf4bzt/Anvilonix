@@ -1,0 +1,24 @@
+const fail=(message,statusCode=400)=>{throw Object.assign(new Error(message),{statusCode,expose:true});};
+const text=(v,n=500)=>typeof v==='string'?v.replace(/[\u0000-\u001f\u007f]/g,'').slice(0,n):'';
+const date=v=>typeof v==='string'&&Number.isFinite(Date.parse(v))?new Date(v).toISOString():null;
+export function runId(id){if(typeof id!=='string'||!/^[A-Za-z0-9][A-Za-z0-9_-]{0,127}$/.test(id))fail('Select a valid maintenance run.');return id;}
+const resource=n=>({id:text(n?.id,2000),name:text(n?.name,300),type:text(n?.type,40),known:n?.known===true,baselineStatus:text(n?.baselineStatus,40)||null,location:text(n?.location,128)||null});
+const rows=(value,max=300)=>{if(!Array.isArray(value)||value.length>max)fail('Maintenance record is unsupported or too large.',502);return value;};
+export function runView(raw,{summary=false}={}){
+ if(!raw||!raw.id||!raw.target)fail('Maintenance record is unavailable.',502);
+ const result={schemaVersion:raw.schemaVersion===2?2:1,id:runId(raw.id),serverId:text(raw.serverId,128),serverName:text(raw.serverName,128),username:text(raw.username,128),action:['baseline','stop','restart','evacuate'].includes(raw.action)?raw.action:'unknown',target:resource(raw.target),submittedAt:date(raw.submittedAt),snapshotAt:date(raw.snapshotAt),returnedAt:date(raw.returnedAt),requestOutcome:['not-submitted','submitting','returned','unknown'].includes(raw.requestOutcome)?raw.requestOutcome:'unknown',connectionState:['matches','changed'].includes(raw.connectionState)?raw.connectionState:'unknown',includeInferred:raw.includeInferred===true};
+ const v=raw.verification;result.verification=v?{summary:['expected-state-observed','review-required'].includes(v.summary)?v.summary:'review-required',checkedAt:date(v.checkedAt),checkedBy:text(v.checkedBy,128),...(!summary?{snapshotAt:date(v.snapshotAt),rows:rows(v.rows,301).map(r=>({name:text(r.name,300),status:['observed','needs-review','unknown'].includes(r.status)?r.status:'unknown',detail:text(r.detail,1000),state:text(r.state,40),location:text(r.location,128)})),sourceIssues:rows(v.sourceIssues).map(x=>text(x)),identityLimit:text(v.identityLimit,1000),services:text(v.services,1000)}:{})}:null;
+ if(summary)return result;
+ result.scopeIssues=Array.isArray(raw.scopeIssues)?rows(raw.scopeIssues).map(x=>text(x)):[];
+ result.workloads=rows(raw.workloads).map(r=>({...resource(r),createdAt:date(r.createdAt),instanceType:text(r.instanceType,40)}));
+ let steps=0;result.dependents=rows(raw.dependents).map(r=>{const path=rows(r.path);steps+=path.length;if(steps>1000)fail('Maintenance evidence is too large.',502);return{...resource(r),evidence:['observed','declared','inferred'].includes(r.evidence)?r.evidence:'unknown',steps:Number.isInteger(r.steps)?r.steps:null,path:path.map(e=>({from:text(e.from,300),to:text(e.to,300),relationship:text(e.relationship,300),evidence:['observed','declared','inferred'].includes(e.evidence)?e.evidence:'unknown'}))};});
+ const notes=raw.notes;result.notes=notes?{note:typeof notes.note==='string'?notes.note.replace(/[\u0000-\u0008\u000b\u000c\u000e-\u001f\u007f]/g,'').slice(0,500):'',updatedAt:date(notes.updatedAt),updatedBy:text(notes.updatedBy,128),checks:Object.fromEntries(['applications','console','owners'].map(k=>[k,notes.checks?.[k]===true])),preparation:Object.fromEntries(['window','recovery','access'].map(k=>[k,notes.preparation?.[k]===true]))}:null;return result;
+}
+export function baselineRequest(body){
+ if(typeof body?.nodeId!=='string'||body.nodeId.length>1024||!/^(host|inst|net|pool|iface):.+/.test(body.nodeId)||/[\u0000-\u001f\u007f]/.test(body.nodeId)||typeof body.includeInferred!=='boolean'||typeof body.confirmName!=='string'||body.confirmName.length>300||typeof body.requestId!=='string'||!/^[A-Za-z0-9-]{16,80}$/.test(body.requestId))fail('Supply a valid maintenance target, exact name and record request ID.');
+ return{nodeId:body.nodeId,includeInferred:body.includeInferred,confirmName:body.confirmName,requestId:body.requestId,...notesRequest({...body,checks:{applications:false,console:false,owners:false},expectedUpdatedAt:null})};
+}
+export function notesRequest(body){
+ if(typeof body?.note!=='string'||body.note.length>500||!body.checks||['applications','console','owners'].some(k=>typeof body.checks[k]!=='boolean')||!body.preparation||['window','recovery','access'].some(k=>typeof body.preparation[k]!=='boolean')||!(body.expectedUpdatedAt===null||typeof body.expectedUpdatedAt==='string'&&body.expectedUpdatedAt.length<=100))fail('Supply notes, all manual checks and the prior notes timestamp.');
+ return{note:body.note.trim(),checks:Object.fromEntries(['applications','console','owners'].map(k=>[k,body.checks[k]])),preparation:Object.fromEntries(['window','recovery','access'].map(k=>[k,body.preparation[k]])),expectedUpdatedAt:body.expectedUpdatedAt};
+}
