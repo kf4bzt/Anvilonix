@@ -37,6 +37,12 @@ APPS=(
 
 REPO_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")/../.." && pwd)"
 cd "$REPO_DIR"
+# Share the host-wide release lock with rollout.py, including git/config reads.
+exec 9>"$REPO_DIR/.git/anvilonix-rollout.lock"
+if ! flock -n 9; then
+  echo "Another rollout or poll is active; skipping this poll."
+  exit 0
+fi
 
 RETRY_FILE="$REPO_DIR/.git/gitops-poll-retry"
 RETRY=$(cat "$RETRY_FILE" 2>/dev/null || true)
@@ -63,6 +69,28 @@ fi
 
 redeploy() {
   local app="$1" old_images
+  # Coordinated releases opt selected apps out of automatic recreation.
+  local entry="" tag revision extra pin_app
+  if [ -e "$REPO_DIR/.git/anvilonix-release-pins" ]; then
+    if [ ! -f "$REPO_DIR/.git/anvilonix-release-pins" ] || [ ! -r "$REPO_DIR/.git/anvilonix-release-pins" ]; then
+      echo "!! $app release pins cannot be read; refusing automatic deployment" >&2
+      return 1
+    fi
+    if ! entry=$(awk -v app="$app" '$1 == app {print}' "$REPO_DIR/.git/anvilonix-release-pins" 2>/dev/null); then
+      echo "!! $app release pins cannot be read; refusing automatic deployment" >&2
+      return 1
+    fi
+  fi
+  if [ -n "$entry" ]; then
+    # Parse whitespace consistently (the helper writes tabs).
+    read -r pin_app tag revision extra <<< "$entry"
+    if [[ "$entry" == *$'\n'* || ! "$tag" =~ ^sha-[a-f0-9]{8}$ || ! "$revision" =~ ^[a-f0-9]{40}$ || "$tag" != "sha-${revision:0:8}" || -n "$extra" ]]; then
+      echo "!! $app has an invalid release pin; refusing automatic deployment" >&2
+      return 1
+    fi
+    echo "==> $app is pinned to $revision; automatic deployment skipped"
+    return 0
+  fi
   # No --env-file needed: `docker compose` auto-loads "$app/.env", which sits
   # next to the compose file (gitignored, never committed).
   # Every step ends in `|| return 1`: bash ignores `set -e` inside a function

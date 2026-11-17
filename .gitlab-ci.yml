@@ -104,6 +104,21 @@ test:dashboard-control-snapshots:
         - anvilonix-dashboard/**/*
         - deploy/ci/test/snapshot-flow.test.mjs
 
+# Host tooling tests use fake Docker/Git commands and real lock semantics.
+test:docker-rollout:
+  stage: test
+  image: docker:27
+  before_script:
+    - apk add --no-cache python3 bash util-linux >/dev/null
+  script:
+    - docker compose version
+    - python3 -m unittest discover -s deploy/docker/tests -v
+    - bash -n deploy/docker/gitops-poll.sh
+  rules:
+    - changes:
+        - .gitlab-ci.yml
+        - deploy/docker/**/*
+
 # --- incus-control ---------------------------------------------------------
 
 test:incus-control:
