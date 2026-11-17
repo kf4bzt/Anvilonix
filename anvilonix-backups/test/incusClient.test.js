@@ -78,3 +78,16 @@ test('getInstance/stopInstance/deleteInstance/restoreFromBackup hit the right pa
   assert.equal(calls[3].extra.contentType, 'application/octet-stream');
   assert.deepEqual(calls[3].extra.headers, { 'X-Incus-name': 'web-01' });
 });
+
+test('listInstances hides restore-drill copies and restore labels a drill import', async () => {
+  const seen = [];
+  const client = makeIncusClient({ call: async (method, path, _body, _deadlines, options) => {
+    seen.push(options?.headers?.['X-Incus-config']);
+    return method === 'GET' ? [{ name: 'web', config: {} }, { name: 'drill-web-a1b2c3', config: { 'user.anvilonix.drill': 'drill-0123456789abcdef' } }] : {};
+  } });
+  assert.deepEqual((await client.listInstances()).map((i) => i.name), ['web']);
+  await client.restoreFromBackup('drill-web-a1b2c3', null, { recoveryId: 'job-1', drillId: 'drill-0123456789abcdef' });
+  assert.match(seen.at(-1), / user\.anvilonix\.recovery=job-1 user\.anvilonix\.drill=drill-0123456789abcdef$/);
+  await client.restoreFromBackup('recovered', null, { recoveryId: 'job-2' });
+  assert.doesNotMatch(seen.at(-1), /anvilonix\.drill/);
+});

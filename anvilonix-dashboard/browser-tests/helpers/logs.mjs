@@ -10,7 +10,7 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { createApp } from '../../app.js';
 
-export async function startLogDashboard({ stopped = false, snapshotPolicy = false, snapshotExpiry = false, imageCleanup = false, resources = false, insights = false, releases = false, diagnostics = false, topology = false, declarations = false, maintenanceRuns = false, failure = false } = {}) {
+export async function startLogDashboard({ stopped = false, snapshotPolicy = false, snapshotExpiry = false, imageCleanup = false, resources = false, insights = false, releases = false, diagnostics = false, topology = false, declarations = false, maintenanceRuns = false, failure = false, drills = false } = {}) {
     const runMemory=maintenanceMemory();
     const serviceMemory=declarationMemory();
     const releasePalette=createHash('sha256').update(readFileSync(new URL('../../public/anvilonix-palette.css',import.meta.url))).digest('hex');
@@ -26,6 +26,15 @@ export async function startLogDashboard({ stopped = false, snapshotPolicy = fals
     const instance = { name: 'web', status: stopped ? 'Stopped' : 'Running', type: 'container', host: 'member-a', location:'member-a', config: { 'volatile.uuid': 'synthetic-web' } };
     if(diagnostics==='replaced')instance.config['volatile.uuid']='replacement';
     const diagnosticTime=Date.now();
+    // Restore drills: one passed and one degraded record, plus a leftover labelled copy.
+    let leftover=drills?{name:'drill-web-abcdef',status:'Stopped',config:{'volatile.uuid':'drill-copy-uuid','user.anvilonix.drill':'drill-0123456789abcdef'}}:null;
+    if(drills){
+        const base={serverId:'lab',sourceId:'src',instance:'web',archiveTargetId:'s3',pool:'default',target:null,username:'alice',expectedPorts:[80],bootDeadlineSeconds:300,step:'done'};
+        await writeFile(join(dataDir,'drills.json'),JSON.stringify([
+            {...base,id:'d1',drillId:'drill-1111111111111111',backupName:'web-2026-11-16',restoreAs:'drill-web-111111',startedAt:'2026-11-16T02:00:00Z',finishedAt:'2026-11-16T02:04:12Z',status:'completed',outcome:'passed',cleanup:'deleted',timings:{importSeconds:180,bootSeconds:52,checksSeconds:20,recoverySeconds:252},checks:{agent:'available',init:'running',failedUnits:[],listeningPorts:[22,80],expectedPorts:[80],missingPorts:[]},message:'Booted, systemd running and port(s) 80 listening. The drill copy was deleted.'},
+            {...base,id:'d2',drillId:'drill-0123456789abcdef',backupName:'web-2026-11-17-'+'long-name-'.repeat(4),restoreAs:'drill-web-abcdef',startedAt:'2026-11-17T02:00:00Z',finishedAt:'2026-11-17T02:05:00Z',status:'needs-attention',outcome:'degraded',cleanup:'failed',timings:{importSeconds:200,bootSeconds:60,checksSeconds:40,recoverySeconds:260},checks:{agent:'available',init:'degraded',failedUnits:['nginx.service'],listeningPorts:[22],expectedPorts:[80],missingPorts:[80]},message:'systemd reported degraded (failed: nginx.service); expected port(s) 80 were not listening. Cleanup did not complete (no confirmed reply).'},
+        ]));
+    }
     if(diagnostics){
         const records=Array.from({length:30},(_,n)=>({id:n===0?'snapshot-diagnostic':n===1?'legacy-diagnostic':'history-'+n,kind:n<2?'create-snapshot':'start',serverId:'lab',instanceName:'web',username:'alice',status:n<2?'needs-attention':'succeeded',message:n<2?'Completion could not be confirmed.':'Power action completed',deployedAt:new Date(diagnosticTime-3000-n*1000).toISOString(),startedAt:new Date(diagnosticTime-2000-n*1000).toISOString(),finishedAt:new Date(diagnosticTime-1000-n*1000).toISOString(),connection:{apiUrl:'https://control.invalid:8443',fingerprint:diagnostics==='connection-changed'?'c'.repeat(64):'a'.repeat(64)},...(n===0?{intent:{snapshotName:'manual-check',expectedUuid:'synthetic-web'},failure:{category:'not-found',httpStatus:404}}:{}),digest:'private-request-digest',requestId:'private-request-id'}));
         await writeFile(join(dataDir,'operations.json'),JSON.stringify(records));
@@ -43,6 +52,8 @@ export async function startLogDashboard({ stopped = false, snapshotPolicy = fals
             if(topology && path.endsWith('/topology')){const s=topologyFixture();if(declarations)s.services=serviceMemory.rows();if(topology==='cluster'){s.clusterEnabled=true;s.instances[0].location='member-a';s.members=[{name:'member-a',status:'Online'},{name:'member-b',status:'Online'}];s.sources.members={status:'available',checkedAt:new Date().toISOString()};}return s;}
             if(topology==='cluster'&&path.endsWith('/cluster'))return {enabled:true,members:[{name:'member-a',status:'Online',roles:[]},{name:'member-b',status:'Online',roles:[]}]};
             if(topology==='cluster'&&options.method==='POST'&&(/\/move$/.test(path)||/\/(evacuate|restore)$/.test(path)))return {ok:true};
+            if(drills&&path==='/api/servers/lab/instances')return [instance,...(leftover?[{name:leftover.name,status:leftover.status}]:[])];
+            if(drills&&leftover&&path===`/api/servers/lab/instances/${leftover.name}`){if(options.method==='DELETE'){leftover=null;return {};}return leftover;}
             if (path === '/api/me') return { username: 'alice', role: 'admin' };
             if (path === '/api/servers') return [{ id: 'lab', name: 'Synthetic lab', apiUrl: 'https://control.invalid:8443', fingerprint: 'a'.repeat(64) },...(insights==='switch'||insights==='delayed'||topology==='switch'?[{id:'other',name:'Other lab',apiUrl:'https://other.invalid:8443',fingerprint:'b'.repeat(64)}]:[])];
             if (path === '/api/servers/lab/instances') return [instance];

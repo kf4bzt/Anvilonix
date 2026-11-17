@@ -28,7 +28,8 @@ export function makeIncusClient({ call }) {
     listProfiles: () => call('GET', '/1.0/profiles?recursion=1'),
     listStoragePools: () => call('GET', '/1.0/storage-pools?recursion=1'),
     listMembers: () => call('GET', '/1.0/cluster/members?recursion=1'),
-    listInstances: () => call('GET', '/1.0/instances?recursion=1'),
+    // Restore-drill copies are throw-away and isolated: never inventory, schedule or back them up.
+    listInstances: async () => { const rows = await call('GET', '/1.0/instances?recursion=1'); return Array.isArray(rows) ? rows.filter((i) => !i?.config?.['user.anvilonix.drill']) : rows; },
     createBackup: (name, spec) => call('POST', `/1.0/instances/${enc(name)}/backups`, spec),
     listBackups: (name) => call('GET', `/1.0/instances/${enc(name)}/backups?recursion=1`),
     getBackup: (name, backup) => call('GET', `/1.0/instances/${enc(name)}/backups/${enc(backup)}`),
@@ -51,9 +52,9 @@ export function makeIncusClient({ call }) {
     // Incus API: POST /1.0/instances, octet-stream body, X-Incus-name header
     // overrides whatever name is embedded in the backup's own index.yaml —
     // Anvilonix always names the target explicitly rather than trusting that.
-    restoreFromBackup: (name, stream, { target, pool, recoveryId, deviceOverrides } = {}) => {
+    restoreFromBackup: (name, stream, { target, pool, recoveryId, deviceOverrides, drillId } = {}) => {
       const query = target ? `?target=${enc(target)}` : '';
-      return call('POST', `/1.0/instances${query}`, undefined, recoveryId ? {headerTimeoutMs: 3600000, totalTimeoutMs: 3605000} : undefined, { stream, ...(recoveryId ? {waitTimeoutMs:3600000} : {}), contentType: 'application/octet-stream', headers: { 'X-Incus-name': name, ...(pool ? {'X-Incus-pool':pool} : {}),...(recoveryId&&deviceOverrides?.length?{'X-Incus-devices':deviceOverrides.join(' ')}:{}), ...(recoveryId ? {'X-Incus-config':`boot.autostart=false volatile.uuid=${recoveryId} volatile.uuid.generation=${recoveryId} user.anvilonix.recovery=${recoveryId}`} : {}) } });
+      return call('POST', `/1.0/instances${query}`, undefined, recoveryId ? {headerTimeoutMs: 3600000, totalTimeoutMs: 3605000} : undefined, { stream, ...(recoveryId ? {waitTimeoutMs:3600000} : {}), contentType: 'application/octet-stream', headers: { 'X-Incus-name': name, ...(pool ? {'X-Incus-pool':pool} : {}),...(recoveryId&&deviceOverrides?.length?{'X-Incus-devices':deviceOverrides.join(' ')}:{}), ...(recoveryId ? {'X-Incus-config':`boot.autostart=false volatile.uuid=${recoveryId} volatile.uuid.generation=${recoveryId} user.anvilonix.recovery=${recoveryId}${drillId ? ` user.anvilonix.drill=${drillId}` : ''}`} : {}) } });
     },
   };
 }

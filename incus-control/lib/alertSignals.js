@@ -1,5 +1,6 @@
 import { normalizeMember } from './clusterView.js';
 import { instanceDiskUsage } from './instanceView.js';
+import { DRILL_LABEL } from './drillChecks.js';
 
 // ceph is the one storage driver whose capacity is genuinely cluster-wide — every other
 // driver (dir, nfs, btrfs, zfs, lvm) is a separate local pool per member, so an untargeted
@@ -8,12 +9,13 @@ const CLUSTER_SHARED_DRIVER = 'ceph';
 
 // Gather the raw signals the alert rules need from one server's client.
 // A throw here means the caller treats the server as unreachable.
+// Restore-drill copies are short-lived and isolated; they must not raise alerts.
 export async function gatherSignals(client, server, daemonSnapshot) {
   const instances = await client.listInstances();
   // diskUsed/diskTotal reuse the same root-device-only reasoning as the UI's Disk column
   // (instanceView.js) — a quota-less instance (the common case) just gets diskTotal: 0,
   // which the disk-pressure rule below treats as "nothing to compare against, skip it".
-  const signals = { serverId: server.id, serverName: server.name, reachable: true, pools: [], members: [], memberPools: [], instances: (Array.isArray(instances) ? instances : []).map((i) => ({ name: i.name, status: i.status, ...instanceDiskUsage(i) })) };
+  const signals = { serverId: server.id, serverName: server.name, reachable: true, pools: [], members: [], memberPools: [], instances: (Array.isArray(instances) ? instances : []).filter((i) => !i?.config?.[DRILL_LABEL]).map((i) => ({ name: i.name, status: i.status, ...instanceDiskUsage(i) })) };
   const pools = (await client.listStoragePools().catch(() => [])) || [];
   const cluster = await client.getCluster().catch(() => ({ enabled: false }));
   const clustered = !!(cluster && cluster.enabled);

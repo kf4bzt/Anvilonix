@@ -26,6 +26,16 @@ export function protectionView(raw,servers=[],fleet=[]) {
   return {schedulersPaused:raw.schedulersPaused===true,backupSafety:raw.backupSafety?{blocked:raw.backupSafety.blocked===true,queued:count(raw.backupSafety.queued),active:raw.backupSafety.active?{instance:raw.backupSafety.active.instance,host:raw.backupSafety.active.host}:null,nextAllowedAt:raw.backupSafety.nextAllowedAt||null}:null,sources,resources,schedules,runs,coverage,targets,directS3:raw.capabilities?.directS3===true,volumeS3:raw.capabilities?.customVolumeS3===true,nativePostgres:raw.capabilities?.nativePostgres===true,pairedSchedules:raw.capabilities?.pairedSchedules===true,recoveryChecklist:raw.capabilities?.recoveryChecklist===true,recoveryAssembly:raw.capabilities?.recoveryAssembly===true,recoveryAttachReadOnly:raw.capabilities?.recoveryAttachReadOnly===true,isolatedSystemRestore:raw.capabilities?.isolatedSystemRestore===true,recoveryReviewAvailable:raw.capabilities?.recoveryReview===true,recoveryChecks:raw.capabilities?.recoveryChecks===true,recoveryAvailable:raw.capabilities?.recoveryAsNew===true,recoveryDestinationSelection:raw.capabilities?.recoveryDestinationSelection===true,restores:list(raw.restores).slice(0,100).map(r=>({isolateDevices:r.isolateDevices===true,id:r.id,sourceId:r.sourceId,destinationSourceId:r.destinationSourceId||r.sourceId,destinationName:r.destinationName||sources.find(s=>s.id===(r.destinationSourceId||r.sourceId))?.name||'Unregistered destination',instance:r.instance,backupName:r.backupName,restoreAs:r.restoreAs,pool:r.pool,target:r.target,validationChecks:list(r.validationChecks).slice(0,6).filter(c=>c&&['files','boot','application'].includes(c.kind)&&['passed','failed'].includes(c.result)&&['copy','clone'].includes(c.scope)&&typeof c.subject==='string'&&/^[A-Za-z][A-Za-z0-9-]{0,62}$/.test(c.subject)&&Number.isFinite(Date.parse(c.at))).map(c=>({kind:c.kind,result:c.result,scope:c.scope,subject:c.subject,at:c.at,username:c.username})),reviewCount:count(r.reviewCount),lastReview:r.lastReview?{at:r.lastReview.at,username:r.lastReview.username}:null,status:['running','success','needs-review'].includes(r.status)?r.status:'needs-review',startedAt:r.startedAt,finishedAt:r.finishedAt,username:r.username,message:r.status==='success'?'Imported; stopped and autostart disabled. Review guest networking before starting. Application health unverified.':r.status==='running'?'Import in progress.':'Outcome uncertain. Inspect the destination and Incus operations before retrying.'})),storage:{bytesUsed:raw.storage?.bytesUsed,backupCount:raw.storage?.backupCount===undefined?undefined:count(raw.storage.backupCount)+resources.reduce((n,r)=>n+r.remoteCount,0)},scheduleCount:schedules.length,hostCollectorsAvailable:raw.capabilities?.hostCollectors===true,diagnosticsAvailable:raw.capabilities?.backupDiagnostics===true,historyAvailable:raw.capabilities?.protectionInventory===true,restoreVerification:'Not reported by Backups API',unreachableServers:fleet.filter(s=>!s.reachable).map(s=>({id:s.id,name:s.name}))};
 }
 export function createProtectionRouter({volumeRequest,getBackups,scheduleRequest,policyRequest,deletionRequest,destinationRequest,recoveryRequest,backupRequest}) {
+  // Restore-as-new (and restore drills) against a uniquely matched destination with its pinned identity.
+  async function recoveryCall(session,action,b){
+    const raw=await getBackups().request('/api/status'),servers=await session.control.request('/api/servers');
+    const source=protectionView(raw,servers).sources.find(s=>s.id===(b.destinationSourceId||b.sourceId)&&s.serverId===b.serverId&&s.mapping==='matched');
+    if(!source)throw Object.assign(new Error('Choose a uniquely matched Incus recovery destination'),{statusCode:409,expose:true});
+    if(raw.capabilities?.recoveryAsNew!==true)throw Object.assign(new Error('Update the Backups engine to enable recovery'),{statusCode:503,expose:true});
+    const current=raw.sources.find(s=>s.id===source.id);
+    const result=await recoveryRequest(session,action,{sourceId:b.sourceId,destinationSourceId:b.destinationSourceId===undefined?undefined:source.id,pool:b.pool,target:b.target,instance:b.instance,backupName:b.backupName,archiveTargetId:b.archiveTargetId,isolateDevices:b.isolateDevices,restoreAs:b.restoreAs,revision:b.revision,confirmName:b.confirmName,requestId:b.requestId,...(b.drillId!==undefined?{drillId:b.drillId}:{}),expectedSource:{apiUrl:current.apiUrl,fingerprint:current.fingerprint}});
+    session.cache=null;return result;
+  }
   const router=Router();
   router.post('/volumes/:action',async(req,res,next)=>{try{
    const action=req.params.action;if(!['database-list','database-discover','database-preview','database-apply','recovery-plan','list','preview','apply','history','discover','restore-options','restore-preview','restore-apply','inspect','assembly-review','attach-preview','attach-apply'].includes(action))return res.sendStatus(404);
@@ -75,12 +85,9 @@ export function createProtectionRouter({volumeRequest,getBackups,scheduleRequest
         const result=await recoveryRequest(req.dashboard,req.params.action,{jobId:job.id,revision:b.revision,note:b.note,...(b.check!==undefined?{check:b.check}:{}),confirmName:b.confirmName,requestId:b.requestId,expectedSource:current?{apiUrl:current.apiUrl,fingerprint:current.fingerprint}:null});
         req.dashboard.cache=null;return res.json(result);
       }
-      const source=protectionView(raw,servers).sources.find(s=>s.id===(b.destinationSourceId||b.sourceId)&&s.serverId===b.serverId&&s.mapping==='matched');
-      if(!source)return res.status(409).json({error:'Choose a uniquely matched Incus recovery destination'});
-      if(raw.capabilities?.recoveryAsNew!==true)return res.status(503).json({error:'Update the Backups engine to enable recovery'});
-      const current=raw.sources.find(s=>s.id===source.id);
-      const result=await recoveryRequest(req.dashboard,req.params.action,{sourceId:b.sourceId,destinationSourceId:b.destinationSourceId===undefined?undefined:source.id,pool:b.pool,target:b.target,instance:b.instance,backupName:b.backupName,archiveTargetId:b.archiveTargetId,isolateDevices:b.isolateDevices,restoreAs:b.restoreAs,revision:b.revision,confirmName:b.confirmName,requestId:b.requestId,expectedSource:{apiUrl:current.apiUrl,fingerprint:current.fingerprint}});
-      req.dashboard.cache=null;res.json(result);
+      // Restore drills only reach Backups through restoreDrills.js, never directly from the browser.
+      if(b.drillId!==undefined)return res.status(400).json({error:'Start restore drills from the drill review'});
+      res.json(await recoveryCall(req.dashboard,req.params.action,b));
     }catch(e){next(e);}
   });
   router.post('/schedules/:action',async(req,res,next)=>{
@@ -144,5 +151,7 @@ export function createProtectionRouter({volumeRequest,getBackups,scheduleRequest
       if(!Array.isArray(d.points)||d.points.length>25||d.sourceId!==sourceId||d.instance!==name||!Number.isInteger(d.total)||d.total<0||(d.nextOffset!==null&&(!Number.isInteger(d.nextOffset)||d.nextOffset<=offset||d.nextOffset>100000)))throw new Error('Invalid backup inventory');
       res.json({sourceId,instance:name,total:d.total,offset,nextOffset:d.nextOffset,points:d.points.map(p=>({name:p.name,bytes:p.bytes,createdAt:p.createdAt,location:p.location==='s3'?'s3':'local',targetId:p.location==='s3'?p.targetId:undefined,verifiedAt:p.location==='s3'?p.verifiedAt:undefined,restoreVerification:'not-reported'}))});
     }catch(e){next(e);}
-  });return router;
+  });
+  router.recoveryCall=(session,action,b)=>{if(!recoveryRequest||!getBackups())throw Object.assign(new Error('Backups recovery is not configured'),{statusCode:503,expose:true});return recoveryCall(session,action,b);};
+  return router;
 }

@@ -354,3 +354,5 @@ Reviewed creation, editing and deletion of topology dependencies: [Service decla
 Recorded maintenance baselines, preparation checks and post-maintenance observations: [Maintenance runs](docs/maintenance-runs.md).
 
 Unplanned host-loss model and N-1 readiness: [Host failure simulation](docs/failure-simulation.md).
+
+Proof that a backup recovers — isolated restore, boot, in-guest checks, cleanup: [Restore drills](docs/restore-drills.md).

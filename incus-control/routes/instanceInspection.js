@@ -8,6 +8,7 @@ import { guestNetwork } from '../lib/guestNetwork.js';
 import { readinessCommand, parseReadinessResult } from '../lib/deploymentReadiness.js';
 import { guestShutdownOptions } from '../lib/guestShutdown.js';
 import { checkpointOptions, checkpointPreview, checkpointActionPreview } from '../lib/checkpoints.js';
+import { drillChecks } from '../lib/drillChecks.js';
 
 // Read-only views of a running instance. Guest commands are fixed in the lib modules;
 // nothing from the request body reaches one except a validated loopback readiness check.
@@ -42,6 +43,7 @@ export function instanceInspectionRoutes({ getServerStore, clientFactory }) {
   }));
   router.post('/api/servers/:serverId/instances/:name/guest-storage', admin, inspection('storage', guestStorage));
   router.post('/api/servers/:serverId/instances/:name/guest-network', admin, inspection('network', guestNetwork));
+  router.post('/api/servers/:serverId/instances/:name/drill-checks', admin, inspection('drill', (c, name, req) => drillChecks(c, name, req.body || {})));
 
   // Review steps only: these report what an action would do and change nothing.
   router.get('/api/servers/:serverId/instances/:name/guest-shutdown/options', admin, inspection('shutdown', guestShutdownOptions));

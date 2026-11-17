@@ -8,6 +8,7 @@ import {requestJSON} from './request.js';
 import {monitoringUI} from './monitoring-ui.js';
 import {alertRulesUI} from './alert-rules-ui.js';
 import {protectionUI} from './protection-ui.js';
+import {drillsUI} from './drills-ui.js';
 import { nativeUI } from './native-ui.js';
 import { instancesOf, placementOptions, filterInstances, deploymentFor, backupCandidates, safeUrl, searchItems, readinessLabels } from './model.js';
 const $ = s => document.querySelector(s);
@@ -32,6 +33,7 @@ function metric(label,value,detail,icon) { return `<div class="metric"><div clas
 const gateway=gatewayUI({api,getSnapshot:()=>snapshot,heading,panel,changed:()=>{if(snapshot&&page()==='gateway')render();},notice:message=>{$('#notice').hidden=false;$('#notice').textContent=message;}});
 const monitor=monitoringUI({getSnapshot:()=>snapshot,heading,panel,metric,bytes,stamp,pill,esc,empty,source,appLink,alertList});
 const alertRules = alertRulesUI({ api, heading, panel, empty, source, rerender: () => render(), notify: text => { $('#notice').hidden = false; $('#notice').textContent = text; } });
+const drills=drillsUI({api,changed:()=>{if(snapshot&&!readOnly&&page()==='protection')render();}});
 const insights=insightsUI({api,changed:()=>{if(snapshot&&!readOnly&&page()==='overview')render();}});
 const topology=topologyUI({api,watchOperations:()=>native.watch(),reviewMove:(s,n)=>native.instanceMove(s,n),reviewEvacuate:(s,n)=>native.memberEvacuate(s,n),changed:()=>{if(snapshot&&!readOnly&&page()==='topology')render();}});
 const releases=releasesUI({api,changed:()=>{if(snapshot&&!readOnly&&page()==='administration')render();}});
@@ -95,7 +97,7 @@ function deployPage() {
   const history=records.length?`<div class="table-wrap"><table><thead><tr><th>SERVICE / INSTANCE</th><th>CREATION</th><th>READINESS</th><th>CHECKED</th><th></th></tr></thead><tbody>${records.slice(0,20).map(d=>`<tr><td>${esc(d.templateName)}<small>${esc(d.instanceName)}</small></td><td>${pill(d.status,d.status==='created'?'good':'')}</td><td>${d.status==='deleted'?pill('Deleted'):evidence(d)}</td><td>${esc(ago(d.verification?.checkedAt))}</td><td>${d.appUrl?link(d.appUrl,'Open app','text-link'):''}${deploymentRouteSuggestion(d,snapshot)?`<button class="secondary" data-publish-deployment="${esc(d.id)}">Publish through Gateway</button>`:''}${d.origin==='native'&&['created','deployed'].includes(d.status)?`<button class="secondary" data-verify="${esc(d.id)}">Recheck</button>${['created','deployed'].includes(d.status)?`<button class="secondary" data-delete-deployment="${esc(d.id)}">Delete</button>`:''}`:''}</td></tr>`).join('')}</tbody></table></div>`:empty('Your next service starts here','Choose a template below and open Deploy to configure its instance.');
   return heading(...pages.deploy,snapshot.capabilities?.native?'<span class="pill good">Native deployment</span>':appLink('deploy','Open deployment tools'))+panel('Deployment progress','Creation and application readiness are separate milestones.',history,source(snapshot.deployments))+(snapshot.capabilities?.native?native.operationsPanel():'')+`<div class="toolbar"><div><h2>Service library</h2><p class="muted">${templates.length} service templates · ${snapshot.capabilities?.native?'Ready to configure and deploy':'Catalog snapshot'}</p></div><label class="muted">Category <select id="category" aria-label="Template category">${['all',...categories].map(c=>`<option value="${esc(c)}" ${category===c?'selected':''}>${esc(c==='all'?'All categories':c)}</option>`).join('')}</select></label>${snapshot.capabilities?.native?'<button class="secondary" data-import-template>Import template</button>':''}</div><div class="template-grid">${items.map(t=>`<article class="template"><div class="template-top"><span class="template-icon">${esc(t.icon)}</span>${t.origin==='custom'?pill('Custom'):''}${pill(t.type==='virtual-machine'?'VM':'Container')}</div><h3>${esc(t.name)}</h3><p>${esc(t.description)}</p><div class="resources">${esc(t.cpu)} vCPU · ${esc(t.memory)} RAM · ${esc(t.disk)} disk</div><button class="secondary" data-template="${esc(t.id)}">Review template →</button>${snapshot.capabilities?.native?`<button class="secondary" data-export-template="${esc(t.id)}">Export</button>${t.origin==='custom'?`<button class="secondary" data-remove-template="${esc(t.id)}">Remove</button>`:''}`:''}</article>`).join('')}</div>`;
 }
-function protection() {return protectionUI({snapshot,heading,panel,metric,bytes,stamp,pill,esc,empty,source,appLink});}
+function protection() {return protectionUI({snapshot,heading,panel,metric,bytes,stamp,pill,esc,empty,source,appLink})+(!readOnly&&snapshot.capabilities?.native?drills.render(snapshot.fleet.data||[]):'');}
 function monitoring() {return monitor.render() + (readOnly ? '' : alertRules.render());}
 function administration() {
   const status={control:snapshot.fleet,deploy:snapshot.deployments,monitoring:snapshot.monitoring,backups:snapshot.backups};
@@ -121,6 +123,7 @@ function bindContent() {
   native.bind();
   if(!readOnly&&page()==='topology')topology.bind();
   if(!readOnly&&page()==='overview')insights.bind();
+  if(!readOnly&&page()==='protection')drills.bind();
   if(!readOnly&&page()==='administration')releases.bind();
   document.querySelectorAll('[data-native-move]').forEach(b=>b.onclick=()=>native.instanceMove(selected.serverId,selected.name));
   document.querySelectorAll('[data-alert-ack]').forEach(b=>b.onclick=async()=>{b.disabled=true;try{await api('/api/workspace/alerts/ack',{method:'POST',body:JSON.stringify({key:b.dataset.alertAck})});$('#notice').hidden=false;$('#notice').textContent='Alert cleared. Control raises it again on its next check if the condition continues.';await refresh();}catch(e){$('#notice').hidden=false;$('#notice').textContent=e.message;b.disabled=false;}});
@@ -199,7 +202,7 @@ function openTemplate(id) {
   $('#instance-actions').innerHTML=appLink('deploy','Configure in Deploy','primary');$('#instance-dialog').showModal();
 }
 function api(path,options={}) { return requestJSON(path,{...(path.startsWith('/api/auth/')?{timeoutMs:15000}:path==='/api/dashboard'?{timeoutMs:60000}:{}),...options}); }
-function signin(message='') { topology.reset();releases.reset();insights.reset();native.close();document.querySelectorAll('dialog[open]').forEach(d=>d.close());clearInterval(timer);$('#shell').hidden=true;$('#signin').hidden=false;$('#login-error').textContent=message;showSetupIfRequired(); }
+function signin(message='') { topology.reset();releases.reset();insights.reset();drills.reset();native.close();document.querySelectorAll('dialog[open]').forEach(d=>d.close());clearInterval(timer);$('#shell').hidden=true;$('#signin').hidden=false;$('#login-error').textContent=message;showSetupIfRequired(); }
 // A new install has no Control users; offer the token-protected first-administrator form instead of sign-in.
 async function showSetupIfRequired() { try{const {required}=await api('/api/auth/setup');$('#setup-form').hidden=!required;$('#signin-form').hidden=required;}catch{$('#setup-form').hidden=true;$('#signin-form').hidden=false;} }
 async function refresh() {
@@ -211,7 +214,7 @@ async function refresh() {
 async function enter(identity) { const q=new URLSearchParams(location.search);if(q.has('app')&&q.has('state')){location.assign('/sso/authorize?'+q);return;} user=identity;$('#shell').hidden=false;$('#signin').hidden=true;$('#identity').innerHTML=`${esc(identity.username)}<small>${esc(identity.role)} · Control identity</small>`;await refresh();clearInterval(timer);timer=setInterval(()=>{if(!document.hidden)refresh();},30000); }
 $('#signin-form').onsubmit=async e=>{e.preventDefault();const button=e.currentTarget.querySelector('button');button.disabled=true;const form=new FormData(e.currentTarget);try{const identity=await api('/api/auth/login',{method:'POST',body:JSON.stringify({username:form.get('username'),password:form.get('password')})});e.target.reset();await enter(identity);}catch(error){$('#login-error').textContent=error.message;}finally{button.disabled=false;}};
 $('#setup-form').onsubmit=async e=>{e.preventDefault();const formEl=e.currentTarget,button=formEl.querySelector('button'),form=new FormData(formEl);if(form.get('password')!==form.get('confirm')){$('#setup-error').textContent='Passwords do not match.';return;}button.disabled=true;$('#setup-error').textContent='';try{const credentials={username:form.get('username'),password:form.get('password')};await api('/api/auth/setup',{method:'POST',body:JSON.stringify({token:String(form.get('token')).trim(),...credentials})});formEl.reset();formEl.hidden=true;$('#signin-form').hidden=false;await enter(await api('/api/auth/login',{method:'POST',body:JSON.stringify(credentials)}));}catch(error){$('#setup-error').textContent=error.message;}finally{button.disabled=false;}};
-$('#signout').onclick=async()=>{topology.reset();releases.reset();insights.reset();native.close();try{await api('/api/auth/logout',{method:'POST'});$('#instance-dialog').close();signin();}catch{$('#notice').hidden=false;$('#notice').textContent='Sign-out failed. Try again.';}};
+$('#signout').onclick=async()=>{topology.reset();releases.reset();insights.reset();drills.reset();native.close();try{await api('/api/auth/logout',{method:'POST'});$('#instance-dialog').close();signin();}catch{$('#notice').hidden=false;$('#notice').textContent='Sign-out failed. Try again.';}};
 $('#header-signout').onclick=$('#signout').onclick;
 $('#change-password').onclick=()=>native.changePassword();
 $('#refresh').onclick=()=>{$('#notice').hidden=true;refresh();};

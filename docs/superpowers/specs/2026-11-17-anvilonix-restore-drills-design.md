@@ -1,7 +1,7 @@
 # Restore Drills — Design
 
 **Date:** 2026-11-17
-**Status:** Draft (design)
+**Status:** v1 implemented 2026-11-17, live validation pending (see "As built"; user doc: `anvilonix-dashboard/docs/restore-drills.md`)
 **Apps:** `anvilonix-dashboard/` (orchestration, UI, drill records), `incus-control/` (drill-only guest checks), `anvilonix-backups/` (drill-tagged isolated restore)
 
 ## Summary
@@ -151,3 +151,19 @@ Where results appear:
 - **Scheduled drills.** A scoped `drill-runner` identity in Control, limited to creating `drill-*` copies with the drill label, power actions on them, drill checks and label-bound delete. It would rotate through protected instances (for example one per night) and alert on `failed` or `degraded`.
 - **Sandbox network.** An optional isolated bridge with no uplink, so declared URLs can be probed over HTTP.
 - **Multi-instance stack drills** (app plus database), volume and Postgres drills, and drills from local archives.
+
+## As built (2026-11-17)
+
+These differences from the design above were made during implementation:
+
+- **Guest checks** reuse Control's existing `execNonInteractive` helper, which has a 30 s wait per command, instead of a new helper. Listening ports are read from `/proc/net/tcp{,6}` rather than `ss`, so no extra tools are needed in the guest. The check set is: `uname -s`, `systemctl is-system-running`, `systemctl list-units --state=failed --no-legend --plain`, `cat /proc/net/tcp`, `cat /proc/net/tcp6` and `cat /proc/uptime`.
+- **Expected ports are entered at review time.** They are pre-filled from declared service URLs that depend directly on the instance, not derived automatically, because a URL served through a gateway often uses a different port inside the guest.
+- **A guest without systemd** passes when all expected ports are listening, and is *inconclusive* when no ports are expected.
+- **Backups hides drill copies by filtering its Incus client's `listInstances`.** That covers inventory, schedules, policy sync and coverage in one place. The Backups `restoreVerification` field is unchanged; drill results live in the Dashboard.
+- **The browser cannot send `drillId`** through the ordinary recovery route. Drill requests go only through `lib/restoreDrills.js`, which uses the protection router's shared `recoveryCall`.
+- **Drill records always use `drills.json`,** including when `WORKSPACE_STORE=sqlite` is set.
+
+**Not yet done:**
+- Drill results in the maintenance preview, the failure simulation's *needs restore* rows, recovery-point badges and an Overview "restores proven" figure.
+- Live validation on a lab member.
+- Scheduled drills, which need a scoped identity (see Future).
