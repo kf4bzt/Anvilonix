@@ -13,6 +13,10 @@ services:
       CONFIG_PATH: /app/config.json
       USERS_PATH: /app/data/users.json
       SESSION_SECRET: ${SESSION_SECRET:?Set SESSION_SECRET in .env}
+      # Optional first administrator; see .env.example and README "First administrator".
+      INITIAL_ADMIN_USERNAME: ${INITIAL_ADMIN_USERNAME:-}
+      INITIAL_ADMIN_PASSWORD_FILE: ${INITIAL_ADMIN_PASSWORD_FILE:-}
+      INITIAL_ADMIN_PASSWORD: ${INITIAL_ADMIN_PASSWORD:-}
       # Shared secretBox key for webhook/gitops/assistant-config secrets. Optional:
       # until set, routes that need it return 501 rather than failing to boot.
       BACKUP_SECRET: ${BACKUP_SECRET:-}

@@ -13,6 +13,8 @@ import { createServerStore } from './lib/serverStore.js';
 import { createRecoveryMetadataStore } from './lib/recoveryMetadataStore.js';
 import { createTicketStore } from './lib/wsTickets.js';
 import { authRoutes } from './routes/auth.js';
+import { setupRoutes } from './routes/setup.js';
+import { createInitialSetup } from './lib/initialSetup.js';
 import { meRoutes } from './routes/me.js';
 import { userRoutes } from './routes/users.js';
 import { serverRoutes } from './routes/servers.js';
@@ -84,7 +86,7 @@ const __dirname = dirname(fileURLToPath(import.meta.url));
 // fallback for when APP_VERSION isn't set (e.g. running outside the deployed container).
 const packageJsonVersion = JSON.parse(readFileSync(join(__dirname, 'package.json'), 'utf8')).version;
 
-export function createApp({ configPath, usersPath, serversPath, templatesPath, topologyDataPath, recoveryMetadataPath, operationalDataPath, alertDataPath, updatesDataPath, backupSecret = process.env.BACKUP_SECRET || '', appVersion = process.env.APP_VERSION || packageJsonVersion, clientFactory, cephClientFactory, fetchRemoteImages, discoverFingerprint, postWebhook = realPostWebhook, postDigestWebhook = realPostDigestWebhook, fetchLatestIncusVersion = realFetchLatestIncusVersion, assistantConfigDataPath, assistantUsageDataPath, gitopsDataPath, resolveAssistant, buildSnapshot, anvilonixUrl = process.env.ANVILONIX_URL || '', anvilonixStatusToken = process.env.ANVILONIX_STATUS_TOKEN || '', anvilonixTriggerToken = process.env.ANVILONIX_TRIGGER_TOKEN || '', anvilonixPublicUrl = process.env.ANVILONIX_PUBLIC_URL || '', fetchAnvilonixStatus = realFetchAnvilonixStatus, triggerAnvilonixBackup = realTriggerAnvilonixBackup } = {}) {
+export function createApp({ configPath, usersPath, setupTokenPath, setupEnv = process.env, serversPath, templatesPath, topologyDataPath, recoveryMetadataPath, operationalDataPath, alertDataPath, updatesDataPath, backupSecret = process.env.BACKUP_SECRET || '', appVersion = process.env.APP_VERSION || packageJsonVersion, clientFactory, cephClientFactory, fetchRemoteImages, discoverFingerprint, postWebhook = realPostWebhook, postDigestWebhook = realPostDigestWebhook, fetchLatestIncusVersion = realFetchLatestIncusVersion, assistantConfigDataPath, assistantUsageDataPath, gitopsDataPath, resolveAssistant, buildSnapshot, anvilonixUrl = process.env.ANVILONIX_URL || '', anvilonixStatusToken = process.env.ANVILONIX_STATUS_TOKEN || '', anvilonixTriggerToken = process.env.ANVILONIX_TRIGGER_TOKEN || '', anvilonixPublicUrl = process.env.ANVILONIX_PUBLIC_URL || '', fetchAnvilonixStatus = realFetchAnvilonixStatus, triggerAnvilonixBackup = realTriggerAnvilonixBackup } = {}) {
   const app = express();
   app.locals.configPath = configPath;
   // Set TRUST_PROXY (e.g. "1", or the proxy's CIDR) when running behind a reverse proxy, so
@@ -120,6 +122,8 @@ export function createApp({ configPath, usersPath, serversPath, templatesPath, t
   const userStore = createUserStore(usersPath || dataPath('users.json'));
   const getUserStore = () => userStore;
   app.locals.userStore = userStore;
+  const initialSetup = createInitialSetup({ getUserStore, tokenPath: setupTokenPath || dataPath('setup-token'), env: setupEnv });
+  app.locals.initialSetup = initialSetup;
 
   const serverStore = createServerStore(serversPath || dataPath('servers.json'));
   const getServerStore = () => serverStore;
@@ -339,6 +343,7 @@ export function createApp({ configPath, usersPath, serversPath, templatesPath, t
   });
 
   app.use(authRoutes({ getUserStore }));
+  app.use(setupRoutes({ initialSetup }));
   // Only this read-only route accepts the dedicated integration token.
   app.use(liveMonitoringRoutes({ getServerStore, clientFactory: resolvedClientFactory }));
   app.use('/api', requireAuth({ getUserStore }));
@@ -416,6 +421,7 @@ if (import.meta.url === `file://${process.argv[1]}`) {
     console.error('Refusing to start: sessionSecret is not set. Run `npm run init` or set it in config.json.');
     process.exit(1);
   }
+  await app.locals.initialSetup.start();
   const server = http.createServer(app);
   attachConsole(server, {
     tickets: app.locals.consoleTickets,

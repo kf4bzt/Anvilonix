@@ -69,6 +69,27 @@ export function createApp(config, {clientFactory=createClient,clock=Date.now}={}
       res.json({username:user.username,role:user.role});
     }catch(error){if(error.status===401||error.status===429){const f=failures.get(key)||{count:0,until:clock()+900000};f.count++;if(failures.size<10000)failures.set(key,f);return res.status(error.status).json({error:'Sign-in failed. Check your Incus Control credentials.'});}res.status(502).json({error:'Cannot reach Incus Control. Check the Dashboard connection.'});}
   });
+  // First-run setup: Control creates the first administrator only while it has no users
+  // and only with the one-time token it printed at startup.
+  app.get('/api/auth/setup',async(req,res)=>{
+    res.set('Cache-Control','no-store');
+    try{const status=await clientFactory(config.controlUrl).request('/api/setup/status');res.json({required:status?.required===true});}
+    catch(error){if(error.status===404)return res.json({required:false});res.status(502).json({error:'Cannot reach Incus Control. Check the Dashboard connection.'});}
+  });
+  app.post('/api/auth/setup',async(req,res)=>{
+    clean(); const key=req.ip;
+    if(failures.get(key)?.count>=8)return res.status(429).json({error:'Too many setup attempts. Try again in 15 minutes.'});
+    const {token,username,password}=req.body||{};
+    if(typeof token!=='string'||typeof username!=='string'||typeof password!=='string'||!token||!username||token.length>256||username.length>64||password.length>1024)return res.status(400).json({error:'Setup token, username and password required'});
+    try{
+      const user=await clientFactory(config.controlUrl).request('/api/setup/admin',{method:'POST',body:JSON.stringify({token,username,password})});
+      res.status(201).json({username:user.username,role:user.role});
+    }catch(error){
+      if(error.status===403||error.status===429){const f=failures.get(key)||{count:0,until:clock()+900000};f.count++;if(failures.size<10000)failures.set(key,f);}
+      if([400,403,409,429].includes(error.status))return res.status(error.status).json({error:error.upstreamMessage||'Setup failed.'});
+      res.status(502).json({error:error.status===404?'Update Incus Control to use first-run setup, or run bin/init.js.':'Cannot reach Incus Control. Check the Dashboard connection.'});
+    }
+  });
   app.post('/api/auth/logout',(req,res)=>{const old=sessions.get(req.session?.id);if(old)old.revoked=true;sessions.delete(req.session?.id);req.session=null;res.json({ok:true});});
   // Any signed-in role may change its own Control password (the only write a read-only role gets).
   app.put('/api/auth/password',authAny,async(req,res,next)=>{

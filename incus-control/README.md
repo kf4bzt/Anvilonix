@@ -94,6 +94,24 @@ decrypt them. The app refuses to start if `SESSION_SECRET` is unset.
 To build from source instead:
 `docker compose -f docker-compose.yml -f docker-compose.build.yml up -d --build`.
 
+### First administrator
+
+A new install has no users. Create the first administrator in one of three ways. All of them
+work only while the user list is empty, so they can't add or replace an account later.
+
+- **Setup token (default).** On startup with no users, Control logs a one-time token
+  (`docker compose logs incus-control | grep setup`) and writes it to `setup-token` in the
+  data directory (mode 0600). Open the Anvilonix Dashboard and enter the token, a username
+  and a password (12 or more characters) on its first-run screen. The token is deleted
+  once the account exists. A restart issues a new token while setup is still pending.
+  Wrong tokens are rate limited.
+- **Settings.** Set `INITIAL_ADMIN_USERNAME` and `INITIAL_ADMIN_PASSWORD_FILE` (or
+  `INITIAL_ADMIN_PASSWORD`) in `.env`. Control then creates the account at startup without a
+  token. Invalid values stop startup rather than falling back to the token. Remove them
+  after the first start.
+- **Command line.** `docker compose exec incus-control node bin/init.js`, or `node bin/init.js`
+  from source, prompts for the account.
+
 ## Install on bare metal
 
 Runs from systemd as an unprivileged user, with the code read-only in `/opt/incus-control`,
@@ -125,7 +143,8 @@ printf 'SESSION_SECRET=%s\nBACKUP_SECRET=%s\n' "$(openssl rand -hex 32)" "$(open
 # Add any other settings from .env.example's "App settings" (ANVILONIX_*, MONITORING_TOKEN,
 # TRUST_PROXY). With anvilonix-backups, also set ANVILONIX_URL to its address.
 
-# 3. Data directory and the first administrator.
+# 3. Data directory and the first administrator (or skip init.js and use the setup token or
+#    INITIAL_ADMIN_* settings described under "First administrator").
 install -d -m 0700 -o incus-control -g incus-control /var/lib/incus-control
 (umask 077; set -a; . /etc/incus-control/incus-control.env; set +a; cd /opt/incus-control
  CONFIG_PATH=/etc/incus-control/config.json DATA_DIR=/var/lib/incus-control \
