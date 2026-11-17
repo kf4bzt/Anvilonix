@@ -19,18 +19,20 @@ new Control routes being missed; it does not prove complete coverage.
 | | Routes |
 |---|---|
 | Declared by Control | 162 |
-| Dashboard evidence | 92 |
-| Port planned before Control's UI is retired (Phase A) | 22 |
+| Dashboard evidence | 95 |
+| Port planned before Control's UI is retired (Phase A) | 9 |
 | Port planned: Jarvis (Phase B) | 13 |
 | Port planned: GitOps (Phase C) | 11 |
+| Not ported: load balancers (design cannot balance; decision pending) | 8 |
 | Superseded by a newer route the Dashboard uses | 9 |
-| Control UI feed or form schema (retired with Control's UI) | 6 |
-| Called through a computed path (checked by hand) | 6 |
+| Control UI feed or form schema (retired with Control's UI) | 7 |
+| Called through a computed path (checked by hand) | 7 |
 | Machine endpoint (`/metrics`, `/readyz`, monitoring integration) | 3 |
 
-The Phase A routes group into these features:
-- Load balancers: list, create, edit, delete, backends and templates (8 routes).
-- Network forwards: list, create, delete, schema, and the per-connection list (5 routes).
+**Network forwards were ported on 2026-11-17,** after Control's broken forward
+routes were fixed; see [network port forwards](network-forwards.md).
+
+The remaining Phase A routes are:
 - Connection Doctor: diagnostics and its WebSocket and console test tickets (3 routes).
 - Guided maintenance action review (1 route).
 - Cluster enable and server fingerprint refresh (2 routes).

@@ -116,8 +116,11 @@ export function createIncusClient({ request }) {
     updateNetwork: (name, body) => call('PUT', `/1.0/networks/${enc(name)}`, body),
     deleteNetwork: (name) => call('DELETE', `/1.0/networks/${enc(name)}`),
     listNetworkForwards: (name) => call('GET', `/1.0/networks/${enc(name)}/forwards?recursion=1`),
-    createNetworkForward: (name, body) => call('POST', `/1.0/networks/${enc(name)}/forwards`, body),
-    deleteNetworkForward: (name, listenPort, protocol) => call('DELETE', `/1.0/networks/${enc(name)}/forwards/${enc(listPort)}/${enc(protocol)}`),
+    // Forwards are keyed by listen address; `target` selects a cluster member's bridge forward.
+    getNetworkForward: (name, listenAddress, target) => call('GET', `/1.0/networks/${enc(name)}/forwards/${enc(listenAddress)}${target ? `?target=${enc(target)}` : ''}`),
+    createNetworkForward: (name, body, target) => call('POST', `/1.0/networks/${enc(name)}/forwards${target ? `?target=${enc(target)}` : ''}`, body),
+    updateNetworkForward: (name, listenAddress, body, target) => call('PUT', `/1.0/networks/${enc(name)}/forwards/${enc(listenAddress)}${target ? `?target=${enc(target)}` : ''}`, body),
+    deleteNetworkForward: (name, listenAddress, target) => call('DELETE', `/1.0/networks/${enc(name)}/forwards/${enc(listenAddress)}${target ? `?target=${enc(target)}` : ''}`),
     createStoragePool: (body, target) => call('POST', `/1.0/storage-pools${target ? `?target=${enc(target)}` : ''}`, body),
     // `target` reads/writes one cluster member's own config (e.g. size, which — like
     // source — can differ per member) rather than the pool's shared/merged view.

@@ -2,6 +2,7 @@ import {runId,runView,baselineRequest,notesRequest} from './maintenanceRuns.js';
 import {serviceChoices,serviceChange,declarationView} from './topologyServices.js';
 import {maintenanceOptions,readMaintenancePreview} from './maintenancePreview.js';
 import {failureOptions,readFailureSimulation,readFailureReadiness} from './failureSimulation.js';
+import {ruleFromInput,forwardsView,forwardPreview} from './networkForwards.js';
 import {readTopology} from './topology.js';
 import {operationFailure,operationHistory,operationDetail,observeSnapshot} from './operationDiagnostics.js';
 import { createInsightsReader } from './insights.js';
@@ -504,6 +505,40 @@ export function createNativeModule({dataDir,controlUrl,clock=Date.now}) {
     }));
   }));
   const networkPath=(server,name)=>`${path(server)}/networks/${enc(name)}`;
+  // Network forwards: one reviewed rule at a time, rechecked against the reviewed listen address.
+  const forwardReviews=new Map(),readForwards=async(session,serverId,network)=>forwardsView(await reviewedRequest(session,`${networkPath(serverId,network)}/forwards`));
+  router.get('/servers/:serverId/networks/:name/forwards',wrap(async(req,res)=>{if(!segment(req.params.name))fail('Invalid network name');res.set('Cache-Control','no-store').json(await readForwards(req.dashboard,req.params.serverId,req.params.name));}));
+  router.post('/servers/:serverId/networks/:name/forwards/preview',wrap(async(req,res)=>{
+    const {serverId,name}=req.params,action=req.body?.action;if(!segment(name))fail('Invalid network name');if(!['add','remove'].includes(action))fail('Choose add or remove');
+    for(const[id,r]of forwardReviews)if(r.expires<=clock())forwardReviews.delete(id);
+    if(forwardReviews.size>=100||[...forwardReviews.values()].filter(r=>r.session===req.dashboard).length>=10)fail('Too many pending forward reviews; wait for an earlier review to expire',429);
+    const rule=ruleFromInput(req.body?.rule,{action}),registry=await req.dashboard.control.request('/api/servers'),target=registry.find(s=>s.id===serverId);if(!target)fail('Connection not found',404);
+    const [forwards,inv,instances]=await Promise.all([readForwards(req.dashboard,serverId,name),infrastructureInventory(req.dashboard.control,serverId,clock),req.dashboard.control.request(`${path(serverId)}/instances`).catch(()=>[])]);
+    if(inv.clusterStatus!=='connected')fail('Cluster state is unavailable; try again',503);
+    const preview=forwardPreview({action,rule,forwards,instances:Array.isArray(instances)?instances:[],clusterEnabled:inv.clusterEnabled,members:(inv.members||[]).filter(m=>m.status==='Online')});
+    const reviewId=randomUUID(),expires=clock()+300000;
+    forwardReviews.set(reviewId,{session:req.dashboard,serverId,network:name,preview,expires,connection:{apiUrl:target.apiUrl,fingerprint:target.fingerprint}});
+    const {state,...view}=preview;res.json({...view,reviewId,expiresAt:new Date(expires).toISOString()});
+  }));
+  router.post('/servers/:serverId/networks/:name/forwards',wrap(async(req,res)=>{
+    const {serverId,name}=req.params,ticket=forwardReviews.get(req.body?.reviewId);
+    if(!ticket||ticket.expires<=clock()||ticket.session!==req.dashboard||ticket.serverId!==serverId||ticket.network!==name)fail('Forward review expired or does not match this session; review again',409);
+    const {preview}=ticket,{rule,action}=preview;if(req.body.confirm!==preview.confirm)fail(`Type ${preview.confirm} to confirm`);
+    if(ticket.requestId&&ticket.requestId!==req.body.requestId)fail('This review has already been submitted',409);
+    const registry=await req.dashboard.control.request('/api/servers'),target=registry.find(s=>s.id===serverId);if(!target||target.apiUrl!==ticket.connection.apiUrl||target.fingerprint!==ticket.connection.fingerprint)fail('Connection changed; review again',409);
+    ticket.requestId=req.body.requestId;
+    res.status(202).json(await enqueue(req,{kind:`${action}-forward`,serverId,instanceName:`network:${name}`,resourceKey:`forward:${name}`,body:{action,rule},intent:{network:name,rule:preview.confirm}},async session=>{
+      if(ticket.expires<=clock())fail('Forward review expired before execution; review again',409);
+      const before=await readForwards(session,serverId,name),find=list=>list.find(f=>f.listenAddress===rule.listenAddress&&(f.location||null)===(rule.target||null))||null;
+      if(JSON.stringify(find(before))!==preview.state)fail('Forwards on this listen address changed since review; review again',409);
+      const base=`${networkPath(serverId,name)}/forwards`,query=rule.target?`?target=${enc(rule.target)}`:'';
+      if(action==='add')await reviewedRequest(session,base,{method:'POST',body:JSON.stringify({listenAddress:rule.listenAddress,protocol:rule.protocol,listenPort:rule.listenPort,targetAddress:rule.targetAddress,targetPort:rule.targetPort,description:rule.description,...(rule.target?{target:rule.target}:{})}),timeoutMs:90000});
+      else await reviewedRequest(session,`${base}/${enc(rule.listenAddress)}/${rule.protocol}/${rule.listenPort}${query}`,{method:'DELETE',timeoutMs:90000});
+      const present=!!find(await readForwards(session,serverId,name))?.ports.some(p=>p.protocol===rule.protocol&&p.listenPort===rule.listenPort);
+      if(present!==(action==='add'))fail(action==='add'?'The rule was not found after creation; inspect the network forwards.':'The rule is still present; inspect the network forwards.',409);
+      return {message:action==='add'?`Forward ${preview.confirm} → ${rule.targetAddress}:${rule.targetPort} added. Check that the target answers from a client.`:`Forward ${preview.confirm} removed${preview.effect==='delete-forward'?' and the empty forward deleted':''}.`};
+    }));
+  }));
   router.post('/servers/:serverId/networks/preview',wrap(async(req,res)=>{
     for(const[id,r]of networkReviews)if(r.expires<=clock())networkReviews.delete(id);
     if(networkReviews.size>=100||[...networkReviews.values()].filter(r=>r.session===req.dashboard).length>=10)fail('Too many pending network reviews; wait for an earlier review to expire',429);

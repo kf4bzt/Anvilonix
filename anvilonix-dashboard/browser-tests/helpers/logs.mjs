@@ -10,7 +10,7 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { createApp } from '../../app.js';
 
-export async function startLogDashboard({ stopped = false, snapshotPolicy = false, snapshotExpiry = false, imageCleanup = false, resources = false, insights = false, releases = false, diagnostics = false, topology = false, declarations = false, maintenanceRuns = false, failure = false, drills = false } = {}) {
+export async function startLogDashboard({ stopped = false, snapshotPolicy = false, snapshotExpiry = false, imageCleanup = false, resources = false, insights = false, releases = false, diagnostics = false, topology = false, declarations = false, maintenanceRuns = false, failure = false, drills = false, forwards = false } = {}) {
     const runMemory=maintenanceMemory();
     const serviceMemory=declarationMemory();
     const releasePalette=createHash('sha256').update(readFileSync(new URL('../../public/anvilonix-palette.css',import.meta.url))).digest('hex');
@@ -35,6 +35,8 @@ export async function startLogDashboard({ stopped = false, snapshotPolicy = fals
             {...base,id:'d2',drillId:'drill-0123456789abcdef',backupName:'web-2026-11-17-'+'long-name-'.repeat(4),restoreAs:'drill-web-abcdef',startedAt:'2026-11-17T02:00:00Z',finishedAt:'2026-11-17T02:05:00Z',status:'needs-attention',outcome:'degraded',cleanup:'failed',timings:{importSeconds:200,bootSeconds:60,checksSeconds:40,recoverySeconds:260},checks:{agent:'available',init:'degraded',failedUnits:['nginx.service'],listeningPorts:[22],expectedPorts:[80],missingPorts:[80]},message:'systemd reported degraded (failed: nginx.service); expected port(s) 80 were not listening. Cleanup did not complete (no confirmed reply).'},
         ]));
     }
+    // Network forwards on incusbr0: one existing rule; POST appends a new forward.
+    const forwardRows=forwards?[{listenAddress:'192.168.1.50',description:'',defaultTarget:'',location:'member-with-a-long-infrastructure-hostname',ports:[{protocol:'tcp',listenPort:'8080',targetAddress:'10.0.0.5',targetPort:'80',description:'Synthetic web forward with a long description for layout'}]}]:[];
     if(diagnostics){
         const records=Array.from({length:30},(_,n)=>({id:n===0?'snapshot-diagnostic':n===1?'legacy-diagnostic':'history-'+n,kind:n<2?'create-snapshot':'start',serverId:'lab',instanceName:'web',username:'alice',status:n<2?'needs-attention':'succeeded',message:n<2?'Completion could not be confirmed.':'Power action completed',deployedAt:new Date(diagnosticTime-3000-n*1000).toISOString(),startedAt:new Date(diagnosticTime-2000-n*1000).toISOString(),finishedAt:new Date(diagnosticTime-1000-n*1000).toISOString(),connection:{apiUrl:'https://control.invalid:8443',fingerprint:diagnostics==='connection-changed'?'c'.repeat(64):'a'.repeat(64)},...(n===0?{intent:{snapshotName:'manual-check',expectedUuid:'synthetic-web'},failure:{category:'not-found',httpStatus:404}}:{}),digest:'private-request-digest',requestId:'private-request-id'}));
         await writeFile(join(dataDir,'operations.json'),JSON.stringify(records));
@@ -77,6 +79,8 @@ export async function startLogDashboard({ stopped = false, snapshotPolicy = fals
             if(imageCleanup && path.endsWith('/image-cleanup')&&options.method==='POST'){imageWrites.push(JSON.parse(options.body));return {removed:1,estimatedBytes:1024**3};}
             if(resources && path.endsWith('/resources'))return {networks:Array.from({length:35},(_,n)=>({name:'incusbr'+n,type:'bridge',managed:true})),pools:[{name:'default',driver:'btrfs',status:'Created',used:1024**3,total:100*1024**3}],profiles:[{name:'default',description:'Shared default profile',usedBy:1}]};
             if(resources && path.endsWith('/cluster'))return {enabled:true,members:[{name:'member-with-a-long-infrastructure-hostname',status:'Online',roles:['database','database-leader'],cpuThreads:32,memoryTotal:128*1024**3,incusVersion:'6.20-long-version-for-layout-check'}]};
+            if(forwards&&path==='/api/servers/lab/networks/incusbr0/forwards'&&!options.method)return forwardRows;
+            if(forwards&&path==='/api/servers/lab/networks/incusbr0/forwards'&&options.method==='POST'){const b=JSON.parse(options.body);forwardRows.push({listenAddress:b.listenAddress,description:'',defaultTarget:'',location:b.target||null,ports:[{protocol:b.protocol,listenPort:String(b.listenPort),targetAddress:b.targetAddress,targetPort:String(b.targetPort),description:b.description||''}]});return {ok:true,created:true};}
             if(resources && /\/networks\/incusbr[0-9]+$/.test(path))return {name:path.split('/').pop(),type:'bridge',managed:true,status:'Created',config:{'ipv4.address':'10.0.0.1/24'},used_by:[]};
             if(resources && path.endsWith('/profiles/default'))return {name:'default',description:'Shared default profile',config:{'limits.cpu':'2'},devices:{root:{type:'disk',pool:'default',path:'/'}},used_by:[]};
             if(insights && path.endsWith('/confidence')){
