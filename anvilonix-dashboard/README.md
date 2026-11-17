@@ -352,3 +352,5 @@ Topology impact planning and existing reviewed maintenance handoffs: [Maintenanc
 Reviewed creation, editing and deletion of topology dependencies: [Service declarations](docs/service-declarations.md).
 
 Recorded maintenance baselines, preparation checks and post-maintenance observations: [Maintenance runs](docs/maintenance-runs.md).
+
+Unplanned host-loss model and N-1 readiness: [Host failure simulation](docs/failure-simulation.md).

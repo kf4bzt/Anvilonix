@@ -1,6 +1,7 @@
 import {runId,runView,baselineRequest,notesRequest} from './maintenanceRuns.js';
 import {serviceChoices,serviceChange,declarationView} from './topologyServices.js';
 import {maintenanceOptions,readMaintenancePreview} from './maintenancePreview.js';
+import {failureOptions,readFailureSimulation,readFailureReadiness} from './failureSimulation.js';
 import {readTopology} from './topology.js';
 import {operationFailure,operationHistory,operationDetail,observeSnapshot} from './operationDiagnostics.js';
 import { createInsightsReader } from './insights.js';
@@ -288,6 +289,8 @@ export function createNativeModule({dataDir,controlUrl,clock=Date.now}) {
   }));
   const insights=createInsightsReader({clock});
   router.get('/servers/:serverId/topology/maintenance-preview',wrap(async(req,res)=>{const options=maintenanceOptions(req.query);res.set('Cache-Control','no-store').json(await readMaintenancePreview(req.dashboard.control,req.params.serverId,options,clock()));}));
+  router.get('/servers/:serverId/topology/failure-simulation',wrap(async(req,res)=>{const options=failureOptions(req.query);res.set('Cache-Control','no-store').json(await readFailureSimulation(req.dashboard.control,req.params.serverId,options));}));
+  router.get('/servers/:serverId/topology/failure-readiness',wrap(async(req,res)=>{res.set('Cache-Control','no-store').json(await readFailureReadiness(req.dashboard.control,req.params.serverId));}));
   router.get('/servers/:serverId/topology',wrap(async(req,res)=>{res.set('Cache-Control','no-store').json(await readTopology(req.dashboard.control,req.params.serverId));}));
   router.get('/servers/:serverId/insights',wrap(async(req,res)=>{res.set('Cache-Control','no-store');res.json(await insights.get(req.dashboard,req.params.serverId,{force:req.query.refresh==='1'}));}));
   router.put('/servers/:serverId/recommendations/:key',wrap(async(req,res)=>{

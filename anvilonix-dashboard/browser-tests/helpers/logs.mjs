@@ -10,7 +10,7 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { createApp } from '../../app.js';
 
-export async function startLogDashboard({ stopped = false, snapshotPolicy = false, snapshotExpiry = false, imageCleanup = false, resources = false, insights = false, releases = false, diagnostics = false, topology = false, declarations = false, maintenanceRuns = false } = {}) {
+export async function startLogDashboard({ stopped = false, snapshotPolicy = false, snapshotExpiry = false, imageCleanup = false, resources = false, insights = false, releases = false, diagnostics = false, topology = false, declarations = false, maintenanceRuns = false, failure = false } = {}) {
     const runMemory=maintenanceMemory();
     const serviceMemory=declarationMemory();
     const releasePalette=createHash('sha256').update(readFileSync(new URL('../../public/anvilonix-palette.css',import.meta.url))).digest('hex');
@@ -37,6 +37,8 @@ export async function startLogDashboard({ stopped = false, snapshotPolicy = fals
             calls.push({ path, method: options.method || 'GET' });
             if(maintenanceRuns&&path.includes('/topology/maintenance-runs'))return runMemory.request(path,options);
             if(declarations&&path.includes('/topology/services')){if(declarations==='legacy')throw Object.assign(Error('missing'),{status:404});const result=await serviceMemory.request(path,options);if(declarations==='uncertain'&&options.method)throw Error('Synthetic lost response');return result;}
+            if(failure&&path.includes('/topology/failure-simulation')){const member=new URL(path,'http://x').searchParams.get('member');if(failure==='error')throw Object.assign(Error('down'),{status:500});return failureFixture(member,new URL(path,'http://x').searchParams.get('reservePercent'));}
+            if(failure&&path.endsWith('/topology/failure-readiness'))return {schemaVersion:1,readOnly:true,generatedAt:new Date().toISOString(),snapshotAt:new Date().toISOString(),standalone:true,complete:true,reservePercent:10,worst:'host-a',members:[{member:'host-a',quorum:'not-applicable',complete:true,summary:failureFixture('host-a','10').summary}]};
             if(topology && path.endsWith('/topology/alert-context')){if(topology==='unavailable')throw Error('unavailable');return {status:'available',evaluatedAt:new Date().toISOString(),completedAt:new Date().toISOString(),items:[{key:'down-web',rule:'instance-down',subject:'web',severity:'warning',title:'Workload signal'}]};}
             if(topology && path.endsWith('/topology')){const s=topologyFixture();if(declarations)s.services=serviceMemory.rows();if(topology==='cluster'){s.clusterEnabled=true;s.instances[0].location='member-a';s.members=[{name:'member-a',status:'Online'},{name:'member-b',status:'Online'}];s.sources.members={status:'available',checkedAt:new Date().toISOString()};}return s;}
             if(topology==='cluster'&&path.endsWith('/cluster'))return {enabled:true,members:[{name:'member-a',status:'Online',roles:[]},{name:'member-b',status:'Online',roles:[]}]};
@@ -132,4 +134,15 @@ export async function startLogDashboard({ stopped = false, snapshotPolicy = fals
             await rm(dataDir, { recursive: true, force: true, maxRetries: 5, retryDelay: 20 });
         },
     };
+}
+
+// Synthetic Control failure model for the standalone topology fixture.
+function failureFixture(member,reserve){
+  const GiB=1024**3,summary={displaced:1,stopped:0,relocatable:0,noCapacity:0,needsRestore:1,pinned:0,unknown:0,services:{affected:1,down:1,recoverable:0,unknown:0}};
+  return {schemaVersion:1,readOnly:true,generatedAt:new Date().toISOString(),snapshotAt:new Date().toISOString(),server:{id:'lab',name:'Synthetic lab'},member,standalone:true,
+    reservePercent:Number(reserve),includeInferred:false,complete:false,incompleteSources:[{name:'pools',status:'unavailable'}],unknownPlacement:[],survivors:[],
+    quorum:{status:'not-applicable',databaseMembers:null,surviving:null},summary,
+    workloads:[{name:'web',status:'Running',running:true,outcome:'needs-restore',reason:'A standalone server has no other host. Its workloads return only with the host or from backup. '+'long-explanation-'.repeat(8),pool:'default',demandBytes:2*GiB,unbounded:false,placement:null,recovery:{latestBackupAt:'2026-11-17T01:00:00Z',lastRunStatus:'success',remoteStatus:'success',ambiguous:false,path:'do-not-copy'}}],
+    survivorLoad:[],services:[{id:'app',label:'Frontend',outcome:'needs-restore',evidence:'declared',via:['web']}],recovery:{status:'available',checkedAt:new Date().toISOString()},
+    uncertainties:['This is a model, not a test.']};
 }

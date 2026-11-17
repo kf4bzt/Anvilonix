@@ -2,8 +2,10 @@ import { isIP } from 'node:net';
 import { projectInstance } from './instanceView.js';
 import { normalizeNetwork } from './health.js';
 import { validateTopologyService } from './topologyDeclarations.js';
+import { mapLimit } from './mapLimit.js';
+import { numberOrNull, cpuCount } from './liveMonitoring.js';
 
-export async function buildTopologySnapshot({ server, clientFactory, loadBalancers = () => [], declarations, includeIdentity = false, timeoutMs = 8000 }) {
+export async function buildTopologySnapshot({ server, clientFactory, loadBalancers = () => [], declarations, includeIdentity = false, includeCapacity = false, timeoutMs = 8000 }) {
   const sources = {};
   const observed = async (key, label, task, fallback, array = false) => {
     let timer;
@@ -59,6 +61,21 @@ export async function buildTopologySnapshot({ server, clientFactory, loadBalance
   ]);
   // Some forward endpoints may be unsupported; errors on supported networks are
   // retained as a partial source rather than silently claiming no forwards.
+  // Capacity is opt-in (failure simulation only) so the public topology shape is unchanged.
+  let hostResources = [];
+  if (includeCapacity) {
+    const hosts = clusterEnabled === true ? members.map(member => member?.server_name || member?.name).filter(name => typeof name === 'string')
+      : clusterEnabled === false ? [typeof info.environment?.server_name === 'string' ? info.environment.server_name : server.name] : [];
+    let resourcePartial = false;
+    hostResources = await observed('resources', 'Host hardware resources', () => mapLimit(hosts, 3, async name => {
+      try {
+        const resources = await client.getResources(clusterEnabled === true ? name : undefined);
+        return { name, cpuTotal: numberOrNull(resources?.cpu?.total), memoryTotal: numberOrNull(resources?.memory?.total), memoryUsed: numberOrNull(resources?.memory?.used) };
+      } catch { resourcePartial = true; return { name, cpuTotal: null, memoryTotal: null, memoryUsed: null }; }
+    }), [], true);
+    if (!hosts.length && sources.resources.status === 'available') sources.resources = { ...sources.resources, status: 'partial', message: 'Host list is unknown; hardware resources were not read.' };
+    if (resourcePartial) sources.resources = { ...sources.resources, status: 'partial', message: 'Hardware resources could not be read for one or more hosts.' };
+  }
   if (forwardPartial) sources.forwards = { ...sources.forwards, status: 'partial', message: 'Forward discovery failed on one or more supported networks; other results were preserved.' };
   const instances = rawInstances.filter(instance => instance && typeof instance.name === 'string').map(instance => ({
     ...(includeIdentity ? { uuid: typeof instance.config?.['volatile.uuid'] === 'string' && instance.config['volatile.uuid'].length>0 && instance.config['volatile.uuid'].length<=128 ? instance.config['volatile.uuid'] : null } : {}),
@@ -66,6 +83,7 @@ export async function buildTopologySnapshot({ server, clientFactory, loadBalance
     storage: Object.entries(instance.expanded_devices || instance.devices || {})
       .filter(([, device]) => device?.type === 'disk' && device.pool)
       .map(([device, value]) => ({ device, pool: String(value.pool), root: value.path === '/' })),
+    ...(includeCapacity ? { capacity: instanceCapacity(instance) } : {}),
     addresses: [...new Set(Object.values(instance.state?.network || {}).flatMap(nic => (nic.addresses || [])
       .filter(address => address.scope === 'global' && isIP(address.address)).map(address => address.address)))],
   }));
@@ -82,9 +100,25 @@ export async function buildTopologySnapshot({ server, clientFactory, loadBalance
     instances, networks: rawNetworks.filter(network => network?.name).map(network => ({ ...normalizeNetwork(network),
       uplink: network.type === 'ovn' && typeof network.config?.network === 'string' ? network.config.network : '' })),
     pools: pools.filter(pool => pool?.name).map(pool => ({ name: pool.name, driver: pool.driver || '', status: pool.status || 'Unknown' })),
-    members: members.filter(member => member?.server_name || member?.name).map(member => ({ name: member.server_name || member.name, status: member.status || 'Unknown' })),
+    members: members.filter(member => member?.server_name || member?.name).map(member => ({ name: member.server_name || member.name, status: member.status || 'Unknown',
+      ...(includeCapacity ? { roles: Array.isArray(member.roles) ? member.roles.filter(role => typeof role === 'string' && role.length <= 40).slice(0, 16) : null } : {}) })),
+    ...(includeCapacity ? { hostResources } : {}),
     loadbalancers: lbRows.filter(lb => lb?.name && lb.serverId === server.id).map(lb => ({ name: lb.name, network: lb.network || '', templateId: lb.templateId || '',
       backends: (lb.backends || []).map(backend => ({ targets: (backend.targets || []).filter(validTarget) })) })),
     forwards, services,
+  };
+}
+
+// Bounded allocation facts for capacity modelling: no device properties beyond the
+// type and NIC kind, and no configuration values other than CPU and memory limits.
+export function instanceCapacity(instance) {
+  const config = instance.expanded_config || instance.config || {};
+  const devices = Object.values(instance.expanded_devices || instance.devices || {}).filter(device => device && typeof device.type === 'string');
+  const memoryLimit = typeof config['limits.memory'] === 'string' && config['limits.memory'].length <= 40 ? config['limits.memory'] : null;
+  return {
+    memoryLimit,
+    memoryUsed: instance.status === 'Running' ? numberOrNull(instance.state?.memory?.usage) : null,
+    cpuAllocated: cpuCount(config['limits.cpu']),
+    devices: devices.length > 64 ? null : devices.map(device => ({ type: device.type.slice(0, 40), nictype: typeof device.nictype === 'string' ? device.nictype.slice(0, 40) : '' })),
   };
 }

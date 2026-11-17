@@ -1,7 +1,7 @@
 # Host Failure Simulation — Design
 
 **Date:** 2026-11-17
-**Status:** Draft (design)
+**Status:** Implemented 2026-11-17 (see "As built" at the end; user doc: `anvilonix-dashboard/docs/failure-simulation.md`)
 **Apps:** `anvilonix-dashboard/` (all new logic); `incus-control/` (two extra projected fields, see "Required Control change")
 
 ## Summary
@@ -164,3 +164,15 @@ summary and the worst member.
 - `members[].roles`: a filtered list of known Incus role strings. Quorum needs it.
 
 Until the Dashboard reads a Control version that includes these fields, *pinned* is evaluated as **unknown** and quorum as **unknown**. Deploying Control first is then safe.
+
+## As built (2026-11-17)
+
+These differences from the design above were made during implementation:
+
+- **The model runs in Control, not the Dashboard.** Control is where one fresh read can combine the inventory, per-host `/1.0/resources` and Anvilonix recovery metadata under the signed-in user's session. The Monitoring snapshot was not used: it is optional, uses a service account, and polls on its own schedule, which would cause snapshot skew. Control routes: `GET /api/servers/:id/topology/failure-simulation` and `…/failure-readiness`. Dashboard proxies them at `/api/workspace/servers/:id/topology/failure-*`.
+- **Capacity data is opt-in on the topology snapshot** (`includeCapacity`): instance `capacity {memoryLimit, memoryUsed, cpuAllocated, devices[{type,nictype}]}`, member `roles` and `hostResources[]`. The public `GET …/topology` response is unchanged.
+- **Rule order:** *needs restore* (local pool, or standalone) is decided before *pinned*, because the data is lost either way. The pinned set also includes `pci`, `infiniband` and `unix-hotplug`.
+- **A workload that fits no survivor while some survivors have no readings** is *unknown*, not *no capacity*.
+- **A service outcome of `direct`** ("Down with host") is used when a service depends on the host without going through a displaced workload.
+- **The N-1 card sits inside Overview → Infrastructure confidence** and shares its connection selector.
+- **Browser specs:** `browser-tests/failure-simulation.spec.mjs` covers the panel at 320, 390 and 1440 px, the error state, and the N-1 card. Restore-drill results are not shown yet; they will be once drills exist.

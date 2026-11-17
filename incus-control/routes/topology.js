@@ -2,6 +2,7 @@ import {baselineInput,recordMaintenanceBaseline} from '../lib/maintenanceBaselin
 import { collectTopologyAlerts } from '../lib/topologyAlerts.js';
 import { compareMaintenanceState, maintenanceServerIdentity, publicMaintenanceRun } from '../lib/maintenanceVerification.js';
 import { buildMaintenancePlan, collectMaintenanceRecovery } from '../lib/maintenancePlan.js';
+import { buildFailureReadiness, buildFailureSimulation, failureOptions } from '../lib/failureSimulation.js';
 import { Router } from 'express';
 import { asyncHandler } from '../lib/asyncHandler.js';
 import { requireRole } from '../auth/auth.js';
@@ -37,6 +38,24 @@ export function topologyRoutes({ getServerStore, clientFactory, getLoadBalancerS
     const preview = buildMaintenancePlan(options);
     const recovery = await collectMaintenanceRecovery({ server, names: preview.workloads.map(workload => workload.name), readStatus: readRecoveryStatus });
     res.json(buildMaintenancePlan({ ...options, recovery }));
+  }));
+  // Read-only host failure model: one fresh inventory read with capacity, plus reported recovery metadata.
+  const failureInputs = async (server) => {
+    const snapshot = await buildTopologySnapshot({ server, clientFactory, declarations, includeCapacity: true, loadBalancers: () => getLoadBalancerStore().list() });
+    const recovery = await collectMaintenanceRecovery({ server, names: snapshot.instances.map(instance => instance.name), readStatus: readRecoveryStatus });
+    return { snapshot, recovery };
+  };
+  router.get('/api/servers/:serverId/topology/failure-simulation', asyncHandler(async (req, res) => {
+    res.set('Cache-Control', 'no-store');
+    const options = failureOptions(req.query);
+    const server = await serverFor(req, res); if (!server) return;
+    res.json(buildFailureSimulation({ ...await failureInputs(server), ...options }));
+  }));
+  router.get('/api/servers/:serverId/topology/failure-readiness', asyncHandler(async (req, res) => {
+    res.set('Cache-Control', 'no-store');
+    const { reservePercent } = failureOptions({ member: 'all', reservePercent: req.query.reservePercent });
+    const server = await serverFor(req, res); if (!server) return;
+    res.json(buildFailureReadiness({ ...await failureInputs(server), reservePercent }));
   }));
   router.get('/api/servers/:serverId/topology/maintenance-action-review', requireRole('operator'), asyncHandler(async (req, res) => {
     res.set('Cache-Control', 'no-store');
