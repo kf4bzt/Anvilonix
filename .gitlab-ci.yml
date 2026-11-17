@@ -100,6 +100,25 @@ test:anvilonix-topology:
         - incus-control/public/topology*.js
         - anvilonix-dashboard/public/workspace/topology*.js
 
+# Every Control route must be called by the Dashboard or carry a reviewed allowlist reason,
+# so nothing is stranded when Control's own UI is retired.
+test:control-dashboard-parity:
+  stage: test
+  image: node:22-bookworm-slim
+  script:
+    - node --test deploy/ci/test/parity-audit.test.mjs
+    - node deploy/ci/parity-audit.mjs --check
+  rules:
+    - changes:
+        - .gitlab-ci.yml
+        - deploy/ci/parity-audit.mjs
+        - deploy/ci/parity-allowlist.json
+        - deploy/ci/test/parity-audit.test.mjs
+        - incus-control/server.js
+        - incus-control/routes/**/*
+        - anvilonix-dashboard/app.js
+        - anvilonix-dashboard/lib/**/*
+
 # Exercise the actual Dashboard -> Control HTTP snapshot workflow.
 test:dashboard-control-snapshots:
   stage: test

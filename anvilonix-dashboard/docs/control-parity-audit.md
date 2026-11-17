@@ -4,6 +4,42 @@ Question: what can Incus Control do that the Dashboard cannot, and which of thos
 
 The route counts below are the original audit baseline, not a current recount. The delivered statuses and next-step notes were updated on 2026-11-17.
 
+## Automated audit (2026-11-17)
+
+`node deploy/ci/parity-audit.mjs` now replaces manual recounts. It reads every
+route declared in `incus-control/routes/*.js` and `server.js`, then looks for
+Dashboard server code that calls each one. With `--check` (CI job
+`test:control-dashboard-parity`), it fails when a Control route has no Dashboard
+evidence and no reviewed reason in `deploy/ci/parity-allowlist.json`, or when an
+allowlist entry is stale.
+
+Evidence is a path-fragment match that ignores HTTP methods. It guards against
+new Control routes being missed; it does not prove complete coverage.
+
+| | Routes |
+|---|---|
+| Declared by Control | 162 |
+| Dashboard evidence | 92 |
+| Port planned before Control's UI is retired (Phase A) | 22 |
+| Port planned: Jarvis (Phase B) | 13 |
+| Port planned: GitOps (Phase C) | 11 |
+| Superseded by a newer route the Dashboard uses | 9 |
+| Control UI feed or form schema (retired with Control's UI) | 6 |
+| Called through a computed path (checked by hand) | 6 |
+| Machine endpoint (`/metrics`, `/readyz`, monitoring integration) | 3 |
+
+The Phase A routes group into these features:
+- Load balancers: list, create, edit, delete, backends and templates (8 routes).
+- Network forwards: list, create, delete, schema, and the per-connection list (5 routes).
+- Connection Doctor: diagnostics and its WebSocket and console test tickets (3 routes).
+- Guided maintenance action review (1 route).
+- Cluster enable and server fingerprint refresh (2 routes).
+- Ceph health (1 route).
+- Digest send-now (1 route).
+- Template from an existing instance (1 route).
+
+Run the script for the current list.
+
 ## Historical baseline
 
 | | Routes | Meaning |

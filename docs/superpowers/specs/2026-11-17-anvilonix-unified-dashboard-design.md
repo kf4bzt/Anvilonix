@@ -45,6 +45,12 @@ Expected remaining gaps (to be confirmed by the script):
 | Jarvis (13 routes) | Phase B |
 | GitOps (9 routes) | Phase C |
 
+**Status (2026-11-17):**
+- **Delivered:** the script and CI gate (`deploy/ci/parity-audit.mjs`, `parity-allowlist.json` and the `test:control-dashboard-parity` CI job).
+- **Matching:** evidence is path-fragment based, with a reviewed allowlist.
+- **Remaining gaps beyond the table above:** the script found more than the table lists: load balancers (8 routes), network forwards (5), Connection Doctor (3), the guided maintenance action review and template-from-instance. See `anvilonix-dashboard/docs/control-parity-audit.md`.
+- **Next:** port these, one feature at a time.
+
 ## Phase B — Port Jarvis
 
 **Feasibility: yes, moderate size.** Jarvis's safety properties depend on
