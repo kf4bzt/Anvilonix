@@ -10,7 +10,7 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { createApp } from '../../app.js';
 
-export async function startLogDashboard({ stopped = false, snapshotPolicy = false, snapshotExpiry = false, imageCleanup = false, resources = false, insights = false, releases = false, diagnostics = false, topology = false, declarations = false, maintenanceRuns = false, failure = false, drills = false, forwards = false } = {}) {
+export async function startLogDashboard({ stopped = false, snapshotPolicy = false, snapshotExpiry = false, imageCleanup = false, resources = false, insights = false, releases = false, diagnostics = false, topology = false, declarations = false, maintenanceRuns = false, failure = false, drills = false, forwards = false, loadBalancers = false } = {}) {
     const runMemory=maintenanceMemory();
     const serviceMemory=declarationMemory();
     const releasePalette=createHash('sha256').update(readFileSync(new URL('../../public/anvilonix-palette.css',import.meta.url))).digest('hex');
@@ -37,6 +37,9 @@ export async function startLogDashboard({ stopped = false, snapshotPolicy = fals
     }
     // Network forwards on incusbr0: one existing rule; POST appends a new forward.
     const forwardRows=forwards?[{listenAddress:'192.168.1.50',description:'',defaultTarget:'',location:'member-with-a-long-infrastructure-hostname',ports:[{protocol:'tcp',listenPort:'8080',targetAddress:'10.0.0.5',targetPort:'80',description:'Synthetic web forward with a long description for layout'}]}]:[];
+    // HAProxy load balancers: one existing balancer with mixed backend health.
+    const lbFrontend={name:'web',mode:'http',listenPort:80,balance:'roundrobin',healthCheck:{type:'http',path:'/healthz',intervalSeconds:5},backends:[{address:'10.0.0.11',port:8080,weight:100},{address:'10.0.0.12',port:8080,weight:100}]};
+    const lbRows=loadBalancers?[{name:'edge-lb',network:'incusbr0',ipv4:null,legacy:false,frontends:[lbFrontend],revision:'a'.repeat(64),instanceUuid:'uuid-edge',instanceStatus:'Running',address:'10.0.0.20'}]:[];
     if(diagnostics){
         const records=Array.from({length:30},(_,n)=>({id:n===0?'snapshot-diagnostic':n===1?'legacy-diagnostic':'history-'+n,kind:n<2?'create-snapshot':'start',serverId:'lab',instanceName:'web',username:'alice',status:n<2?'needs-attention':'succeeded',message:n<2?'Completion could not be confirmed.':'Power action completed',deployedAt:new Date(diagnosticTime-3000-n*1000).toISOString(),startedAt:new Date(diagnosticTime-2000-n*1000).toISOString(),finishedAt:new Date(diagnosticTime-1000-n*1000).toISOString(),connection:{apiUrl:'https://control.invalid:8443',fingerprint:diagnostics==='connection-changed'?'c'.repeat(64):'a'.repeat(64)},...(n===0?{intent:{snapshotName:'manual-check',expectedUuid:'synthetic-web'},failure:{category:'not-found',httpStatus:404}}:{}),digest:'private-request-digest',requestId:'private-request-id'}));
         await writeFile(join(dataDir,'operations.json'),JSON.stringify(records));
@@ -79,6 +82,11 @@ export async function startLogDashboard({ stopped = false, snapshotPolicy = fals
             if(imageCleanup && path.endsWith('/image-cleanup')&&options.method==='POST'){imageWrites.push(JSON.parse(options.body));return {removed:1,estimatedBytes:1024**3};}
             if(resources && path.endsWith('/resources'))return {networks:Array.from({length:35},(_,n)=>({name:'incusbr'+n,type:'bridge',managed:true})),pools:[{name:'default',driver:'btrfs',status:'Created',used:1024**3,total:100*1024**3}],profiles:[{name:'default',description:'Shared default profile',usedBy:1}]};
             if(resources && path.endsWith('/cluster'))return {enabled:true,members:[{name:'member-with-a-long-infrastructure-hostname',status:'Online',roles:['database','database-leader'],cpuThreads:32,memoryTotal:128*1024**3,incusVersion:'6.20-long-version-for-layout-check'}]};
+            if(loadBalancers&&path==='/api/servers/lab/loadbalancers'&&!options.method)return lbRows;
+            if(loadBalancers&&path==='/api/servers/lab/loadbalancers/render')return {revision:'b'.repeat(64),config:'# anvilonix-revision '+'b'.repeat(64)+'\nfrontend fe_web\n  bind :80\nbackend be_web\n  server s1 10.0.0.11:8080 weight 100 check inter 5s'};
+            if(loadBalancers&&path==='/api/servers/lab/loadbalancers'&&options.method==='POST'){const b=JSON.parse(options.body);lbRows.push({...b,legacy:false,revision:'b'.repeat(64),instanceUuid:'uuid-'+b.name,instanceStatus:'Running',address:null});return lbRows.at(-1);}
+            if(loadBalancers&&/^\/api\/servers\/lab\/loadbalancers\/[^/]+\/status$/.test(path))return {name:path.split('/')[5],state:'ready',cloudInit:'done',liveRevision:'a'.repeat(64),expectedRevision:'a'.repeat(64),checkedAt:new Date().toISOString(),health:[{frontend:'web',backends:[{address:'10.0.0.11',port:8080,status:'UP',check:'L7OK'},{address:'10.0.0.12',port:8080,status:'DOWN',check:'L4CON'}]}]};
+            if(loadBalancers&&/^\/api\/servers\/lab\/loadbalancers\/[^/]+$/.test(path)){const lb=lbRows.find(l=>l.name===path.split('/')[5]);return {...lb,config:'# anvilonix-revision '+lb.revision};}
             if(forwards&&path==='/api/servers/lab/networks/incusbr0/forwards'&&!options.method)return forwardRows;
             if(forwards&&path==='/api/servers/lab/networks/incusbr0/forwards'&&options.method==='POST'){const b=JSON.parse(options.body);forwardRows.push({listenAddress:b.listenAddress,description:'',defaultTarget:'',location:b.target||null,ports:[{protocol:b.protocol,listenPort:String(b.listenPort),targetAddress:b.targetAddress,targetPort:String(b.targetPort),description:b.description||''}]});return {ok:true,created:true};}
             if(resources && /\/networks\/incusbr[0-9]+$/.test(path))return {name:path.split('/').pop(),type:'bridge',managed:true,status:'Created',config:{'ipv4.address':'10.0.0.1/24'},used_by:[]};

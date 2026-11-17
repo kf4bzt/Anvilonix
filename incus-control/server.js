@@ -86,7 +86,7 @@ const __dirname = dirname(fileURLToPath(import.meta.url));
 // fallback for when APP_VERSION isn't set (e.g. running outside the deployed container).
 const packageJsonVersion = JSON.parse(readFileSync(join(__dirname, 'package.json'), 'utf8')).version;
 
-export function createApp({ configPath, usersPath, setupTokenPath, setupEnv = process.env, serversPath, templatesPath, topologyDataPath, recoveryMetadataPath, operationalDataPath, alertDataPath, updatesDataPath, backupSecret = process.env.BACKUP_SECRET || '', appVersion = process.env.APP_VERSION || packageJsonVersion, clientFactory, cephClientFactory, fetchRemoteImages, discoverFingerprint, postWebhook = realPostWebhook, postDigestWebhook = realPostDigestWebhook, fetchLatestIncusVersion = realFetchLatestIncusVersion, assistantConfigDataPath, assistantUsageDataPath, gitopsDataPath, resolveAssistant, buildSnapshot, anvilonixUrl = process.env.ANVILONIX_URL || '', anvilonixStatusToken = process.env.ANVILONIX_STATUS_TOKEN || '', anvilonixTriggerToken = process.env.ANVILONIX_TRIGGER_TOKEN || '', anvilonixPublicUrl = process.env.ANVILONIX_PUBLIC_URL || '', fetchAnvilonixStatus = realFetchAnvilonixStatus, triggerAnvilonixBackup = realTriggerAnvilonixBackup } = {}) {
+export function createApp({ configPath, usersPath, setupTokenPath, setupEnv = process.env, loadBalancerDataPath, serversPath, templatesPath, topologyDataPath, recoveryMetadataPath, operationalDataPath, alertDataPath, updatesDataPath, backupSecret = process.env.BACKUP_SECRET || '', appVersion = process.env.APP_VERSION || packageJsonVersion, clientFactory, cephClientFactory, fetchRemoteImages, discoverFingerprint, postWebhook = realPostWebhook, postDigestWebhook = realPostDigestWebhook, fetchLatestIncusVersion = realFetchLatestIncusVersion, assistantConfigDataPath, assistantUsageDataPath, gitopsDataPath, resolveAssistant, buildSnapshot, anvilonixUrl = process.env.ANVILONIX_URL || '', anvilonixStatusToken = process.env.ANVILONIX_STATUS_TOKEN || '', anvilonixTriggerToken = process.env.ANVILONIX_TRIGGER_TOKEN || '', anvilonixPublicUrl = process.env.ANVILONIX_PUBLIC_URL || '', fetchAnvilonixStatus = realFetchAnvilonixStatus, triggerAnvilonixBackup = realTriggerAnvilonixBackup } = {}) {
   const app = express();
   app.locals.configPath = configPath;
   // Set TRUST_PROXY (e.g. "1", or the proxy's CIDR) when running behind a reverse proxy, so
@@ -171,7 +171,7 @@ export function createApp({ configPath, usersPath, setupTokenPath, setupEnv = pr
   const assistantConfigStore = createAssistantConfigStore(assistantConfigDataPath || dataPath('assistant-config.json'));
   const assistantUsageStore = createAssistantUsageStore(assistantUsageDataPath || dataPath('assistant-usage.json'));
   app.locals.assistantUsageStore = assistantUsageStore;
-  const loadBalancerStore = createLoadBalancerStore();
+  const loadBalancerStore = createLoadBalancerStore(loadBalancerDataPath);
   app.locals.loadBalancerStore = loadBalancerStore;
   const doResolveAssistant = resolveAssistant || (async () => {
     const cfg = await assistantConfigStore.getConfig();

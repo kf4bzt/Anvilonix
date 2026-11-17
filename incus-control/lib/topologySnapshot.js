@@ -3,6 +3,7 @@ import { projectInstance } from './instanceView.js';
 import { normalizeNetwork } from './health.js';
 import { validateTopologyService } from './topologyDeclarations.js';
 import { mapLimit } from './mapLimit.js';
+import { topologyBackends } from './loadBalancerSpec.js';
 import { numberOrNull, cpuCount } from './liveMonitoring.js';
 
 export async function buildTopologySnapshot({ server, clientFactory, loadBalancers = () => [], declarations, includeIdentity = false, includeCapacity = false, timeoutMs = 8000 }) {
@@ -104,7 +105,7 @@ export async function buildTopologySnapshot({ server, clientFactory, loadBalance
       ...(includeCapacity ? { roles: Array.isArray(member.roles) ? member.roles.filter(role => typeof role === 'string' && role.length <= 40).slice(0, 16) : null } : {}) })),
     ...(includeCapacity ? { hostResources } : {}),
     loadbalancers: lbRows.filter(lb => lb?.name && lb.serverId === server.id).map(lb => ({ name: lb.name, network: lb.network || '', templateId: lb.templateId || '',
-      backends: (lb.backends || []).map(backend => ({ targets: (backend.targets || []).filter(validTarget) })) })),
+      backends: topologyBackends(lb).map(backend => ({ targets: backend.targets.filter(validTarget) })) })),
     forwards, services,
   };
 }

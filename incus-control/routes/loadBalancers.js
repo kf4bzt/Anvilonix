@@ -1,372 +1,152 @@
 import { Router } from 'express';
 import { asyncHandler } from '../lib/asyncHandler.js';
 import { requireRole } from '../auth/auth.js';
-import { LOAD_BALANCER_TEMPLATES, getTemplate } from '../lib/loadBalancerTemplates.js';
-import { isValidInstanceName } from '../lib/validate.js';
+import { deleteInstanceWithStop } from '../lib/deleteInstance.js';
+import { LB_LABEL, validateLoadBalancer, renderHaproxyConfig, instanceSpec, applyCommands, statusCommands, parseStats, revisionOf } from '../lib/loadBalancerSpec.js';
 
+const fail = (message, statusCode = 400) => { throw Object.assign(new Error(message), { statusCode, expose: true }); };
+const isLegacy = (lb) => !Array.isArray(lb.frontends);
+const notFound = (err) => err?.statusCode === 404;
+
+// HAProxy load balancers: a labelled system container whose whole configuration Control
+// renders from a validated spec. Guest commands are fixed; only the rendered file varies.
 export function loadBalancerRoutes({ getServerStore, clientFactory, getLoadBalancerStore, invalidateDashboard = () => {} }) {
   const router = Router();
-  const operator = requireRole('operator');
+  const admin = requireRole('admin');
+  const busy = new Set();
 
-  async function clientFor(req, res) {
+  async function clientFor(req) {
     const server = await getServerStore().get(req.params.serverId);
-    if (!server) { res.status(404).json({ error: 'unknown server' }); return null; }
+    if (!server) fail('unknown server', 404);
     return clientFactory(server);
   }
-
-  // List all load balancers for a server
-  router.get('/api/servers/:serverId/loadbalancers', asyncHandler(async (req, res) => {
-    const store = getLoadBalancerStore();
-    const lbs = store.list().filter(lb => lb.serverId === req.params.serverId);
-    res.json(lbs.map(enrichLB));
-  }));
-
-  // Get load balancer templates
-  router.get('/api/loadbalancer-templates', asyncHandler(async (_req, res) => {
-    res.json({ templates: LOAD_BALANCER_TEMPLATES });
-  }));
-
-  // Get single load balancer detail
-  router.get('/api/servers/:serverId/loadbalancers/:name', asyncHandler(async (req, res) => {
-    const store = getLoadBalancerStore();
-    const lb = store.get(req.params.name);
-    if (!lb || lb.serverId !== req.params.serverId) {
-      return res.status(404).json({ error: 'load balancer not found' });
-    }
-    res.json(enrichLB(lb));
-  }));
-
-  // Create load balancer (deploys instance)
-  router.post('/api/servers/:serverId/loadbalancers', operator, asyncHandler(async (req, res) => {
-    const body = req.body || {};
-    const { name, templateId, network, ip, ports, backends, config, envVars, volumes } = body;
-
-    if (!name || !isValidInstanceName(name)) {
-      return res.status(400).json({ error: 'valid name required' });
-    }
-    if (!templateId || !getTemplate(templateId)) {
-      return res.status(400).json({ error: 'valid templateId required' });
-    }
-    if (!network) {
-      return res.status(400).json({ error: 'network required' });
-    }
-
-    const template = getTemplate(templateId);
-    const c = await clientFor(req, res); if (!c) return;
-
-    // Verify network exists
-    try { await c.getNetwork(network); } catch { return res.status(400).json({ error: 'unknown network' }); }
-
-    // Build instance spec from template + user overrides
-    const spec = buildLBInstanceSpec({
-      name, template, network, ip, ports, backends, config, envVars, volumes,
-    });
-
-    // Create instance
-    await c.createInstance(spec);
-    await c.instanceAction(name, 'start');
-
-    // Save LB record
-    const store = getLoadBalancerStore();
-    const lbRecord = {
-      name,
-      serverId: req.params.serverId,
-      templateId,
-      network,
-      ip,
-      ports: spec.devices ? extractProxyPorts(spec.devices) : [],
-      backends: backends || [],
-      config: config || {},
-      envVars: envVars || [],
-      volumes: volumes || [],
-      createdAt: new Date().toISOString(),
-      updatedAt: new Date().toISOString(),
+  function recordFor(req) {
+    const lb = getLoadBalancerStore().get(req.params.name);
+    if (!lb || lb.serverId !== req.params.serverId) fail('load balancer not found', 404);
+    return lb;
+  }
+  async function exclusive(key, task) {
+    if (busy.has(key)) fail('Another change to this load balancer is in progress', 409);
+    busy.add(key);
+    try { return await task(); } finally { busy.delete(key); }
+  }
+  // Record view, plus compatibility fields for Control's own list screen.
+  function view(lb, live) {
+    const legacy = isLegacy(lb);
+    return {
+      name: lb.name, serverId: lb.serverId, network: lb.network || '', ipv4: lb.ipv4 || null, legacy,
+      frontends: legacy ? [] : lb.frontends, revision: lb.revision || null,
+      instanceUuid: live?.config?.['volatile.uuid'] ?? lb.instanceUuid ?? null, instanceStatus: live?.status || (live === null ? 'Missing' : 'Unknown'),
+      address: live ? Object.values(live.state?.network || {}).flatMap((n) => n.addresses || []).find((a) => a.family === 'inet' && a.scope === 'global')?.address || null : null,
+      template: legacy ? { name: lb.templateId || 'Legacy', icon: '⚙️' } : { name: 'HAProxy', icon: '⚖️' },
+      backends: legacy ? (lb.backends || []) : lb.frontends.flatMap((f) => f.backends),
+      ports: legacy ? (lb.ports || []) : lb.frontends.map((f) => ({ hostPort: f.listenPort, protocol: 'tcp' })),
+      createdAt: lb.createdAt || null, updatedAt: lb.updatedAt || null,
     };
-    await store.save(lbRecord);
+  }
+  async function liveInstance(c, name) {
+    try { return await c.getInstance(name); } catch (err) { if (notFound(err)) return null; throw err; }
+  }
+  const run = async (c, name, argv) => { try { return await c.execNonInteractive(name, argv); } catch { return null; } };
 
-    invalidateDashboard(req.params.serverId);
-    res.status(201).json({ ok: true, name, ...enrichLB(lbRecord) });
+  router.get('/api/servers/:serverId/loadbalancers', asyncHandler(async (req, res) => {
+    const c = await clientFor(req);
+    const records = getLoadBalancerStore().list().filter((lb) => lb.serverId === req.params.serverId);
+    let instances = null;
+    try { instances = await c.listInstances(); } catch { /* status stays Unknown */ }
+    res.set('Cache-Control', 'no-store').json(records.map((lb) => view(lb, instances ? (instances.find((i) => i.name === lb.name) || null) : undefined)));
   }));
 
-  // Update load balancer
-  router.put('/api/servers/:serverId/loadbalancers/:name', operator, asyncHandler(async (req, res) => {
-    const store = getLoadBalancerStore();
-    const existing = store.get(req.params.name);
-    if (!existing || existing.serverId !== req.params.serverId) {
-      return res.status(404).json({ error: 'load balancer not found' });
-    }
+  router.get('/api/servers/:serverId/loadbalancers/:name', asyncHandler(async (req, res) => {
+    const lb = recordFor(req), c = await clientFor(req);
+    res.set('Cache-Control', 'no-store').json({ ...view(lb, await liveInstance(c, lb.name)), config: isLegacy(lb) ? null : renderHaproxyConfig(lb).config });
+  }));
 
-    const body = req.body || {};
-    const { backends, config, envVars, volumes, ports } = body;
+  // Live state: provisioning (cloud-init), the applied revision and per-backend health.
+  router.get('/api/servers/:serverId/loadbalancers/:name/status', asyncHandler(async (req, res) => {
+    const lb = recordFor(req), c = await clientFor(req), live = await liveInstance(c, lb.name);
+    const base = { name: lb.name, expectedRevision: lb.revision || null, checkedAt: new Date().toISOString(), instanceStatus: live?.status || 'Missing' };
+    res.set('Cache-Control', 'no-store');
+    if (isLegacy(lb)) return res.json({ ...base, state: 'legacy', cloudInit: null, liveRevision: null, health: null });
+    if (!live || live.status !== 'Running') return res.json({ ...base, state: live ? 'stopped' : 'missing', cloudInit: null, liveRevision: null, health: null });
+    const ci = await run(c, lb.name, statusCommands.cloudInit);
+    const cloudInit = typeof ci?.stdout === 'string' ? ((ci.stdout.match(/status:\s*(\w+)/) || [])[1] || 'unknown') : 'unavailable';
+    const rev = await run(c, lb.name, statusCommands.revision), stats = await run(c, lb.name, statusCommands.stats);
+    const liveRevision = rev?.returnCode === 0 ? revisionOf(rev.stdout) : null;
+    const health = stats?.returnCode === 0 ? parseStats(stats.stdout, lb) : null;
+    const state = (cloudInit === 'running' || (cloudInit === 'unavailable' && !liveRevision)) ? 'provisioning' : (cloudInit === 'error' && !liveRevision) ? 'failed' : liveRevision === lb.revision ? 'ready' : 'drift';
+    res.json({ ...base, state, cloudInit, liveRevision, health });
+  }));
 
-    const c = await clientFor(req, res); if (!c) return;
+  // Side-effect-free render for reviews: the same validator and renderer as create/update.
+  router.post('/api/servers/:serverId/loadbalancers/render', admin, asyncHandler(async (req, res) => {
+    const spec = validateLoadBalancer(req.body || {}, { requireName: req.body?.name !== undefined });
+    res.set('Cache-Control', 'no-store').json(renderHaproxyConfig(spec));
+  }));
 
-    // Update backends (proxy devices on LB instance)
-    if (backends !== undefined) {
-      await syncLBBackends(c, existing.name, backends, existing.ports);
-      existing.backends = backends;
-    }
+  router.post('/api/servers/:serverId/loadbalancers', admin, asyncHandler(async (req, res) => {
+    const spec = validateLoadBalancer(req.body || {}), store = getLoadBalancerStore(), c = await clientFor(req);
+    if (store.get(spec.name)) fail('A load balancer with this name already exists', 409);
+    await exclusive(`${req.params.serverId}/${spec.name}`, async () => {
+      let network;
+      try { network = await c.getNetwork(spec.network); } catch (err) { if (notFound(err)) fail('Network not found'); throw err; }
+      if (!network.managed || !['bridge', 'ovn'].includes(network.type)) fail('Choose a managed bridge or OVN network');
+      if (await liveInstance(c, spec.name)) fail('An instance with this name already exists', 409);
+      const rendered = renderHaproxyConfig(spec);
+      await c.createInstance(instanceSpec(spec, rendered));
+      const created = await c.getInstance(spec.name);
+      const now = new Date().toISOString();
+      const record = { ...spec, serverId: req.params.serverId, revision: rendered.revision, instanceUuid: created.config?.['volatile.uuid'] || null, createdAt: now, updatedAt: now };
+      // Saved before start so a failed start can still be inspected and deleted.
+      await store.save(record);
+      await c.instanceAction(spec.name, 'start');
+      invalidateDashboard(req.params.serverId);
+      res.status(201).json(view(record, created));
+    });
+  }));
 
-    // Update config/env/volumes (requires restart)
-    if (config !== undefined || envVars !== undefined || volumes !== undefined) {
-      const updates = {};
-      if (config !== undefined) updates.config = { ...existing.config, ...config };
-      if (envVars !== undefined) updates.config = { ...updates.config, ...envVarsToConfig(envVars) };
-      if (volumes !== undefined) {
-        // Volumes need device updates - handled via instance config
-        existing.volumes = volumes;
+  // Replace the frontends. Validated with `haproxy -c` inside the balancer before reload.
+  router.put('/api/servers/:serverId/loadbalancers/:name', admin, asyncHandler(async (req, res) => {
+    const lb = recordFor(req), c = await clientFor(req);
+    if (isLegacy(lb)) fail('Legacy load balancers cannot be edited. Delete it and create a new one.', 409);
+    if (req.body?.expectedRevision !== lb.revision) fail('The load balancer changed since it was read. Reload it and review again.', 409);
+    const spec = validateLoadBalancer(req.body || {}, { requireName: false }), next = { ...lb, frontends: spec.frontends }, rendered = renderHaproxyConfig(next);
+    if (rendered.revision === lb.revision) return res.json({ ...view(lb), applied: false });
+    await exclusive(`${req.params.serverId}/${lb.name}`, async () => {
+      const live = await liveInstance(c, lb.name);
+      if (!live || live.config?.[LB_LABEL] !== lb.name || (lb.instanceUuid && live.config?.['volatile.uuid'] !== lb.instanceUuid)) fail('The load balancer instance is missing or no longer matches its record', 409);
+      if (live.status !== 'Running') fail('Start the load balancer before changing it', 409);
+      const ci = await run(c, lb.name, statusCommands.cloudInit);
+      if (!/status:\s*done/.test(ci?.stdout || '')) fail('The load balancer is still provisioning. Try again when its status is ready.', 409);
+      const commands = applyCommands(rendered);
+      const write = await run(c, lb.name, commands.write);
+      if (write?.returnCode !== 0) fail('The new configuration could not be written into the load balancer', 502);
+      const check = await run(c, lb.name, commands.validate);
+      if (check?.returnCode !== 0) fail(`HAProxy rejected the configuration; the live configuration is unchanged. ${String(check?.stdout || '').slice(-1500)}`, 400);
+      const activate = await run(c, lb.name, commands.activate);
+      // A failed reload after the move leaves the new file in place with the old process running.
+      const updated = { ...next, revision: rendered.revision, updatedAt: new Date().toISOString() };
+      await getLoadBalancerStore().save(updated);
+      invalidateDashboard(req.params.serverId);
+      if (activate?.returnCode !== 0) fail('The configuration was installed but HAProxy did not reload. Check the load balancer status before retrying.', 502);
+      res.json({ ...view(updated, live), applied: true });
+    });
+  }));
+
+  router.delete('/api/servers/:serverId/loadbalancers/:name', admin, asyncHandler(async (req, res) => {
+    const lb = recordFor(req), c = await clientFor(req), expectedUuid = req.body?.expectedUuid;
+    await exclusive(`${req.params.serverId}/${lb.name}`, async () => {
+      const live = await liveInstance(c, lb.name);
+      if (live) {
+        if (typeof expectedUuid !== 'string' || !expectedUuid || live.config?.['volatile.uuid'] !== expectedUuid) fail('Confirm the load balancer from a fresh list; its instance identity did not match', 409);
+        if (!isLegacy(lb) && live.config?.[LB_LABEL] !== lb.name) fail('The instance is not labelled as this load balancer; it was not deleted', 409);
+        await deleteInstanceWithStop(c, lb.name);
       }
-      if (Object.keys(updates).length > 0) {
-        await c.patchInstance(existing.name, updates);
-        await c.instanceAction(existing.name, 'restart');
-      }
-    }
-
-    if (ports !== undefined) {
-      // Port changes require instance restart
-      await syncLBPorts(c, existing.name, ports);
-      existing.ports = ports;
-    }
-
-    existing.updatedAt = new Date().toISOString();
-    await store.save(existing);
-
-    invalidateDashboard(req.params.serverId);
-    res.json({ ok: true, ...enrichLB(existing) });
-  }));
-
-  // Delete load balancer (stops and deletes instance)
-  router.delete('/api/servers/:serverId/loadbalancers/:name', operator, asyncHandler(async (req, res) => {
-    const store = getLoadBalancerStore();
-    const existing = store.get(req.params.name);
-    if (!existing || existing.serverId !== req.params.serverId) {
-      return res.status(404).json({ error: 'load balancer not found' });
-    }
-
-    const c = await clientFor(req, res); if (!c) return;
-
-    // Stop and delete the instance
-    try {
-      await c.instanceAction(existing.name, 'stop');
-      await c.deleteInstance(existing.name);
-    } catch (e) {
-      // Instance might not exist, continue with store cleanup
-    }
-
-    await store.delete(req.params.name);
-    invalidateDashboard(req.params.serverId);
-    res.json({ ok: true });
-  }));
-
-  // Add backend to load balancer
-  router.post('/api/servers/:serverId/loadbalancers/:name/backends', operator, asyncHandler(async (req, res) => {
-    const store = getLoadBalancerStore();
-    const existing = store.get(req.params.name);
-    if (!existing || existing.serverId !== req.params.serverId) {
-      return res.status(404).json({ error: 'load balancer not found' });
-    }
-
-    const { name, targets, healthCheck, port } = req.body || {};
-    if (!name || !targets || !Array.isArray(targets) || !targets.length) {
-      return res.status(400).json({ error: 'name and targets[] required' });
-    }
-
-    const c = await clientFor(req, res); if (!c) return;
-
-    // Add proxy devices for each target on the LB instance
-    for (const target of targets) {
-      const proxyKey = `lb-${name}-${target}`;
-      await c.patchInstance(existing.name, {
-        devices: { [proxyKey]: { type: 'proxy', listen: `tcp:0.0.0.0:${port}`, connect: `tcp:${target}:${port}` } }
-      });
-    }
-
-    existing.backends = existing.backends || [];
-    existing.backends.push({ name, targets, healthCheck, port });
-    existing.updatedAt = new Date().toISOString();
-    await store.save(existing);
-
-    invalidateDashboard(req.params.serverId);
-    res.json({ ok: true, ...enrichLB(existing) });
-  }));
-
-  // Remove backend from load balancer
-  router.delete('/api/servers/:serverId/loadbalancers/:name/backends/:backendName', operator, asyncHandler(async (req, res) => {
-    const store = getLoadBalancerStore();
-    const existing = store.get(req.params.name);
-    if (!existing || existing.serverId !== req.params.serverId) {
-      return res.status(404).json({ error: 'load balancer not found' });
-    }
-
-    const c = await clientFor(req, res); if (!c) return;
-
-    const backend = existing.backends.find(b => b.name === req.params.backendName);
-    if (backend) {
-      // Remove proxy devices
-      for (const target of backend.targets) {
-        const proxyKey = `lb-${backend.name}-${target}`;
-        try {
-          const inst = await c.getInstance(existing.name);
-          if (inst.devices?.[proxyKey]) {
-            const newDevices = { ...inst.devices };
-            delete newDevices[proxyKey];
-            await c.putInstance(existing.name, { ...inst, devices: newDevices });
-          }
-        } catch { /* ignore */ }
-      }
-    }
-
-    existing.backends = existing.backends.filter(b => b.name !== req.params.backendName);
-    existing.updatedAt = new Date().toISOString();
-    await store.save(existing);
-
-    invalidateDashboard(req.params.serverId);
-    res.json({ ok: true, ...enrichLB(existing) });
+      await getLoadBalancerStore().delete(lb.name);
+      invalidateDashboard(req.params.serverId);
+      res.json({ ok: true, instanceDeleted: !!live });
+    });
   }));
 
   return router;
-}
-
-function enrichLB(lb) {
-  return {
-    ...lb,
-    template: getTemplate(lb.templateId),
-    status: 'unknown', // Will be populated by frontend from instance status
-  };
-}
-
-function buildLBInstanceSpec({ name, template, network, ip, ports, backends, config, envVars, volumes }) {
-  const devices = {};
-
-  // Network interface
-  devices.eth0 = { type: 'nic', network, name: 'eth0' };
-  if (ip) devices.eth0.ipv4_address = ip;
-
-  // Proxy ports (from template + user overrides)
-  const allPorts = [...(template.defaultPorts || []), ...(ports || [])];
-  for (const p of allPorts) {
-    const key = `proxy-${p.protocol}-${p.hostPort}`;
-    devices[key] = {
-      type: 'proxy',
-      listen: `${p.protocol}:0.0.0.0:${p.hostPort}`,
-      connect: `${p.protocol}:127.0.0.1:${p.containerPort}`,
-    };
-  }
-
-  // Backend proxy devices
-  if (backends) {
-    for (const backend of backends) {
-      for (const target of backend.targets) {
-        const key = `lb-${backend.name}-${target}`;
-        devices[key] = {
-          type: 'proxy',
-          listen: `tcp:0.0.0.0:${backend.port}`,
-          connect: `tcp:${target}:${backend.port}`,
-        };
-      }
-    }
-  }
-
-  // Volumes
-  if (volumes) {
-    for (const [i, vol] of volumes.entries()) {
-      devices[`vol-${i}`] = { type: 'disk', source: vol.hostPath, path: vol.containerPath };
-    }
-  }
-
-  return {
-    name,
-    type: 'container',
-    source: (() => {
-      // For Docker Hub images, specify the 'docker' remote to avoid
-      // "No fingerprint prefix specified for the image" error
-      const isDockerImage = ['traefik', 'caddy', 'haproxy', 'nginx'].includes(template.id);
-      return {
-        type: 'image',
-        alias: template.recommendedImage,
-        mode: 'pull',
-        ...(isDockerImage ? { server: 'docker' } : {}),
-      };
-    })(),
-    config: {
-      'limits.cpu': config?.cpu || template.defaultConfig.cpu,
-      'limits.memory': config?.memory || template.defaultConfig.memory,
-      'security.nesting': 'true',
-      ...(template.profileConfig || {}),
-      ...(config || {}),
-    },
-    devices,
-    profiles: ['default'],
-    ephemeral: false,
-  };
-}
-
-function extractProxyPorts(devices) {
-  if (!devices) return [];
-  return Object.entries(devices)
-    .filter(([, d]) => d.type === 'proxy')
-    .map(([key, d]) => {
-      const [, proto, port] = key.match(/proxy-(\w+)-(\d+)/) || [];
-      return { hostPort: Number(port), protocol: proto, containerPort: parsePortFromConnect(d.connect) };
-    })
-    .filter(p => p.hostPort);
-}
-
-function parsePortFromConnect(connect) {
-  const m = connect?.match(/:(\d+)$/);
-  return m ? Number(m[1]) : 0;
-}
-
-function envVarsToConfig(envVars) {
-  const config = {};
-  for (const e of envVars) {
-    if (e.key.startsWith('TRAEFIK_') || e.key.startsWith('CADDY_')) {
-      config[`environment.${e.key}`] = e.value;
-    }
-  }
-  return config;
-}
-
-async function syncLBBackends(client, instanceName, backends, ports) {
-  const inst = await client.getInstance(instanceName);
-  const currentDevices = inst.devices || {};
-  const newDevices = { ...currentDevices };
-
-  // Remove old LB proxy devices
-  for (const key of Object.keys(currentDevices)) {
-    if (key.startsWith('lb-')) delete newDevices[key];
-  }
-
-  // Add new backend proxy devices
-  for (const backend of backends || []) {
-    for (const target of backend.targets || []) {
-      const key = `lb-${backend.name}-${target}`;
-      newDevices[key] = { type: 'proxy', listen: `tcp:0.0.0.0:${backend.port}`, connect: `tcp:${target}:${backend.port}` };
-    }
-  }
-
-  await client.putInstance(instanceName, { ...inst, devices: newDevices });
-}
-
-async function syncLBPorts(client, instanceName, ports) {
-  const inst = await client.getInstance(instanceName);
-  const currentDevices = inst.devices || {};
-  const newDevices = { ...currentDevices };
-
-  // Remove old proxy ports
-  for (const key of Object.keys(currentDevices)) {
-    if (key.startsWith('proxy-')) delete newDevices[key];
-  }
-
-  // Add new proxy ports
-  for (const p of ports || []) {
-    const key = `proxy-${p.protocol}-${p.hostPort}`;
-    newDevices[key] = {
-      type: 'proxy',
-      listen: `${p.protocol}:0.0.0.0:${p.hostPort}`,
-      connect: `${p.protocol}:127.0.0.1:${p.containerPort}`,
-    };
-  }
-
-  await client.putInstance(instanceName, { ...inst, devices: newDevices });
 }

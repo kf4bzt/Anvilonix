@@ -358,3 +358,5 @@ Unplanned host-loss model and N-1 readiness: [Host failure simulation](docs/fail
 Proof that a backup recovers — isolated restore, boot, in-guest checks, cleanup: [Restore drills](docs/restore-drills.md).
 
 Reviewed per-rule port forwards on managed bridge and OVN networks: [Network port forwards](docs/network-forwards.md).
+
+HAProxy load balancers with generated, validated configuration and backend health: [Load balancers](docs/load-balancers.md).

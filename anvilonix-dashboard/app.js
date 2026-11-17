@@ -18,7 +18,7 @@ import { collect } from './lib/aggregate.js';
 import { createTickets,randomToken,equal } from './lib/sso.js';
 export function createApp(config, {clientFactory=createClient,clock=Date.now}={}) {
   if (!config.sessionSecret || config.sessionSecret.length<32) throw new Error('SESSION_SECRET must contain at least 32 characters');
-  const native=config.dataDir?createNativeModule({dataDir:config.dataDir,controlUrl:config.controlUrl,clock}):null;
+  const native=config.dataDir?createNativeModule({dataDir:config.dataDir,controlUrl:config.controlUrl,clock,loadBalancerPollMs:config.loadBalancerPollMs}):null;
   const app=express(), sessions=new Map(), failures=new Map(),tickets=createTickets({clock});
   if (config.trustProxy) app.set('trust proxy',config.trustProxy);
   app.disable('x-powered-by');

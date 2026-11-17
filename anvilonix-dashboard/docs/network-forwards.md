@@ -38,14 +38,11 @@ and fixed client calls:
 Control's own Network Forwards screen uses the same routes and now asks for the
 listen address. **Deploy Control before Dashboard.**
 
-## Not ported
+## Load balancers
 
-Control's load balancers are not ported. Each backend target becomes an Incus
-proxy device on the same listen port, which cannot bind more than once, and the
-proxy software in the container is never configured, so traffic is never
-balanced. The Anvilonix Gateway already publishes HTTP services. Whether to
-redesign load balancing or remove the Control feature is still open; the parity
-allowlist records the routes as not ported.
+Control's original load balancers have been redesigned; see [load balancers](load-balancers.md).
+To publish a load balancer frontend outside its network, add a forward here to the
+balancer's address and listen port.
 
 Code:
 - Dashboard: `lib/networkForwards.js`, the forward routes in `lib/native.js`, and the Port forwards dialog in `public/workspace/native-ui.js`.

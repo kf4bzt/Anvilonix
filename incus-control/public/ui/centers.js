@@ -111,7 +111,7 @@ function loadBalancersTable(lbs) {
   const isAdmin = document.body.dataset.role === 'admin';
   const rows = lbs.map(lb => {
     const statusClass = lb.instanceStatus === 'Running' ? 'status-running' : lb.instanceStatus === 'Stopped' ? 'status-stopped' : 'status-unknown';
-    return `<tr class="center-resource-row" data-center-view="${escapeHtml(lb.name)}"><td><strong>${escapeHtml(lb.name)}</strong></td><td>${lb.template?.icon || '⚙️'} ${escapeHtml(lb.template?.name || lb.templateId)}</td><td><span class="status-pill ${statusClass}">${escapeHtml(lb.instanceStatus || 'Unknown')}</td><td>${lb.network}</td><td>${lb.backends?.length || 0}</td><td>${lb.ports?.length || 0}</td><td class="admin-only">${isAdmin ? `<button type="button" class="ghost compact" data-center-edit-lb="${escapeHtml(lb.name)}">Edit</button><button type="button" class="ghost compact danger" data-center-delete-lb="${escapeHtml(lb.name)}">Delete</button>` : ''}</td></tr>`;
+    return `<tr class="center-resource-row" data-center-view="${escapeHtml(lb.name)}"><td><strong>${escapeHtml(lb.name)}</strong></td><td>${lb.template?.icon || '⚙️'} ${escapeHtml(lb.template?.name || lb.templateId)}</td><td><span class="status-pill ${statusClass}">${escapeHtml(lb.instanceStatus || 'Unknown')}</td><td>${lb.network}</td><td>${lb.backends?.length || 0}</td><td>${lb.ports?.length || 0}</td><td class="admin-only">${isAdmin ? `<button type="button" class="ghost compact" data-center-edit-lb="${escapeHtml(lb.name)}">Edit</button><button type="button" class="ghost compact danger" data-center-delete-lb="${escapeHtml(lb.name)}" data-lb-uuid="${escapeHtml(lb.instanceUuid || '')}">Delete</button>` : ''}</td></tr>`;
   }).join('');
   return `<div class="center-table-wrap"><table><thead><tr><th>Name</th><th>Type</th><th>Status</th><th>Network</th><th>Backends</th><th>Ports</th><th class="admin-only"></th></tr></thead><tbody>${rows || '<tr><td colspan="7" class="center-empty">No load balancers deployed.</td></tr>'}</tbody></table></div>`;
 }
@@ -370,7 +370,7 @@ export function wireCenters() {
       const editLbBtn = event.target.closest('[data-center-edit-lb]');
       if (editLbBtn) { event.preventDefault(); event.stopPropagation(); const { openLBEditor } = await import('./loadBalancers.js'); openLBEditor('edit', editLbBtn.dataset.centerEditLb); return; }
       const delLbBtn = event.target.closest('[data-center-delete-lb]');
-      if (delLbBtn) { event.preventDefault(); event.stopPropagation(); const { alertDialog, confirmDialog, api } = await import('./core.js'); const name = delLbBtn.dataset.centerDeleteLb; if (await confirmDialog(`Delete load balancer "${name}"?`)) { try { await api('DELETE', `/api/servers/${appState.currentServer}/loadbalancers/${encodeURIComponent(name)}`); openCenter('loadbalancers'); } catch (e) { alertDialog(e.message); } } return; }
+      if (delLbBtn) { event.preventDefault(); event.stopPropagation(); const { deleteLoadBalancer } = await import('./loadBalancers.js'); await deleteLoadBalancer(delLbBtn.dataset.centerDeleteLb, delLbBtn.dataset.lbUuid || ''); return; }
       const row = event.target.closest('[data-center-view]');
       if (row) { /* click on row */ }
     }

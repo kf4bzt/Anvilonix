@@ -3,6 +3,7 @@ import {serviceChoices,serviceChange,declarationView} from './topologyServices.j
 import {maintenanceOptions,readMaintenancePreview} from './maintenancePreview.js';
 import {failureOptions,readFailureSimulation,readFailureReadiness} from './failureSimulation.js';
 import {ruleFromInput,forwardsView,forwardPreview} from './networkForwards.js';
+import {lbName,lbListView,lbDetailView,lbStatusView,lbSpecInput} from './loadBalancers.js';
 import {readTopology} from './topology.js';
 import {operationFailure,operationHistory,operationDetail,observeSnapshot} from './operationDiagnostics.js';
 import { createInsightsReader } from './insights.js';
@@ -35,7 +36,7 @@ const publicRecord = r => ({id:r.id,origin:'native',instanceName:r.instanceName,
 
 // One process owns these atomic file stores. Credentials and rendered cloud-init never enter them.
 // Unfinished work is marked uncertain on restart and is NEVER replayed automatically.
-export function createNativeModule({dataDir,controlUrl,clock=Date.now}) {
+export function createNativeModule({dataDir,controlUrl,clock=Date.now,loadBalancerPollMs=10000}) {
   const {jobs,deployments,customTemplates}=createStores(dataDir), templateReviews=new Map();
   const findTemplate=async id=>builtinTemplates.find(t=>t.id===id)||await customTemplates.get(id);
   const active=new Set(), sessions=new Map(), checking=new Set(), profileReviews=new Map(), bridgeReviews=new Map(), poolReviews=new Map(), networkReviews=new Map(), settingsReviews=new Map(), checkpointReviews=new Map(), nicReviews=new Map(), resourceReviews=new Map(), diskReviews=new Map(), startupReviews=new Map(), snapshotPolicyReviews=new Map(), snapshotExpiryReviews=new Map(), imageCleanupReviews=new Map();
@@ -505,6 +506,58 @@ export function createNativeModule({dataDir,controlUrl,clock=Date.now}) {
     }));
   }));
   const networkPath=(server,name)=>`${path(server)}/networks/${enc(name)}`;
+  // HAProxy load balancers: Control renders and applies; reviews show the exact file.
+  const lbReviews=new Map(),lbPath=(server,name='')=>`${path(server)}/loadbalancers${name?'/'+enc(name):''}`,pause=ms=>new Promise(r=>setTimeout(r,ms));
+  router.get('/servers/:serverId/loadbalancers',wrap(async(req,res)=>res.set('Cache-Control','no-store').json(lbListView(await reviewedRequest(req.dashboard,lbPath(req.params.serverId))))));
+  router.get('/servers/:serverId/loadbalancers/:name',wrap(async(req,res)=>{if(!lbName(req.params.name))fail('Invalid load balancer');res.set('Cache-Control','no-store').json(lbDetailView(await reviewedRequest(req.dashboard,lbPath(req.params.serverId,req.params.name))));}));
+  router.get('/servers/:serverId/loadbalancers/:name/status',wrap(async(req,res)=>{if(!lbName(req.params.name))fail('Invalid load balancer');res.set('Cache-Control','no-store').json(lbStatusView(await reviewedRequest(req.dashboard,lbPath(req.params.serverId,req.params.name)+'/status',{timeoutMs:120000})));}));
+  router.post('/servers/:serverId/loadbalancers/preview',wrap(async(req,res)=>{
+    const serverId=req.params.serverId,action=req.body?.action;if(!['create','update','delete'].includes(action))fail('Choose create, update or delete');
+    for(const[id,r]of lbReviews)if(r.expires<=clock())lbReviews.delete(id);
+    if(lbReviews.size>=100||[...lbReviews.values()].filter(r=>r.session===req.dashboard).length>=10)fail('Too many pending load balancer reviews; wait for an earlier review to expire',429);
+    const registry=await req.dashboard.control.request('/api/servers'),target=registry.find(s=>s.id===serverId);if(!target)fail('Connection not found',404);
+    const current=action==='create'?null:lbDetailView(await reviewedRequest(req.dashboard,lbPath(serverId,lbName(req.body?.name)?req.body.name:fail('Invalid load balancer'))));
+    if(current?.legacy&&action==='update')fail('Legacy load balancers cannot be edited. Delete it and create a new one.',409);
+    const spec=action==='delete'?null:lbSpecInput(action==='create'?req.body?.spec:{frontends:req.body?.spec?.frontends},{create:action==='create'});
+    if(action==='create'&&lbListView(await reviewedRequest(req.dashboard,lbPath(serverId))).some(l=>l.name===spec.name))fail('A load balancer with this name already exists',409);
+    const rendered=spec?await reviewedRequest(req.dashboard,lbPath(serverId)+'/render',{method:'POST',body:JSON.stringify(spec)}):null;
+    if(action==='update'&&rendered.revision===current.revision)fail('No changes to apply',409);
+    const name=action==='create'?spec.name:current.name,network=action==='create'?spec.network:current.network,warnings=[];
+    if(action!=='delete')warnings.push(`Clients on ${network} reach each frontend at the load balancer's address and listen port. To publish one outside the network, add a port forward to that address.`,'The configuration is validated by HAProxy inside the load balancer before it is reloaded; a rejected configuration leaves the live one unchanged.');
+    if(action==='create')warnings.push('Creation downloads a Debian image and installs HAProxy with cloud-init, which needs outbound network access and can take a few minutes.');
+    if(action==='delete')warnings.push('The container is stopped and deleted. Port forwards pointing at its address are not removed.');
+    const reviewId=randomUUID(),expires=clock()+300000;
+    lbReviews.set(reviewId,{session:req.dashboard,serverId,action,name,spec,expectedRevision:current?.revision||null,expectedUuid:current?.instanceUuid||null,newRevision:rendered?.revision||null,expires,connection:{apiUrl:target.apiUrl,fingerprint:target.fingerprint}});
+    res.json({reviewId,action,name,network,address:current?.address||spec?.ipv4||null,before:current&&!current.legacy?{revision:current.revision,config:current.config}:null,after:rendered?{revision:rendered.revision,config:rendered.config}:null,frontends:spec?.frontends||current?.frontends||[],warnings,expiresAt:new Date(expires).toISOString()});
+  }));
+  router.post('/servers/:serverId/loadbalancers',wrap(async(req,res)=>{
+    const serverId=req.params.serverId,ticket=lbReviews.get(req.body?.reviewId);
+    if(!ticket||ticket.expires<=clock()||ticket.session!==req.dashboard||ticket.serverId!==serverId)fail('Load balancer review expired or does not match this session; review again',409);
+    if(req.body.confirmName!==ticket.name)fail('Confirm the exact load balancer name');
+    if(ticket.requestId&&ticket.requestId!==req.body.requestId)fail('This review has already been submitted',409);
+    const registry=await req.dashboard.control.request('/api/servers'),target=registry.find(s=>s.id===serverId);if(!target||target.apiUrl!==ticket.connection.apiUrl||target.fingerprint!==ticket.connection.fingerprint)fail('Connection changed; review again',409);
+    ticket.requestId=req.body.requestId;
+    const {action,name}=ticket;
+    res.status(202).json(await enqueue(req,{kind:`${action}-load-balancer`,serverId,instanceName:name,resourceKey:`lb:${name}`,body:{action,name,revision:ticket.newRevision},intent:{name,revision:ticket.newRevision}},async session=>{
+      if(ticket.expires<=clock())fail('Load balancer review expired before execution; review again',409);
+      if(action==='delete'){
+        await reviewedRequest(session,lbPath(serverId,name),{method:'DELETE',body:JSON.stringify({expectedUuid:ticket.expectedUuid}),timeoutMs:300000});
+        if(lbListView(await reviewedRequest(session,lbPath(serverId))).some(l=>l.name===name))fail('The load balancer is still listed; inspect it before retrying.',409);
+        return {message:`Load balancer ${name} and its container were deleted.`};
+      }
+      if(action==='create')await reviewedRequest(session,lbPath(serverId),{method:'POST',body:JSON.stringify(ticket.spec),timeoutMs:300000});
+      else await reviewedRequest(session,lbPath(serverId,name),{method:'PUT',body:JSON.stringify({...ticket.spec,expectedRevision:ticket.expectedRevision}),timeoutMs:180000});
+      // Follow provisioning (create) or confirm the reload (update) until the live revision matches.
+      const deadline=clock()+(action==='create'?900000:120000);
+      for(;;){
+        const status=lbStatusView(await reviewedRequest(session,lbPath(serverId,name)+'/status',{timeoutMs:120000}));
+        if(status.state==='ready'&&status.liveRevision===ticket.newRevision){const down=(status.health||[]).flatMap(h=>h.backends).filter(b=>b.status==='DOWN').length;return {message:`Load balancer ${name} is serving revision ${ticket.newRevision.slice(0,12)}.${down?` ${down} backend(s) report DOWN; check them.`:''}`};}
+        if(status.state==='failed')fail('Provisioning reported an error (cloud-init). Open the load balancer console to inspect it.',409);
+        if(clock()>=deadline)fail(action==='create'?'The load balancer is still provisioning. Check its status; nothing was retried.':'The new revision is not live yet. Check the load balancer status before retrying.',409);
+        await pause(loadBalancerPollMs);
+      }
+    }));
+  }));
   // Network forwards: one reviewed rule at a time, rechecked against the reviewed listen address.
   const forwardReviews=new Map(),readForwards=async(session,serverId,network)=>forwardsView(await reviewedRequest(session,`${networkPath(serverId,network)}/forwards`));
   router.get('/servers/:serverId/networks/:name/forwards',wrap(async(req,res)=>{if(!segment(req.params.name))fail('Invalid network name');res.set('Cache-Control','no-store').json(await readForwards(req.dashboard,req.params.serverId,req.params.name));}));
