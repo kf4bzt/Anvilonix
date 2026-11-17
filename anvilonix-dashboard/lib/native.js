@@ -1,3 +1,4 @@
+import {operationFailure,operationHistory,operationDetail,observeSnapshot} from './operationDiagnostics.js';
 import { createInsightsReader } from './insights.js';
 import { infrastructureInventory, resourceDetail } from './infrastructure.js';
 import { Router } from 'express';
@@ -57,7 +58,7 @@ export function createNativeModule({dataDir,controlUrl,clock=Date.now}) {
       // The response is durable before work starts. Do not retry upstream mutations.
       Promise.resolve().then(async()=>{
         try {await identity(session);const servers=await session.control.request('/api/servers'),current=servers.find(s=>s.id===serverId);if(!current||current.apiUrl!==bound.apiUrl||current.fingerprint!==bound.fingerprint)fail('Connection changed before execution',409);await jobs.update(job.id,{status:'running',message:'Working',startedAt:new Date(clock()).toISOString()});const result=await run(session,job);await jobs.update(job.id,{status:'succeeded',message:result?.message||'Operation completed',finishedAt:new Date(clock()).toISOString()});}
-        catch (error) {await jobs.update(job.id,{status:'needs-attention',message:jobFailure(error),finishedAt:new Date(clock()).toISOString()});}
+        catch (error) {await jobs.update(job.id,{status:'needs-attention',message:jobFailure(error),failure:operationFailure(error),finishedAt:new Date(clock()).toISOString()});}
         finally {active.delete(resource);count--;session.cache=null;}
       }).catch(()=>{});
       return jobView(job);
@@ -111,6 +112,11 @@ export function createNativeModule({dataDir,controlUrl,clock=Date.now}) {
     await customTemplates.remove(req.params.id);res.json({ok:true});
   }));
   router.get('/operations',wrap(async(req,res)=>{await initialized;res.json((await jobs.list()).slice(0,100).map(jobView));}));
+  router.get('/operations/history',wrap(async(req,res)=>{await initialized;res.set('Cache-Control','no-store').json(operationHistory(await jobs.list(),{status:req.query.status??'all',query:req.query.query??'',page:req.query.page??'0'}));}));
+  async function recordedOperation(id){await initialized;if(!segment(id))fail('Invalid operation ID');const job=(await jobs.list()).find(j=>j.id===id);if(!job)fail('Operation not found',404);return job;}
+  async function operationRegistry(session){try{const rows=await session.control.request('/api/servers');return Array.isArray(rows)?rows:[];}catch{return [];}}
+  router.get('/operations/:id',wrap(async(req,res)=>{const job=await recordedOperation(req.params.id);res.set('Cache-Control','no-store').json(operationDetail(job,await operationRegistry(req.dashboard)));}));
+  router.get('/operations/:id/snapshot-observation',wrap(async(req,res)=>{const job=await recordedOperation(req.params.id);res.set('Cache-Control','no-store').json(await observeSnapshot(job,{registry:await operationRegistry(req.dashboard),request:(p,o)=>req.dashboard.control.request(p,o),now:clock()}));}));
   router.get('/connections',wrap(async(req,res)=>{const rows=await req.dashboard.control.request('/api/servers');res.json(rows.map(s=>({id:s.id,name:s.name,apiUrl:s.apiUrl,fingerprint:s.fingerprint})));}));
   function connection(body) {
     if(typeof body.name!=='string'||!body.name.trim()||body.name.length>100)fail('Enter a connection name');
@@ -306,7 +312,7 @@ export function createNativeModule({dataDir,controlUrl,clock=Date.now}) {
   async function checkpointApply(session,url,body){
     try{return await reviewedRequest(session,url,{method:'POST',body:JSON.stringify(body),timeoutMs:90000});}
     catch(error){
-      if(error.status===404)fail('Control did not expose the reviewed snapshot endpoint or could not find its target. Check the Control build and snapshot inventory before a new review. This attempt was not retried.',409);
+      if(error.status===404)throw Object.assign(new Error('Control did not expose the reviewed snapshot endpoint or could not find its target. Check the Control build and snapshot inventory before a new review. This attempt was not retried.'),{statusCode:409,upstreamStatus:404,expose:true});
       throw error;
     }
   }
@@ -327,7 +333,7 @@ export function createNativeModule({dataDir,controlUrl,clock=Date.now}) {
     if(req.body.confirmName!==name)fail('Confirm the exact instance name');if(ticket.requestId&&ticket.requestId!==req.body.requestId)fail('Review already submitted',409);
     const registry=await req.dashboard.control.request('/api/servers'),target=registry.find(v=>v.id===serverId);if(!target||target.apiUrl!==ticket.connection.apiUrl||target.fingerprint!==ticket.connection.fingerprint)fail('Connection changed; review again',409);
     const body={snapshotName:ticket.review.snapshotName,expectedUuid:ticket.review.instance.uuid,revision:ticket.review.revision,confirmName:name};ticket.requestId=req.body.requestId;
-    res.status(202).json(await enqueue(req,{kind:'create-snapshot',serverId,instanceName:name,body},async session=>{
+    res.status(202).json(await enqueue(req,{kind:'create-snapshot',serverId,instanceName:name,body,intent:{snapshotName:ticket.review.snapshotName,expectedUuid:ticket.review.instance.uuid}},async session=>{
       if(ticket.expires<=clock())fail('Snapshot review expired before execution',409);
       await checkpointApply(session,checkpointPath(serverId,name),body);
       return {message:'Local disk snapshot confirmed. Application consistency and restore verification remain unconfirmed; separate backups are still required.'};

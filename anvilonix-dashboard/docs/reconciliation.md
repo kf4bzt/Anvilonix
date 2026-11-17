@@ -20,3 +20,7 @@ What is deliberately not built: resuming or replaying jobs, a separate worker pr
 A graceful pod deletion or rollout does not interrupt short operations. `server.js` has no SIGTERM handler, and Node running as the container's first process ignores SIGTERM without one, so Kubernetes keeps the old process alive until its 30-second grace period ends. Any job shorter than that completes and records its real result. Reconciliation therefore matters mainly after a crash, an out-of-memory kill, a node loss, or a job longer than 30 seconds. This was observed live in verification pass 9; the reconciliation path itself is covered by automated tests.
 
 A side effect worth knowing: a rollout can take up to 30 seconds to replace the pod even when nothing is running. Adding a SIGTERM handler that closes the server would shorten that, but would then cut off in-flight jobs and leave them needs-attention, so it is a trade-off, not an obvious fix.
+
+## Manual diagnostics — 2026-11-17
+
+Native operation details and searchable history now expose recorded timing and safe error categories. New manual snapshot jobs retain the reviewed name/UUID for an on-demand, read-only inventory check. These snapshot observations do not change job status or replay work; they are separate from automatic reconciliation. Older records without diagnostic intent remain unsupported. See [operation diagnostics](operation-diagnostics.md).

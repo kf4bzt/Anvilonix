@@ -342,3 +342,5 @@ Local image inventory and reviewed cached-image cleanup: [workflow and safeguard
 Overview confidence, endpoint health and reversible recommendation dismissal: [workflow and data coverage](docs/infrastructure-confidence.md).
 
 Administration release versions, health probes and palette checksums: [App releases](docs/app-releases.md).
+
+Searchable native history and conservative snapshot outcome inspection: [Operation diagnostics](docs/operation-diagnostics.md).

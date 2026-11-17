@@ -2,12 +2,12 @@ import {createHash} from 'node:crypto';
 import {readFileSync} from 'node:fs';
 import http from 'node:http';
 import { WebSocket, WebSocketServer } from 'ws';
-import { mkdtemp, rm } from 'node:fs/promises';
+import { mkdtemp, rm, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { createApp } from '../../app.js';
 
-export async function startLogDashboard({ stopped = false, snapshotPolicy = false, snapshotExpiry = false, imageCleanup = false, resources = false, insights = false, releases = false } = {}) {
+export async function startLogDashboard({ stopped = false, snapshotPolicy = false, snapshotExpiry = false, imageCleanup = false, resources = false, insights = false, releases = false, diagnostics = false } = {}) {
     const releasePalette=createHash('sha256').update(readFileSync(new URL('../../public/anvilonix-palette.css',import.meta.url))).digest('hex');
     const dataDir = await mkdtemp(join(tmpdir(), 'dashboard-live-logs-'));
     const counts = { opened: 0, closed: 0, follow: 0, input: 0 }, calls = [], expiryWrites = [], imageWrites = [], recommendationWrites = [], recommendationStates = {};
@@ -19,6 +19,13 @@ export async function startLogDashboard({ stopped = false, snapshotPolicy = fals
     });
     await new Promise(resolve => upstream.listen(0, '127.0.0.1', resolve));
     const instance = { name: 'web', status: stopped ? 'Stopped' : 'Running', type: 'container', host: 'member-a', config: { 'volatile.uuid': 'synthetic-web' } };
+    if(diagnostics==='replaced')instance.config['volatile.uuid']='replacement';
+    const diagnosticTime=Date.now();
+    if(diagnostics){
+        const records=Array.from({length:30},(_,n)=>({id:n===0?'snapshot-diagnostic':n===1?'legacy-diagnostic':'history-'+n,kind:n<2?'create-snapshot':'start',serverId:'lab',instanceName:'web',username:'alice',status:n<2?'needs-attention':'succeeded',message:n<2?'Completion could not be confirmed.':'Power action completed',deployedAt:new Date(diagnosticTime-3000-n*1000).toISOString(),startedAt:new Date(diagnosticTime-2000-n*1000).toISOString(),finishedAt:new Date(diagnosticTime-1000-n*1000).toISOString(),connection:{apiUrl:'https://control.invalid:8443',fingerprint:diagnostics==='connection-changed'?'c'.repeat(64):'a'.repeat(64)},...(n===0?{intent:{snapshotName:'manual-check',expectedUuid:'synthetic-web'},failure:{category:'not-found',httpStatus:404}}:{}),digest:'private-request-digest',requestId:'private-request-id'}));
+        await writeFile(join(dataDir,'operations.json'),JSON.stringify(records));
+    }
+
     const control = {
         login: async () => ({ username: 'alice', role: 'admin' }),
         async request(path, options = {}) {
@@ -59,6 +66,7 @@ export async function startLogDashboard({ stopped = false, snapshotPolicy = fals
             if(insights && path.startsWith('/api/operations/recommendations/')&&options.method==='PUT'){const body=JSON.parse(options.body);recommendationWrites.push(body);recommendationStates[decodeURIComponent(path.split('/').pop())]={status:body.status};return {status:body.status};}
             if(releases && path==='/healthz')return {ok:true,app:'incus-control'};
             if(releases && path==='/build-info.json')return {schemaVersion:1,app:'incus-control',version:'0.2.0',revision:'a'.repeat(40),paletteSha256:releasePalette,builtAt:'2026-11-16T00:00:00Z'};
+            if(diagnostics && path.endsWith('/instances/web/snapshots'))return {snapshots:diagnostics==='missing'?[]:[{name:'manual-check',createdAt:new Date(diagnosticTime-1500).toISOString(),stateful:false,expiresAt:null}],schedule:{}};
             if (path === '/api/alerts') return { active: [], history: [] };
             if (path.endsWith('/logs')) return { tabs: [{ source: 'console' }, { source: 'lxc.log' }] };
             if (path.endsWith('/logs/console')) {
