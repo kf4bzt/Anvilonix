@@ -50,5 +50,7 @@ CI checks the Dashboard copies with `--check` and gates both app images.
 Graph building and alert mapping share these helpers; Dashboard owns its SVG
 presentation and safe server response projection.
 
-This module creates no operations and changes no infrastructure, alerts,
-declarations, maintenance plans or Jarvis settings.
+Graph and [maintenance preview](maintenance-preview.md) reads create no operations.
+The maintenance preview can open existing migration and evacuation reviews;
+submitting those separate confirmation forms creates their normal durable operations.
+Declarations, persisted maintenance plans and Jarvis settings stay in Control.

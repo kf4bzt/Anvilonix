@@ -19,7 +19,7 @@ export async function startLogDashboard({ stopped = false, snapshotPolicy = fals
         socket.on('message', () => counts.input++); socket.on('close', () => counts.closed++);
     });
     await new Promise(resolve => upstream.listen(0, '127.0.0.1', resolve));
-    const instance = { name: 'web', status: stopped ? 'Stopped' : 'Running', type: 'container', host: 'member-a', config: { 'volatile.uuid': 'synthetic-web' } };
+    const instance = { name: 'web', status: stopped ? 'Stopped' : 'Running', type: 'container', host: 'member-a', location:'member-a', config: { 'volatile.uuid': 'synthetic-web' } };
     if(diagnostics==='replaced')instance.config['volatile.uuid']='replacement';
     const diagnosticTime=Date.now();
     if(diagnostics){
@@ -32,7 +32,9 @@ export async function startLogDashboard({ stopped = false, snapshotPolicy = fals
         async request(path, options = {}) {
             calls.push({ path, method: options.method || 'GET' });
             if(topology && path.endsWith('/topology/alert-context')){if(topology==='unavailable')throw Error('unavailable');return {status:'available',evaluatedAt:new Date().toISOString(),completedAt:new Date().toISOString(),items:[{key:'down-web',rule:'instance-down',subject:'web',severity:'warning',title:'Workload signal'}]};}
-            if(topology && path.endsWith('/topology'))return topologyFixture();
+            if(topology && path.endsWith('/topology')){const s=topologyFixture();if(topology==='cluster'){s.clusterEnabled=true;s.instances[0].location='member-a';s.members=[{name:'member-a',status:'Online'},{name:'member-b',status:'Online'}];s.sources.members={status:'available',checkedAt:new Date().toISOString()};}return s;}
+            if(topology==='cluster'&&path.endsWith('/cluster'))return {enabled:true,members:[{name:'member-a',status:'Online',roles:[]},{name:'member-b',status:'Online',roles:[]}]};
+            if(topology==='cluster'&&options.method==='POST'&&(/\/move$/.test(path)||/\/(evacuate|restore)$/.test(path)))return {ok:true};
             if (path === '/api/me') return { username: 'alice', role: 'admin' };
             if (path === '/api/servers') return [{ id: 'lab', name: 'Synthetic lab', apiUrl: 'https://control.invalid:8443', fingerprint: 'a'.repeat(64) },...(insights==='switch'||insights==='delayed'||topology==='switch'?[{id:'other',name:'Other lab',apiUrl:'https://other.invalid:8443',fingerprint:'b'.repeat(64)}]:[])];
             if (path === '/api/servers/lab/instances') return [instance];

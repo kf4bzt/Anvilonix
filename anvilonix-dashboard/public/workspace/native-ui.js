@@ -697,6 +697,8 @@ export function nativeUI({api,getSnapshot,refresh,notice}) {
       if(version!==workflowVersion||!dialog.open)return;
       function showInventory(){
         open('Infrastructure resources',connection.name,'<div class="workflow-actions resource-inventory-actions"><button class="primary" data-create-bridge>Create managed bridge</button><button class="secondary" data-create-pool>Create storage pool</button><button class="secondary" data-create-resource-profile>Create resource profile</button><button class="secondary" data-refresh-resources>Refresh resources</button></div>'+renderInfrastructureInventory(data,expanded),{resourceLayout:true});
+        dialog.querySelectorAll('[data-evacuate-member]').forEach(b=>b.onclick=()=>memberEvacuate(serverId,b.dataset.member));
+        dialog.querySelectorAll('[data-restore-member]').forEach(b=>b.onclick=()=>memberRestore(serverId,b.dataset.member));
         dialog.querySelector('[data-create-resource-profile]').onclick=()=>createResourceProfile(serverId);
         dialog.querySelector('[data-create-bridge]').onclick=()=>createBridge(serverId);
         dialog.querySelector('[data-create-pool]').onclick=()=>storagePool(serverId,'create');
@@ -738,7 +740,7 @@ export function nativeUI({api,getSnapshot,refresh,notice}) {
       bindForm(async f=>{
         if(f.get('confirmName')!==member)throw new Error('Member name does not match');
         const requestId=crypto.randomUUID();
-        const result=await api(`/api/workspace/servers/${encodeURIComponent(serverId)}/cluster/members/${encodeURIComponent(member)}/evacuate`,{method:'POST',body:JSON.stringify({confirmName:member,requestId})});
+        const result=await api(`/api/workspace/servers/${encodeURIComponent(serverId)}/cluster/members/${encodeURIComponent(member)}/evacuate`,{method:'POST',body:JSON.stringify({confirmName:member,requestId,reviewId:preview.reviewId})});
         notice(`Member evacuation started. Operation ID: ${result.id}`);
         close();await refresh();
       });
@@ -756,7 +758,7 @@ export function nativeUI({api,getSnapshot,refresh,notice}) {
       bindForm(async f=>{
         if(f.get('confirmName')!==member)throw new Error('Member name does not match');
         const requestId=crypto.randomUUID();
-        const result=await api(`/api/workspace/servers/${encodeURIComponent(serverId)}/cluster/members/${encodeURIComponent(member)}/restore`,{method:'POST',body:JSON.stringify({confirmName:member,requestId})});
+        const result=await api(`/api/workspace/servers/${encodeURIComponent(serverId)}/cluster/members/${encodeURIComponent(member)}/restore`,{method:'POST',body:JSON.stringify({confirmName:member,requestId,reviewId:preview.reviewId})});
         notice(`Member restoration started. Operation ID: ${result.id}`);
         close();await refresh();
       });
@@ -776,7 +778,7 @@ export function nativeUI({api,getSnapshot,refresh,notice}) {
         if(f.get('confirmName')!==name)throw new Error('Instance name does not match');
         if(f.get('expectedUuid')!==preview.uuid)throw new Error('Instance UUID does not match; refresh and try again');
         const requestId=crypto.randomUUID();
-        const result=await api(`/api/workspace/servers/${encodeURIComponent(serverId)}/instances/${encodeURIComponent(name)}/move`,{method:'POST',body:JSON.stringify({targetMember:f.get('targetMember'),mode:f.get('mode'),confirmName:name,expectedUuid:preview.uuid,requestId})});
+        const result=await api(`/api/workspace/servers/${encodeURIComponent(serverId)}/instances/${encodeURIComponent(name)}/move`,{method:'POST',body:JSON.stringify({targetMember:f.get('targetMember'),mode:f.get('mode'),confirmName:name,expectedUuid:preview.uuid,requestId,reviewId:preview.reviewId})});
         notice(`Instance move started. Operation ID: ${result.id}`);
         close();await refresh();
       });

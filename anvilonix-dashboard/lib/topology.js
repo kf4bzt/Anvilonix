@@ -26,6 +26,7 @@ export async function readTopology(control,serverId){
  if(ids.size!==graph.nodes.length||graph.edges.some(e=>!ids.has(e.source)||!ids.has(e.target)))throw new Error('Invalid topology identifiers');
  const sourceKeys=['connection','instances','networks','pools','server','cluster','services','loadbalancers','members','forwards'];
  graph.sources=Object.fromEntries(sourceKeys.filter(k=>k!=='members'||snapshot.clusterEnabled!==false).map(k=>{const v=snapshot.sources?.[k];return[k,{status:['available','partial','unavailable'].includes(v?.status)?v.status:'unavailable',checkedAt:date(v?.checkedAt)}];}));
+ graph.clusterEnabled=typeof snapshot.clusterEnabled==='boolean'?snapshot.clusterEnabled:null;
  graph.generatedAt=date(snapshot.generatedAt);
  graph.warnings=graph.warnings.map(v=>text(v,500));
  const context=alerts&&['available','partial','unavailable'].includes(alerts.status)?alerts:unavailable;

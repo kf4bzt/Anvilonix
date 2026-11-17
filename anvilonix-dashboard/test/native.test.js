@@ -238,3 +238,10 @@ integration('topology is administrator-only, read-only and omits raw Control con
  const {agent,app,role,calls}=await setup(t,p=>p.endsWith('/topology')?topologyFixture():p.endsWith('/topology/alert-context')?{status:'unavailable',items:[]}:undefined);
  const url='/api/workspace/servers/lab/topology';await request(app).get(url).expect(401);const response=await agent.get(url).expect(200);assert.equal(response.headers['cache-control'],'no-store');assert.ok(!JSON.stringify(response.body).includes('do-not-copy'));assert.ok(calls.every(c=>!c.opts.method));role('viewer');await agent.get(url).expect(403);
 });
+
+integration('maintenance preview validates inputs, requires admin and never queues work',async t=>{
+ const {topologyFixture}=await import('./fixtures/topology.js');let reads=0;
+ const {agent,app,role,calls}=await setup(t,p=>{if(p.endsWith('/topology')){reads++;return topologyFixture();}if(p.endsWith('/alert-context'))return {status:'unavailable',items:[]};});
+ const url='/api/workspace/servers/lab/topology/maintenance-preview';await request(app).get(url+'?nodeId=inst:web').expect(401);for(const query of ['','?nodeId=service:x','?nodeId=inst:web&includeInferred=bad','?nodeId=inst:web&nodeId=pool:default'])await agent.get(url+query).expect(400);assert.equal(reads,0);
+ const p=await agent.get(url+'?nodeId=pool:default').expect(200);assert.equal(p.headers['cache-control'],'no-store');assert.equal(p.body.readOnly,true);assert.equal(p.body.target.id,'pool:default');assert.ok(p.body.workloads.some(w=>w.name==='web'));assert.ok(!JSON.stringify(p.body).includes('do-not-copy'));assert.deepEqual((await agent.get('/api/workspace/operations')).body,[]);assert.ok(calls.every(c=>!c.opts.method));role('viewer');await agent.get(url+'?nodeId=inst:web').expect(403);
+});

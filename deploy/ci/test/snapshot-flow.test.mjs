@@ -53,3 +53,7 @@ test('reviewed restore and deletion also traverse the real Control apply route',
 test('actual Dashboard and Control topology preserve configuration evidence and source coverage',async t=>{
  const f=await harness(t),url=f.url.split('/instances/')[0]+'/topology';const r=await f.request(url);assert.equal(r.status,200);assert.ok(r.body.nodes.some(n=>n.id==='inst:npm-proxy01'));assert.ok(r.body.edges.some(e=>e.type==='storage'&&e.kind==='observed'));assert.equal(r.body.sources.instances.status,'available');assert.ok(!JSON.stringify(r.body).includes('synthetic-private'));assert.equal(f.state.creates,0);assert.equal(f.state.restores,0);assert.equal(f.state.deletes,0);
 });
+
+test('actual Dashboard maintenance preview reads Control evidence without issuing maintenance actions',async t=>{
+ const f=await harness(t),url=f.url.split('/instances/')[0]+'/topology/maintenance-preview?nodeId='+encodeURIComponent('pool:data');const r=await f.request(url);assert.equal(r.status,200);assert.equal(r.body.readOnly,true);assert.equal(r.body.target.id,'pool:data');assert.ok(r.body.workloads.some(w=>w.name==='npm-proxy01'));assert.equal(r.body.recovery.status,'unassessed');assert.ok(!JSON.stringify(r.body).includes('synthetic-private'));assert.equal(f.state.creates+f.state.restores+f.state.deletes,0);assert.deepEqual((await f.request('/api/workspace/operations')).body,[]);
+});

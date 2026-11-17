@@ -346,3 +346,5 @@ Administration release versions, health probes and palette checksums: [App relea
 Searchable native history and conservative snapshot outcome inspection: [Operation diagnostics](docs/operation-diagnostics.md).
 
 Read-only configuration dependency graphs, source coverage and mapped alert signals: [Infrastructure topology](docs/infrastructure-topology.md).
+
+Topology impact planning and existing reviewed maintenance handoffs: [Maintenance preview](docs/maintenance-preview.md).
