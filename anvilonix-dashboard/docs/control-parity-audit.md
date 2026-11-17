@@ -40,6 +40,8 @@ The route counts below are the original audit baseline, not a current recount. T
 
 12. **Topology maintenance preview — delivered**. Hosts, workloads, networks and pools have a fresh read-only impact preview with dependency evidence, source gaps, alert freshness and a prepare/perform/verify checklist. Recovery and migration readiness remain unassessed. Existing action reviews remain separate. See [maintenance preview](maintenance-preview.md).
 
+13. **Service dependency management — delivered**. Topology now provides a filtered prerequisite picker, before/after review, exact-label confirmation, incoming-reference deletion warnings and atomic environment revision checks in Control. See [service declarations](service-declarations.md).
+
 **Keep in Control, or drop (not recommended for the Dashboard now)**
 
 - **Jarvis assistant** (13 routes: chat, actions, config, policy, usage). Configured with OpenRouter and used 3 times. It holds an LLM provider key and its own approval flow; porting it is large and security-sensitive for little use. Keep it in Control, or decide to retire it.
@@ -52,7 +54,7 @@ The route counts below are the original audit baseline, not a current recount. T
 
 The original Tier 1–4 items above are delivered. The topology maintenance preview is also delivered; it does not execute a maintenance plan or persist approval.
 
-A possible follow-up is editing administrator-declared service dependencies from Dashboard. That needs a separately scoped review of declaration validation, stale edits and ownership. Persisted maintenance runs and post-maintenance verification remain in Control. These are candidates rather than an approved implementation plan.
+Service declaration management is now delivered. Persisted maintenance runs and post-maintenance verification remain in Control and are possible follow-up work, rather than an approved implementation plan.
 
 The deferred features above remain product decisions; this update does not claim a fresh audit of all Control routes.
 

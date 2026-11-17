@@ -1,6 +1,7 @@
 const text=v=>typeof v==='string'?v.slice(0,2000):'';
 const stamp=v=>typeof v==='string'&&Number.isFinite(Date.parse(v))?new Date(v).toISOString():null;
 const statuses=['queued','running','succeeded','needs-attention'];
+const declarationLabel=j=>['create-topology-service','update-topology-service','delete-topology-service'].includes(j.kind)&&typeof j.intent?.declarationLabel==='string'?j.intent.declarationLabel.slice(0,80):'';
 const categories=['timeout','not-found','authorization','review-conflict','validation','rate-limit','upstream','unknown'];
 export function operationFailure(error){
   const raw=error?.upstreamStatus??error?.status??error?.statusCode,httpStatus=Number.isInteger(raw)&&raw>=100&&raw<=599?raw:null;
@@ -9,11 +10,11 @@ export function operationFailure(error){
 }
 export function operationSummary(job){
   const failure=job.failure&&categories.includes(job.failure.category)?{category:job.failure.category,httpStatus:Number.isInteger(job.failure.httpStatus)&&job.failure.httpStatus>=100&&job.failure.httpStatus<=599?job.failure.httpStatus:null}:null;
-  return {id:text(job.id),kind:text(job.kind),serverId:text(job.serverId),instanceName:text(job.instanceName),username:text(job.username),status:statuses.includes(job.status)?job.status:'unknown',message:text(job.message),deployedAt:stamp(job.deployedAt),startedAt:stamp(job.startedAt),finishedAt:stamp(job.finishedAt),reconciled:job.reconciled===true,reconciledAt:stamp(job.reconciledAt),failure};
+  return {...(declarationLabel(job)?{declarationLabel:declarationLabel(job)}:{}),id:text(job.id),kind:text(job.kind),serverId:text(job.serverId),instanceName:text(job.instanceName),username:text(job.username),status:statuses.includes(job.status)?job.status:'unknown',message:text(job.message),deployedAt:stamp(job.deployedAt),startedAt:stamp(job.startedAt),finishedAt:stamp(job.finishedAt),reconciled:job.reconciled===true,reconciledAt:stamp(job.reconciledAt),failure};
 }
 export function operationHistory(jobs,{status='all',query='',page='0'}={}){
   if((status!=='all'&&!statuses.includes(status))||typeof query!=='string'||query.length>128||typeof page!=='string'||!/^\d{1,4}$/.test(page))throw Object.assign(new Error('Invalid operation history filter'),{statusCode:400,expose:true});
-  const term=query.trim().toLowerCase(),rows=jobs.filter(j=>(status==='all'||j.status===status)&&(!term||[j.kind,j.instanceName,j.username].some(v=>typeof v==='string'&&v.toLowerCase().includes(term)))).sort((a,b)=>(Date.parse(b.deployedAt)||0)-(Date.parse(a.deployedAt)||0));
+  const term=query.trim().toLowerCase(),rows=jobs.filter(j=>(status==='all'||j.status===status)&&(!term||[j.kind,j.instanceName,j.username,declarationLabel(j)].some(v=>typeof v==='string'&&v.toLowerCase().includes(term)))).sort((a,b)=>(Date.parse(b.deployedAt)||0)-(Date.parse(a.deployedAt)||0));
   const index=Number(page),pageSize=25;
   return {items:rows.slice(index*pageSize,(index+1)*pageSize).map(operationSummary),page:index,pageSize,total:rows.length,hasNext:(index+1)*pageSize<rows.length};
 }

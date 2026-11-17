@@ -1,3 +1,4 @@
+import {serviceChoices,serviceChange,declarationView} from './topologyServices.js';
 import {maintenanceOptions,readMaintenancePreview} from './maintenancePreview.js';
 import {readTopology} from './topology.js';
 import {operationFailure,operationHistory,operationDetail,observeSnapshot} from './operationDiagnostics.js';
@@ -251,6 +252,32 @@ export function createNativeModule({dataDir,controlUrl,clock=Date.now}) {
     const registry=await req.dashboard.control.request('/api/servers'),target=registry.find(s=>s.id===serverId);if(!target||target.apiUrl!==ticket.connection.apiUrl||target.fingerprint!==ticket.connection.fingerprint)fail('Connection changed; review again',409);
     const r=ticket.review,body={...Object.fromEntries(['snapshotName','expiresAt'].map(k=>[k,r[k]])),expectedUuid:r.instance.uuid,revision:r.revision,confirmName:name,confirmSnapshot:r.snapshotName};ticket.requestId=req.body.requestId;
     res.status(202).json(await enqueue(req,{kind:'snapshot-expiry',serverId,instanceName:name,body},async s=>{if(ticket.expires<=clock())fail('Snapshot expiry review expired before execution',409);await reviewedRequest(s,snapshotExpiryPath(serverId,name),{method:'POST',body:JSON.stringify(body),timeoutMs:90000});return {message:'Snapshot expiry confirmed. Other snapshots and the instance schedule are unchanged.'};}));
+  }));
+  const serviceReviews=new Map();
+  router.get('/servers/:serverId/topology/services',wrap(async(req,res)=>{res.set('Cache-Control','no-store').json(await serviceChoices(req.dashboard.control,req.params.serverId));}));
+  router.post('/servers/:serverId/topology/services/preview',wrap(async(req,res)=>{
+    for(const[id,r]of serviceReviews)if(r.expires<=clock())serviceReviews.delete(id);
+    if(serviceReviews.size>=50||[...serviceReviews.values()].filter(r=>r.session===req.dashboard&&!r.requestId).length>=5)fail('Too many service reviews. Finish a pending review or wait for earlier reviews to expire.',429);
+    const serverId=req.params.serverId,registry=await req.dashboard.control.request('/api/servers'),target=registry.find(s=>s.id===serverId);if(!target)fail('Connection is no longer registered',409);
+    const inventory=await serviceChoices(req.dashboard.control,serverId),change=serviceChange(req.body,inventory),reviewId=randomUUID(),expires=clock()+300000;
+    serviceReviews.set(reviewId,{session:req.dashboard,serverId,change,expires,connection:{apiUrl:target.apiUrl,fingerprint:target.fingerprint}});
+    res.set('Cache-Control','no-store').json({...change,reviewId,expiresAt:new Date(expires).toISOString(),choices:inventory.choices});
+  }));
+  router.post('/servers/:serverId/topology/services/apply',wrap(async(req,res)=>{
+    const ticket=serviceReviews.get(req.body?.reviewId),serverId=req.params.serverId;
+    if(!ticket||ticket.session!==req.dashboard||ticket.serverId!==serverId||ticket.expires<=clock())fail('Service review expired or does not match. Review again.',409);
+    const change=ticket.change;if(req.body.confirmLabel!==(change.after||change.before).label)fail('Confirm the exact service label.');
+    if(ticket.requestId&&ticket.requestId!==req.body.requestId)fail('Review already submitted',409);
+    const registry=await req.dashboard.control.request('/api/servers'),target=registry.find(s=>s.id===serverId);
+    if(!target||target.apiUrl!==ticket.connection.apiUrl||target.fingerprint!==ticket.connection.fingerprint)fail('Connection changed. Review again.',409);
+    ticket.requestId=req.body.requestId;
+    res.status(202).json(await enqueue(req,{kind:change.action+'-topology-service',serverId,resourceKey:'topology-services',body:change,intent:{declarationLabel:(change.after||change.before).label,serviceId:change.id}},async session=>{
+      if(ticket.expires<=clock())fail('Service review expired before execution',409);
+      if((await declarationView(session.control,serverId)).revision!==change.revision)fail('Declarations changed. Reload and review again.',409);
+      const base=`/api/servers/${enc(serverId)}/topology/services`,url=change.action==='create'?base:base+'/'+enc(change.id);
+      await reviewedRequest(session,url,{method:{create:'POST',update:'PUT',delete:'DELETE'}[change.action],body:JSON.stringify({...change.after,expectedRevision:change.revision})});
+      return{message:'Service declaration '+(change.after||change.before).label+' '+({create:'created',update:'updated',delete:'deleted'}[change.action])+'. Infrastructure was unchanged.'};
+    }));
   }));
   const insights=createInsightsReader({clock});
   router.get('/servers/:serverId/topology/maintenance-preview',wrap(async(req,res)=>{const options=maintenanceOptions(req.query);res.set('Cache-Control','no-store').json(await readMaintenancePreview(req.dashboard.control,req.params.serverId,options,clock()));}));

@@ -33,7 +33,7 @@ const gateway=gatewayUI({api,getSnapshot:()=>snapshot,heading,panel,changed:()=>
 const monitor=monitoringUI({getSnapshot:()=>snapshot,heading,panel,metric,bytes,stamp,pill,esc,empty,source,appLink,alertList});
 const alertRules = alertRulesUI({ api, heading, panel, empty, source, rerender: () => render(), notify: text => { $('#notice').hidden = false; $('#notice').textContent = text; } });
 const insights=insightsUI({api,changed:()=>{if(snapshot&&!readOnly&&page()==='overview')render();}});
-const topology=topologyUI({api,reviewMove:(s,n)=>native.instanceMove(s,n),reviewEvacuate:(s,n)=>native.memberEvacuate(s,n),changed:()=>{if(snapshot&&!readOnly&&page()==='topology')render();}});
+const topology=topologyUI({api,watchOperations:()=>native.watch(),reviewMove:(s,n)=>native.instanceMove(s,n),reviewEvacuate:(s,n)=>native.memberEvacuate(s,n),changed:()=>{if(snapshot&&!readOnly&&page()==='topology')render();}});
 const releases=releasesUI({api,changed:()=>{if(snapshot&&!readOnly&&page()==='administration')render();}});
 function evidence(d) { return d ? pill(readinessLabels[d.serviceStatus] || 'Not verified', d.serviceStatus==='ready'?'good':['setup-failed','timed-out'].includes(d.serviceStatus)?'bad':'warn') : pill('Not tracked'); }
 function canMoveInstance(instance,snapshot){

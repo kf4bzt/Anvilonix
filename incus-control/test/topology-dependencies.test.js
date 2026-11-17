@@ -133,3 +133,15 @@ test('topology API allows signed-in reads and administrator-only scoped declarat
   assert.equal((await viewer.get(path)).body.services.length, 0);
   assert.equal((await viewer.get('/api/servers/absent/topology')).status, 404);
 });
+
+test('declaration revisions compare atomically and are isolated by environment',async()=>{
+ const dir=await mkdtemp(join(tmpdir(),'topology-revision-')),store=createTopologyDeclarationStore(join(dir,'services.json')),value={label:'Site',url:'',dependsOn:['inst:web']};
+ const initial=await store.view('one');await store.save('two',value);assert.equal((await store.view('one')).revision,initial.revision);
+ const results=await Promise.allSettled([store.save('one',value,undefined,initial.revision),store.save('one',value,undefined,initial.revision)]);assert.equal(results.filter(r=>r.status==='fulfilled').length,1);assert.equal(results.find(r=>r.status==='rejected').reason.statusCode,412);
+ const current=await store.view('one'),id=current.services[0].id;await assert.rejects(store.remove('one',id,initial.revision),e=>e.statusCode===412);await store.save('one',{...value,label:'Updated'},id,current.revision);await assert.rejects(store.save('one',value,id,current.revision),e=>e.statusCode===412);assert.equal((await store.view('one')).services[0].label,'Updated');
+});
+test('declaration inventory is administrator-only and conditional HTTP writes reject stale revisions',async()=>{
+ const f=await makeApp({users:[{username:'viewer',role:'viewer'}]}),admin=await loggedInAgent(f.app),viewer=await loggedInAgent(f.app,'pw','viewer');const server=(await admin.post('/api/servers').send({name:'Lab',apiUrl:'https://lab.test',fingerprint:'AA'})).body,base=`/api/servers/${server.id}/topology/services`;
+ assert.equal((await viewer.get(base)).status,403);const initial=await admin.get(base);assert.equal(initial.headers['cache-control'],'no-store');assert.match(initial.body.revision,/^[a-f0-9]{64}$/);
+ const value={label:'App',url:'',dependsOn:['inst:web'],expectedRevision:initial.body.revision};assert.equal((await admin.post(base).send({...value,expectedRevision:'bad'})).status,400);const created=await admin.post(base).send(value);assert.equal(created.status,201);assert.equal((await admin.post(base).send(value)).status,412);assert.equal((await admin.put(base+'/'+created.body.id).send({...value,label:'Changed'})).status,412);assert.equal((await admin.delete(base+'/'+created.body.id).send({expectedRevision:initial.body.revision})).status,412);const current=(await admin.get(base)).body;assert.equal((await admin.delete(base+'/'+created.body.id).send({expectedRevision:current.revision})).status,200);
+});

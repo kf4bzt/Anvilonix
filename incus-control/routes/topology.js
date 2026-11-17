@@ -74,12 +74,21 @@ export function topologyRoutes({ getServerStore, clientFactory, getLoadBalancerS
       updatedBy: req.session.username, updatedAt: new Date().toISOString() };
     res.json(publicMaintenanceRun(await operationalStore.updateMaintenanceRun(req.params.serverId, req.params.runId, { notes }, { expectedNotesAt: expectedUpdatedAt })));
   }));
+  router.get('/api/servers/:serverId/topology/services', admin, asyncHandler(async (req, res) => {
+    res.set('Cache-Control', 'no-store'); if (!await serverFor(req, res)) return;
+    res.json(await declarations.view(req.params.serverId));
+  }));
+  const expectedRevision = req => {
+    const value = req.body?.expectedRevision;
+    if (value !== undefined && (typeof value !== 'string' || !/^[a-f0-9]{64}$/.test(value))) throw Object.assign(new Error('Supply a valid declaration revision.'), { statusCode: 400, expose: true });
+    return value;
+  };
   const save = asyncHandler(async (req, res) => {
     const server = await serverFor(req, res); if (!server) return;
     const parsed = validateTopologyService(req.body);
     if (parsed.error) return res.status(400).json({ error: parsed.error });
     if (req.params.id && parsed.value.dependsOn.includes(`service:${req.params.id}`)) return res.status(400).json({ error: 'a service cannot depend on itself' });
-    const service = await declarations.save(server.id, parsed.value, req.params.id);
+    const service = await declarations.save(server.id, parsed.value, req.params.id, expectedRevision(req));
     if (!service) return res.status(404).json({ error: 'unknown service declaration' });
     res.status(req.params.id ? 200 : 201).json(service);
   });
@@ -87,7 +96,7 @@ export function topologyRoutes({ getServerStore, clientFactory, getLoadBalancerS
   router.put('/api/servers/:serverId/topology/services/:id', admin, save);
   router.delete('/api/servers/:serverId/topology/services/:id', admin, asyncHandler(async (req, res) => {
     const server = await serverFor(req, res); if (!server) return;
-    if (!await declarations.remove(server.id, req.params.id)) return res.status(404).json({ error: 'unknown service declaration' });
+    if (!await declarations.remove(server.id, req.params.id, expectedRevision(req))) return res.status(404).json({ error: 'unknown service declaration' });
     res.json({ ok: true });
   }));
   return router;

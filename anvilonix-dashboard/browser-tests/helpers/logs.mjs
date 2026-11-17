@@ -1,3 +1,4 @@
+import {declarationMemory} from '../../test/fixtures/declarations.js';
 import {topologyFixture} from '../../test/fixtures/topology.js';
 import {createHash} from 'node:crypto';
 import {readFileSync} from 'node:fs';
@@ -8,7 +9,8 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { createApp } from '../../app.js';
 
-export async function startLogDashboard({ stopped = false, snapshotPolicy = false, snapshotExpiry = false, imageCleanup = false, resources = false, insights = false, releases = false, diagnostics = false, topology = false } = {}) {
+export async function startLogDashboard({ stopped = false, snapshotPolicy = false, snapshotExpiry = false, imageCleanup = false, resources = false, insights = false, releases = false, diagnostics = false, topology = false, declarations = false } = {}) {
+    const serviceMemory=declarationMemory();
     const releasePalette=createHash('sha256').update(readFileSync(new URL('../../public/anvilonix-palette.css',import.meta.url))).digest('hex');
     const dataDir = await mkdtemp(join(tmpdir(), 'dashboard-live-logs-'));
     const counts = { opened: 0, closed: 0, follow: 0, input: 0 }, calls = [], expiryWrites = [], imageWrites = [], recommendationWrites = [], recommendationStates = {};
@@ -31,8 +33,9 @@ export async function startLogDashboard({ stopped = false, snapshotPolicy = fals
         login: async () => ({ username: 'alice', role: 'admin' }),
         async request(path, options = {}) {
             calls.push({ path, method: options.method || 'GET' });
+            if(declarations&&path.includes('/topology/services')){if(declarations==='legacy')throw Object.assign(Error('missing'),{status:404});const result=await serviceMemory.request(path,options);if(declarations==='uncertain'&&options.method)throw Error('Synthetic lost response');return result;}
             if(topology && path.endsWith('/topology/alert-context')){if(topology==='unavailable')throw Error('unavailable');return {status:'available',evaluatedAt:new Date().toISOString(),completedAt:new Date().toISOString(),items:[{key:'down-web',rule:'instance-down',subject:'web',severity:'warning',title:'Workload signal'}]};}
-            if(topology && path.endsWith('/topology')){const s=topologyFixture();if(topology==='cluster'){s.clusterEnabled=true;s.instances[0].location='member-a';s.members=[{name:'member-a',status:'Online'},{name:'member-b',status:'Online'}];s.sources.members={status:'available',checkedAt:new Date().toISOString()};}return s;}
+            if(topology && path.endsWith('/topology')){const s=topologyFixture();if(declarations)s.services=serviceMemory.rows();if(topology==='cluster'){s.clusterEnabled=true;s.instances[0].location='member-a';s.members=[{name:'member-a',status:'Online'},{name:'member-b',status:'Online'}];s.sources.members={status:'available',checkedAt:new Date().toISOString()};}return s;}
             if(topology==='cluster'&&path.endsWith('/cluster'))return {enabled:true,members:[{name:'member-a',status:'Online',roles:[]},{name:'member-b',status:'Online',roles:[]}]};
             if(topology==='cluster'&&options.method==='POST'&&(/\/move$/.test(path)||/\/(evacuate|restore)$/.test(path)))return {ok:true};
             if (path === '/api/me') return { username: 'alice', role: 'admin' };
@@ -106,7 +109,7 @@ export async function startLogDashboard({ stopped = false, snapshotPolicy = fals
     const server = http.createServer(app); app.locals.attachConsoles(server);
     await new Promise(resolve => server.listen(0, '127.0.0.1', resolve));
     return {
-        url: `http://127.0.0.1:${server.address().port}`, counts, calls, expiryWrites, imageWrites, recommendationWrites,
+        url: `http://127.0.0.1:${server.address().port}`, serviceMemory, counts, calls, expiryWrites, imageWrites, recommendationWrites,
         releaseInsights(){releaseInsights?.();},
         send(data) { for (const socket of peers.clients) if (socket.readyState === WebSocket.OPEN) socket.send(data); },
         disconnect() { for (const socket of peers.clients) socket.close(); },

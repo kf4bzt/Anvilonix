@@ -1,6 +1,6 @@
 import { mkdir, readFile, writeFile, rename } from 'node:fs/promises';
 import { dirname } from 'node:path';
-import { randomUUID } from 'node:crypto';
+import { createHash, randomUUID } from 'node:crypto';
 
 export function validateTopologyService(input) {
   const label = typeof input?.label === 'string' ? input.label.trim() : '';
@@ -23,6 +23,7 @@ export function validateTopologyService(input) {
   return { value: { label, url, dependsOn: [...new Set(input.dependsOn)] } };
 }
 
+const revisionOf = (all, serverId) => createHash('sha256').update(JSON.stringify(all.filter(row => row.serverId === serverId).sort((a,b) => a.id.localeCompare(b.id)))).digest('hex');
 export function createTopologyDeclarationStore(path) {
   let pending = Promise.resolve();
   async function read() {
@@ -35,9 +36,10 @@ export function createTopologyDeclarationStore(path) {
       throw new Error('Topology declarations could not be read');
     }
   }
-  const mutate = fn => {
+  const mutate = (fn, serverId, expectedRevision) => {
     const result = pending.then(async () => {
       const all = await read();
+      if (expectedRevision !== undefined && expectedRevision !== revisionOf(all, serverId)) throw Object.assign(new Error('Service declarations changed. Refresh and review again.'), { statusCode: 412, expose: true });
       const value = fn(all);
       await mkdir(dirname(path), { recursive: true });
       const temporary = `${path}.${randomUUID()}.tmp`;
@@ -50,7 +52,8 @@ export function createTopologyDeclarationStore(path) {
   };
   return {
     async list(serverId) { await pending; return (await read()).filter(service => service.serverId === serverId); },
-    save(serverId, value, id) {
+    async view(serverId) { await pending; const all = await read(); return { schemaVersion: 1, revision: revisionOf(all, serverId), services: all.filter(row => row.serverId === serverId) }; },
+    save(serverId, value, id, expectedRevision) {
       return mutate(all => {
         const existing = id ? all.find(service => service.id === id && service.serverId === serverId) : null;
         if (id && !existing) return null;
@@ -59,14 +62,14 @@ export function createTopologyDeclarationStore(path) {
           createdAt: existing?.createdAt || new Date().toISOString(), updatedAt: new Date().toISOString() };
         if (existing) all[all.indexOf(existing)] = record; else all.push(record);
         return record;
-      });
+      }, serverId, expectedRevision);
     },
-    remove(serverId, id) {
+    remove(serverId, id, expectedRevision) {
       return mutate(all => {
         const index = all.findIndex(service => service.serverId === serverId && service.id === id);
         if (index === -1) return false;
         all.splice(index, 1); return true;
-      });
+      }, serverId, expectedRevision);
     },
   };
 }

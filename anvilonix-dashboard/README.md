@@ -348,3 +348,5 @@ Searchable native history and conservative snapshot outcome inspection: [Operati
 Read-only configuration dependency graphs, source coverage and mapped alert signals: [Infrastructure topology](docs/infrastructure-topology.md).
 
 Topology impact planning and existing reviewed maintenance handoffs: [Maintenance preview](docs/maintenance-preview.md).
+
+Reviewed creation, editing and deletion of topology dependencies: [Service declarations](docs/service-declarations.md).
