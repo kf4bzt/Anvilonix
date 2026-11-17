@@ -87,6 +87,23 @@ test:anvilonix-build-info:
         - incus-control/Dockerfile
         - anvilonix-*/Dockerfile
 
+# Exercise the actual Dashboard -> Control HTTP snapshot workflow.
+test:dashboard-control-snapshots:
+  stage: test
+  image: node:22-bookworm-slim
+  before_script:
+    - apt-get update -qq && apt-get install -y -qq --no-install-recommends openssl >/dev/null
+  script:
+    - cd incus-control && npm ci --no-audit --no-fund
+    - cd ../anvilonix-dashboard && npm ci --no-audit --no-fund
+    - cd .. && node --test deploy/ci/test/snapshot-flow.test.mjs
+  rules:
+    - changes:
+        - .gitlab-ci.yml
+        - incus-control/**/*
+        - anvilonix-dashboard/**/*
+        - deploy/ci/test/snapshot-flow.test.mjs
+
 # --- incus-control ---------------------------------------------------------
 
 test:incus-control:
@@ -114,7 +131,7 @@ browser:incus-control:
 image:incus-control:
   extends: .image
   variables: {APP: incus-control, RELEASE_TAG: '/^incus-control-v/'}
-  needs: [test:incus-control, browser:incus-control, {job: "test:anvilonix-palette", optional: true}, {job: "test:anvilonix-build-info", optional: true}]
+  needs: [test:incus-control, browser:incus-control, {job: "test:anvilonix-palette", optional: true}, {job: "test:anvilonix-build-info", optional: true}, {job: "test:dashboard-control-snapshots", optional: true}]
 
 # --- anvilonix-backups -----------------------------------------------------
 
@@ -165,7 +182,7 @@ browser:anvilonix-dashboard:
 image:anvilonix-dashboard:
   extends: .image
   variables: {APP: anvilonix-dashboard, RELEASE_TAG: '/^anvilonix-dashboard-v/'}
-  needs: [test:anvilonix-dashboard, browser:anvilonix-dashboard, {job: "test:anvilonix-palette", optional: true}, {job: "test:anvilonix-build-info", optional: true}]
+  needs: [test:anvilonix-dashboard, browser:anvilonix-dashboard, {job: "test:anvilonix-palette", optional: true}, {job: "test:anvilonix-build-info", optional: true}, {job: "test:dashboard-control-snapshots", optional: true}]
 
 # --- anvilonix-gateway -----------------------------------------------------
 

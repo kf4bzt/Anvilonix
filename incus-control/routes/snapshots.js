@@ -1,3 +1,5 @@
+import { createCheckpoint, applyCheckpointAction } from '../lib/checkpoints.js';
+import { isValidInstanceName } from '../lib/validate.js';
 import { snapshotExpiryOptions, snapshotExpiryPreview, applySnapshotExpiry } from '../lib/snapshotExpiry.js';
 import { snapshotPolicyOptions, snapshotPolicyPreview, applySnapshotPolicy } from '../lib/snapshotPolicy.js';
 import { Router } from 'express';
@@ -67,7 +69,27 @@ export function snapshotRoutes({ getServerStore, getRecoveryMetadataStore, clien
     res.json({ ok: true });
   }));
 
-  const admin = requireRole('admin'), policyWrites = new Set();
+  const admin = requireRole('admin'), snapshotWrites = new Set();
+  function reviewedWrite(apply) {
+    return asyncHandler(async(req,res)=>{
+      if(!isValidInstanceName(req.params.name))return res.status(400).json({error:'invalid instance name'});
+      const key=JSON.stringify([req.params.serverId,req.params.name]);
+      if(snapshotWrites.has(key))return res.status(409).json({error:'A reviewed snapshot change is already running for this instance'});
+      snapshotWrites.add(key);
+      try{
+        const c=await clientFor(req,res);if(!c)return;
+        const result=await apply(c,req);
+        res.set('Cache-Control','no-store').json(result);
+      }finally{snapshotWrites.delete(key);invalidateDashboard(req.params.serverId);}
+    });
+  }
+  const checkpointPath='/api/servers/:serverId/instances/:name/checkpoints';
+  router.post(checkpointPath,admin,reviewedWrite((c,req)=>createCheckpoint(c,req.params.name,req.body||{})));
+  router.post(checkpointPath+'/action',admin,reviewedWrite(async(c,req)=>{
+    const result=await applyCheckpointAction(c,req.params.name,req.body||{});
+    if(result.action==='delete'&&getRecoveryMetadataStore)await getRecoveryMetadataStore().remove(req.params.serverId,req.params.name,result.name);
+    return result;
+  }));
   const policyPath = '/api/servers/:serverId/instances/:name/snapshot-policy';
   router.get(policyPath+'/options', admin, asyncHandler(async(req,res)=>{
     const c=await clientFor(req,res);if(c)res.set('Cache-Control','no-store').json(await snapshotPolicyOptions(c,req.params.name));
@@ -75,14 +97,7 @@ export function snapshotRoutes({ getServerStore, getRecoveryMetadataStore, clien
   router.post(policyPath+'/preview', admin, asyncHandler(async(req,res)=>{
     const c=await clientFor(req,res);if(c)res.set('Cache-Control','no-store').json(await snapshotPolicyPreview(c,req.params.name,req.body));
   }));
-  router.post(policyPath, admin, asyncHandler(async(req,res)=>{
-    const key=JSON.stringify([req.params.serverId,req.params.name]);
-    if(policyWrites.has(key))return res.status(409).json({error:'Snapshot policy update already running'});
-    const c=await clientFor(req,res);if(!c)return;
-    policyWrites.add(key);
-    try{res.json(await applySnapshotPolicy(c,req.params.name,req.body));invalidateDashboard(req.params.serverId);}
-    finally{policyWrites.delete(key);}
-  }));
+  router.post(policyPath,admin,reviewedWrite((c,req)=>applySnapshotPolicy(c,req.params.name,req.body||{})));
 
   const expiryPath = '/api/servers/:serverId/instances/:name/snapshot-expiry';
   router.post(expiryPath+'/options', admin, asyncHandler(async(req,res)=>{
@@ -91,14 +106,7 @@ export function snapshotRoutes({ getServerStore, getRecoveryMetadataStore, clien
   router.post(expiryPath+'/preview', admin, asyncHandler(async(req,res)=>{
     const c=await clientFor(req,res);if(c)res.set('Cache-Control','no-store').json(await snapshotExpiryPreview(c,req.params.name,req.body));
   }));
-  router.post(expiryPath, admin, asyncHandler(async(req,res)=>{
-    const key=JSON.stringify([req.params.serverId,req.params.name]);
-    if(policyWrites.has(key))return res.status(409).json({error:'Snapshot settings update already running'});
-    const c=await clientFor(req,res);if(!c)return;
-    policyWrites.add(key);
-    try{const result=await applySnapshotExpiry(c,req.params.name,req.body);invalidateDashboard(req.params.serverId);res.json(result);}
-    finally{policyWrites.delete(key);}
-  }));
+  router.post(expiryPath,admin,reviewedWrite((c,req)=>applySnapshotExpiry(c,req.params.name,req.body||{})));
 
   return router;
 }

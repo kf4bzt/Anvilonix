@@ -49,7 +49,7 @@ test('uncertain mutation outcomes are never retried and failed postconditions do
  for(const action of ['restore','delete']){const f=actionFixture();let writes=0;f.c[action==='restore'?'restoreCheckpoint':'deleteSnapshot']=async()=>{writes++;throw Error('connection lost');};const r=await checkpointActionPreview(f.c,'web',{action,snapshotName:'snap1'});await assert.rejects(applyCheckpointAction(f.c,'web',applyBody(r)));assert.equal(writes,1);}
  for(const action of ['restore','delete']){const f=actionFixture();f.c[action==='restore'?'restoreCheckpoint':'deleteSnapshot']=async()=>{if(action==='restore')f.status('Running');};const r=await checkpointActionPreview(f.c,'web',{action,snapshotName:'snap1'});await assert.rejects(applyCheckpointAction(f.c,'web',applyBody(r)),/unconfirmed/);}
 });
-test.skip('snapshot action endpoints require admin and review has no side effects (enable with the apply routes)',async()=>{
+test('snapshot action endpoints require admin and review has no side effects',async()=>{
  const f=actionFixture(),{app}=await makeApp({users:[{username:'op',role:'operator'}],clientFactory:async()=>f.c}),admin=await loggedInAgent(app),op=await loggedInAgent(app,'pw','op'),id=(await admin.post('/api/servers').send({name:'lab',apiUrl:'https://h:8443',fingerprint:'F'})).body.id,url=`/api/servers/${id}/instances/web/checkpoints`;
  await op.post(url+'/action-preview').send({action:'delete',snapshotName:'snap1'}).expect(403);await op.post(url+'/action').send({}).expect(403);const r=await admin.post(url+'/action-preview').send({action:'delete',snapshotName:'snap1'}).expect(200);assert.equal(f.snaps.length,1);await admin.post(url+'/action').send(applyBody(r.body)).expect(200);assert.equal(f.snaps.length,0);
 });
@@ -57,4 +57,20 @@ test.skip('snapshot action endpoints require admin and review has no side effect
 test('current instance config and snapshot metadata changes cannot slip through action review',async()=>{
  const f=actionFixture(),get=f.c.getInstance;let description='before';f.c.getInstance=async n=>{const i=await get(n);i.config['user.note']=description;return i;};const r=await checkpointActionPreview(f.c,'web',{action:'restore',snapshotName:'snap1'});description='changed';await assert.rejects(applyCheckpointAction(f.c,'web',applyBody(r)),/changed/);assert.equal(f.calls.filter(c=>c[0]==='restore').length,0);
  const g=actionFixture();g.c.getSnapshot=async()=>({...g.snapshot,stateful:true});await assert.rejects(checkpointActionPreview(g.c,'web',{action:'restore',snapshotName:'snap1'}),/metadata changed/);
+});
+
+test('reviewed create HTTP route validates roles, confirmation and stale identity before dispatch',async()=>{
+ const f=fixture(),{app}=await makeApp({users:[{username:'op',role:'operator'},{username:'val',role:'viewer'}],clientFactory:async()=>f.c}),admin=await loggedInAgent(app),id=(await admin.post('/api/servers').send({name:'lab',apiUrl:'https://h:8443',fingerprint:'F'})).body.id,url=`/api/servers/${id}/instances/web/checkpoints`;
+ const r=await admin.post(url+'/preview').send({snapshotName:'manual-check'}).expect(200),body={snapshotName:r.body.snapshotName,expectedUuid:r.body.instance.uuid,revision:r.body.revision,confirmName:'web'};
+ for(const user of ['op','val']){const agent=await loggedInAgent(app,'pw',user);await agent.post(url).send(body).expect(403);}
+ await admin.post(url).send({...body,confirmName:'wrong'}).expect(400);assert.equal(f.calls.filter(c=>c[0]==='create').length,0);
+ f.uuid('replacement');await admin.post(url).send(body).expect(409);assert.equal(f.calls.filter(c=>c[0]==='create').length,0);f.uuid('original');
+ const result=await admin.post(url).send(body).expect(200);assert.equal(result.headers['cache-control'],'no-store');assert.equal(result.body.name,'manual-check');assert.equal(f.calls.filter(c=>c[0]==='create').length,1);
+});
+test('snapshot apply lock is acquired before async client lookup and also blocks policy/expiry writes',async t=>{
+ const f=fixture();let delay=false,entered,release;const waiting=new Promise(resolve=>{entered=resolve;}),gate=new Promise(resolve=>{release=resolve;});t.after(()=>release());
+ const {app}=await makeApp({clientFactory:async()=>{if(delay){entered();await gate;}return f.c;}}),admin=await loggedInAgent(app),id=(await admin.post('/api/servers').send({name:'lab',apiUrl:'https://h:8443',fingerprint:'F'})).body.id,base=`/api/servers/${id}/instances/web`,r=await admin.post(base+'/checkpoints/preview').send({snapshotName:'manual-check'}).expect(200);
+ delay=true;const first=admin.post(base+'/checkpoints').send({snapshotName:'manual-check',expectedUuid:r.body.instance.uuid,revision:r.body.revision,confirmName:'web'}).then(r=>r);await waiting;
+ await admin.post(base+'/checkpoints').send({}).expect(409);await admin.post(base+'/snapshot-policy').send({}).expect(409);await admin.post(base+'/snapshot-expiry').send({}).expect(409);
+ release();assert.equal((await first).status,200);assert.equal(f.calls.filter(c=>c[0]==='create').length,1);
 });

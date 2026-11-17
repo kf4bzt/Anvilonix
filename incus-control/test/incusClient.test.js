@@ -263,3 +263,7 @@ test('snapshot expiry uses the returned ETag and sends only expiry with If-Match
   assert.equal(calls[1].path,'/1.0/instances/web/snapshots/snap0');assert.equal(calls[1].ifMatch,r.etag);assert.deepEqual(calls[1].body,{expires_at:'0001-01-01T00:00:00Z'});
   assert.throws(()=>client.updateSnapshotExpiry('web','snap0',null,''),/ETag/);
 });
+test('reviewed checkpoint restore explicitly disables memory-state restoration',async()=>{
+ const {request,calls}=fakeTransport({'PUT /1.0/instances/web':{statusCode:200,json:{type:'sync',metadata:{ok:true}}}});
+ await createIncusClient({request}).restoreCheckpoint('web','snap0');assert.deepEqual(calls,[{method:'PUT',path:'/1.0/instances/web',body:{restore:'snap0',stateful:false}}]);
+});

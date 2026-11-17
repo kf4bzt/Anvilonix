@@ -303,6 +303,13 @@ export function createNativeModule({dataDir,controlUrl,clock=Date.now}) {
       return {message:'Network interface '+(r.action==='add'?'addition':'removal')+' confirmed. Instance remains stopped; guest configuration and connectivity require verification.'};
     }));
   }));
+  async function checkpointApply(session,url,body){
+    try{return await reviewedRequest(session,url,{method:'POST',body:JSON.stringify(body),timeoutMs:90000});}
+    catch(error){
+      if(error.status===404)fail('Control did not expose the reviewed snapshot endpoint or could not find its target. Check the Control build and snapshot inventory before a new review. This attempt was not retried.',409);
+      throw error;
+    }
+  }
   const checkpointPath=(server,name)=>`${path(server,name)}/checkpoints`;
   router.get('/servers/:serverId/instances/:name/checkpoints/options',wrap(async(req,res)=>res.json(await reviewedRequest(req.dashboard,checkpointPath(req.params.serverId,req.params.name)+'/options',{timeoutMs:30000}))));
   router.post('/servers/:serverId/instances/:name/checkpoints/preview',wrap(async(req,res)=>{
@@ -322,7 +329,7 @@ export function createNativeModule({dataDir,controlUrl,clock=Date.now}) {
     const body={snapshotName:ticket.review.snapshotName,expectedUuid:ticket.review.instance.uuid,revision:ticket.review.revision,confirmName:name};ticket.requestId=req.body.requestId;
     res.status(202).json(await enqueue(req,{kind:'create-snapshot',serverId,instanceName:name,body},async session=>{
       if(ticket.expires<=clock())fail('Snapshot review expired before execution',409);
-      await reviewedRequest(session,checkpointPath(serverId,name),{method:'POST',body:JSON.stringify(body),timeoutMs:90000});
+      await checkpointApply(session,checkpointPath(serverId,name),body);
       return {message:'Local disk snapshot confirmed. Application consistency and restore verification remain unconfirmed; separate backups are still required.'};
     }));
   }));
@@ -346,7 +353,7 @@ export function createNativeModule({dataDir,controlUrl,clock=Date.now}) {
     const body={action:ticket.review.action,snapshotName:ticket.review.snapshotName,expectedUuid:ticket.review.instance.uuid,revision:ticket.review.revision,confirmName:name,confirmSnapshot:ticket.review.snapshotName};ticket.requestId=req.body.requestId;
     res.status(202).json(await enqueue(req,{kind:body.action+'-snapshot',serverId,instanceName:name,body},async session=>{
       if(ticket.expires<=clock())fail('Snapshot action review expired before execution',409);
-      await reviewedRequest(session,checkpointPath(serverId,name)+'/action',{method:'POST',body:JSON.stringify(body),timeoutMs:90000});
+      await checkpointApply(session,checkpointPath(serverId,name)+'/action',body);
       return {message:body.action==='restore'?'Incus restore operation confirmed; instance remains stopped. Verify configuration and application data before starting.':'Selected snapshot deletion confirmed. Other recovery points and the instance were retained.'};
     }));
   }));

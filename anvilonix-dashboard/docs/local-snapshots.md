@@ -80,3 +80,13 @@ Only the selected snapshot's actual Incus expiry timestamp changes. Instance sch
 Deploy matching Control and Dashboard images before using Edit expiry. Validation uses synthetic HTTP/WebSocket/browser fixtures, without production snapshot mutations.
 
 References: [Incus snapshot expiry](https://linuxcontainers.org/incus/docs/main/api-extensions/#snapshot-expiry), [Incus conditional writes](https://linuxcontainers.org/incus/docs/main/rest-api/#put-vs-patch).
+
+## Reviewed apply route correction — 2026-11-17
+
+A manual `create-snapshot` operation could complete its review and then end in needs-attention with the generic “Completion could not be confirmed” message. Control exposed the checkpoint options/preview endpoints and contained the reviewed mutation helpers, but the create/action apply routes were not mounted. Dashboard's mocked upstream tests did not detect that integration gap. Needs-attention is a completed uncertain/failed attempt, not a background operation that will continue retrying.
+
+The Control snapshot router now mounts the existing reviewed create, restore and delete helpers behind administrator authorization. Create still requires the reviewed UUID/revision and exact instance confirmation, storage reserve and busy/dependent-volume checks. Restore/delete retain both exact-name confirmations and their identity/configuration checks. Disk-only restore explicitly sends `stateful:false`. Verified deletion removes the selected Control recovery metadata. A shared per-instance lock covers reviewed checkpoint, policy and expiry writes and is acquired before asynchronous client lookup; it releases on all outcomes. Cache invalidation also runs after uncertain results.
+
+Dashboard now explains a missing snapshot endpoint/target instead of reducing an HTTP 404 to a generic completion message. It never interprets this as permission to replay a mutation. Existing needs-attention history is preserved; interrupted or uncertain snapshot attempts are not automatically retried or marked successful. After deploying matching Control and Dashboard images, inspect the retained snapshot inventory for the originally requested name before starting a fresh review.
+
+A new CI job starts real Dashboard and Control HTTP servers, logs in through their actual authentication flow and exercises manual creation, stale identity rejection, missing apply routes, uncertain dispatch, duplicate operation IDs, restore and deletion. Only the Incus client/storage is synthetic. Both app images depend on this job when it is present. A previously skipped apply-route test is now enabled. No production instance or snapshot is mutated during validation.

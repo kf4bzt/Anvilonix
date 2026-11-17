@@ -1,0 +1,50 @@
+// Real Dashboard -> Control HTTP regression; only the Incus client is synthetic.
+import test from 'node:test';
+import assert from 'node:assert/strict';
+import http from 'node:http';
+import {mkdtemp,rm} from 'node:fs/promises';
+import {tmpdir} from 'node:os';
+import {join} from 'node:path';
+import {makeApp,loggedInAgent} from '../../../incus-control/test/_agent.js';
+import {createApp as createDashboard} from '../../../anvilonix-dashboard/app.js';
+async function harness(t,{missing=false,uncertain=false}={}){
+ const state={uuid:'original',status:'Running',snapshots:[],creates:0,restores:0,deletes:0};
+ const root={root:{type:'disk',path:'/',pool:'data'}};
+ const client={getInstance:async name=>({name,type:'container',status:state.status,location:'member-a',config:{'volatile.uuid':state.uuid},expanded_devices:root}),listSnapshots:async()=>structuredClone(state.snapshots),getSnapshot:async(_name,snapshotName)=>structuredClone(state.snapshots.find(s=>s.name===snapshotName)),getStoragePool:async()=>({driver:'btrfs'}),storagePoolResources:async()=>({space:{total:100*1024**3,used:10*1024**3}}),listOperations:async()=>({}),createSnapshot:async(_name,name,stateful)=>{assert.equal(stateful,false);state.creates++;state.snapshots.push({name,created_at:'2026-11-17T12:00:00Z',stateful:false,config:{'user.secret':'synthetic-private'},expanded_devices:root});if(uncertain)throw Error('Synthetic connection lost after dispatch');},restoreCheckpoint:async()=>{state.restores++;},deleteSnapshot:async(_name,name)=>{state.deletes++;state.snapshots=state.snapshots.filter(s=>s.name!==name);}};
+ const control=await makeApp({clientFactory:async()=>client}),admin=await loggedInAgent(control.app);
+ const registered=await admin.post('/api/servers').send({name:'Synthetic lab',apiUrl:'https://incus.invalid:8443',fingerprint:'F'}).expect(201);
+ const serverId=registered.body.id;
+ const controlServer=http.createServer((req,res)=>{if(missing&&req.method==='POST'&&req.url.endsWith('/checkpoints')){res.writeHead(404,{'content-type':'text/plain'});return res.end('Cannot POST reviewed checkpoint');}control.app(req,res);});
+ await new Promise(resolve=>controlServer.listen(0,'127.0.0.1',resolve));
+ const dataDir=await mkdtemp(join(tmpdir(),'snapshot-cross-app-'));
+ const dashboard=createDashboard({sessionSecret:'snapshot-test-session-'.repeat(3),dataDir,controlUrl:`http://127.0.0.1:${controlServer.address().port}`,apps:{}});await dashboard.locals.native.ready;
+ const dashboardServer=http.createServer(dashboard);await new Promise(resolve=>dashboardServer.listen(0,'127.0.0.1',resolve));
+ t.after(async()=>{dashboardServer.closeAllConnections?.();controlServer.closeAllConnections?.();await Promise.all([new Promise(resolve=>dashboardServer.close(resolve)),new Promise(resolve=>controlServer.close(resolve))]);await rm(dataDir,{recursive:true,force:true});await rm(control.dir,{recursive:true,force:true});});
+ const origin=`http://127.0.0.1:${dashboardServer.address().port}`;
+ const login=await fetch(origin+'/api/auth/login',{method:'POST',headers:{'content-type':'application/json'},body:JSON.stringify({username:'admin',password:'pw'})});assert.equal(login.status,200);
+ const cookie=login.headers.getSetCookie().map(c=>c.split(';')[0]).join('; ');
+ async function request(path,{method='GET',body}={}){const r=await fetch(origin+path,{method,headers:{cookie,'content-type':'application/json'},...(body?{body:JSON.stringify(body)}:{})});return {status:r.status,body:await r.json()};}
+ async function finished(){for(let n=0;n<200;n++){const r=await request('/api/workspace/operations');const job=r.body[0];if(job&&!['queued','running'].includes(job.status))return job;await new Promise(resolve=>setTimeout(resolve,10));}throw Error('Operation did not finish');}
+ return {state,request,finished,url:`/api/workspace/servers/${serverId}/instances/npm-proxy01/checkpoints`};
+}
+const submit=(review,requestId='real-snapshot-request-1234')=>({reviewId:review.reviewId,confirmName:'npm-proxy01',requestId});
+test('actual Dashboard and Control create one reviewed manual snapshot and record success',async t=>{
+ const f=await harness(t),r=await f.request(f.url+'/preview',{method:'POST',body:{snapshotName:'manual-check'}});assert.equal(r.status,200);assert.equal(f.state.creates,0);
+ assert.equal((await f.request(f.url,{method:'POST',body:{...submit(r.body),confirmName:'wrong'}})).status,400);assert.equal(f.state.creates,0);
+ assert.equal((await f.request(f.url,{method:'POST',body:submit(r.body)})).status,202);assert.equal((await f.finished()).status,'succeeded');assert.equal(f.state.creates,1);assert.equal(f.state.snapshots[0].name,'manual-check');
+ assert.equal((await f.request(f.url,{method:'POST',body:submit(r.body)})).status,202);assert.equal(f.state.creates,1);
+});
+test('a changed instance is rejected through the real HTTP path without dispatching a snapshot',async t=>{
+ const f=await harness(t),r=await f.request(f.url+'/preview',{method:'POST',body:{snapshotName:'manual-check'}});f.state.uuid='replacement';assert.equal((await f.request(f.url,{method:'POST',body:submit(r.body)})).status,202);const job=await f.finished();assert.equal(job.status,'needs-attention');assert.match(job.message,/changed/);assert.equal(f.state.creates,0);
+});
+test('an uncertain create may leave a snapshot but is never replayed automatically',async t=>{
+ const f=await harness(t,{uncertain:true}),r=await f.request(f.url+'/preview',{method:'POST',body:{snapshotName:'manual-check'}});await f.request(f.url,{method:'POST',body:submit(r.body)});assert.equal((await f.finished()).status,'needs-attention');assert.equal(f.state.creates,1);assert.equal(f.state.snapshots.length,1);await f.request(f.url,{method:'POST',body:submit(r.body)});assert.equal(f.state.creates,1);
+});
+test('a missing Control apply route records an actionable message and makes no Incus mutation',async t=>{
+ const f=await harness(t,{missing:true}),r=await f.request(f.url+'/preview',{method:'POST',body:{snapshotName:'manual-check'}});await f.request(f.url,{method:'POST',body:submit(r.body)});const job=await f.finished();assert.equal(job.status,'needs-attention');assert.match(job.message,/reviewed snapshot endpoint/);assert.match(job.message,/not retried/);assert.equal(f.state.creates,0);
+});
+test('reviewed restore and deletion also traverse the real Control apply route',async t=>{
+ const f=await harness(t);f.state.status='Stopped';f.state.snapshots.push({name:'kept',created_at:'2026-11-17T12:00:00Z',stateful:false,config:{'user.secret':'private'},expanded_devices:{root:{type:'disk',path:'/',pool:'data'}}});
+ for(const action of ['restore','delete']){const r=await f.request(f.url+'/action-preview',{method:'POST',body:{action,snapshotName:'kept'}});assert.equal(r.status,200);assert.equal((await f.request(f.url+'/action',{method:'POST',body:{...submit(r.body,'snapshot-'+action+'-request-1234'),confirmSnapshot:'kept'}})).status,202);assert.equal((await f.finished()).status,'succeeded');}
+ assert.equal(f.state.restores,1);assert.equal(f.state.deletes,1);assert.equal(f.state.snapshots.length,0);assert.equal(f.state.status,'Stopped');
+});
