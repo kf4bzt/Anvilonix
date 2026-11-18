@@ -100,7 +100,7 @@ properties carry over unchanged if the Dashboard is only a UI and proxy.
 - Login stays Control's identity. Dashboard sign-in already uses Control's auth API, so there is no change.
 - The Control README, `GETTING_STARTED_CHECKLIST.md` and the Ansible/deploy docs are updated, and the CHANGELOG has an operational-impact note.
 
-**Status (2026-11-18):** implemented (Control 0.2.0-alpha.59, Dashboard 0.21.0), not yet deployed. Changes from the plan above:
+**Status (2026-11-18):** deployed (Control 0.2.0-alpha.59, Dashboard 0.21.0). Verified on docker-host: Control's `/` serves the backend page, `/app.js` returns 404, and the Dashboard's `/classic/` returns 301 to `/workspace/`. The UI is deleted after one more release. Changes from the plan above:
 - **Voice:** nothing left to delete. Control's voice input and output were already removed (commit `6d8ae86`), with no voice-only routes or settings left.
 - **Control-UI-only routes stay for one release.** The overview, form schemas, backup status and diagnostic tickets serve only Control's UI, but `CONTROL_UI=enabled` still needs them. They go when `incus-control/public/` is deleted.
 - **`/lib` static serving is fixed and gated.** It had been registered inside the error handler, so it only took effect after an error. It is now registered with the UI, and only while `CONTROL_UI=enabled`.
