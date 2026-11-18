@@ -29,6 +29,18 @@ function withTokenAuth(url, token) {
   }
 }
 
+// Turns a failed git call into a short, safe reason for the UI: git's last "fatal:" line
+// (or its last stderr line), with the token and any user:password@ in URLs removed.
+export function describeGitError(err, token) {
+  if (err?.killed || err?.signal === 'SIGTERM') return `timed out after ${CLONE_TIMEOUT_MS / 1000} seconds`;
+  const lines = String(err?.stderr || '').split('\n').map((l) => l.trim()).filter(Boolean);
+  let reason = [...lines].reverse().find((l) => /^fatal:/i.test(l)) || lines.at(-1) || '';
+  reason = reason.replace(/^fatal:\s*/i, '');
+  if (token) reason = reason.split(token).join('***');
+  reason = reason.replace(/(\/\/)[^\/@\s]+@/g, '$1');
+  return reason.length > 300 ? `${reason.slice(0, 297)}...` : reason;
+}
+
 async function cloneRepo(url, branch, token, execFileFn, { full = false } = {}) {
   if (!url) { const e = new Error('repo url is required'); e.expose = true; throw e; }
   const dir = await mkdtemp(join(tmpdir(), 'gitops-'));
@@ -44,7 +56,8 @@ async function cloneRepo(url, branch, token, execFileFn, { full = false } = {}) 
     return dir;
   } catch (err) {
     await rm(dir, { recursive: true, force: true }).catch(() => {});
-    const e = new Error('failed to fetch GitOps repo', { cause: err });
+    const reason = describeGitError(err, token);
+    const e = new Error(reason ? `failed to fetch GitOps repo: ${reason}` : 'failed to fetch GitOps repo', { cause: err });
     e.expose = true;
     throw e;
   }

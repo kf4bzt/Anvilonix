@@ -1,7 +1,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { stat } from 'node:fs/promises';
-import { fetchRepo, fetchFile, commitAndPushFile, fetchPreviousFileVersion, deleteFile } from '../lib/gitopsFetch.js';
+import { fetchRepo, describeGitError, fetchFile, commitAndPushFile, fetchPreviousFileVersion, deleteFile } from '../lib/gitopsFetch.js';
 
 // A fake execFileFn that simulates a real working tree well enough for fetchFile/
 // commitAndPushFile to exercise their real fs calls (write/read/mkdir) against a real temp
@@ -332,4 +332,25 @@ test('fetchFile/fetchRepo/commitAndPushFile never request an unshallow fetch (re
   await fetchFile({ url: 'https://example.com/repo.git', relPath: 'a.yaml', execFileFn });
   await commitAndPushFile({ url: 'https://example.com/repo.git', branch: 'main', relPath: 'a.yaml', content: 'x', message: 'm', execFileFn });
   assert.equal(calls.some((args) => args.includes('--unshallow')), false);
+});
+
+test('fetchRepo includes git\'s reason, without the token or URL credentials', async () => {
+  const execFileFn = async () => {
+    const err = new Error('Command failed');
+    err.stderr = "Cloning into '/tmp/x'...\nfatal: unable to access 'https://x-access-token:SECRET123@git.example.com/r.git/': server certificate verification failed. CAfile: none CRLfile: none\n";
+    throw err;
+  };
+  await assert.rejects(
+    () => fetchRepo({ url: 'https://git.example.com/r.git', token: 'SECRET123', execFileFn }),
+    (e) => e.expose === true
+      && /^failed to fetch GitOps repo: unable to access 'https:\/\/git\.example\.com\/r\.git\/': server certificate verification failed/.test(e.message)
+      && !e.message.includes('SECRET123') && !e.message.includes('x-access-token'),
+  );
+});
+
+test('describeGitError reports timeouts and falls back to the last stderr line', () => {
+  assert.equal(describeGitError({ killed: true, signal: 'SIGTERM' }), 'timed out after 30 seconds');
+  assert.equal(describeGitError({ stderr: 'warning: x\nremote: HTTP Basic: Access denied\n' }), 'remote: HTTP Basic: Access denied');
+  assert.equal(describeGitError({ stderr: 'fatal: Remote branch main not found in upstream origin\n' }), 'Remote branch main not found in upstream origin');
+  assert.equal(describeGitError(new Error('boom')), '');
 });

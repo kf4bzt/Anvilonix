@@ -6,8 +6,10 @@ RUN npm ci --omit=dev
 
 # git: shelled out to by lib/gitopsFetch.js to clone a GitOps source repo per
 # reconcile tick — real git rather than a pure-JS reimplementation, for
-# correct auth/protocol handling.
-RUN apt-get update && apt-get install -y --no-install-recommends git \
+# correct auth/protocol handling. ca-certificates is listed explicitly: the slim
+# base image has no CA bundle and --no-install-recommends skips git's, so without
+# it every https:// clone fails certificate verification.
+RUN apt-get update && apt-get install -y --no-install-recommends git ca-certificates \
     && rm -rf /var/lib/apt/lists/*
 
 COPY . .
