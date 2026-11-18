@@ -19,3 +19,22 @@ for(const width of [1440,390,320])test(`Jarvis streams a reply safely and approv
   expect(dialogs).toEqual([]);expect(errors).toEqual([]);
  }finally{await page.close();await f.close();}
 });
+// Same path as the 30-second timer: a refresh that does not move focus.
+const backgroundRefresh=page=>page.evaluate(()=>document.getElementById('refresh').click());
+test('a background refresh keeps the unsent message and unsaved settings',async({page})=>{
+ const f=await startLogDashboard({assistant:true}),errors=[];page.on('pageerror',e=>errors.push(e.message));try{
+  await enter(page,f);
+  const box=page.locator('[data-jarvis-form] textarea');await expect(box).toBeEnabled();
+  await box.click();await page.keyboard.type('Which instances are');
+  await backgroundRefresh(page);await expect(page.locator('[data-jarvis-form] textarea')).toHaveValue('Which instances are');
+  await expect(page.locator('[data-jarvis-form] textarea')).toBeFocused();
+  await page.keyboard.type(' stopped?');await expect(page.locator('[data-jarvis-form] textarea')).toHaveValue('Which instances are stopped?');
+  await page.locator('[data-jarvis-settings]').click();const model=page.locator('[data-jarvis-config] [name="model"]');await expect(model).toBeVisible();
+  await model.fill('draft-model');await backgroundRefresh(page);
+  await expect(page.locator('[data-jarvis-config] [name="model"]')).toHaveValue('draft-model');
+  await expect(page.locator('[data-jarvis-form] textarea')).toHaveValue('Which instances are stopped?');
+  await page.locator('[data-jarvis-form] textarea').press('Enter');
+  await expect(page.locator('.jarvis-message.assistant').last()).toContainText('web is stopped.');await expect(page.locator('[data-jarvis-form] textarea')).toHaveValue('');
+  expect(errors).toEqual([]);
+ }finally{await page.close();await f.close();}
+});
