@@ -7,7 +7,7 @@
 
 services:
   anvilonix-hosts:
-    image: ${IMAGE_REGISTRY:-registry.timsseclab.com/kf4bzt/homelab}/anvilonix-hosts:${IMAGE_TAG:-0.3.0}
+    image: ${IMAGE_REGISTRY:-registry.timsseclab.com/kf4bzt/homelab}/anvilonix-hosts:${IMAGE_TAG:-0.4.0}
     container_name: anvilonix-hosts
     restart: unless-stopped
     environment:
