@@ -61,3 +61,17 @@ test('OS update: stop after this host finishes the current host and stops',async
   await expect(run.locator('.hosts-progress li').filter({hasText:'member-b'})).toContainText('Waiting');
  }finally{await page.close();await f.close();}
 });
+
+test('OS update: a review that cannot be prepared stays open with its reason',async({page})=>{
+ const f=await startLogDashboard({hosts:true});try{
+  await enter(page,f);const h=page.locator('[data-hosts]');
+  await expect(h).toContainText('Anvilonix Hosts 0.2.0');
+  await setUp(h,'member-a','10.0.0.1');
+  f.hostsRunner.removePlans();
+  await h.getByRole('button',{name:'Update OS…'}).click();
+  const u=h.locator('[data-hosts-update]');
+  await expect(u).toContainText('The review could not be prepared: Anvilonix Hosts does not support this yet. Update it to the latest version.');
+  await page.evaluate(()=>document.getElementById('refresh').click());await expect(u).toContainText('could not be prepared');
+  await u.getByRole('button',{name:'Close'}).click();await expect(h.locator('[data-hosts-update]')).toHaveCount(0);
+ }finally{await page.close();await f.close();}
+});

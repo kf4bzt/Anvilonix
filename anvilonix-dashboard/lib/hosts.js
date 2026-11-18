@@ -53,6 +53,8 @@ function relay(e) {
   if (e.expose) return e;
   if (e.status === 401) return fail(502, 'Anvilonix Hosts refused the Dashboard token. Check that HOSTS_TOKEN matches on both.');
   if ([400, 404, 409, 502].includes(e.status) && e.upstreamMessage) return fail(e.status, e.upstreamMessage);
+  // A route the runner does not have answers 404 with no JSON reason: it is older than this Dashboard.
+  if (e.status === 404) return fail(502, 'Anvilonix Hosts does not support this yet. Update it to the latest version.');
   return fail(502, UNREACHABLE);
 }
 
@@ -80,8 +82,8 @@ export function createHostsRouter({getClient, audit = async () => {}, clock = Da
     if (!c) return res.json({configured: false});
     const conns = connections(req.dashboard);
     try {
-      const [key, hosts, runs] = await Promise.all([c.request('/api/key'), c.request('/api/hosts'), c.request('/api/runs').catch(() => [])]);
-      res.json({configured: true, reachable: true, key: {publicKey: text(key.publicKey, 512), fingerprint: text(key.fingerprint, 128), sourceAddress: text(key.sourceAddress, 256), setupScript: text(key.setupScript, 4096)}, ...hostUpdatesView(hosts),
+      const [key, hosts, runs, health] = await Promise.all([c.request('/api/key'), c.request('/api/hosts'), c.request('/api/runs').catch(() => []), c.request('/healthz').catch(() => null)]);
+      res.json({configured: true, reachable: true, version: text(health?.version, 32), key: {publicKey: text(key.publicKey, 512), fingerprint: text(key.fingerprint, 128), sourceAddress: text(key.sourceAddress, 256), setupScript: text(key.setupScript, 4096)}, ...hostUpdatesView(hosts),
         runs: (Array.isArray(runs) ? runs : []).slice(0, 10).map(runView).filter(Boolean), connections: await conns});
     } catch (e) {
       await conns.catch(() => {});
@@ -134,11 +136,21 @@ export function createHostsRouter({getClient, audit = async () => {}, clock = Da
     const server = ((await control.request('/api/servers')) || []).find(s => s?.id === serverId);
     if (!server) throw fail(404, 'That connection is not registered in Incus Control');
     const c = client(), path = `/api/servers/${encodeURIComponent(serverId)}`;
-    const [plan, hostsNow, cluster] = await Promise.all([
-      c.request(`/api/plans/os-update?connection=${encodeURIComponent(serverId)}`),
-      c.request('/api/hosts'),
-      control.request(`${path}/cluster`, {timeoutMs: 30000}),
+    // Everything is read in parallel and bounded, so the review answers well inside a
+    // reverse proxy's usual 60-second limit even when Control is slow.
+    const settle = p => p.then(value => ({value}), error => ({error}));
+    const [planR, hostsR, clusterR, readinessR, cephR, instancesR] = await Promise.all([
+      settle(c.request(`/api/plans/os-update?connection=${encodeURIComponent(serverId)}`, {timeoutMs: 20000})),
+      settle(c.request('/api/hosts', {timeoutMs: 20000})),
+      settle(control.request(`${path}/cluster`, {timeoutMs: 40000})),
+      settle(control.request(`${path}/topology/failure-readiness`, {timeoutMs: 40000})),
+      settle(control.request(`${path}/ceph/health`, {timeoutMs: 25000})),
+      settle(control.request(`${path}/instances`, {timeoutMs: 25000})),
     ]);
+    if (planR.error) throw planR.error;
+    if (hostsR.error) throw hostsR.error;
+    if (clusterR.error) throw fail(502, 'Incus Control did not list the cluster members in time. Try again.');
+    const plan = planR.value, hostsNow = hostsR.value, cluster = clusterR.value;
     const problems = [...(Array.isArray(plan.problems) ? plan.problems.map(p => text(p, 300)) : [])], warnings = [];
     if (hostsNow?.activeRun) problems.push('Another host run is in progress. Wait for it to finish.');
     const clustered = !!cluster?.enabled, planned = (Array.isArray(plan.members) ? plan.members : []).filter(m => validMember(m?.member));
@@ -151,20 +163,22 @@ export function createHostsRouter({getClient, audit = async () => {}, clock = Da
         if (row && m.status !== 'Online') problems.push(`${m.name} is ${m.status || 'not online'}. Every member must be online.`);
       }
       try {
-        const readiness = await control.request(`${path}/topology/failure-readiness`, {timeoutMs: 45000});
+        if (readinessR.error) throw readinessR.error;
+        const readiness = readinessR.value;
         for (const r of Array.isArray(readiness?.members) ? readiness.members : []) {
           const row = members.find(x => x.member === r?.member), sum = r?.summary || {};
           if (row) row.displaced = count(sum.displaced);
           if (count(sum.noCapacity)) problems.push(`${r.member}: ${sum.noCapacity} running instance${sum.noCapacity === 1 ? '' : 's'} would not fit on the other members.`);
           if (count(sum.pinned)) warnings.push(`${r.member}: ${sum.pinned} instance${sum.pinned === 1 ? ' uses' : 's use'} devices only that host has and will be stopped while it is updated.`);
         }
-      } catch (e) { problems.push(`Evacuation capacity could not be checked: ${e.upstreamMessage || 'Incus Control did not answer'}.`); }
+      } catch (e) { problems.push(`Evacuation capacity could not be checked: ${e.upstreamMessage || (e.name === 'TimeoutError' ? 'Incus Control took too long' : 'Incus Control did not answer')}. Try again.`); }
     } else {
-      const running = ((await control.request(`${path}/instances`).catch(() => [])) || []).filter(i => i?.status === 'Running').map(i => text(i.name, 128));
+      const running = (Array.isArray(instancesR.value) ? instancesR.value : []).filter(i => i?.status === 'Running').map(i => text(i.name, 128));
       if (running.length) warnings.push(`This is a standalone server. If a reboot is needed, its running instances stop and start again: ${running.slice(0, 20).join(', ')}${running.length > 20 ? ` and ${running.length - 20} more` : ''}.`);
     }
     try {
-      const ceph = await control.request(`${path}/ceph/health`, {timeoutMs: 30000});
+      if (cephR.error) throw cephR.error;
+      const ceph = cephR.value;
       if (ceph?.configured === true && ceph.reachable !== true) problems.push('Ceph health could not be read. Check Ceph before evacuating hosts.');
       else if (ceph?.configured === true && ceph.overallStatus !== 'HEALTH_OK') problems.push(`Ceph reports ${text(ceph.overallStatus, 20) || 'an unknown state'}. Wait for HEALTH_OK before evacuating hosts.`);
     } catch { warnings.push('Ceph health could not be read from Incus Control.'); }

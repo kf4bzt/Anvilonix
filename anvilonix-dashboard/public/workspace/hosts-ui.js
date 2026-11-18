@@ -58,7 +58,7 @@ export function hostsUI({api,changed,scanned=()=>{}}){
  function keySection(){
   const k=state.key;
   return `<section class="panel"><div class="panel-heading"><div><h2>Runner key</h2><p>Run this once on each Incus host, as a user with sudo. It creates the <code class="inline">anvilonix-hosts</code> user, installs the runner's public key and allows passwordless sudo for it.</p></div><button type="button" class="secondary" data-hosts-copy>Copy setup script</button></div>
-<p class="hosts-key">Key fingerprint <code class="inline">${esc(k.fingerprint)}</code></p>
+<p class="hosts-key">Key fingerprint <code class="inline">${esc(k.fingerprint)}</code>${state.version?` · Anvilonix Hosts ${esc(state.version)}`:''}</p>
 <pre class="hosts-script">${esc(k.setupScript)}</pre>
 ${k.sourceAddress?`<p class="muted">The key only works from ${esc(k.sourceAddress)}.</p>`:'<p class="callout">Set HOSTS_SOURCE_ADDRESS on Anvilonix Hosts to the address hosts see it connect from. The setup script then accepts the key only from there.</p>'}</section>`;
  }
@@ -80,6 +80,7 @@ ${hosts?`<ol class="hosts-progress">${hosts}</ol>`:''}
  function updateReview(conn){
   if(update?.serverId!==conn.id)return '';
   if(update.loading)return '<p class="muted hosts-update">Checking the hosts, capacity and Ceph…</p>';
+  if(update.error)return `<div class="hosts-update workspace-form" data-hosts-update><h3>Rolling OS update</h3><p class="callout" role="alert">The review could not be prepared: ${esc(update.error)}</p><div class="workflow-actions"><button type="button" class="secondary" data-hosts-update-cancel>Close</button></div></div>`;
   const r=update.data,list=items=>`<ul>${items.map(x=>`<li>${esc(x)}</li>`).join('')}</ul>`;
   const rows=r.members.map(m=>`<tr><td>${esc(memberLabel(m.member))}</td><td>${esc(m.status||'—')}</td><td>${m.pending??'—'}${m.security?` (<b>${m.security} security</b>)`:''}</td><td>${m.rebootRequired?'Yes':'If needed'}</td><td>${m.displaced??'—'}</td></tr>`).join('');
   return `<div class="hosts-update workspace-form" data-hosts-update><h3>Rolling OS update</h3>
@@ -131,7 +132,8 @@ ${r.ready?`<label><span>Type <b>${esc(r.name)}</b> to start</span><input name="c
   const logEl=root.querySelector('[data-hosts-log]');
   if(logEl&&watch){if(watch.stick)logEl.scrollTop=logEl.scrollHeight;else logEl.scrollTop=watch.scroll||0;logEl.onscroll=()=>{watch.stick=logEl.scrollTop+logEl.clientHeight>=logEl.scrollHeight-8;watch.scroll=logEl.scrollTop;};}
   root.querySelectorAll('[data-hosts-review-update]').forEach(b=>b.onclick=async()=>{const serverId=b.dataset.server;update={serverId,loading:true};delete edits['confirm-update'];note=error='';changed();
-   try{const data=await api(`/api/workspace/hosts/servers/${encodeURIComponent(serverId)}/os-update/review`,{timeoutMs:90000});if(update?.serverId===serverId)update={serverId,data};}catch(e){if(update?.serverId===serverId)update=null;error=e.message;}changed();});
+   // A failed review stays open with its reason, next to the button that opened it.
+   try{const data=await api(`/api/workspace/hosts/servers/${encodeURIComponent(serverId)}/os-update/review`,{timeoutMs:90000});if(update?.serverId===serverId)update={serverId,data};}catch(e){if(update?.serverId===serverId)update={serverId,error:e.message};}changed();});
   root.querySelector('[data-hosts-update-cancel]')?.addEventListener('click',()=>{update=null;delete edits['confirm-update'];changed();});
   root.querySelector('[data-hosts-start-update]')?.addEventListener('click',()=>{const u=update;run('start-update',async()=>{
    const started=await api(`/api/workspace/hosts/servers/${encodeURIComponent(u.serverId)}/os-update`,{method:'POST',body:JSON.stringify({reviewId:u.data.reviewId,confirmName:String(v('confirm-update','')).trim()})});

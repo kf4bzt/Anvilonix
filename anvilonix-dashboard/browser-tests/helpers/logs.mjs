@@ -190,14 +190,16 @@ function failureFixture(member,reserve){
 // Anvilonix Hosts: member-a answers a scan with updates; member-b refuses the runner key
 // until fixMemberB(). An OS update run advances one host event each time it is read.
 function hostsMemory(){
-    const calls=[],hosts=[],results={},runs=[];let memberBFixed=false;
+    const calls=[],hosts=[],results={},runs=[];let memberBFixed=false,plansMissing=false;
     const keys={'10.0.0.1':'SHA256:member-a-ed25519','10.0.0.2':'SHA256:member-b-ed25519'};
     const fail=(status,upstreamMessage)=>{throw Object.assign(new Error(upstreamMessage),{status,upstreamMessage});};
-    return {calls,fixMemberB(){memberBFixed=true;},async request(path,options={}){
+    return {calls,fixMemberB(){memberBFixed=true;},removePlans(){plansMissing=true;},async request(path,options={}){
         const method=options.method||'GET',body=options.body?JSON.parse(options.body):undefined;calls.push({path,method,body});
         if(path==='/api/key')return {publicKey:'ssh-ed25519 AAAAsynthetic anvilonix-hosts',fingerprint:'SHA256:runner-key',sourceAddress:null,setupScript:"sudo sh -eu <<'ANVILONIX'\nid anvilonix-hosts >/dev/null 2>&1 || useradd --system anvilonix-hosts\nANVILONIX"};
         const active=runs.find(r=>r.status==='running');
         if(path==='/api/hosts')return {hosts,results,scanning:false,activeRun:active||null};
+        if(path==='/healthz')return {ok:true,app:'anvilonix-hosts',version:'0.2.0'};
+        if(path.startsWith('/api/plans/os-update')&&plansMissing)throw Object.assign(new Error('Upstream HTTP 404'),{status:404});
         if(path.startsWith('/api/plans/os-update')){const connection=new URL(path,'http://x').searchParams.get('connection'),mine=hosts.filter(h=>h.connection===connection),problems=[];
             const members=mine.map(h=>{const r=results[connection]?.[h.member];if(!r)problems.push(`${h.member} has not been scanned yet. Scan it first.`);else if(!r.ok)problems.push(`${h.member}: the last scan failed (${r.error}). Fix it and scan again.`);return {member:h.member,address:h.address,port:22,fingerprint:h.hostKey.fingerprint,checkedAt:r?.checkedAt||null,pending:r?.packages?.pending??null,security:r?.packages?.security??null,rebootRequired:r?.rebootRequired??null};});
             return {connection,standalone:false,members,problems,ready:!problems.length,revision:'rev-'+JSON.stringify(members).length};}

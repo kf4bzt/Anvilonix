@@ -16,13 +16,15 @@ async function setup(t,o={}){
     if(p==='/api/servers')return [{id:SRV,name:'Incus-Cluster'},{id:SOLO,name:'Solo'}];
     if(p===`/api/servers/${SRV}/cluster`)return {enabled:true,members};
     if(p===`/api/servers/${SOLO}/cluster`)return {enabled:false};
-    if(p.endsWith('/topology/failure-readiness')){if(o.readiness==='down')throw Object.assign(new Error('x'),{status:503,upstreamMessage:'Cluster mode is unknown'});return {members:members.map(m=>({member:m.name,summary:{displaced:3,noCapacity:m.name==='incus2'?o.noCapacity||0:0,pinned:m.name==='incus1'?o.pinned||0:0}}))};}
+    if(p.endsWith('/topology/failure-readiness')){if(o.readiness==='slow')throw new DOMException('The operation was aborted due to timeout','TimeoutError');if(o.readiness==='down')throw Object.assign(new Error('x'),{status:503,upstreamMessage:'Cluster mode is unknown'});return {members:members.map(m=>({member:m.name,summary:{displaced:3,noCapacity:m.name==='incus2'?o.noCapacity||0:0,pinned:m.name==='incus1'?o.pinned||0:0}}))};}
     if(p.endsWith('/ceph/health'))return o.ceph||{configured:false};
     if(p===`/api/servers/${SOLO}/instances`)return [{name:'web',status:'Running'},{name:'db',status:'Stopped'}];
     if(p==='/api/alerts')return {active:[]};
     return [];}};
   const calls=[];
   const hosts={request:async(p,opt={})=>{calls.push({p,method:opt.method||'GET',body:opt.body&&JSON.parse(opt.body)});
+    if(p==='/healthz')return {ok:true,app:'anvilonix-hosts',version:o.oldHosts?'0.1.0':'0.2.0'};
+    if(p.startsWith('/api/plans/os-update')&&o.oldHosts)throw Object.assign(new Error('Upstream HTTP 404'),{status:404});
     if(p.startsWith('/api/plans/os-update')){const solo=p.includes(SOLO);return {connection:solo?SOLO:SRV,members:(solo?['_server']:o.planMembers||['incus1','incus2']).map(member=>({member,pending:5,security:1,rebootRequired:true,checkedAt:'t',address:'10.0.0.1',fingerprint:'f'})),problems:o.planProblems||[],ready:!(o.planProblems||[]).length,revision:'rev-1'};}
     if(p==='/api/hosts')return {hosts:[],results:{},activeRun:o.active?{id:RUN,kind:'scan',target:'all',status:'running'}:null};
     if(p==='/api/runs/os-update')return {id:RUN,kind:'os-update',target:SRV,user:'alice',status:'running',members:['incus1','incus2'],stopRequested:false,secret:'x'};
@@ -80,4 +82,16 @@ test('run status, output and stop relay the runner with bounded fields',async t=
   assert.equal((await agent.post(`/api/workspace/hosts/runs/${RUN}/stop`).expect(200)).body.stopRequested,true);
   await agent.get('/api/workspace/hosts/runs/..%2Fkey').expect(400);
   assert.equal((await agent.get('/api/workspace/hosts').expect(200)).body.runs[0].status,'success');
+});
+
+test('an Anvilonix Hosts without update support is reported as outdated, and the page shows its version',async t=>{
+  const {agent}=await setup(t,{oldHosts:true});
+  await agent.get(`/api/workspace/hosts/servers/${SRV}/os-update/review`).expect(502).expect(r=>assert.match(r.body.error,/does not support this yet\. Update it/));
+  assert.equal((await agent.get('/api/workspace/hosts').expect(200)).body.version,'0.1.0');
+});
+
+test('a failure-readiness check that times out becomes a problem, not a failed review',async t=>{
+  const {agent}=await setup(t,{readiness:'slow'});
+  const r=await review(agent);
+  assert.equal(r.ready,false);assert.ok(r.problems.some(p=>/capacity could not be checked: Incus Control took too long\. Try again\./.test(p)),r.problems.join('|'));
 });
