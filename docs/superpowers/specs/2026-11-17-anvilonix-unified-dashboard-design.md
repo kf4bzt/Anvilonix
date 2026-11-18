@@ -121,6 +121,17 @@ properties carry over unchanged if the Dashboard is only a UI and proxy.
   - Prints Control's client certificate fingerprint for trusting on Incus.
 - Versions are pinned together (the existing coordinated pinned rollouts in `deploy/ci`). A bundle version maps to one tested set of image tags.
 
+**Status (2026-11-18):** implemented in `deploy/anvilonix/`, not yet used on docker-host. Changes from the plan above:
+- **Profiles:** Backups, Monitoring, Deploy and **Hosts** (host-updates step 4).
+- **No shared `env_file`:** each service gets only its own settings, through `environment:`. One `.env` holds every app's secret under its own name (`CONTROL_SESSION_SECRET`, `DASHBOARD_SESSION_SECRET` and so on).
+- **`init.sh` also writes `COMPOSE_PROFILES`** and the internal addresses of the chosen apps. The Dashboard and Control link only apps that run, so an app you don't run isn't reported as unavailable. `none` turns them all off; no arguments keeps the current choice.
+- **`init.sh` creates Control's client certificate** (ECDSA P-384, `data/control/tls/`) when missing and prints its fingerprint. It also creates `anvilonix-net`, which stays external so other projects (the Gateway) can join it.
+- **No Control config file:** its defaults already point at `data/tls`.
+- **Ports:** `compose.ports.yml` optionally publishes Control (`/metrics`) and the optional apps' pages, bound to `127.0.0.1` by default.
+- **Pinned set:** tags are fixed in `compose.yml`, not overridable, and the new CI job `test:anvilonix-bundle` fails when a pin differs from an app's released version. Each release must bump the bundle in the same commit.
+- **Bundle or per-app layout, never both on one host.** They share container names. docker-host keeps its per-app layout for now.
+- **Validated:** the real images were started locally with the backups and hosts profiles. All four services were healthy, first-run setup worked through the Dashboard, and the Dashboard reported Backups and Hosts connected. Control published no port but answered on `anvilonix-net`, and the ports overlay published `/metrics` on `127.0.0.1`.
+
 ## Phase F — Guided first run
 
 When the Dashboard detects **no Incus connection registered**, an administrator

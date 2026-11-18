@@ -1,0 +1,179 @@
+# Anvilonix, one install. Incus Control (the backend) and the Dashboard (the interface)
+# always run; Backups, Monitoring, Deploy and Hosts are optional Compose profiles.
+#
+#   ./init.sh [backups] [monitoring] [deploy] [hosts]   # once, and to change profiles
+#   docker compose up -d
+#
+# Image versions are pinned here as one tested set; deploy/ci/check-bundle.mjs keeps them
+# equal to each app's released version. To upgrade, update this checkout and run
+# `docker compose pull && docker compose up -d`.
+#
+# Only the Dashboard publishes a host port. compose.ports.yml optionally publishes Control
+# (for Prometheus /metrics) and the optional apps' own pages.
+#
+# Each service gets only its own settings: no shared env_file, so one app's secrets are
+# not visible to another.
+
+services:
+  incus-control:
+    image: ${ANVILONIX_REGISTRY:-registry.timsseclab.com/kf4bzt/homelab}/incus-control:0.2.0-alpha.59
+    container_name: incus-control
+    restart: unless-stopped
+    environment:
+      SESSION_SECRET: ${CONTROL_SESSION_SECRET:?Run ./init.sh first}
+      BACKUP_SECRET: ${CONTROL_BACKUP_SECRET:?Run ./init.sh first}
+      MONITORING_TOKEN: ${MONITORING_TOKEN:-}
+      TRUST_PROXY: ${CONTROL_TRUST_PROXY:-}
+      CONTROL_UI: disabled
+      DASHBOARD_URL: ${DASHBOARD_URL:-}
+      ANVILONIX_URL: ${CONTROL_BACKUPS_URL:-}
+      ANVILONIX_STATUS_TOKEN: ${BACKUPS_STATUS_TOKEN:-}
+      ANVILONIX_TRIGGER_TOKEN: ${BACKUPS_TRIGGER_TOKEN:-}
+      ANVILONIX_PUBLIC_URL: ${BACKUPS_PUBLIC_URL:-}
+      INITIAL_ADMIN_USERNAME: ${INITIAL_ADMIN_USERNAME:-}
+      INITIAL_ADMIN_PASSWORD: ${INITIAL_ADMIN_PASSWORD:-}
+    volumes:
+      # Users, servers, alerts and history; tls/ holds the Incus client certificate.
+      - ./data/control:/app/data
+      - ./data/control/tls:/app/data/tls:ro
+    healthcheck:
+      test: ["CMD", "node", "-e", "fetch('http://127.0.0.1:8080/healthz').then(r=>{if(!r.ok)process.exit(1)}).catch(()=>process.exit(1))"]
+      interval: 30s
+      timeout: 5s
+      retries: 3
+      start_period: 15s
+    networks: [anvilonix-net]
+
+  anvilonix-dashboard:
+    image: ${ANVILONIX_REGISTRY:-registry.timsseclab.com/kf4bzt/homelab}/anvilonix-dashboard:0.21.0
+    container_name: anvilonix-dashboard
+    restart: unless-stopped
+    ports:
+      - "${DASHBOARD_ADDRESS:-0.0.0.0}:${DASHBOARD_PORT:-8083}:8083"
+    environment:
+      SESSION_SECRET: ${DASHBOARD_SESSION_SECRET:?Run ./init.sh first}
+      COOKIE_SECURE: ${DASHBOARD_COOKIE_SECURE:-false}
+      TRUST_PROXY: ${DASHBOARD_TRUST_PROXY:-false}
+      DATA_DIR: /data
+      INCUS_CONTROL_URL: http://incus-control:8080
+      # Each optional app is linked only when ./init.sh enabled its profile.
+      BACKUPS_URL: ${DASHBOARD_BACKUPS_URL:-}
+      BACKUPS_PUBLIC_URL: ${BACKUPS_PUBLIC_URL:-}
+      BACKUPS_STATUS_TOKEN: ${BACKUPS_STATUS_TOKEN:-}
+      MONITORING_URL: ${DASHBOARD_MONITORING_URL:-}
+      MONITORING_PUBLIC_URL: ${MONITORING_PUBLIC_URL:-}
+      MONITOR_USERNAME: ${MONITOR_USERNAME:-admin}
+      MONITOR_PASSWORD: ${MONITOR_PASSWORD:-}
+      DEPLOY_URL: ${DASHBOARD_DEPLOY_URL:-}
+      DEPLOY_PUBLIC_URL: ${DEPLOY_PUBLIC_URL:-}
+      DEPLOY_USERNAME: ${DEPLOY_USERNAME:-}
+      DEPLOY_PASSWORD: ${DEPLOY_PASSWORD:-}
+      HOSTS_URL: ${DASHBOARD_HOSTS_URL:-}
+      HOSTS_TOKEN: ${HOSTS_TOKEN:-}
+    volumes:
+      - ./data/dashboard:/data
+    read_only: true
+    cap_drop: [ALL]
+    security_opt: ["no-new-privileges:true"]
+    depends_on:
+      incus-control:
+        condition: service_healthy
+    healthcheck:
+      test: ["CMD", "node", "-e", "fetch('http://127.0.0.1:8083/healthz').then(r=>{if(!r.ok)process.exit(1)}).catch(()=>process.exit(1))"]
+      interval: 30s
+      timeout: 5s
+      retries: 3
+      start_period: 15s
+    networks: [anvilonix-net]
+
+  anvilonix-backups:
+    profiles: [backups]
+    image: ${ANVILONIX_REGISTRY:-registry.timsseclab.com/kf4bzt/homelab}/anvilonix-backups:0.3.0
+    container_name: anvilonix-backups
+    restart: unless-stopped
+    environment:
+      USERS_PATH: /app/data/users.json
+      SOURCES_PATH: /app/data/sources.json
+      STORAGE_ROOT: /app/storage
+      SESSION_SECRET: ${BACKUPS_SESSION_SECRET:?Run ./init.sh first}
+      ANVILONIX_SECRET: ${BACKUPS_SECRET:?Run ./init.sh first}
+      ANVILONIX_STATUS_TOKEN: ${BACKUPS_STATUS_TOKEN:?Run ./init.sh first}
+      ANVILONIX_TRIGGER_TOKEN: ${BACKUPS_TRIGGER_TOKEN:?Run ./init.sh first}
+    volumes:
+      - ./data/backups/data:/app/data
+      # Backup archives; this grows with retention.
+      - ./data/backups/storage:/app/storage
+    healthcheck:
+      test: ["CMD", "node", "-e", "fetch('http://127.0.0.1:8080/healthz').then(r=>{if(!r.ok)process.exit(1)}).catch(()=>process.exit(1))"]
+      interval: 30s
+      timeout: 5s
+      retries: 3
+      start_period: 15s
+    networks: [anvilonix-net]
+
+  anvilonix-monitoring:
+    profiles: [monitoring]
+    image: ${ANVILONIX_REGISTRY:-registry.timsseclab.com/kf4bzt/homelab}/anvilonix-monitoring:0.1.5
+    container_name: anvilonix-monitoring
+    restart: unless-stopped
+    environment:
+      HOST: 0.0.0.0
+      PORT: 8090
+      INCUS_CONTROL_URL: http://incus-control:8080
+      MONITORING_TOKEN: ${MONITORING_TOKEN:?Run ./init.sh first}
+      MONITOR_USERNAME: ${MONITOR_USERNAME:-admin}
+      MONITOR_PASSWORD: ${MONITOR_PASSWORD:?Run ./init.sh first}
+    read_only: true
+    cap_drop: [ALL]
+    security_opt: ["no-new-privileges:true"]
+    networks: [anvilonix-net]
+
+  anvilonix-deploy:
+    profiles: [deploy]
+    image: ${ANVILONIX_REGISTRY:-registry.timsseclab.com/kf4bzt/homelab}/anvilonix-deploy:0.5.1
+    container_name: anvilonix-deploy
+    restart: unless-stopped
+    environment:
+      NODE_ENV: production
+      HOST: 0.0.0.0
+      PORT: 8082
+      SESSION_SECRET: ${DEPLOY_SESSION_SECRET:?Run ./init.sh first}
+      INCUS_CONTROL_URL: http://incus-control:8080
+      # A Control account for Deploy; create it after the first sign-in (see README).
+      INCUS_CONTROL_USERNAME: ${DEPLOY_CONTROL_USERNAME:-}
+      INCUS_CONTROL_PASSWORD: ${DEPLOY_CONTROL_PASSWORD:-}
+    volumes:
+      - ./data/deploy:/app/data
+    read_only: true
+    tmpfs: [/tmp]
+    cap_drop: [ALL]
+    security_opt: ["no-new-privileges:true"]
+    networks: [anvilonix-net]
+
+  anvilonix-hosts:
+    profiles: [hosts]
+    image: ${ANVILONIX_REGISTRY:-registry.timsseclab.com/kf4bzt/homelab}/anvilonix-hosts:0.4.0
+    container_name: anvilonix-hosts
+    restart: unless-stopped
+    environment:
+      HOSTS_TOKEN: ${HOSTS_TOKEN:?Run ./init.sh first}
+      HOSTS_SOURCE_ADDRESS: ${HOSTS_SOURCE_ADDRESS:-}
+      HOSTS_INSTANCE: ${HOSTS_INSTANCE:-}
+      SCAN_INTERVAL_HOURS: ${HOSTS_SCAN_INTERVAL_HOURS:-6}
+      DATA_DIR: /app/data
+    volumes:
+      # SSH key pair, host inventory with pinned host keys, scan results and run logs.
+      - ./data/hosts:/app/data
+    healthcheck:
+      test: ["CMD", "node", "-e", "fetch('http://127.0.0.1:8086/healthz').then(r=>{if(!r.ok)process.exit(1)}).catch(()=>process.exit(1))"]
+      interval: 30s
+      timeout: 5s
+      retries: 3
+      start_period: 15s
+    networks: [anvilonix-net]
+
+# Created by ./init.sh and shared by name, so other Compose projects (for example the
+# Anvilonix Gateway) can join it.
+networks:
+  anvilonix-net:
+    external: true

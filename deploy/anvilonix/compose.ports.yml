@@ -1,0 +1,17 @@
+# Optional: publish more than the Dashboard.
+#   docker compose -f compose.yml -f compose.ports.yml up -d
+# Incus Control: its API and Prometheus /metrics (its own web UI is retired).
+# The optional apps: their own pages, if you still use them directly.
+services:
+  incus-control:
+    ports:
+      - "${CONTROL_ADDRESS:-127.0.0.1}:${CONTROL_PORT:-8080}:8080"
+  anvilonix-backups:
+    ports:
+      - "${BACKUPS_ADDRESS:-127.0.0.1}:${BACKUPS_PORT:-8081}:8080"
+  anvilonix-monitoring:
+    ports:
+      - "${MONITORING_ADDRESS:-127.0.0.1}:${MONITORING_PORT:-8090}:8090"
+  anvilonix-deploy:
+    ports:
+      - "${DEPLOY_ADDRESS:-127.0.0.1}:${DEPLOY_PORT:-8085}:8082"

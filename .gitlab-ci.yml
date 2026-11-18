@@ -151,6 +151,30 @@ test:docker-rollout:
         - .gitlab-ci.yml
         - deploy/docker/**/*
 
+# The one-install bundle (deploy/anvilonix): pinned image tags must equal each app's
+# released version, init.sh must behave, and Compose must accept every profile. Runs on
+# any app's compose change too, so a release that forgets the bundle fails here.
+test:anvilonix-bundle:
+  stage: test
+  image: docker:27
+  before_script:
+    - apk add --no-cache nodejs bash openssl coreutils >/dev/null
+  script:
+    - node deploy/ci/check-bundle.mjs
+    - node --test deploy/ci/test/check-bundle.test.mjs
+    - bash deploy/anvilonix/tests/init.test.sh
+    - cp -r deploy/anvilonix /tmp/bundle && cd /tmp/bundle
+    - ./init.sh --no-network backups monitoring deploy hosts >/dev/null
+    - docker compose -f compose.yml -f compose.ports.yml config -q
+    - COMPOSE_PROFILES= docker compose config --services
+  rules:
+    - if: $CI_COMMIT_TAG
+    - changes:
+        - .gitlab-ci.yml
+        - deploy/anvilonix/**/*
+        - deploy/ci/**/*
+        - "*/docker-compose.yml"
+
 # --- incus-control ---------------------------------------------------------
 
 test:incus-control:

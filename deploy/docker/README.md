@@ -14,6 +14,10 @@ release helper that tie them together.
 > **Don't run two copies of an app.** Two live copies of anvilonix-backups, for example, would
 > both run scheduled backups against the same sources.
 
+> **New install?** [deploy/anvilonix](../anvilonix/README.md) runs the whole suite as one
+> Compose project, with generated secrets and pinned versions. This page describes the
+> per-app layout docker-host uses today; don't run both on one host.
+
 ## Host requirements
 
 - Docker Engine + the Compose plugin (`docker compose version` should work)

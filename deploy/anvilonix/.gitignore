@@ -1,0 +1,5 @@
+# Created by init.sh: secrets and app data. Never commit them.
+.env
+.env.*
+!.env.example
+data/
