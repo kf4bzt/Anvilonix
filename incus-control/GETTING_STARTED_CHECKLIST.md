@@ -72,9 +72,17 @@ background, like any other app on your machine.
 
 ## Step 4 — Create your admin account
 
-- [ ] In your browser, open `http://<the panel machine's address>:8080`.
-- [ ] On first run, use the setup option (or `npm run init` if running from source) to
-      create the initial **admin** user. Choose a strong password.
+> **Where the interface lives:** Incus Control runs as the backend. You use it through the
+> **Anvilonix Dashboard** (`anvilonix-dashboard/`, port `8083` by default). Control's own
+> web page only says where the Dashboard is, unless you set `CONTROL_UI=enabled` (the old
+> interface, kept for one more release).
+
+- [ ] Install the Anvilonix Dashboard next to Control (see its README) and point its
+      `INCUS_CONTROL_URL` at Control.
+- [ ] In your browser, open `http://<the Dashboard machine's address>:8083`.
+- [ ] On first run, the Dashboard offers to create the initial **admin** user with the
+      one-time setup token Control printed in its log (or run `npm run init` in
+      Control if running from source). Choose a strong password.
 
 **What just happened:** you now have a login. From here on, everything happens in your
 browser.
@@ -83,8 +91,8 @@ browser.
 
 ## Step 5 — Register your Incus server in the panel
 
-- [ ] Sign in as admin.
-- [ ] Find the "Add Server" form. Give the server a friendly name.
+- [ ] Sign in to the Dashboard as admin.
+- [ ] Open **Infrastructure** and choose **Connect Incus**. Give the server a friendly name.
 - [ ] Enter the server's address (its IP or hostname, port `8443`).
 - [ ] Paste the **fingerprint** you wrote down in Step 2. This is what makes the
       connection tamper-proof — the panel verifies the server's identity before talking
@@ -95,6 +103,9 @@ browser.
 ---
 
 ## Step 6 — Get comfortable (safe things to try first)
+
+These are all in the Dashboard; the page names below match its sidebar and instance
+drawer.
 
 None of these change anything permanently, so explore freely:
 

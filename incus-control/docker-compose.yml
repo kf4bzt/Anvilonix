@@ -22,6 +22,8 @@ services:
       BACKUP_SECRET: ${BACKUP_SECRET:-}
       MONITORING_TOKEN: ${MONITORING_TOKEN:-}
       TRUST_PROXY: ${TRUST_PROXY:-}
+      CONTROL_UI: ${CONTROL_UI:-disabled}
+      DASHBOARD_URL: ${DASHBOARD_URL:-}
       # anvilonix-backups reachable by Docker's own DNS on the shared network
       # (see anvilonix-net below) rather than k8s-internal Service DNS.
       ANVILONIX_URL: http://anvilonix-backups:8080

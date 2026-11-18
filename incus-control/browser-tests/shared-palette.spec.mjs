@@ -8,7 +8,7 @@ const repo = fileURLToPath(new URL('../../', import.meta.url));
 const frontends = [
   { app: 'incus-control', path: '/', primary: 'primary', healthy: 'status-pill running', alias: '--primary' },
   { app: 'anvilonix-backups', path: '/', primary: 'primary', healthy: 'status-pill success', alias: '--primary' },
-  { app: 'anvilonix-dashboard', path: '/', primary: 'primary', healthy: 'pill good', alias: '--mint' },
+  // anvilonix-dashboard's classic overview at / is retired; the workspace is its only page.
   { app: 'anvilonix-dashboard', path: '/workspace/index.html', primary: 'primary', healthy: 'pill good', alias: '--mint' },
   { app: 'anvilonix-deploy', path: '/', primary: 'btn-deploy', healthy: 'status-badge status-deployed', alias: '--cyan' },
   { app: 'anvilonix-monitoring', path: '/', healthy: 'badge', alias: '--blue', aliasColor: '#3b82f6' },

@@ -89,7 +89,25 @@ const __dirname = dirname(fileURLToPath(import.meta.url));
 // fallback for when APP_VERSION isn't set (e.g. running outside the deployed container).
 const packageJsonVersion = JSON.parse(readFileSync(join(__dirname, 'package.json'), 'utf8')).version;
 
-export function createApp({ configPath, usersPath, setupTokenPath, setupEnv = process.env, loadBalancerDataPath, serversPath, templatesPath, topologyDataPath, recoveryMetadataPath, operationalDataPath, alertDataPath, updatesDataPath, backupSecret = process.env.BACKUP_SECRET || '', appVersion = process.env.APP_VERSION || packageJsonVersion, clientFactory, cephClientFactory, fetchRemoteImages, discoverFingerprint, postWebhook = realPostWebhook, postDigestWebhook = realPostDigestWebhook, fetchLatestIncusVersion = realFetchLatestIncusVersion, assistantConfigDataPath, assistantUsageDataPath, gitopsDataPath, resolveAssistant, buildSnapshot, anvilonixUrl = process.env.ANVILONIX_URL || '', anvilonixStatusToken = process.env.ANVILONIX_STATUS_TOKEN || '', anvilonixTriggerToken = process.env.ANVILONIX_TRIGGER_TOKEN || '', anvilonixPublicUrl = process.env.ANVILONIX_PUBLIC_URL || '', fetchAnvilonixStatus = realFetchAnvilonixStatus, triggerAnvilonixBackup = realTriggerAnvilonixBackup } = {}) {
+// The page Control serves at / when its own UI is off. Plain markup: no scripts, no styles.
+const escapeHtml = (v) => String(v).replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
+function backendPageLink(url) {
+  let u;
+  try { u = new URL(url); } catch { throw new Error('DASHBOARD_URL must be an http(s) URL'); }
+  if (!['http:', 'https:'].includes(u.protocol) || u.username || u.password) throw new Error('DASHBOARD_URL must be an http(s) URL');
+  return u.href;
+}
+function backendPage(dashboardLink) {
+  const open = dashboardLink ? `<p>Open the dashboard at <a href="${escapeHtml(dashboardLink)}">${escapeHtml(dashboardLink)}</a>.</p>` : '<p>Open the Anvilonix Dashboard to manage your infrastructure.</p>';
+  return `<!doctype html><html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>Incus Control</title></head><body><h1>Incus Control</h1><p>Incus Control is running as the Anvilonix backend. Its own web interface is turned off.</p>${open}</body></html>`;
+}
+
+export function createApp({ configPath, usersPath, setupTokenPath, setupEnv = process.env, loadBalancerDataPath, serversPath, templatesPath, topologyDataPath, recoveryMetadataPath, operationalDataPath, alertDataPath, updatesDataPath, backupSecret = process.env.BACKUP_SECRET || '', appVersion = process.env.APP_VERSION || packageJsonVersion, clientFactory, cephClientFactory, fetchRemoteImages, discoverFingerprint, postWebhook = realPostWebhook, postDigestWebhook = realPostDigestWebhook, fetchLatestIncusVersion = realFetchLatestIncusVersion, assistantConfigDataPath, assistantUsageDataPath, gitopsDataPath, resolveAssistant, buildSnapshot, anvilonixUrl = process.env.ANVILONIX_URL || '', anvilonixStatusToken = process.env.ANVILONIX_STATUS_TOKEN || '', anvilonixTriggerToken = process.env.ANVILONIX_TRIGGER_TOKEN || '', anvilonixPublicUrl = process.env.ANVILONIX_PUBLIC_URL || '', fetchAnvilonixStatus = realFetchAnvilonixStatus, triggerAnvilonixBackup = realTriggerAnvilonixBackup, controlUi = process.env.CONTROL_UI, dashboardUrl = process.env.DASHBOARD_URL } = {}) {
+  // Control's own web UI is retired in favour of the Anvilonix Dashboard. CONTROL_UI=enabled
+  // keeps serving it for one more release as an escape hatch.
+  const uiMode = controlUi === undefined || controlUi === '' ? 'disabled' : controlUi;
+  if (!['disabled', 'enabled'].includes(uiMode)) throw new Error('CONTROL_UI must be "disabled" or "enabled"');
+  const dashboardLink = dashboardUrl ? backendPageLink(dashboardUrl) : null;
   const app = express();
   app.locals.configPath = configPath;
   // Set TRUST_PROXY (e.g. "1", or the proxy's CIDR) when running behind a reverse proxy, so
@@ -394,25 +412,29 @@ export function createApp({ configPath, usersPath, setupTokenPath, setupEnv = pr
   app.use(assistantRoutes({ triggerAnvilonixBackup, getAnvilonixTriggerToken: () => anvilonixTriggerToken, resolveAssistant: doResolveAssistant, buildSnapshot: doBuildSnapshot, getServerStore, clientFactory: resolvedClientFactory, getPendingActionTickets: () => pendingActionTickets, fetchRemoteImages: resolvedFetchRemoteImages, getUpdatesStore: () => updatesStore, fetchAnvilonixStatus, getAnvilonixUrl: () => anvilonixUrl, getAnvilonixStatusToken: () => anvilonixStatusToken, getAssistantConfigStore: () => assistantConfigStore, getConfidenceCache: () => confidenceCache, getAlertStore: () => alertStore, getAssistantUsageStore: () => assistantUsageStore }));
   app.use(assistantConfigRoutes({ getAssistantConfigStore: () => assistantConfigStore, getBackupSecret: () => backupSecret, getAssistantUsageStore: () => assistantUsageStore }));
 
-  // Force browsers to revalidate the SPA shell/assets so a new deploy is never served stale
-  // (ETag/Last-Modified still yield cheap 304s when unchanged).
-  app.use(express.static(join(__dirname, 'public'), {
-    setHeaders: (res, filePath) => {
-      if (/\.(?:html|js|css)$/.test(filePath)) res.setHeader('Cache-Control', 'no-cache');
-    },
-  }));
+  if (uiMode === 'enabled') {
+    // Force browsers to revalidate the SPA shell/assets so a new deploy is never served stale
+    // (ETag/Last-Modified still yield cheap 304s when unchanged).
+    app.use(express.static(join(__dirname, 'public'), {
+      setHeaders: (res, filePath) => {
+        if (/\.(?:html|js|css)$/.test(filePath)) res.setHeader('Cache-Control', 'no-cache');
+      },
+    }));
+    // lib/ for the UI's client-side ES module imports (e.g. loadBalancerTemplates).
+    app.use('/lib', express.static(join(__dirname, 'lib'), {
+      setHeaders: (res, filePath) => {
+        if (/\.js$/.test(filePath)) res.setHeader('Cache-Control', 'no-cache');
+      },
+      index: false,
+    }));
+  } else {
+    app.get(['/', '/index.html'], (_req, res) => res.set('Cache-Control', 'no-store').type('html').send(backendPage(dashboardLink)));
+  }
 
   app.use((err, _req, res, _next) => {
     const code = err.statusCode && err.statusCode >= 400 && err.statusCode < 600 ? err.statusCode : 500;
     // Log genuine internal faults; upstream (Incus) errors are expected and carry a safe message.
 
-  // Serve lib/ for client-side ES module imports (e.g., loadBalancerTemplates)
-  app.use("/lib", express.static(join(__dirname, "lib"), {
-    setHeaders: (res, filePath) => {
-      if (/.(?:js)$/.test(filePath)) res.setHeader("Cache-Control", "no-cache");
-    },
-    index: false,
-  }));
     if (code >= 500 && !err.expose) console.error(err);
     res.status(code).json({ error: (code < 500 || err.expose) ? err.message : 'internal server error', ...(err.maintenanceRunId ? { maintenanceRunId: err.maintenanceRunId } : {}), ...(err.actionPartial ? { actionPartial: true } : {}) });
   });

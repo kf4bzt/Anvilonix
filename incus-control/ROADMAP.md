@@ -2,6 +2,7 @@
 
 ## Completed
 
+- Control's web UI retired (v0.2.0-alpha.59): `CONTROL_UI` defaults to `disabled`, so `/` serves a short page pointing at the Anvilonix Dashboard (`DASHBOARD_URL`). The API, WebSockets, `/metrics` and sign-in are unchanged. `CONTROL_UI=enabled` keeps the old UI for one release. **Operational impact:** bookmarks to Control's UI now land on that page; use the Dashboard.
 - GitOps HTTPS clones fixed (v0.2.0-alpha.58): the image installs `ca-certificates`, so cloning an `https://` repository no longer fails certificate verification. Fetch errors now include git's reason, with tokens and URL credentials removed.
 - Jarvis available in the Dashboard (v0.2.0-alpha.57): the assistant config response lists `availableActions` for the Dashboard's policy editor.
 

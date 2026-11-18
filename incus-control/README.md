@@ -2,6 +2,13 @@
 
 A web-based control panel for managing Incus containers and VMs across multiple Incus servers. Provides a multi-user interface with role-based access control, mTLS authentication with server certificate pinning, and real-time instance management.
 
+> **Control's own web UI is retired.** Incus Control now runs as the backend of the
+> [Anvilonix Dashboard](../anvilonix-dashboard), which is the interface for everything it
+> does. With the default `CONTROL_UI=disabled`, `/` serves a short page pointing at the
+> Dashboard (`DASHBOARD_URL`, optional). The API, WebSockets, `/healthz`, `/readyz` and
+> `/metrics` are unchanged, and sign-in still uses Control's accounts.
+> `CONTROL_UI=enabled` serves the old UI for one more release; after that it is removed.
+
 ## Milestone One — Operational Confidence
 
 Incus Control is becoming an infrastructure operations platform built around one promise: **confidence is the product**. The deterministic Confidence Engine evaluates workload state, recovery readiness, host health, storage capacity, networking, resource pressure, and maintenance visibility. Every score is explainable and every deduction can produce an actionable recommendation.

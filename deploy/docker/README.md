@@ -56,6 +56,10 @@ ships.
 | anvilonix-hosts | `anvilonix-hosts` | not published | 8086 | `anvilonix-net` only |
 | homepage-bookmarks | `homepage-bookmarks` | 3000 | 3000 | all interfaces |
 
+incus-control's port serves its API (the Dashboard calls it over `anvilonix-net`),
+`/metrics` and, by default, a one-line page pointing at the Dashboard: Control's own
+web UI is retired (`CONTROL_UI=disabled`). Users only need the Dashboard's port.
+
 NGINX Proxy Manager runs on a different host (`192.168.1.17`), so apps that
 default to loopback need `PUBLISH_ADDRESS=0.0.0.0` in their `.env` on
 `docker-host` to be reachable from it.
