@@ -45,10 +45,10 @@ export function gitopsUI({api,servers,changed}){
 <label>Path in repository (optional)<input name="path" value="${esc(v('path',c.path))}" placeholder="servers/&lt;connection name&gt;" autocomplete="off"></label>
 <label>Sync every (minutes)<input name="intervalMinutes" type="number" min="1" max="1440" value="${esc(v('intervalMinutes',c.intervalMinutes))}"></label></div>
 <label>Access token ${c.tokenConfigured?'(stored; leave blank to keep it)':'(optional for public repositories; needs write access to save files)'}<input name="token" type="password" autocomplete="new-password" value="${esc(v('token',''))}"></label>
-<label class="gateway-checkbox"><input type="checkbox" name="enabled" ${v('enabled',c.enabled)?'checked':''}> Sync this connection on a schedule</label>
+<label class="gateway-checkbox gitops-enable"><input type="checkbox" name="enabled" ${v('enabled',c.enabled)?'checked':''}> <span><b>Enable GitOps for this connection</b> — syncs on the schedule above; required for Sync now</span></label>
 <label class="gateway-checkbox"><input type="checkbox" name="autoApplyInstanceConfig" ${v('autoApplyInstanceConfig',c.autoApplyInstanceConfig)?'checked':''}> Apply CPU, memory and cloud-init changes to declared instances without approval</label>
 <p class="muted">Everything else, including creating or deleting resources, always waits for your approval in Drift.</p>
-<div class="workflow-actions"><button class="primary" ${busy?'disabled':''}>Save settings</button><button type="button" class="secondary" data-gitops-sync ${busy||!c.configured||!c.enabled?'disabled':''}>${busy==='sync'?'Syncing…':'Sync now'}</button></div></form>`;
+<div class="workflow-actions"><button class="primary" ${busy?'disabled':''}>Save settings</button><button type="button" class="secondary" data-gitops-sync ${busy||!c.configured||!c.enabled?'disabled':''}>${busy==='sync'?'Syncing…':'Sync now'}</button></div>${!busy&&(!c.configured||!c.enabled)?`<p class="muted gitops-sync-hint">${!c.configured?'Save a repository URL to enable Sync now.':'Sync now needs Enable GitOps ticked and saved.'}</p>`:''}</form>`;
  }
  function driftItems(){
   if(!drift)return '<p class="muted">Reading drift…</p>';

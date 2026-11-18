@@ -8,14 +8,14 @@ for(const width of [1440,390])test(`GitOps settings, drift review, file editor a
   await page.setViewportSize({width,height:900});await enter(page,f);
   const g=page.locator('[data-gitops]');
   await expect(g.locator('.gitops-status')).toContainText('Not synced yet');
-  await expect(g.locator('[data-gitops-sync]')).toBeDisabled();
+  await expect(g.locator('[data-gitops-sync]')).toBeDisabled();await expect(g.locator('.gitops-sync-hint')).toContainText('Save a repository URL');
   // Repository settings: a half-typed form survives a background refresh.
   await g.locator('[name="url"]').fill('https://git.example.test/lab/infra.git');
   await backgroundRefresh(page);await expect(g.locator('[name="url"]')).toHaveValue('https://git.example.test/lab/infra.git');
-  await g.locator('[name="token"]').fill('glpat-TESTVALUE');await g.locator('[name="enabled"]').check();
+  await g.locator('[name="token"]').fill('glpat-TESTVALUE');const enable=g.getByLabel('Enable GitOps for this connection');expect((await enable.boundingBox()).width).toBeGreaterThanOrEqual(18);await enable.check();
   await g.getByRole('button',{name:'Save settings'}).click();
   await expect(g).toContainText('Repository settings saved.');await expect(g.locator('[name="token"]')).toHaveValue('');
-  await expect(g).toContainText('(stored; leave blank to keep it)');
+  await expect(g).toContainText('(stored; leave blank to keep it)');await expect(g.locator('[data-gitops-sync]')).toBeEnabled();await expect(g.locator('.gitops-sync-hint')).toHaveCount(0);
   expect(f.gitopsCalls.find(c=>c.method==='PUT'&&c.path==='/api/gitops/config/lab').body).toMatchObject({url:'https://git.example.test/lab/infra.git',enabled:true,token:'glpat-TESTVALUE'});
   // Sync, then review drift.
   await g.locator('[data-gitops-sync]').click();await expect(g).toContainText('2 differences to review in Drift.');

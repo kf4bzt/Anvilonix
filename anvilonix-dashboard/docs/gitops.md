@@ -16,6 +16,7 @@ auto-apply described below.
 
 - **Repository:**
   - Set the repository URL, branch, optional path, sync interval and access token. The token is write-only: Control stores it encrypted and the page only shows whether one is stored.
+  - **Enable GitOps for this connection** turns on scheduled syncs and is required for **Sync now**. Tick it and click **Save settings**; until then Sync now stays disabled, with a note saying why.
   - **Sync now** fetches the repository at once. A failed fetch shows Control's error and the time of the last attempt.
   - **Auto-apply** covers only CPU, memory and cloud-init changes to instances the repository already declares. If auto-apply fails, the item stays in Drift for you to approve.
 - **Drift:**
