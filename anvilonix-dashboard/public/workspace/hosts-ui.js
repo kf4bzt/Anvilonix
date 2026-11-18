@@ -74,7 +74,7 @@ ${k.sourceAddress?`<p class="muted">The key only works from ${esc(k.sourceAddres
  function runPanel(){
   if(!watch)return '';
   const r=watch.run,running=r?.status==='running',[label,kind]=RUN_STATUS[r?.status]||['Loading',''];
-  const hosts=(watch.progress?.hosts||[]).map(h=>`<li><span>${esc(memberLabel(h.member))}</span>${pillOf(HOST_STATE[h.state]||[h.state,''])}</li>`).join('');
+  const hosts=(watch.progress?.hosts||[]).map(h=>`<li><span>${esc(memberLabel(h.member))}</span>${pillOf(HOST_STATE[h.state]||[h.state,''])}</li>`).join('')+(r?.skipped||[]).map(m=>`<li><span>${esc(m)}</span>${pillOf(['Skipped: runs Anvilonix',''])}</li>`).join('');
   const stop=running?(r.stopRequested?'<span class="muted">Stopping after the current host…</span>':`<button type="button" class="secondary" data-hosts-stop ${busy?'disabled':''}>Stop after this host</button>`):'<button type="button" class="secondary" data-hosts-close-run>Close</button>';
   return `<section class="panel hosts-run" data-hosts-run><div class="panel-heading"><div><h2>OS update · ${esc(nameOf(r?.target))} <span class="pill ${kind}">${esc(label)}</span></h2><p>Started ${esc(stamp(r?.startedAt))}${r?.user?` by ${esc(r.user)}`:''}${r?.endedAt?` · ended ${esc(stamp(r.endedAt))}`:''}</p></div><div class="workflow-actions">${stop}</div></div>
 ${RUN_OUTCOME[r?.status]?`<p class="callout" ${r.status==='success'?'role="status"':'role="alert"'}>${esc(RUN_OUTCOME[r.status])}</p>`:''}
@@ -91,10 +91,12 @@ ${hosts?`<ol class="hosts-progress">${hosts}</ol>`:''}
   if(update.loading)return '<p class="muted hosts-update">Checking the hosts, capacity and Ceph…</p>';
   if(update.error)return `<div class="hosts-update workspace-form" data-hosts-update><h3>Rolling OS update</h3><p class="callout" role="alert">The review could not be prepared: ${esc(update.error)}</p><div class="workflow-actions"><button type="button" class="secondary" data-hosts-update-cancel>Close</button></div></div>`;
   const r=update.data,list=items=>`<ul>${items.map(x=>`<li>${esc(x)}</li>`).join('')}</ul>`;
-  const rows=r.members.map(m=>`<tr><td>${esc(memberLabel(m.member))}</td><td>${esc(m.status||'—')}</td><td>${m.pending??'—'}${m.security?` (<b>${m.security} security</b>)`:''}</td><td>${m.rebootRequired?'Yes':'If needed'}</td><td>${m.displaced??'—'}</td></tr>`).join('');
+  const rows=r.members.map(m=>`<tr><td>${esc(memberLabel(m.member))}</td><td>${esc(m.status||'—')}</td><td>${m.pending??'—'}${m.security?` (<b>${m.security} security</b>)`:''}</td><td>${m.rebootRequired?'Yes':'If needed'}</td><td>${m.displaced??'—'}</td>${r.clustered?`<td>${m.stops?.length?`<b>${m.stops.map(esc).join(', ')}</b>`:m.stops?'None':'—'}</td>`:''}</tr>`).join('');
+  const skipped=(r.skipped||[]).map(x=>`<li><b>${esc(x.member)}</b>: ${esc(x.reason)}</li>`).join('');
   return `<div class="hosts-update workspace-form" data-hosts-update><h3>Rolling OS update</h3>
 <p>${r.clustered?'One member at a time: evacuate its instances, upgrade packages with Incus held at its current version, reboot if needed, wait until it is back online, then restore its instances. The first failure stops the run.':'Upgrade packages with Incus held, reboot if needed, then start the instances that were running.'}</p>
-<div class="table-wrap"><table><thead><tr><th>${r.clustered?'MEMBER':'SERVER'}</th><th>STATUS</th><th>PACKAGES</th><th>REBOOT</th><th>INSTANCES TO MOVE</th></tr></thead><tbody>${rows}</tbody></table></div>
+<div class="table-wrap"><table><thead><tr><th>${r.clustered?'MEMBER':'SERVER'}</th><th>STATUS</th><th>PACKAGES</th><th>REBOOT</th><th>INSTANCES TO MOVE</th>${r.clustered?'<th>STOPS WHILE UPDATED</th>':''}</tr></thead><tbody>${rows}</tbody></table></div>
+${skipped?`<div class="callout"><b>Not updated in this run</b><ul>${skipped}</ul></div>`:''}
 ${r.problems.length?`<div class="callout" role="alert"><b>Cannot start yet</b>${list(r.problems)}</div>`:''}
 ${r.warnings.length?`<div class="callout">${list(r.warnings)}</div>`:''}
 ${r.ready?`<label><span>Type <b>${esc(r.name)}</b> to start</span><input name="confirm-update" value="${esc(v('confirm-update',''))}" autocomplete="off"></label>`:''}

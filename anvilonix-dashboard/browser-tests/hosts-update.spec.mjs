@@ -23,6 +23,7 @@ for(const width of [1440,390])test(`OS update: review blocks on problems, then a
   await expect(u).toContainText('One member at a time: evacuate');
   await expect(u.locator('tr').filter({hasText:'member-a'})).toContainText('12 (3 security)');
   await expect(u.locator('tr').filter({hasText:'member-a'})).toContainText('Online');
+  await expect(u.locator('tr').filter({hasText:'member-a'})).toContainText('gitlab');await expect(u).toContainText('While member-a is updated, these instances stop: gitlab.');
   await u.locator('[name="confirm-update"]').fill('Synthetic');
   await backgroundRefresh(page);await expect(u.locator('[name="confirm-update"]')).toHaveValue('Synthetic');
   await u.getByRole('button',{name:'Start update'}).click();await expect(h.locator('[role="alert"]').first()).toContainText('Type Synthetic lab to confirm');
@@ -35,7 +36,7 @@ for(const width of [1440,390])test(`OS update: review blocks on problems, then a
   await expect(run).toContainText('Every host was updated.',{timeout:40000});
   await expect(run.locator('.hosts-progress')).not.toContainText('Waiting');
   await expect(run.locator('[data-hosts-log]')).toContainText('ANVILONIX host-done member-b');
-  expect(f.hostsCalls.find(c=>c.path==='/api/runs/os-update').body).toEqual({connection:'lab',revision:expect.stringMatching(/^rev-/),user:'alice'});
+  expect(f.hostsCalls.find(c=>c.path==='/api/runs/os-update').body).toEqual({connection:'lab',revision:expect.stringMatching(/^rev-/),skip:[],user:'alice'});
   // Recent runs lists it; closing the panel and viewing it again reloads the log.
   await run.getByRole('button',{name:'Close'}).click();await expect(h.locator('[data-hosts-run]')).toHaveCount(0);
   const recent=h.locator('.panel').filter({hasText:'Recent runs'});await expect(recent).toContainText('OS update');await expect(recent).toContainText('Finished');

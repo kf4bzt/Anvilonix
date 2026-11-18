@@ -43,7 +43,7 @@ export function hostsView(raw) {
 export function runView(r) {
   if (!r || typeof r !== 'object' || !RUN_ID.test(r.id || '')) return null;
   return {id: r.id, kind: text(r.kind, 32), target: text(r.target, 128), user: text(r.user, 128), status: text(r.status, 32), startedAt: text(r.startedAt, 64), endedAt: text(r.endedAt, 64),
-    members: Array.isArray(r.members) ? r.members.filter(validMember).slice(0, 64) : null, stopRequested: r.stopRequested === true};
+    members: Array.isArray(r.members) ? r.members.filter(validMember).slice(0, 64) : null, skipped: Array.isArray(r.skipped) ? r.skipped.filter(validMember).slice(0, 64) : [], stopRequested: r.stopRequested === true};
 }
 const progressView = p => p && Array.isArray(p.hosts) ? {hosts: p.hosts.filter(h => validMember(h?.member)).slice(0, 64).map(h => ({member: h.member, state: text(h.state, 16)})), current: validMember(p.current) ? p.current : null} : null;
 export const hostUpdatesView = raw => ({hosts: hostsView(raw), results: resultsView(raw?.results), scanning: raw?.scanning === true, activeRun: runView(raw?.activeRun)});
@@ -142,41 +142,64 @@ export function createHostsRouter({getClient, audit = async () => {}, clock = Da
   async function prepareReview(session, serverId, c) {
     const control = session.control, path = `/api/servers/${encodeURIComponent(serverId)}`;
     const settle = p => p.then(value => ({value}), error => ({error}));
-    const [planR, hostsR, clusterR, readinessR, cephR, instancesR] = await Promise.all([
-      settle(c.request(`/api/plans/os-update?connection=${encodeURIComponent(serverId)}`, {timeoutMs: 20000})),
+    // First what decides the plan: where Anvilonix Hosts runs, and the cluster's members.
+    const [keyR, hostsR, clusterR, cephR, instancesR] = await Promise.all([
+      settle(c.request('/api/key', {timeoutMs: 20000})),
       settle(c.request('/api/hosts', {timeoutMs: 20000})),
       settle(control.request(`${path}/cluster`, {timeoutMs: 40000})),
-      settle(control.request(`${path}/topology/failure-readiness`, {timeoutMs: 40000})),
       settle(control.request(`${path}/ceph/health`, {timeoutMs: 25000})),
       settle(control.request(`${path}/instances`, {timeoutMs: 25000})),
     ]);
-    if (planR.error) throw planR.error;
+    if (keyR.error) throw keyR.error;
     if (hostsR.error) throw hostsR.error;
     if (clusterR.error) throw fail(502, 'Incus Control did not list the cluster members in time. Try again.');
-    const plan = planR.value, hostsNow = hostsR.value, cluster = clusterR.value;
-    const problems = [...(Array.isArray(plan.problems) ? plan.problems.map(p => text(p, 300)) : [])], warnings = [];
-    if (hostsNow?.activeRun) problems.push('Another host run is in progress. Wait for it to finish.');
-    const clustered = !!cluster?.enabled, planned = (Array.isArray(plan.members) ? plan.members : []).filter(m => validMember(m?.member));
-    const members = planned.map(m => ({member: m.member, pending: count(m.pending), security: count(m.security), rebootRequired: bool(m.rebootRequired), checkedAt: text(m.checkedAt, 64), status: null, displaced: null}));
+    const cluster = clusterR.value, clustered = !!cluster?.enabled, problems = [], warnings = [], skipped = [];
+    const instances = Array.isArray(instancesR.value) ? instancesR.value : [];
+    // The instance running Anvilonix Hosts, by HOSTS_INSTANCE or else by its address.
+    const key = keyR.value || {}, byName = key.instance ? instances.find(i => i?.name === key.instance) : null;
+    const byAddress = !byName && key.sourceAddress && !key.sourceAddress.includes('/') ? instances.find(i => i?.ipv4 === key.sourceAddress) : null;
+    const runner = byName || byAddress;
+    if (runner && clustered && MEMBER.test(runner.host || '')) {
+      skipped.push({member: runner.host, reason: `It runs ${runner.name}, the instance Anvilonix Hosts runs in (found by ${byName ? 'HOSTS_INSTANCE' : `its address ${key.sourceAddress}`}). Evacuating it would stop the update partway. Move ${runner.name} to an updated member and update this one in a second run, or update it by hand.`});
+    } else if (runner && !clustered) {
+      problems.push(`Anvilonix Hosts runs in ${runner.name} on this server. A reboot would stop the update partway, so update this server by hand.`);
+    } else if (!runner) {
+      warnings.push(key.instance
+        ? `HOSTS_INSTANCE is ${key.instance}, but this connection has no instance by that name.`
+        : 'Could not tell whether Anvilonix Hosts runs on this connection. If it runs in an instance here, set HOSTS_INSTANCE on Anvilonix Hosts so the update skips that instance\'s member.');
+    }
+    const skip = skipped.map(s => s.member);
+    // Then the plan without the skipped member, and what evacuating each member would stop.
+    const toUpdate = clustered ? (Array.isArray(cluster.members) ? cluster.members : []).map(m => m?.name).filter(n => MEMBER.test(n || '') && !skip.includes(n)) : [];
+    const [planR, ...simulations] = await Promise.all([
+      settle(c.request(`/api/plans/os-update?connection=${encodeURIComponent(serverId)}${skip.length ? `&skip=${skip.map(encodeURIComponent).join(',')}` : ''}`, {timeoutMs: 20000})),
+      ...toUpdate.map(m => settle(control.request(`${path}/topology/failure-simulation?member=${encodeURIComponent(m)}`, {timeoutMs: 40000}))),
+    ]);
+    if (planR.error) throw planR.error;
+    const plan = planR.value;
+    problems.push(...(Array.isArray(plan.problems) ? plan.problems.map(p => text(p, 300)) : []));
+    if (hostsR.value?.activeRun) problems.push('Another host run is in progress. Wait for it to finish.');
+    const planned = (Array.isArray(plan.members) ? plan.members : []).filter(m => validMember(m?.member));
+    const members = planned.map(m => ({member: m.member, pending: count(m.pending), security: count(m.security), rebootRequired: bool(m.rebootRequired), checkedAt: text(m.checkedAt, 64), status: null, displaced: null, stops: null}));
     if (clustered) {
       for (const m of Array.isArray(cluster.members) ? cluster.members : []) {
         const row = members.find(x => x.member === m?.name);
-        if (!row) problems.push(`${m?.name} is not set up in Host access. Set up every member before a rolling update.`);
-        else row.status = text(m.status, 32);
-        if (row && m.status !== 'Online') problems.push(`${m.name} is ${m.status || 'not online'}. Every member must be online.`);
+        if (!row && !skip.includes(m?.name)) problems.push(`${m?.name} is not set up in Host access. Set up every member before a rolling update.`);
+        if (row) row.status = text(m.status, 32);
+        if (m?.status !== 'Online') problems.push(`${m?.name} is ${m?.status || 'not online'}. Every member must be online.`);
       }
-      try {
-        if (readinessR.error) throw readinessR.error;
-        const readiness = readinessR.value;
-        for (const r of Array.isArray(readiness?.members) ? readiness.members : []) {
-          const row = members.find(x => x.member === r?.member), sum = r?.summary || {};
-          if (row) row.displaced = count(sum.displaced);
-          if (count(sum.noCapacity)) problems.push(`${r.member}: ${sum.noCapacity} running instance${sum.noCapacity === 1 ? '' : 's'} would not fit on the other members.`);
-          if (count(sum.pinned)) warnings.push(`${r.member}: ${sum.pinned} instance${sum.pinned === 1 ? ' uses' : 's use'} devices only that host has and will be stopped while it is updated.`);
-        }
-      } catch (e) { problems.push(`Evacuation capacity could not be checked: ${e.upstreamMessage || (e.name === 'TimeoutError' ? 'Incus Control took too long' : 'Incus Control did not answer')}. Try again.`); }
+      toUpdate.forEach((member, i) => {
+        const r = simulations[i], row = members.find(x => x.member === member);
+        if (r.error) { problems.push(`${member}: what evacuation would stop could not be checked (${r.error.upstreamMessage || (r.error.name === 'TimeoutError' ? 'Incus Control took too long' : 'Incus Control did not answer')}). Try again.`); return; }
+        const sum = r.value?.summary || {}, workloads = Array.isArray(r.value?.workloads) ? r.value.workloads : [];
+        // Running instances that cannot simply move elsewhere stop while their host is updated.
+        const stops = workloads.filter(w => w?.running === true && w.outcome !== 'relocatable').map(w => text(w.name, 128)).filter(Boolean);
+        if (row) { row.displaced = count(sum.displaced); row.stops = stops.slice(0, 50); }
+        if (count(sum.noCapacity)) problems.push(`${member}: ${sum.noCapacity} running instance${sum.noCapacity === 1 ? '' : 's'} would not fit on the other members.`);
+        if (stops.length) warnings.push(`While ${member} is updated, these instances stop: ${stops.slice(0, 20).join(', ')}${stops.length > 20 ? ` and ${stops.length - 20} more` : ''}.`);
+      });
     } else {
-      const running = (Array.isArray(instancesR.value) ? instancesR.value : []).filter(i => i?.status === 'Running').map(i => text(i.name, 128));
+      const running = instances.filter(i => i?.status === 'Running').map(i => text(i.name, 128));
       if (running.length) warnings.push(`This is a standalone server. If a reboot is needed, its running instances stop and start again: ${running.slice(0, 20).join(', ')}${running.length > 20 ? ` and ${running.length - 20} more` : ''}.`);
     }
     try {
@@ -185,7 +208,7 @@ export function createHostsRouter({getClient, audit = async () => {}, clock = Da
       if (ceph?.configured === true && ceph.reachable !== true) problems.push('Ceph health could not be read. Check Ceph before evacuating hosts.');
       else if (ceph?.configured === true && ceph.overallStatus !== 'HEALTH_OK') problems.push(`Ceph reports ${text(ceph.overallStatus, 20) || 'an unknown state'}. Wait for HEALTH_OK before evacuating hosts.`);
     } catch { warnings.push('Ceph health could not be read from Incus Control.'); }
-    return {revision: text(plan.revision, 64), clustered, members, problems, warnings, ready: !problems.length};
+    return {revision: text(plan.revision, 64), clustered, members, skipped, skip, problems, warnings, ready: !problems.length};
   }
 
   router.post('/servers/:serverId/os-update/review', wrap(async (req, res) => {
@@ -212,7 +235,7 @@ export function createHostsRouter({getClient, audit = async () => {}, clock = Da
     const r = reviews.get(req.params.reviewId);
     if (!r || r.session !== req.dashboard || r.serverId !== req.params.serverId || r.expires <= clock()) throw fail(404, 'That review expired. Open Update OS… again.');
     if (r.status !== 'ready') return res.json({reviewId: req.params.reviewId, status: r.status, ...(r.error ? {error: r.error} : {})});
-    res.json({reviewId: req.params.reviewId, status: 'ready', expiresAt: new Date(r.expires).toISOString(), serverId: r.serverId, name: r.name, clustered: r.clustered, members: r.members, problems: r.problems, warnings: r.warnings, ready: r.ready});
+    res.json({reviewId: req.params.reviewId, status: 'ready', expiresAt: new Date(r.expires).toISOString(), serverId: r.serverId, name: r.name, clustered: r.clustered, members: r.members, skipped: r.skipped, problems: r.problems, warnings: r.warnings, ready: r.ready});
   }));
 
   router.post('/servers/:serverId/os-update', wrap(async (req, res) => {
@@ -221,9 +244,9 @@ export function createHostsRouter({getClient, audit = async () => {}, clock = Da
     if (review.status !== 'ready' || !review.ready) throw fail(409, 'The review found problems. Fix them and review again.');
     if (confirmName !== review.name) throw fail(400, `Type ${review.name} to confirm`);
     reviews.delete(reviewId);
-    const run = runView(await client().request('/api/runs/os-update', {method: 'POST', body: JSON.stringify({connection: serverId, revision: review.revision, user: req.dashboard.user.username})}));
+    const run = runView(await client().request('/api/runs/os-update', {method: 'POST', body: JSON.stringify({connection: serverId, revision: review.revision, skip: review.skip, user: req.dashboard.user.username})}));
     const names = review.members.map(m => m.member);
-    await audit(req.dashboard, {kind: 'host-os-update', serverId, target: names.length === 1 ? names[0] : `${names.length} hosts`, message: `Rolling OS update started on ${names.join(', ')} through Anvilonix Hosts (run ${run?.id}).`}).catch(() => {});
+    await audit(req.dashboard, {kind: 'host-os-update', serverId, target: names.length === 1 ? names[0] : `${names.length} hosts`, message: `Rolling OS update started on ${names.join(', ')} through Anvilonix Hosts (run ${run?.id})${review.skip.length ? `; skipped ${review.skip.join(', ')}, which runs Anvilonix Hosts` : ''}.`}).catch(() => {});
     req.dashboard.cache = null;
     res.status(202).json(run);
   }));

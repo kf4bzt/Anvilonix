@@ -47,8 +47,18 @@ blocks the start when:
 - Ceph is in use and not `HEALTH_OK`, or its health cannot be read,
 - another host run is in progress.
 
-Instances that use devices only their host has are listed as a warning: they stop
-while that host is updated. On a standalone server, the review lists the running
+**Stops while updated** names, per member, the running instances that evacuation cannot
+move (for example instances on local storage, or with devices only that host has): they
+stop until their member is restored. Check this before starting.
+
+**The member that runs Anvilonix is skipped.** The review finds the instance Anvilonix
+Hosts runs in, by `HOSTS_INSTANCE` on Anvilonix Hosts or else by the instance whose
+address is `HOSTS_SOURCE_ADDRESS`, and leaves its member out ("Not updated in this
+run"). Evacuating it would stop the runner, and usually the Dashboard and Control, partway
+through. To update that member, move the instance to an updated member and run the
+update again, or update it by hand. If Anvilonix runs on a standalone server, the review
+refuses to start. When it cannot tell where Anvilonix runs, the review says so; set
+`HOSTS_INSTANCE` to be sure. On a standalone server, the review lists the running
 instances that restart if a reboot is needed.
 
 Type the connection name and click **Start update**. The run panel at the top of the

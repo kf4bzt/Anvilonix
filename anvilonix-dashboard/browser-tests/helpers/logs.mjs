@@ -68,7 +68,7 @@ export async function startLogDashboard({ stopped = false, snapshotPolicy = fals
             if(drills&&path==='/api/servers/lab/instances')return [instance,...(leftover?[{name:leftover.name,status:leftover.status}]:[])];
             if(drills&&leftover&&path===`/api/servers/lab/instances/${leftover.name}`){if(options.method==='DELETE'){leftover=null;return {};}return leftover;}
             if(hosts&&path==='/api/servers/lab/cluster')return {enabled:true,members:[{name:'member-a',status:'Online'},{name:'member-b',status:'Online'}]};
-            if(hosts&&path==='/api/servers/lab/topology/failure-readiness')return {members:[{member:'member-a',summary:{displaced:1,noCapacity:0,pinned:0}},{member:'member-b',summary:{displaced:0,noCapacity:0,pinned:0}}]};
+            if(hosts&&path.startsWith('/api/servers/lab/topology/failure-simulation')){const m=new URL(path,'http://x').searchParams.get('member');return {summary:{displaced:m==='member-a'?2:0,noCapacity:0},workloads:m==='member-a'?[{name:'web',running:true,outcome:'relocatable'},{name:'gitlab',running:true,outcome:'needs-restore'}]:[]};}
             if(hosts&&path==='/api/servers/lab/ceph/health')return {configured:false};
             if(gitops&&(path.startsWith('/api/gitops/')||path.startsWith('/api/operations/audit?')))return gitopsRepo.request(path,options);
             if(assistant&&path==='/api/assistant/status')return {enabled:true};

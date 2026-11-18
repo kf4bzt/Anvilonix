@@ -1,7 +1,7 @@
 # Host Updates — Design
 
 **Date:** 2026-11-18
-**Status:** step 1 (runner, host access and scans) deployed 2026-11-18; step 2 (rolling OS updates) implemented 2026-11-18, not yet deployed; steps 3–4 not started (see "As built")
+**Status:** steps 1–2 deployed 2026-11-18; step 2 revised after the first live run (see "First live run"); steps 3–4 not started (see "As built")
 **Apps:** new `anvilonix-hosts/` (headless host runner), `anvilonix-dashboard/` (UI, reviews, orchestration status), `incus-control/` (unchanged: still the only Incus API identity)
 
 ## Summary
@@ -297,6 +297,33 @@ with a stronger review.
   second member untouched), and the standalone path (running instances started
   again). **Not covered: the reboot itself** (containers cannot reboot), and real
   `incus cluster evacuate/restore` timing. Both need the first live run.
+
+## First live run (2026-11-18) and what changed
+
+- **What happened:** incus-lab02 and incus-lab03 went through the whole cycle,
+  reboot included. Evacuating incus-lab04 stopped docker-host and GitLab, which were
+  on it. docker-host runs Anvilonix Hosts, the Dashboard and Control, so the run died
+  with lab04 evacuated and its Incus packages held. The administrator finished lab04
+  by hand.
+- **Cause:** the design never considered that the runner might live inside the cluster
+  it updates. The review also didn't name the instances evacuation would stop, so
+  nothing warned about docker-host or GitLab.
+- **Changes (Hosts 0.3.0, Dashboard 0.19.0):**
+  - **Skip the member that runs Anvilonix.** The review finds the runner's instance
+    (`HOSTS_INSTANCE`, else the instance whose IPv4 is `HOSTS_SOURCE_ADDRESS`) and
+    leaves its member out. Plans and starts take a `skip` list that is part of the
+    revision. Decision (2026-11-18): skip rather than block the run. On a standalone
+    server running Anvilonix, the review refuses to start.
+  - **Name what stops.** Per member, Control's failure simulation lists running
+    instances whose outcome isn't "relocatable"; the review shows them and warns.
+    This replaces the failure-readiness call (same capacity check, plus names).
+  - **Hold after evacuating.** Incus packages are held only after evacuation, so a
+    run that dies while evacuating leaves no holds.
+  - **Pick up an evacuated member.** Evacuation is skipped for a member that is
+    already evacuated, so it can be updated where a stopped run left it.
+- **Not done:** a run that survives its own host restarting elsewhere. That needs the
+  runner's instance to move during evacuation (shared storage or live migration),
+  which this cluster's evacuation shows it cannot.
 
 ## Future
 
