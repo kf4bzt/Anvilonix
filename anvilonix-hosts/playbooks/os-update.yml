@@ -1,0 +1,159 @@
+---
+# Rolling OS update, run by Anvilonix Hosts, one host at a time:
+#   clustered member: evacuate -> upgrade -> reboot if needed -> wait online -> restore
+#   standalone server: upgrade -> reboot if needed -> start instances that were running
+# Installed incus* packages are held for the run, so every cluster member stays on the
+# same Incus version; Incus upgrades are a separate, cluster-wide step. The first failure
+# stops the run and leaves that host as it is (a member stays evacuated).
+#
+# Inventory variables: anvilonix_member (the Incus member name, or _server).
+# Extra variables: anvilonix_stop_file (checked before each host).
+- name: Update Incus hosts one at a time
+  hosts: targets
+  become: true
+  gather_facts: false
+  serial: 1
+  any_errors_fatal: true
+  max_fail_percentage: 0
+  vars:
+    anvilonix_clustered: "{{ anvilonix_member != '_server' }}"
+
+  tasks:
+    - name: Check whether a stop was requested
+      ansible.builtin.stat:
+        path: "{{ anvilonix_stop_file }}"
+      register: anvilonix_stop
+      delegate_to: localhost
+      become: false
+
+    - name: Stop before this host
+      ansible.builtin.meta: end_play
+      when: anvilonix_stop.stat.exists
+
+    - name: Report the host being updated
+      ansible.builtin.debug:
+        msg: "ANVILONIX host-start {{ anvilonix_member }}"
+
+    - name: Update this host
+      block:
+        - name: List installed Incus packages
+          ansible.builtin.shell: >-
+            set -o pipefail &&
+            dpkg-query -W -f='${Package} ${db:Status-Status}\n' 'incus*' 2>/dev/null
+            | awk '$2 == "installed" {print $1}' || true
+          args:
+            executable: /bin/bash
+          register: anvilonix_incus_packages
+          changed_when: false
+
+        - name: List packages that are already held
+          ansible.builtin.command: apt-mark showhold
+          register: anvilonix_held_before
+          changed_when: false
+
+        - name: Remember which Incus packages this run holds
+          ansible.builtin.set_fact:
+            anvilonix_held_now: "{{ anvilonix_incus_packages.stdout_lines | difference(anvilonix_held_before.stdout_lines) }}"
+
+        - name: Hold Incus packages at their current version
+          ansible.builtin.command:
+            argv: "{{ ['apt-mark', 'hold'] + anvilonix_held_now }}"
+          when: anvilonix_held_now | length > 0
+          changed_when: true
+
+        - name: Record the running instances (standalone server)
+          ansible.builtin.command: incus list --format csv --columns ns
+          register: anvilonix_before
+          changed_when: false
+          when: not anvilonix_clustered
+
+        - name: Evacuate this member
+          ansible.builtin.command:
+            argv: [incus, cluster, evacuate, "{{ anvilonix_member }}", --force]
+          when: anvilonix_clustered
+          changed_when: true
+
+        - name: Upgrade packages
+          ansible.builtin.apt:
+            update_cache: true
+            upgrade: dist
+          environment:
+            DEBIAN_FRONTEND: noninteractive
+
+        - name: Remove packages that are no longer needed
+          ansible.builtin.apt:
+            autoremove: true
+          environment:
+            DEBIAN_FRONTEND: noninteractive
+
+        - name: Check whether a reboot is required
+          ansible.builtin.stat:
+            path: /var/run/reboot-required
+          register: anvilonix_reboot
+
+        - name: Report the reboot
+          ansible.builtin.debug:
+            msg: "ANVILONIX host-reboot {{ anvilonix_member }}"
+          when: anvilonix_reboot.stat.exists
+
+        - name: Reboot
+          ansible.builtin.reboot:
+            msg: "Reboot by Anvilonix Hosts after package updates"
+            reboot_timeout: 900
+            post_reboot_delay: 15
+          when: anvilonix_reboot.stat.exists
+
+        - name: Wait for Incus to answer
+          ansible.builtin.command: incus query /1.0
+          register: anvilonix_incus
+          until: anvilonix_incus.rc == 0
+          retries: 60
+          delay: 10
+          changed_when: false
+
+        - name: Wait for this member to rejoin the cluster
+          ansible.builtin.command:
+            argv: [incus, query, "/1.0/cluster/members/{{ anvilonix_member }}"]
+          register: anvilonix_state
+          until: anvilonix_state.rc == 0 and (anvilonix_state.stdout | from_json).status in ['Evacuated', 'Online']
+          retries: 60
+          delay: 10
+          changed_when: false
+          when: anvilonix_clustered
+
+        - name: Restore this member
+          ansible.builtin.command:
+            argv: [incus, cluster, restore, "{{ anvilonix_member }}", --force]
+          when: anvilonix_clustered
+          changed_when: true
+
+        - name: Start instances that were running before (standalone server)
+          ansible.builtin.command:
+            argv: [incus, start, "{{ item.split(',')[0] }}"]
+          loop: "{{ anvilonix_before.stdout_lines | default([]) | select('search', ',RUNNING$') | list }}"
+          register: anvilonix_start
+          failed_when: anvilonix_start.rc != 0 and 'already running' not in anvilonix_start.stderr
+          changed_when: anvilonix_start.rc == 0
+          when: not anvilonix_clustered
+
+        - name: Report the host as done
+          ansible.builtin.debug:
+            msg: "ANVILONIX host-done {{ anvilonix_member }}"
+
+      rescue:
+        - name: Report the host as failed
+          ansible.builtin.debug:
+            msg: "ANVILONIX host-failed {{ anvilonix_member }}"
+
+        - name: Stop the run
+          ansible.builtin.fail:
+            msg: >-
+              The update failed on {{ anvilonix_member }} at "{{ ansible_failed_task.name }}".
+              {{ 'The member is left evacuated: check it, then restore it from Infrastructure.' if anvilonix_clustered else 'Check the server.' }}
+
+      always:
+        - name: Release the Incus package holds this run added
+          ansible.builtin.command:
+            argv: "{{ ['apt-mark', 'unhold'] + anvilonix_held_now }}"
+          when: anvilonix_held_now | default([]) | length > 0
+          changed_when: true

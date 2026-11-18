@@ -6,6 +6,7 @@ import { ensureKeyPair, validSourceAddress } from './lib/sshKeys.js';
 import { createInventory } from './lib/inventory.js';
 import { createRuns } from './lib/runs.js';
 import { createScanner } from './lib/scan.js';
+import { createOsUpdater } from './lib/osUpdate.js';
 
 const env = process.env;
 const dataDir = env.DATA_DIR || '/app/data';
@@ -20,7 +21,8 @@ const inventory = createInventory(join(dataDir, 'inventory.json'));
 const runs = createRuns({ dir: join(dataDir, 'runs') });
 await runs.recover();
 const scanner = createScanner({ inventory, runs, key, dataDir });
-const app = createApp({ token: env.HOSTS_TOKEN, key, inventory, scanner, runs, sourceAddress });
+const updater = createOsUpdater({ inventory, runs, scanner, key, dataDir });
+const app = createApp({ token: env.HOSTS_TOKEN, key, inventory, scanner, runs, updater, sourceAddress });
 
 app.listen(port, env.HOST || '0.0.0.0', () => {
   console.log(`anvilonix-hosts listening on ${port}; runner key ${key.fingerprint}`);

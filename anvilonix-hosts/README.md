@@ -10,15 +10,37 @@ upgrade the Incus daemon. This service fills that gap without giving Control or 
 Dashboard SSH access. See the
 [design](../docs/superpowers/specs/2026-11-18-anvilonix-host-updates-design.md).
 
-**v0.1 (step 1 of the design) is read-only.** It sets up host access and scans each
-host for:
+It sets up host access, scans each host and runs rolling OS updates. The scan is
+read-only and reports:
 - pending OS packages, and how many are security updates,
 - whether a reboot is required,
 - installed and candidate `incus` versions, and whether the Zabbly repository is a source,
 - kernel and uptime, and the Incus server name (checked against the member it is mapped to).
 
 The scan changes nothing on the host apart from refreshing the apt package lists.
-Updating hosts comes in later releases.
+
+## Rolling OS updates (`playbooks/os-update.yml`)
+
+Started from the Dashboard after a review. One host at a time:
+
+- **Cluster member:** `incus cluster evacuate`, then `apt-get dist-upgrade` and
+  `autoremove`, then a reboot if `/var/run/reboot-required` exists, then wait for Incus
+  and for the member to rejoin, then `incus cluster restore`.
+- **Standalone server:** upgrade, reboot if needed, then start the instances that were
+  running before.
+- **Incus stays put.** Installed `incus*` packages are held (`apt-mark hold`) for the
+  run and released afterwards, even after a failure. Holds you set yourself are left
+  alone. Upgrading Incus is a separate, cluster-wide step.
+- **The first failure stops the run.** A member that failed stays evacuated; check it,
+  then restore it from the Dashboard's Infrastructure page.
+- **Stop after this host** finishes the host in progress, then ends the run.
+- **When a run ends**, the connection is scanned again.
+
+A run starts only if the plan the administrator reviewed is still current: every host of
+the connection set up, scanned successfully within the last day and reporting the right
+member name. If any of that changed, the start is refused with 409. The Dashboard adds
+its own checks before allowing a start (members online, evacuation capacity, Ceph
+health). The time limit is one hour per host plus 15 minutes.
 
 ## Install with Docker
 
@@ -83,6 +105,7 @@ standalone server has one entry, shown as "This server".
 
 `./data` holds the SSH key pair, `inventory.json` (addresses and pinned host keys),
 `scan.json` (latest result per host) and `runs/` (the last 50 runs with their logs).
+A run still marked running when the service starts is recorded as interrupted.
 Back it up with the other app data. Losing it means running the setup script on
 every host again.
 
@@ -99,7 +122,12 @@ All `/api` routes need `Authorization: Bearer <HOSTS_TOKEN>`.
 | `PUT /api/hosts/:connection/:member` | `{reviewId, fingerprint, user}`: pin a reviewed key to a member. |
 | `DELETE /api/hosts/:connection/:member` | Remove a host and its results. |
 | `POST /api/scan` | `{connection?, member?, user}`: run the scan and return its results. One run at a time; 409 while busy. |
-| `GET /api/runs`, `GET /api/runs/:id/log` | Recent runs and their logs. |
+| `GET /api/plans/os-update?connection=` | The update plan for a connection: hosts, pending updates, problems and a revision. |
+| `POST /api/runs/os-update` | `{connection, revision, user}`: start a rolling update if the plan still has that revision. Answers 202 with the run. |
+| `GET /api/runs`, `GET /api/runs/:id` | Recent runs; one run with per-host progress. |
+| `GET /api/runs/:id/output?offset=` | Log bytes from `offset`, and the next offset, for following a run. |
+| `POST /api/runs/:id/stop` | Stop the active update after the host it is on. |
+| `GET /api/runs/:id/log` | A run's whole log as text. |
 
 ## Development
 

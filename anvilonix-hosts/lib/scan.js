@@ -1,13 +1,8 @@
 // Runs playbooks/scan.yml against mapped hosts and keeps the latest result for each.
-import { mkdtemp, readFile, writeFile, rm, mkdir, rename } from 'node:fs/promises';
-import { tmpdir } from 'node:os';
+import { readFile, writeFile, mkdir, rename } from 'node:fs/promises';
 import { join, dirname } from 'node:path';
-import { fileURLToPath } from 'node:url';
-import { knownHostsLine } from './sshKeys.js';
 import { STANDALONE } from './inventory.js';
-
-export const PLAYBOOK_DIR = fileURLToPath(new URL('../playbooks/', import.meta.url));
-export const SSH_USER = 'anvilonix-hosts';
+import { prepareRun } from './ansible.js';
 const text = (v, max = 256) => (typeof v === 'string' ? v.trim().slice(0, max) : null);
 
 // `apt-get -s dist-upgrade`: one "Inst" line per package to install or upgrade. Security
@@ -113,28 +108,11 @@ export function createScanner({ inventory, runs, key, dataDir, clock = Date.now,
     if (!hosts.length) throw Object.assign(new Error('no hosts are set up for this scan'), { status: 404 });
 
     // known_hosts is rebuilt from the inventory for every run, so only reviewed keys count.
-    const all = await inventory.list();
-    await mkdir(dirname(knownHostsPath), { recursive: true, mode: 0o700 });
-    await writeFile(knownHostsPath, `${all.map(knownHostsLine).join('\n')}\n`, { mode: 0o600 });
-
-    const work = await mkdtemp(join(tmpdir(), 'anvilonix-scan-'));
+    const prepared = await prepareRun({ allHosts: await inventory.list(), hosts, knownHostsPath, key, playbook: 'scan.yml' });
     try {
-      const outDir = join(work, 'out');
-      await mkdir(outDir);
-      const aliases = hosts.map((h, i) => ({ alias: `h${i}`, host: h }));
-      const inventoryPath = join(work, 'inventory.ini');
-      await writeFile(inventoryPath, `[targets]\n${aliases.map(({ alias, host }) => `${alias} ansible_host=${host.address} ansible_port=${host.port}`).join('\n')}\n`);
-      const sshArgs = `-o UserKnownHostsFile=${knownHostsPath} -o GlobalKnownHostsFile=/dev/null -o StrictHostKeyChecking=yes -o IdentitiesOnly=yes -o BatchMode=yes`;
+      const { outDir, aliases } = prepared;
       const target = connection ? `${connection}${member ? `/${member}` : ''}` : 'all';
-      const { run, done } = await runs.start({
-        kind: 'scan', target, user,
-        cmd: 'ansible-playbook',
-        args: ['-i', inventoryPath, '-u', SSH_USER, '--private-key', key.privateKeyPath, '-f', '10', '--ssh-common-args', sshArgs,
-          '-e', JSON.stringify({ anvilonix_output_dir: outDir }), join(PLAYBOOK_DIR, 'scan.yml')],
-        env: { HOME: work, ANSIBLE_HOME: join(work, '.ansible'), ANSIBLE_LOCAL_TEMP: join(work, '.ansible', 'tmp'), ANSIBLE_HOST_KEY_CHECKING: 'True', ANSIBLE_RETRY_FILES_ENABLED: 'False', ANSIBLE_NOCOLOR: '1' },
-        cwd: work,
-        timeoutMs: 300000,
-      });
+      const { run, done } = await runs.start({ kind: 'scan', target, user, cmd: prepared.cmd, args: prepared.args, env: prepared.env, cwd: prepared.work, timeoutMs: 300000 });
       const final = await done;
       const failures = failuresFromLog(await runs.log(run.id));
       const checkedAt = new Date(clock()).toISOString();
@@ -151,7 +129,7 @@ export function createScanner({ inventory, runs, key, dataDir, clock = Date.now,
       await saveResults(updates);
       return { run: final, results: updates };
     } finally {
-      await rm(work, { recursive: true, force: true });
+      await prepared.cleanup();
     }
   }
 

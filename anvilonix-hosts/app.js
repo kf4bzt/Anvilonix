@@ -16,7 +16,7 @@ const fail = (status, message) => Object.assign(new Error(message), { status, ex
 const wrap = (fn) => (req, res, next) => Promise.resolve(fn(req, res, next)).catch(next);
 const userOf = (req) => (typeof req.body?.user === 'string' && USER.test(req.body.user) ? req.body.user : null);
 
-export function createApp({ token, key, inventory, scanner, runs, sourceAddress = null, keyscanFn = realKeyscan, clock = Date.now }) {
+export function createApp({ token, key, inventory, scanner, runs, updater, sourceAddress = null, keyscanFn = realKeyscan, clock = Date.now }) {
   if (typeof token !== 'string' || token.length < 32) throw new Error('HOSTS_TOKEN must contain at least 32 characters');
   const expected = digest(`Bearer ${token}`);
   // Host keys fetched by a key scan wait here until an administrator confirms one.
@@ -42,6 +42,7 @@ export function createApp({ token, key, inventory, scanner, runs, sourceAddress 
       hosts: hosts.map(({ hostKey, ...h }) => ({ ...h, hostKey: { type: hostKey.type, fingerprint: hostKey.fingerprint } })),
       results,
       scanning: runs.busy(),
+      activeRun: runs.active(),
     });
   }));
 
@@ -86,7 +87,30 @@ export function createApp({ token, key, inventory, scanner, runs, sourceAddress 
     res.json({ run, results });
   }));
 
+  // Rolling OS update: the plan to review, then a start pinned to that review's revision.
+  app.get('/api/plans/os-update', wrap(async (req, res) => res.json(await updater.plan(String(req.query.connection || '')))));
+  app.post('/api/runs/os-update', wrap(async (req, res) => {
+    const { connection, revision } = req.body || {};
+    if (!validConnection(connection) || typeof revision !== 'string') throw fail(400, 'A connection and the reviewed revision are required');
+    res.status(202).json(await updater.start({ connection, revision, user: userOf(req) }));
+  }));
+
   app.get('/api/runs', wrap(async (_req, res) => res.json(await runs.list())));
+  app.get('/api/runs/:id', wrap(async (req, res) => {
+    const run = await runs.get(req.params.id);
+    if (!run) throw fail(404, 'No such run');
+    res.json({ run, progress: await updater.progress(run) });
+  }));
+  app.get('/api/runs/:id/output', wrap(async (req, res) => {
+    const out = await runs.output(req.params.id, Number.parseInt(req.query.offset, 10) || 0);
+    if (!out) throw fail(404, 'No such run');
+    res.json(out);
+  }));
+  app.post('/api/runs/:id/stop', wrap(async (req, res) => {
+    const active = runs.active();
+    if (active?.id === req.params.id && active.kind !== 'os-update') throw fail(409, 'Only update runs can be stopped between hosts');
+    res.json(await runs.requestStop(req.params.id));
+  }));
   app.get('/api/runs/:id/log', wrap(async (req, res) => {
     const log = await runs.log(req.params.id);
     if (log === null) throw fail(404, 'No log for that run');

@@ -3,7 +3,7 @@
 // output into lines, persist them in order, and record how each run ended.
 import { spawn as realSpawn } from 'node:child_process';
 import { randomUUID } from 'node:crypto';
-import { mkdir, readFile, writeFile, appendFile, rename, rm } from 'node:fs/promises';
+import { mkdir, readFile, writeFile, appendFile, rename, rm, open } from 'node:fs/promises';
 import { join } from 'node:path';
 import { createLineSplitter } from './lineSplitter.js';
 import { redactSecrets } from './redact.js';
@@ -57,9 +57,12 @@ export function createRuns({ dir, spawnFn = realSpawn, clock = Date.now, keep = 
 
   // Starts a run unless one is active. Resolves with the run record once it has started;
   // `done` resolves with the final record.
-  async function start({ kind, target, user = null, cmd, args, env = {}, cwd, secrets = [], timeoutMs = 600000 }) {
+  // `fields` adds kind-specific details (for example the members of an update) to the record;
+  // `finalStatus(status, record)` lets the kind refine how the run ended; `argsFor(id)`
+  // builds arguments that need the run id.
+  async function start({ kind, target, user = null, cmd, args, env = {}, cwd, secrets = [], timeoutMs = 600000, fields = {}, finalStatus = async (status) => status, argsFor = null }) {
     if (active) throw Object.assign(new Error('another host run is in progress; try again when it finishes'), { status: 409 });
-    const run = { id: randomUUID(), kind, target, user, status: 'running', exitCode: null, startedAt: iso(), endedAt: null };
+    const run = { ...fields, id: randomUUID(), kind, target, user, status: 'running', exitCode: null, startedAt: iso(), endedAt: null };
     active = run;
     const dropped = await locked(async () => {
       const list = [run, ...(await readIndex())];
@@ -72,14 +75,17 @@ export function createRuns({ dir, spawnFn = realSpawn, clock = Date.now, keep = 
     const done = new Promise((resolve) => { resolveDone = resolve; });
     const finish = async (status, exitCode) => {
       await appendChain;
-      const final = await update(run.id, { status, exitCode, endedAt: iso() });
+      await rm(stopFile(run.id), { force: true });
+      let refined = status;
+      try { refined = await finalStatus(status, { ...active }); } catch { /* keep the process status */ }
+      const final = await update(run.id, { status: refined, exitCode, endedAt: iso() });
       active = null;
       resolveDone(final);
     };
 
     let child;
     try {
-      child = spawnFn(cmd, args, { cwd, env: { ...process.env, ...env } });
+      child = spawnFn(cmd, argsFor ? argsFor(run.id) : args, { cwd, env: { ...process.env, ...env } });
     } catch (err) {
       await appendLog(run.id, `[spawn error] ${err.message}\n`);
       await finish('failed', null);
@@ -110,10 +116,45 @@ export function createRuns({ dir, spawnFn = realSpawn, clock = Date.now, keep = 
     return { run, done };
   }
 
+  const stopFile = (id) => join(dir, `${id}.stop`);
+
+  // Asks the active run to stop before its next host. The playbook checks the file
+  // between hosts; the host in progress always finishes.
+  async function requestStop(id) {
+    if (!active || active.id !== id) throw Object.assign(new Error('that run is not in progress'), { status: 409 });
+    await mkdir(dir, { recursive: true });
+    await writeFile(stopFile(id), '', { mode: 0o600 });
+    active.stopRequested = true;
+    return update(id, { stopRequested: true });
+  }
+
+  // Up to `max` bytes of the log from byte `offset`, for following a run as it goes.
+  async function output(id, offset = 0, max = 256 * 1024) {
+    if (!RUN_ID.test(id)) return null;
+    await appendChain;
+    let handle;
+    try { handle = await open(join(dir, `${id}.log`), 'r'); } catch { return { text: '', offset: 0 }; }
+    try {
+      const { size } = await handle.stat();
+      const from = Math.min(Math.max(0, offset), size);
+      const length = Math.min(max, size - from);
+      const buffer = Buffer.alloc(length);
+      if (length) await handle.read(buffer, 0, length, from);
+      return { text: buffer.toString('utf8'), offset: from + length };
+    } finally {
+      await handle.close();
+    }
+  }
+
   return {
     start,
     recover,
+    requestStop,
+    stopFile,
+    output,
     busy: () => !!active,
+    active: () => (active ? { ...active } : null),
+    async get(id) { return (await locked(readIndex)).find((r) => r.id === id) || null; },
     list: () => locked(readIndex),
     async log(id) {
       if (!RUN_ID.test(id)) return null;
