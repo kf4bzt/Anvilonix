@@ -1,0 +1,60 @@
+---
+# Read-only update scan, run by Anvilonix Hosts. Changes nothing on the host except
+# refreshing the apt package lists. Each host's raw result is written on the runner,
+# under anvilonix_output_dir, and parsed there.
+- name: Scan Incus hosts for pending updates
+  hosts: targets
+  become: true
+  gather_facts: false
+
+  tasks:
+    - name: Refresh the apt package lists
+      ansible.builtin.command: apt-get update -qq
+      changed_when: false
+
+    - name: Simulate a full upgrade
+      ansible.builtin.command: apt-get -s dist-upgrade
+      register: anvilonix_simulate
+      changed_when: false
+
+    - name: Read the Incus package policy
+      ansible.builtin.command: apt-cache policy incus
+      register: anvilonix_policy
+      changed_when: false
+
+    - name: Check whether a reboot is required
+      ansible.builtin.stat:
+        path: /var/run/reboot-required
+      register: anvilonix_reboot
+
+    - name: Read the kernel release
+      ansible.builtin.command: uname -r
+      register: anvilonix_kernel
+      changed_when: false
+
+    - name: Read the uptime
+      ansible.builtin.slurp:
+        src: /proc/uptime
+      register: anvilonix_uptime
+
+    - name: Read the Incus server identity
+      ansible.builtin.command: incus query /1.0
+      register: anvilonix_incus
+      changed_when: false
+      failed_when: false
+
+    - name: Write the scan result on the runner
+      ansible.builtin.copy:
+        dest: "{{ anvilonix_output_dir }}/{{ inventory_hostname }}.json"
+        content: "{{ anvilonix_result | to_json }}"
+        mode: "0600"
+      delegate_to: localhost
+      become: false
+      vars:
+        anvilonix_result:
+          simulate: "{{ anvilonix_simulate.stdout }}"
+          policy: "{{ anvilonix_policy.stdout }}"
+          rebootRequired: "{{ anvilonix_reboot.stat.exists }}"
+          kernel: "{{ anvilonix_kernel.stdout | trim }}"
+          uptime: "{{ anvilonix_uptime.content | b64decode }}"
+          incus: "{{ anvilonix_incus.stdout if anvilonix_incus.rc == 0 else '' }}"

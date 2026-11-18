@@ -202,6 +202,26 @@ image:anvilonix-deploy:
   variables: {APP: anvilonix-deploy, RELEASE_TAG: '/^anvilonix-deploy-v/'}
   needs: [test:anvilonix-deploy, {job: "test:anvilonix-palette", optional: true}, {job: "test:anvilonix-build-info", optional: true}]
 
+# --- anvilonix-hosts -------------------------------------------------------
+
+# Also installs the SSH client (key and setup-script tests) and ansible-core
+# (playbook syntax check), which the slim image lacks.
+test:anvilonix-hosts:
+  extends: .node-test
+  variables: {APP: anvilonix-hosts, RELEASE_TAG: '/^anvilonix-hosts-v/'}
+  before_script:
+    - apt-get update -qq && apt-get install -y -qq --no-install-recommends openssh-client ansible-core >/dev/null
+  script:
+    - cd "$APP"
+    - npm ci --no-audit --no-fund
+    - npm test
+    - HOME=/tmp ansible-playbook --syntax-check -i localhost, playbooks/*.yml
+
+image:anvilonix-hosts:
+  extends: .image
+  variables: {APP: anvilonix-hosts, RELEASE_TAG: '/^anvilonix-hosts-v/'}
+  needs: [test:anvilonix-hosts]
+
 # --- anvilonix-dashboard ---------------------------------------------------
 
 test:anvilonix-dashboard:

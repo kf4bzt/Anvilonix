@@ -1,0 +1,32 @@
+# Runs the published image. To build from this directory instead:
+#   docker compose -f docker-compose.yml -f docker-compose.build.yml up -d --build
+# Settings (IMAGE_TAG, HOSTS_TOKEN, ...) go in .env; see .env.example.
+#
+# No host port is published: only the Anvilonix Dashboard calls this service, over
+# anvilonix-net.
+
+services:
+  anvilonix-hosts:
+    image: ${IMAGE_REGISTRY:-registry.timsseclab.com/kf4bzt/homelab}/anvilonix-hosts:${IMAGE_TAG:-0.1.0}
+    container_name: anvilonix-hosts
+    restart: unless-stopped
+    environment:
+      HOSTS_TOKEN: ${HOSTS_TOKEN:?Set HOSTS_TOKEN in .env}
+      HOSTS_SOURCE_ADDRESS: ${HOSTS_SOURCE_ADDRESS:-}
+      SCAN_INTERVAL_HOURS: ${SCAN_INTERVAL_HOURS:-6}
+      DATA_DIR: /app/data
+    volumes:
+      # SSH key pair, host inventory with pinned host keys, scan results and run logs.
+      - ./data:/app/data
+    healthcheck:
+      test: ["CMD", "node", "-e", "fetch('http://127.0.0.1:8086/healthz').then(r=>{if(!r.ok)process.exit(1)}).catch(()=>process.exit(1))"]
+      interval: 30s
+      timeout: 5s
+      retries: 3
+      start_period: 15s
+    networks:
+      - anvilonix-net
+
+networks:
+  anvilonix-net:
+    external: true
