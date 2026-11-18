@@ -76,3 +76,28 @@ test('OS update: a review that cannot be prepared stays open with its reason',as
   await u.getByRole('button',{name:'Close'}).click();await expect(h.locator('[data-hosts-update]')).toHaveCount(0);
  }finally{await page.close();await f.close();}
 });
+
+test('Incus upgrade: review targets one version for every member, then the run is followed to the end',async({page})=>{
+ test.setTimeout(90000);
+ const f=await startLogDashboard({hosts:true}),errors=[];page.on('pageerror',e=>errors.push(e.message));try{
+  await enter(page,f);const h=page.locator('[data-hosts]');
+  await setUp(h,'member-a','10.0.0.1');await setUp(h,'member-b','10.0.0.2');
+  f.hostsRunner.fixMemberB();await h.getByRole('button',{name:'Scan all'}).click();await expect(h.locator('[role="status"]')).toContainText('Scan finished.');
+  // The OS update review says plainly that Incus is not part of it.
+  await h.getByRole('button',{name:'Update OS…'}).click();
+  const u=h.locator('[data-hosts-update]');await expect(u).toContainText('Incus itself is not upgraded here');
+  await u.getByRole('button',{name:'Cancel'}).click();
+  await h.getByRole('button',{name:'Upgrade Incus…'}).click();
+  await expect(u).toContainText('Incus upgrade to 6.19');await expect(u).toContainText('Nothing is evacuated');
+  await expect(u.locator('tr').filter({hasText:'member-a'})).toContainText('6.18');await expect(u.locator('tr').filter({hasText:'member-a'})).toContainText('6.19');
+  await expect(u).toContainText('Running instances keep running');
+  await u.locator('[name="confirm-update"]').fill('Synthetic lab');await u.getByRole('button',{name:'Start Incus upgrade'}).click();
+  const run=h.locator('[data-hosts-run]');
+  await expect(run).toContainText('Incus upgrade to 6.19 · Synthetic lab');await expect(run).toContainText('Runs on every member at once');
+  await expect(run.getByRole('button',{name:'Stop after this host'})).toHaveCount(0);
+  await expect(run).toContainText('Every host runs Incus 6.19.',{timeout:40000});
+  expect(f.hostsCalls.find(c=>c.path==='/api/runs/incus-upgrade').body).toEqual({connection:'lab',revision:expect.stringMatching(/^incus-/),skip:[],user:'alice'});
+  await expect(h.locator('.panel').filter({hasText:'Recent runs'})).toContainText('Incus upgrade 6.19');
+  expect(errors).toEqual([]);
+ }finally{await page.close();await f.close();}
+});

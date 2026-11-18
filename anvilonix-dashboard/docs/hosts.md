@@ -76,6 +76,23 @@ Incus itself is held at its current version during the run, so every member stay
 the same Incus version. Each start is recorded in the Dashboard's operation history.
 **Recent runs** lists the last scans and updates; **View** opens an update's log.
 
+## Incus upgrades
+
+**Upgrade Incus…** opens a review of a cluster-wide Incus upgrade: each member's
+status, installed version and offered version, and the one target version. It blocks
+the start when:
+- any member Control lists is not set up or not online (all members must change
+  version together),
+- the hosts offer different versions, or Incus is already at the offered version,
+- a member holds an Incus package (`apt-mark unhold` it first),
+- a scan is missing, failed or more than a day old, or another host run is active.
+
+The run checks every member before installing anything, then upgrades all of them at
+once. Instances keep running; Control and this Dashboard may show errors for a minute
+while Incus restarts. The run panel shows each member and the log. It cannot be stopped
+between hosts. If it fails after installing, check `incus cluster list` and finish any
+member left behind by hand.
+
 ## Updates panel
 
 Infrastructure → **Updates** has a **Hosts** column per server: pending packages

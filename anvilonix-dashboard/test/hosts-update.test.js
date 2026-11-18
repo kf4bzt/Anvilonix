@@ -29,6 +29,8 @@ async function setup(t,o={}){
   const hosts={request:async(p,opt={})=>{calls.push({p,method:opt.method||'GET',body:opt.body&&JSON.parse(opt.body)});
     if(p==='/healthz')return {ok:true,app:'anvilonix-hosts',version:o.oldHosts?'0.1.0':'0.2.0'};
     if(p.startsWith('/api/plans/os-update')&&o.oldHosts)throw Object.assign(new Error('Upstream HTTP 404'),{status:404});
+    if(p.startsWith('/api/plans/incus-upgrade'))return {kind:'incus-upgrade',connection:SRV,members:(o.planMembers||['incus1','incus2']).map(member=>({member,checkedAt:'t',incus:{installed:'1:7.5.1-x',candidate:'1:7.6-x',held:[]}})),skipped:[],target:'1:7.6-x',problems:o.planProblems||[],ready:true,revision:'rev-incus'};
+    if(p==='/api/runs/incus-upgrade')return {id:RUN,kind:'incus-upgrade',target:SRV,user:'alice',status:'running',members:['incus1','incus2'],version:'1:7.6-x'};
     if(p.startsWith('/api/plans/os-update')){const solo=p.includes(SOLO),skip=(new URL(p,'http://x').searchParams.get('skip')||'').split(',').filter(Boolean);
       return {connection:solo?SOLO:SRV,members:(solo?['_server']:o.planMembers||['incus1','incus2']).filter(m=>!skip.includes(m)).map(member=>({member,pending:5,security:1,rebootRequired:true,checkedAt:'t',address:'10.0.0.1',fingerprint:'f'})),skipped:skip,problems:o.planProblems||[],ready:!(o.planProblems||[]).length,revision:skip.length?'rev-skip':'rev-1'};}
     if(p==='/api/hosts')return {hosts:[],results:{},activeRun:o.active?{id:RUN,kind:'scan',target:'all',status:'running'}:null};
@@ -44,8 +46,8 @@ async function setup(t,o={}){
   return {agent,calls,app,simulated};
 }
 // Reviews are prepared in the background: start one, then poll until it is ready or failed.
-async function review(agent,id=SRV){
-  const base=`/api/workspace/hosts/servers/${id}/os-update/review`,{reviewId,status}=(await agent.post(base).send({}).expect(202)).body;
+async function review(agent,id=SRV,kind='os-update'){
+  const base=`/api/workspace/hosts/servers/${id}/${kind}/review`,{reviewId,status}=(await agent.post(base).send({}).expect(202)).body;
   assert.equal(status,'preparing');
   for(let i=0;i<200;i++){const r=(await agent.get(`${base}/${reviewId}`).expect(200)).body;if(r.status!=='preparing')return r;await new Promise(x=>setTimeout(x,5));}
   throw new Error('review never finished');
@@ -147,4 +149,25 @@ test('a standalone server that runs Anvilonix Hosts cannot be updated from here'
   const {agent}=await setup(t,{runnerOnSolo:true});
   const r=await review(agent,SOLO);
   assert.equal(r.ready,false);assert.match(r.problems.join('|'),/Anvilonix Hosts runs in docker-host on this server/);
+});
+
+test('an Incus upgrade review needs every member set up and online, starts once, and is audited',async t=>{
+  const {agent,calls,app}=await setup(t);
+  const r=await review(agent,SRV,'incus-upgrade');
+  assert.equal(r.kind,'incus-upgrade');assert.equal(r.ready,true);assert.equal(r.target,'1:7.6-x');
+  assert.deepEqual(r.members.map(m=>[m.member,m.installed,m.candidate,m.status]),[['incus1','1:7.5.1-x','1:7.6-x','Online'],['incus2','1:7.5.1-x','1:7.6-x','Online']]);
+  assert.match(r.warnings[0],/Running instances keep running/);
+  // A review of one kind cannot start the other.
+  const os=await review(agent);
+  await agent.post(`/api/workspace/hosts/servers/${SRV}/incus-upgrade`).send({reviewId:os.reviewId,confirmName:'Incus-Cluster'}).expect(409);
+  const run=(await agent.post(`/api/workspace/hosts/servers/${SRV}/incus-upgrade`).send({reviewId:r.reviewId,confirmName:'Incus-Cluster'}).expect(202)).body;
+  assert.equal(run.kind,'incus-upgrade');assert.equal(run.version,'1:7.6-x');
+  assert.deepEqual(calls.find(c=>c.p==='/api/runs/incus-upgrade').body,{connection:SRV,revision:'rev-incus',skip:[],user:'alice'});
+  assert.match((await app.locals.native.operations())[0].message,/^Incus upgrade to 1:7\.6-x started on incus1, incus2/);
+  const b=await setup(t,{planMembers:['incus1'],members:[{name:'incus1',status:'Online'},{name:'incus2',status:'Evacuated'}]});
+  const rb=await review(b.agent,SRV,'incus-upgrade');
+  assert.equal(rb.ready,false);
+  assert.ok(rb.problems.some(p=>/incus2 is not set up in Host access\. Every member must be upgraded together/.test(p)),rb.problems.join('|'));
+  assert.ok(rb.problems.some(p=>/incus2 is Evacuated/.test(p)));
+  await agent.post(`/api/workspace/hosts/servers/${SRV}/reboot/review`).send({}).expect(404);
 });

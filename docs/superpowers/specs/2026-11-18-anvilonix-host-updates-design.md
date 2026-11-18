@@ -1,7 +1,7 @@
 # Host Updates — Design
 
 **Date:** 2026-11-18
-**Status:** steps 1–2 deployed 2026-11-18; step 2 revised after the first live run (see "First live run"); steps 3–4 not started (see "As built")
+**Status:** steps 1–2 deployed 2026-11-18 and revised after the first live run (see "First live run"); step 3 (Incus upgrade) implemented 2026-11-18, not yet deployed; step 4 not started (see "As built")
 **Apps:** new `anvilonix-hosts/` (headless host runner), `anvilonix-dashboard/` (UI, reviews, orchestration status), `incus-control/` (unchanged: still the only Incus API identity)
 
 ## Summary
@@ -324,6 +324,34 @@ with a stronger review.
 - **Not done:** a run that survives its own host restarting elsewhere. That needs the
   runner's instance to move during evacuation (shared storage or live migration),
   which this cluster's evacuation shows it cannot.
+
+## As built (step 3, 2026-11-18)
+
+- **Hosts 0.4.0:** `incus-upgrade.yml`, `GET /api/plans/incus-upgrade` and `POST
+  /api/runs/incus-upgrade`. Scans now report held `incus*` packages.
+- **Dashboard 0.20.0:** **Upgrade Incus…** on Host access with its own review and run
+  panel. The OS update review now says Incus is not part of it.
+- **Changes from the plan above:**
+  - **One exact target version.** The plan takes the single candidate every host
+    offers and installs `incus*=<that version>`, so a release published mid-run cannot
+    split the cluster. Different candidates block the review.
+  - **Two plays.** Ansible runs each task across hosts in lockstep, so a check that
+    fails on one member, with a rescue block, could still let another member reach the
+    install in the same step. The checks are therefore a separate first play that
+    must pass on every member before the install play starts.
+  - **Holds block the review.** A held Incus package (like the ones the interrupted
+    first run left on incus-lab04) is reported by the scan and must be released first.
+    The playbook checks again before installing, for holds added after the review.
+  - **No skip and no stop.** All members change version together. The member that
+    runs Anvilonix is included: no evacuation means its instances keep running.
+- **Validated** with the real playbook against two throwaway Debian members carrying
+  Zabbly-style `incus`, `incus-base` and `incus-client` packages (7.5.1 installed, 7.6
+  in a local repository):
+  - a hold added after the review stopped the run in the check play, with both
+    members untouched;
+  - a clean run left both on exactly `1:7.6-ubuntu26.04-202611072126`, and the
+    rescan reported it.
+  Not covered: a real Incus daemon restarting and rejoining.
 
 ## Future
 

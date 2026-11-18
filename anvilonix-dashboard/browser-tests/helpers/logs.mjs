@@ -200,6 +200,12 @@ function hostsMemory(){
         if(path==='/api/hosts')return {hosts,results,scanning:false,activeRun:active||null};
         if(path==='/healthz')return {ok:true,app:'anvilonix-hosts',version:'0.2.0'};
         if(path.startsWith('/api/plans/os-update')&&plansMissing)throw Object.assign(new Error('Upstream HTTP 404'),{status:404});
+        if(path.startsWith('/api/plans/incus-upgrade')){const connection=new URL(path,'http://x').searchParams.get('connection'),mine=hosts.filter(h=>h.connection===connection),problems=[];
+            const members=mine.map(h=>{const r=results[connection]?.[h.member];if(!r?.ok)problems.push(`${h.member}: the last scan failed. Fix it and scan again.`);return {member:h.member,checkedAt:r?.checkedAt||null,incus:{installed:r?.incus?.installed||null,candidate:r?.incus?.candidate||null,held:[]}};});
+            return {kind:'incus-upgrade',connection,members,skipped:[],target:'1:6.19-debian12-202611150000',problems,ready:!problems.length,revision:'incus-'+JSON.stringify(members).length};}
+        if(path==='/api/runs/incus-upgrade'){if(active)fail(409,'another host run is in progress; try again when it finishes');const members=hosts.filter(h=>h.connection===body.connection).map(h=>h.member);
+            const run={id:'0f0e0d0c-0b0a-4908-8706-0504030201'+String(runs.length).padStart(2,'0'),kind:'incus-upgrade',version:'1:6.19-debian12-202611150000',target:body.connection,user:body.user,status:'running',members,skipped:[],stopRequested:false,startedAt:new Date().toISOString(),endedAt:null,events:[...members.map(m=>['start',m]),...members.map(m=>['done',m])],step:0,log:'PLAY [Check every member before installing] ****\n'};
+            runs.unshift(run);const {events,step,log,...view}=run;return view;}
         if(path.startsWith('/api/plans/os-update')){const connection=new URL(path,'http://x').searchParams.get('connection'),mine=hosts.filter(h=>h.connection===connection),problems=[];
             const members=mine.map(h=>{const r=results[connection]?.[h.member];if(!r)problems.push(`${h.member} has not been scanned yet. Scan it first.`);else if(!r.ok)problems.push(`${h.member}: the last scan failed (${r.error}). Fix it and scan again.`);return {member:h.member,address:h.address,port:22,fingerprint:h.hostKey.fingerprint,checkedAt:r?.checkedAt||null,pending:r?.packages?.pending??null,security:r?.packages?.security??null,rebootRequired:r?.rebootRequired??null};});
             return {connection,standalone:false,members,problems,ready:!problems.length,revision:'rev-'+JSON.stringify(members).length};}

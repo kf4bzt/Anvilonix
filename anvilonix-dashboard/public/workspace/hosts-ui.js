@@ -22,6 +22,8 @@ export function scanSummary(r){
 
 const RUN_STATUS={running:['Running','warn'],success:['Finished','good'],stopped:['Stopped','warn'],failed:['Failed','bad'],'timed-out':['Timed out','bad'],interrupted:['Interrupted','bad'],cancelled:['Cancelled','bad']};
 const RUN_OUTCOME={success:'Every host was updated.',stopped:'Stopped as requested. Hosts it did not reach are unchanged.',failed:'Stopped at the first failure. A member that failed is left evacuated: check it, then restore it from Infrastructure.','timed-out':'The run took too long and was stopped. Check the host it was on.',interrupted:'Anvilonix Hosts restarted during the run. Check the host it was on.'};
+const INCUS_OUTCOME={failed:'The Incus upgrade stopped. If the log says nothing was installed, every member is unchanged; otherwise members may run different Incus versions. Check incus cluster list and finish any member left behind.','timed-out':'The Incus upgrade took too long and was stopped. Check incus cluster list: members may run different Incus versions.',interrupted:'Anvilonix Hosts restarted during the Incus upgrade. Check incus cluster list: members may run different Incus versions.'};
+const KIND_NAME={'os-update':'OS update','incus-upgrade':'Incus upgrade',scan:'Scan'};
 const HOST_STATE={pending:['Waiting',''],updating:['Updating','warn'],rebooting:['Rebooting','warn'],done:['Done','good'],failed:['Failed','bad']};
 const pillOf=([label,kind])=>`<span class="pill ${kind}">${esc(label)}</span>`;
 const LOG_LIMIT=200000;
@@ -42,7 +44,7 @@ export function hostsUI({api,changed,scanned=()=>{}}){
  // A background refresh rebuilds the page every 30 seconds, so typed addresses live here.
  let edits={},focus=null;
  function reset(){clearTimeout(timer);timer=null;state=null;loading=false;busy=note=error='';review=removing=update=watch=null;edits={};focus=null;}
- async function load(){loading=true;try{state=await api('/api/workspace/hosts',{timeoutMs:60000});if(state.activeRun?.kind==='os-update'&&watch?.id!==state.activeRun.id)follow(state.activeRun.id);}catch(e){state={configured:true,reachable:false,error:e.message};}loading=false;changed();}
+ async function load(){loading=true;try{state=await api('/api/workspace/hosts',{timeoutMs:60000});if(['os-update','incus-upgrade'].includes(state.activeRun?.kind)&&watch?.id!==state.activeRun.id)follow(state.activeRun.id);}catch(e){state={configured:true,reachable:false,error:e.message};}loading=false;changed();}
  async function refreshState(){try{state=await api('/api/workspace/hosts',{timeoutMs:60000});changed();}catch{}}
  const nameOf=id=>state?.connections?.find(c=>c.id===id)?.name||id;
  // Starts following a run's progress and log from the beginning.
@@ -73,35 +75,45 @@ ${k.sourceAddress?`<p class="muted">The key only works from ${esc(k.sourceAddres
  }
  function runPanel(){
   if(!watch)return '';
-  const r=watch.run,running=r?.status==='running',[label,kind]=RUN_STATUS[r?.status]||['Loading',''];
-  const hosts=(watch.progress?.hosts||[]).map(h=>`<li><span>${esc(memberLabel(h.member))}</span>${pillOf(HOST_STATE[h.state]||[h.state,''])}</li>`).join('')+(r?.skipped||[]).map(m=>`<li><span>${esc(m)}</span>${pillOf(['Skipped: runs Anvilonix',''])}</li>`).join('');
-  const stop=running?(r.stopRequested?'<span class="muted">Stopping after the current host…</span>':`<button type="button" class="secondary" data-hosts-stop ${busy?'disabled':''}>Stop after this host</button>`):'<button type="button" class="secondary" data-hosts-close-run>Close</button>';
-  return `<section class="panel hosts-run" data-hosts-run><div class="panel-heading"><div><h2>OS update · ${esc(nameOf(r?.target))} <span class="pill ${kind}">${esc(label)}</span></h2><p>Started ${esc(stamp(r?.startedAt))}${r?.user?` by ${esc(r.user)}`:''}${r?.endedAt?` · ended ${esc(stamp(r.endedAt))}`:''}</p></div><div class="workflow-actions">${stop}</div></div>
-${RUN_OUTCOME[r?.status]?`<p class="callout" ${r.status==='success'?'role="status"':'role="alert"'}>${esc(RUN_OUTCOME[r.status])}</p>`:''}
+  const r=watch.run,running=r?.status==='running',incus=r?.kind==='incus-upgrade',[label,kind]=RUN_STATUS[r?.status]||['Loading',''];
+  // In a finished run, a host still marked in progress is where it stopped.
+  const hostState=h=>!running&&r&&['updating','rebooting'].includes(h.state)?['Not finished','bad']:HOST_STATE[h.state]||[h.state,''];
+  const hosts=(watch.progress?.hosts||[]).map(h=>`<li><span>${esc(memberLabel(h.member))}</span>${pillOf(hostState(h))}</li>`).join('')+(r?.skipped||[]).map(m=>`<li><span>${esc(m)}</span>${pillOf(['Skipped: runs Anvilonix',''])}</li>`).join('');
+  const stop=running&&incus?'<span class="muted">Runs on every member at once</span>':running?(r.stopRequested?'<span class="muted">Stopping after the current host…</span>':`<button type="button" class="secondary" data-hosts-stop ${busy?'disabled':''}>Stop after this host</button>`):'<button type="button" class="secondary" data-hosts-close-run>Close</button>';
+  return `<section class="panel hosts-run" data-hosts-run><div class="panel-heading"><div><h2>${incus?`Incus upgrade to ${esc(shortVersion(r?.version))}`:'OS update'} · ${esc(nameOf(r?.target))} <span class="pill ${kind}">${esc(label)}</span></h2><p>Started ${esc(stamp(r?.startedAt))}${r?.user?` by ${esc(r.user)}`:''}${r?.endedAt?` · ended ${esc(stamp(r.endedAt))}`:''}</p></div><div class="workflow-actions">${stop}</div></div>
+${(()=>{const text=incus?(r.status==='success'?`Every host runs Incus ${shortVersion(r.version)}.`:INCUS_OUTCOME[r?.status]):RUN_OUTCOME[r?.status];return text?`<p class="callout" ${r.status==='success'?'role="status"':'role="alert"'}>${esc(text)}</p>`:'';})()}
 ${hosts?`<ol class="hosts-progress">${hosts}</ol>`:''}
 <pre class="hosts-log" data-hosts-log>${esc(watch.log||'Waiting for output…')}</pre></section>`;
  }
  function recentRuns(){
   const runs=state.runs||[];if(!runs.length)return '';
-  return `<section class="panel"><div class="panel-heading"><div><h2>Recent runs</h2><p>Scans and updates by Anvilonix Hosts, newest first.</p></div></div><div class="table-wrap"><table><thead><tr><th>RUN</th><th>CONNECTION</th><th>BY</th><th>STARTED</th><th>RESULT</th><th></th></tr></thead><tbody>${runs.map(r=>`<tr><td>${r.kind==='os-update'?'OS update':'Scan'}</td><td>${esc(r.target==='all'?'All connections':nameOf(r.target.split('/')[0]))}</td><td>${esc(r.user||'—')}</td><td>${esc(stamp(r.startedAt))}</td><td>${pillOf(RUN_STATUS[r.status]||[r.status,''])}</td><td>${r.kind==='os-update'?`<div class="workflow-actions"><button type="button" class="secondary" data-hosts-view-run="${esc(r.id)}">View</button></div>`:''}</td></tr>`).join('')}</tbody></table></div></section>`;
+  return `<section class="panel"><div class="panel-heading"><div><h2>Recent runs</h2><p>Scans and updates by Anvilonix Hosts, newest first.</p></div></div><div class="table-wrap"><table><thead><tr><th>RUN</th><th>CONNECTION</th><th>BY</th><th>STARTED</th><th>RESULT</th><th></th></tr></thead><tbody>${runs.map(r=>`<tr><td>${esc(KIND_NAME[r.kind]||r.kind)}${r.version?` ${esc(shortVersion(r.version))}`:''}</td><td>${esc(r.target==='all'?'All connections':nameOf(r.target.split('/')[0]))}</td><td>${esc(r.user||'—')}</td><td>${esc(stamp(r.startedAt))}</td><td>${pillOf(RUN_STATUS[r.status]||[r.status,''])}</td><td>${r.kind!=='scan'?`<div class="workflow-actions"><button type="button" class="secondary" data-hosts-view-run="${esc(r.id)}">View</button></div>`:''}</td></tr>`).join('')}</tbody></table></div></section>`;
  }
  // The reviewed plan for a rolling OS update of one connection.
  function updateReview(conn){
   if(update?.serverId!==conn.id)return '';
-  if(update.loading)return '<p class="muted hosts-update">Checking the hosts, capacity and Ceph…</p>';
-  if(update.error)return `<div class="hosts-update workspace-form" data-hosts-update><h3>Rolling OS update</h3><p class="callout" role="alert">The review could not be prepared: ${esc(update.error)}</p><div class="workflow-actions"><button type="button" class="secondary" data-hosts-update-cancel>Close</button></div></div>`;
+  const title=update.kind==='incus-upgrade'?'Incus upgrade':'Rolling OS update';
+  if(update.loading)return `<p class="muted hosts-update">${update.kind==='incus-upgrade'?'Checking every member and the Incus version they offer…':'Checking the hosts, capacity and Ceph…'}</p>`;
+  if(update.error)return `<div class="hosts-update workspace-form" data-hosts-update><h3>${title}</h3><p class="callout" role="alert">The review could not be prepared: ${esc(update.error)}</p><div class="workflow-actions"><button type="button" class="secondary" data-hosts-update-cancel>Close</button></div></div>`;
   const r=update.data,list=items=>`<ul>${items.map(x=>`<li>${esc(x)}</li>`).join('')}</ul>`;
+  const confirm=`${r.ready?`<label><span>Type <b>${esc(r.name)}</b> to start</span><input name="confirm-update" value="${esc(v('confirm-update',''))}" autocomplete="off"></label>`:''}
+<div class="workflow-actions">${r.ready?`<button type="button" class="primary" data-hosts-start-update ${busy?'disabled':''}>${busy==='start-update'?'Starting…':update.kind==='incus-upgrade'?'Start Incus upgrade':'Start update'}</button>`:''}<button type="button" class="secondary" data-hosts-update-cancel>${r.ready?'Cancel':'Close'}</button></div>
+<p class="muted">This review is valid until ${esc(new Date(r.expiresAt).toLocaleTimeString())}.</p>`;
+  const notes=`${r.problems.length?`<div class="callout" role="alert"><b>Cannot start yet</b>${list(r.problems)}</div>`:''}${r.warnings.length?`<div class="callout">${list(r.warnings)}</div>`:''}`;
+  if(update.kind==='incus-upgrade'){
+   const rows=r.members.map(m=>`<tr><td>${esc(memberLabel(m.member))}</td><td>${esc(m.status||'—')}</td><td>${esc(shortVersion(m.installed)||'—')}</td><td>${esc(shortVersion(m.candidate)||'—')}</td></tr>`).join('');
+   return `<div class="hosts-update workspace-form" data-hosts-update><h3>Incus upgrade${r.target?` to ${esc(shortVersion(r.target))}`:''}</h3>
+<p>Every member together, to exactly ${r.target?`<code class="inline">${esc(r.target)}</code>`:'the version they all offer'}. Nothing is evacuated: each member's Incus restarts and its instances keep running. Every member is checked first; if any check fails, nothing is installed anywhere.</p>
+<div class="table-wrap"><table><thead><tr><th>${r.clustered?'MEMBER':'SERVER'}</th><th>STATUS</th><th>INSTALLED</th><th>OFFERED</th></tr></thead><tbody>${rows}</tbody></table></div>
+${notes}${confirm}</div>`;
+  }
   const rows=r.members.map(m=>`<tr><td>${esc(memberLabel(m.member))}</td><td>${esc(m.status||'—')}</td><td>${m.pending??'—'}${m.security?` (<b>${m.security} security</b>)`:''}</td><td>${m.rebootRequired?'Yes':'If needed'}</td><td>${m.displaced??'—'}</td>${r.clustered?`<td>${m.stops?.length?`<b>${m.stops.map(esc).join(', ')}</b>`:m.stops?'None':'—'}</td>`:''}</tr>`).join('');
   const skipped=(r.skipped||[]).map(x=>`<li><b>${esc(x.member)}</b>: ${esc(x.reason)}</li>`).join('');
   return `<div class="hosts-update workspace-form" data-hosts-update><h3>Rolling OS update</h3>
-<p>${r.clustered?'One member at a time: evacuate its instances, upgrade packages with Incus held at its current version, reboot if needed, wait until it is back online, then restore its instances. The first failure stops the run.':'Upgrade packages with Incus held, reboot if needed, then start the instances that were running.'}</p>
+<p>${r.clustered?'One member at a time: evacuate its instances, upgrade packages with Incus held at its current version, reboot if needed, wait until it is back online, then restore its instances. The first failure stops the run.':'Upgrade packages with Incus held, reboot if needed, then start the instances that were running.'} <b>Incus itself is not upgraded here:</b> use Upgrade Incus… for that.</p>
 <div class="table-wrap"><table><thead><tr><th>${r.clustered?'MEMBER':'SERVER'}</th><th>STATUS</th><th>PACKAGES</th><th>REBOOT</th><th>INSTANCES TO MOVE</th>${r.clustered?'<th>STOPS WHILE UPDATED</th>':''}</tr></thead><tbody>${rows}</tbody></table></div>
 ${skipped?`<div class="callout"><b>Not updated in this run</b><ul>${skipped}</ul></div>`:''}
-${r.problems.length?`<div class="callout" role="alert"><b>Cannot start yet</b>${list(r.problems)}</div>`:''}
-${r.warnings.length?`<div class="callout">${list(r.warnings)}</div>`:''}
-${r.ready?`<label><span>Type <b>${esc(r.name)}</b> to start</span><input name="confirm-update" value="${esc(v('confirm-update',''))}" autocomplete="off"></label>`:''}
-<div class="workflow-actions">${r.ready?`<button type="button" class="primary" data-hosts-start-update ${busy?'disabled':''}>${busy==='start-update'?'Starting…':'Start update'}</button>`:''}<button type="button" class="secondary" data-hosts-update-cancel>${r.ready?'Cancel':'Close'}</button></div>
-<p class="muted">This review is valid until ${esc(new Date(r.expiresAt).toLocaleTimeString())}.</p></div>`;
+${notes}${confirm}</div>`;
  }
  function memberRow(conn,member){
   const key=keyOf(conn.id,member),host=state.hosts.find(h=>h.connection===conn.id&&h.member===member),r=state.results?.[conn.id]?.[member];
@@ -125,7 +137,7 @@ ${r.ready?`<label><span>Type <b>${esc(r.name)}</b> to start</span><input name="c
   const body=conn.members===null?'<p class="callout">Incus Control could not list this connection\'s members. Reload to try again.</p>'
    :`<div class="table-wrap"><table><thead><tr><th>${conn.clustered?'MEMBER':'SERVER'}</th><th>SSH</th><th>LATEST SCAN</th><th></th></tr></thead><tbody>${[...members,...extra].map(m=>memberRow(conn,m)).join('')}</tbody></table></div>${extra.length?`<p class="muted">${extra.map(esc).join(', ')} ${extra.length===1?'is':'are'} set up but no longer listed by Incus Control.</p>`:''}`;
   const runActive=watch?.run?.status==='running'||!!state.activeRun;
-  const scan=mapped.length?`<div class="workflow-actions"><button type="button" class="secondary" data-hosts-scan data-server="${esc(conn.id)}" ${busy||runActive?'disabled':''}>${busy==='scan:'+conn.id?'Scanning…':'Scan all'}</button><button type="button" class="secondary" data-hosts-review-update data-server="${esc(conn.id)}" ${busy||runActive?'disabled':''}>Update OS…</button></div>`:'';
+  const scan=mapped.length?`<div class="workflow-actions"><button type="button" class="secondary" data-hosts-scan data-server="${esc(conn.id)}" ${busy||runActive?'disabled':''}>${busy==='scan:'+conn.id?'Scanning…':'Scan all'}</button><button type="button" class="secondary" data-hosts-review-update data-kind="os-update" data-server="${esc(conn.id)}" ${busy||runActive?'disabled':''}>Update OS…</button><button type="button" class="secondary" data-hosts-review-update data-kind="incus-upgrade" data-server="${esc(conn.id)}" ${busy||runActive?'disabled':''}>Upgrade Incus…</button></div>`:'';
   return `<section class="panel"><div class="panel-heading"><div><h2>${esc(conn.name)}</h2><p>${conn.clustered?`Cluster with ${members.length} member${members.length===1?'':'s'}`:conn.clustered===false?'Standalone server':'Members unavailable'}. ${mapped.length} set up.</p></div>${scan}</div>${updateReview(conn)}${body}</section>`;
  }
  function render(){
@@ -142,16 +154,17 @@ ${r.ready?`<label><span>Type <b>${esc(r.name)}</b> to start</span><input name="c
   root.querySelectorAll('input[name^="addr:"],input[name^="port:"],input[name="confirm-update"]').forEach(el=>{el.oninput=()=>{edits[el.name]=el.value;};});
   const logEl=root.querySelector('[data-hosts-log]');
   if(logEl&&watch){if(watch.stick)logEl.scrollTop=logEl.scrollHeight;else logEl.scrollTop=watch.scroll||0;logEl.onscroll=()=>{watch.stick=logEl.scrollTop+logEl.clientHeight>=logEl.scrollHeight-8;watch.scroll=logEl.scrollTop;};}
-  root.querySelectorAll('[data-hosts-review-update]').forEach(b=>b.onclick=async()=>{const serverId=b.dataset.server;update={serverId,loading:true};delete edits['confirm-update'];note=error='';changed();
+  root.querySelectorAll('[data-hosts-review-update]').forEach(b=>b.onclick=async()=>{const serverId=b.dataset.server,kind=b.dataset.kind;update={serverId,kind,loading:true};delete edits['confirm-update'];note=error='';changed();
    // A failed review stays open with its reason, next to the button that opened it.
    try{
-    const base=`/api/workspace/hosts/servers/${encodeURIComponent(serverId)}/os-update/review`,{reviewId}=await api(base,{method:'POST',body:'{}'});
-    let data;for(let i=0;i<90&&update?.serverId===serverId;i++){await pause(2000);data=await api(`${base}/${reviewId}`);if(data.status!=='preparing')break;}
-    if(update?.serverId===serverId){if(data?.status==='ready')update={serverId,data};else update={serverId,error:data?.status==='failed'?data.error:'The review is taking longer than expected. Try again.'};}
-   }catch(e){if(update?.serverId===serverId)update={serverId,error:e.message};}changed();});
+    const base=`/api/workspace/hosts/servers/${encodeURIComponent(serverId)}/${kind}/review`,{reviewId}=await api(base,{method:'POST',body:'{}'});
+    const mine=()=>update?.serverId===serverId&&update.kind===kind;
+    let data;for(let i=0;i<90&&mine();i++){await pause(2000);data=await api(`${base}/${reviewId}`);if(data.status!=='preparing')break;}
+    if(mine()){if(data?.status==='ready')update={serverId,kind,data};else update={serverId,kind,error:data?.status==='failed'?data.error:'The review is taking longer than expected. Try again.'};}
+   }catch(e){if(update?.serverId===serverId&&update.kind===kind)update={serverId,kind,error:e.message};}changed();});
   root.querySelector('[data-hosts-update-cancel]')?.addEventListener('click',()=>{update=null;delete edits['confirm-update'];changed();});
   root.querySelector('[data-hosts-start-update]')?.addEventListener('click',()=>{const u=update;run('start-update',async()=>{
-   const started=await api(`/api/workspace/hosts/servers/${encodeURIComponent(u.serverId)}/os-update`,{method:'POST',body:JSON.stringify({reviewId:u.data.reviewId,confirmName:String(v('confirm-update','')).trim()})});
+   const started=await api(`/api/workspace/hosts/servers/${encodeURIComponent(u.serverId)}/${u.kind}`,{method:'POST',body:JSON.stringify({reviewId:u.data.reviewId,confirmName:String(v('confirm-update','')).trim()})});
    update=null;delete edits['confirm-update'];note='Update started. Follow it below; you can leave this page and come back.';follow(started.id);state=await api('/api/workspace/hosts',{timeoutMs:60000});});});
   root.querySelector('[data-hosts-stop]')?.addEventListener('click',()=>{const id=watch.id;run('stop',async()=>{const r=await api(`/api/workspace/hosts/runs/${id}/stop`,{method:'POST',body:'{}'});if(watch?.id===id&&watch.run)watch.run.stopRequested=r.stopRequested;note='The run stops after the host it is on.';});});
   root.querySelector('[data-hosts-close-run]')?.addEventListener('click',()=>{clearTimeout(timer);watch=null;changed();});

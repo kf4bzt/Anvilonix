@@ -43,7 +43,7 @@ export function hostsView(raw) {
 export function runView(r) {
   if (!r || typeof r !== 'object' || !RUN_ID.test(r.id || '')) return null;
   return {id: r.id, kind: text(r.kind, 32), target: text(r.target, 128), user: text(r.user, 128), status: text(r.status, 32), startedAt: text(r.startedAt, 64), endedAt: text(r.endedAt, 64),
-    members: Array.isArray(r.members) ? r.members.filter(validMember).slice(0, 64) : null, skipped: Array.isArray(r.skipped) ? r.skipped.filter(validMember).slice(0, 64) : [], stopRequested: r.stopRequested === true};
+    version: text(r.version, 128), members: Array.isArray(r.members) ? r.members.filter(validMember).slice(0, 64) : null, skipped: Array.isArray(r.skipped) ? r.skipped.filter(validMember).slice(0, 64) : [], stopRequested: r.stopRequested === true};
 }
 const progressView = p => p && Array.isArray(p.hosts) ? {hosts: p.hosts.filter(h => validMember(h?.member)).slice(0, 64).map(h => ({member: h.member, state: text(h.state, 16)})), current: validMember(p.current) ? p.current : null} : null;
 export const hostUpdatesView = raw => ({hosts: hostsView(raw), results: resultsView(raw?.results), scanning: raw?.scanning === true, activeRun: runView(raw?.activeRun)});
@@ -211,8 +211,38 @@ export function createHostsRouter({getClient, audit = async () => {}, clock = Da
     return {revision: text(plan.revision, 64), clustered, members, skipped, skip, problems, warnings, ready: !problems.length};
   }
 
-  router.post('/servers/:serverId/os-update/review', wrap(async (req, res) => {
-    const {serverId} = req.params;
+  // Incus upgrade review: every member together to the one version they all offer. Nothing
+  // is evacuated, so nothing is skipped; every member Control lists must be set up and
+  // online, or the cluster would end up on mixed versions.
+  async function prepareIncusReview(session, serverId, c) {
+    const control = session.control, path = `/api/servers/${encodeURIComponent(serverId)}`;
+    const settle = p => p.then(value => ({value}), error => ({error}));
+    const [planR, hostsR, clusterR] = await Promise.all([
+      settle(c.request(`/api/plans/incus-upgrade?connection=${encodeURIComponent(serverId)}`, {timeoutMs: 20000})),
+      settle(c.request('/api/hosts', {timeoutMs: 20000})),
+      settle(control.request(`${path}/cluster`, {timeoutMs: 40000})),
+    ]);
+    if (planR.error) throw planR.error;
+    if (hostsR.error) throw hostsR.error;
+    if (clusterR.error) throw fail(502, 'Incus Control did not list the cluster members in time. Try again.');
+    const plan = planR.value, cluster = clusterR.value, clustered = !!cluster?.enabled;
+    const problems = [...(Array.isArray(plan.problems) ? plan.problems.map(p => text(p, 300)) : [])];
+    if (hostsR.value?.activeRun) problems.push('Another host run is in progress. Wait for it to finish.');
+    const members = (Array.isArray(plan.members) ? plan.members : []).filter(m => validMember(m?.member)).map(m => ({member: m.member, installed: text(m.incus?.installed, 128), candidate: text(m.incus?.candidate, 128), checkedAt: text(m.checkedAt, 64), status: null}));
+    if (clustered) for (const m of Array.isArray(cluster.members) ? cluster.members : []) {
+      const row = members.find(x => x.member === m?.name);
+      if (!row) problems.push(`${m?.name} is not set up in Host access. Every member must be upgraded together, so set it up first.`);
+      else row.status = text(m.status, 32);
+      if (m?.status !== 'Online') problems.push(`${m?.name} is ${m?.status || 'not online'}. Every member must be online.`);
+    }
+    const warnings = ['Incus restarts on every member at about the same time. Running instances keep running, but for a minute or so the Incus API, and with it Control and this Dashboard, may report errors.'];
+    return {kind: 'incus-upgrade', revision: text(plan.revision, 64), target: text(plan.target, 128), clustered, members, skipped: [], skip: [], problems, warnings, ready: !problems.length};
+  }
+  const KIND = ':kind(os-update|incus-upgrade)';
+  const KIND_LABEL = {'os-update': 'OS update', 'incus-upgrade': 'Incus upgrade'};
+
+  router.post(`/servers/:serverId/${KIND}/review`, wrap(async (req, res) => {
+    const {serverId, kind} = req.params;
     if (!ID.test(serverId)) throw fail(400, 'Invalid connection');
     const c = client();
     const server = ((await req.dashboard.control.request('/api/servers')) || []).find(s => s?.id === serverId);
@@ -220,33 +250,36 @@ export function createHostsRouter({getClient, audit = async () => {}, clock = Da
     for (const [id, r] of reviews) if (r.expires <= clock()) reviews.delete(id);
     if ([...reviews.values()].filter(r => r.session === req.dashboard && r.status === 'preparing').length >= 3) throw fail(429, 'Wait for the reviews already being prepared');
     const reviewId = randomUUID(), started = clock();
-    const review = {session: req.dashboard, serverId, name: text(server.name, 128) || serverId, status: 'preparing', expires: started + REVIEW_MS};
+    const review = {session: req.dashboard, serverId, kind, name: text(server.name, 128) || serverId, status: 'preparing', expires: started + REVIEW_MS};
     reviews.set(reviewId, review);
-    prepareReview(req.dashboard, serverId, c).then(data => {
-      Object.assign(review, data, {status: 'ready', expires: clock() + REVIEW_MS});
-      log(`OS update review for ${serverId} prepared in ${clock() - started} ms`);
+    (kind === 'incus-upgrade' ? prepareIncusReview : prepareReview)(req.dashboard, serverId, c).then(data => {
+      Object.assign(review, data, {kind, status: 'ready', expires: clock() + REVIEW_MS});
+      log(`${KIND_LABEL[kind]} review for ${serverId} prepared in ${clock() - started} ms`);
     }, e => {
       Object.assign(review, {status: 'failed', error: relay(e).message});
-      log(`OS update review for ${serverId} failed after ${clock() - started} ms: ${review.error}`);
+      log(`${KIND_LABEL[kind]} review for ${serverId} failed after ${clock() - started} ms: ${review.error}`);
     });
     res.status(202).json({reviewId, status: 'preparing'});
   }));
-  router.get('/servers/:serverId/os-update/review/:reviewId', wrap(async (req, res) => {
+  router.get(`/servers/:serverId/${KIND}/review/:reviewId`, wrap(async (req, res) => {
     const r = reviews.get(req.params.reviewId);
-    if (!r || r.session !== req.dashboard || r.serverId !== req.params.serverId || r.expires <= clock()) throw fail(404, 'That review expired. Open Update OS… again.');
+    if (!r || r.session !== req.dashboard || r.serverId !== req.params.serverId || r.kind !== req.params.kind || r.expires <= clock()) throw fail(404, 'That review expired. Open it again.');
     if (r.status !== 'ready') return res.json({reviewId: req.params.reviewId, status: r.status, ...(r.error ? {error: r.error} : {})});
-    res.json({reviewId: req.params.reviewId, status: 'ready', expiresAt: new Date(r.expires).toISOString(), serverId: r.serverId, name: r.name, clustered: r.clustered, members: r.members, skipped: r.skipped, problems: r.problems, warnings: r.warnings, ready: r.ready});
+    res.json({reviewId: req.params.reviewId, kind: r.kind, status: 'ready', expiresAt: new Date(r.expires).toISOString(), serverId: r.serverId, name: r.name, clustered: r.clustered, target: r.target || null, members: r.members, skipped: r.skipped, problems: r.problems, warnings: r.warnings, ready: r.ready});
   }));
 
-  router.post('/servers/:serverId/os-update', wrap(async (req, res) => {
-    const {serverId} = req.params, {reviewId, confirmName} = req.body || {}, review = reviews.get(reviewId);
-    if (!review || review.session !== req.dashboard || review.serverId !== serverId || review.expires <= clock()) throw fail(409, 'The review expired or does not match. Review again.');
+  router.post(`/servers/:serverId/${KIND}`, wrap(async (req, res) => {
+    const {serverId, kind} = req.params, {reviewId, confirmName} = req.body || {}, review = reviews.get(reviewId);
+    if (!review || review.session !== req.dashboard || review.serverId !== serverId || review.kind !== kind || review.expires <= clock()) throw fail(409, 'The review expired or does not match. Review again.');
     if (review.status !== 'ready' || !review.ready) throw fail(409, 'The review found problems. Fix them and review again.');
     if (confirmName !== review.name) throw fail(400, `Type ${review.name} to confirm`);
     reviews.delete(reviewId);
-    const run = runView(await client().request('/api/runs/os-update', {method: 'POST', body: JSON.stringify({connection: serverId, revision: review.revision, skip: review.skip, user: req.dashboard.user.username})}));
-    const names = review.members.map(m => m.member);
-    await audit(req.dashboard, {kind: 'host-os-update', serverId, target: names.length === 1 ? names[0] : `${names.length} hosts`, message: `Rolling OS update started on ${names.join(', ')} through Anvilonix Hosts (run ${run?.id})${review.skip.length ? `; skipped ${review.skip.join(', ')}, which runs Anvilonix Hosts` : ''}.`}).catch(() => {});
+    const run = runView(await client().request(`/api/runs/${kind}`, {method: 'POST', body: JSON.stringify({connection: serverId, revision: review.revision, skip: review.skip, user: req.dashboard.user.username})}));
+    const names = review.members.map(m => m.member), target = names.length === 1 ? names[0] : `${names.length} hosts`;
+    const message = kind === 'incus-upgrade'
+      ? `Incus upgrade to ${review.target} started on ${names.join(', ')} through Anvilonix Hosts (run ${run?.id}).`
+      : `Rolling OS update started on ${names.join(', ')} through Anvilonix Hosts (run ${run?.id})${review.skip.length ? `; skipped ${review.skip.join(', ')}, which runs Anvilonix Hosts` : ''}.`;
+    await audit(req.dashboard, {kind: `host-${kind}`, serverId, target, message}).catch(() => {});
     req.dashboard.cache = null;
     res.status(202).json(run);
   }));
