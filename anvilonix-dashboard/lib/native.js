@@ -506,6 +506,51 @@ export function createNativeModule({dataDir,controlUrl,clock=Date.now,loadBalanc
     }));
   }));
   const networkPath=(server,name)=>`${path(server)}/networks/${enc(name)}`;
+  // Connection Doctor: Control's staged connection check, bounded for the browser.
+  router.post('/servers/:serverId/connection-doctor',wrap(async(req,res)=>{
+    const name=req.body?.instanceName;if(name!==undefined&&!segment(name))fail('Choose a valid instance');
+    const raw=await reviewedRequest(req.dashboard,`${path(req.params.serverId)}/connection-diagnostics`,{method:'POST',body:JSON.stringify(name?{instanceName:name}:{}),timeoutMs:120000}),t=(v,n=300)=>typeof v==='string'?v.slice(0,n):'';
+    if(raw?.schemaVersion!==1||!Array.isArray(raw.stages)||raw.stages.length>20)fail('Connection Doctor report unavailable',502);
+    res.set('Cache-Control','no-store').json({startedAt:t(raw.startedAt,40),completedAt:t(raw.completedAt,40),stages:raw.stages.map(s=>({id:t(s?.id,40),label:t(s?.label,80),status:['passed','failed','warning','skipped'].includes(s?.status)?s.status:'warning',summary:t(s?.summary,500),code:t(s?.code,60)||null,nextAction:t(s?.nextAction,500)||null,durationMs:Number.isFinite(s?.durationMs)?s.durationMs:null}))});
+  }));
+  // Ceph health: read-only, bounded projection of Control's normalised view.
+  router.get('/servers/:serverId/ceph/health',wrap(async(req,res)=>{
+    const raw=await reviewedRequest(req.dashboard,`${path(req.params.serverId)}/ceph/health`,{timeoutMs:30000}),t=(v,n=200)=>typeof v==='string'?v.slice(0,n):'',n=v=>Number.isFinite(v)?v:0;
+    res.set('Cache-Control','no-store').json(raw?.configured!==true?{configured:false}:raw.reachable!==true?{configured:true,reachable:false,error:t(raw.error)}:{configured:true,reachable:true,overallStatus:t(raw.overallStatus,20),
+      checks:(Array.isArray(raw.checks)?raw.checks:[]).slice(0,100).map(c=>({code:t(c?.code,80),severity:t(c?.severity,20),message:t(c?.message,500)})),
+      osds:{up:n(raw.osds?.up),in:n(raw.osds?.in),total:n(raw.osds?.total)},pgs:{total:n(raw.pgs?.total),activeClean:n(raw.pgs?.activeClean)},
+      pools:(Array.isArray(raw.pools)?raw.pools:[]).slice(0,200).map(p=>({name:t(p?.name,128),pgNum:n(p?.pgNum),usedBytes:n(p?.usedBytes),totalBytes:n(p?.totalBytes)}))});
+  }));
+  // Enable clustering on a standalone server: rotates its certificate and may move its API address.
+  const clusterReviews=new Map();
+  router.post('/servers/:serverId/cluster/enable/preview',wrap(async(req,res)=>{
+    for(const[id,r]of clusterReviews)if(r.expires<=clock())clusterReviews.delete(id);
+    if(clusterReviews.size>=50)fail('Too many pending cluster reviews',429);
+    const serverId=req.params.serverId,{serverName,httpsAddress=''}=req.body||{};
+    if(typeof serverName!=='string'||!/^[A-Za-z0-9][A-Za-z0-9.-]{0,62}$/.test(serverName))fail('Enter a member name: letters, digits, dots or hyphens');
+    if(typeof httpsAddress!=='string'||httpsAddress&&!/^[A-Za-z0-9.:[\]-]{1,253}:\d{1,5}$/.test(httpsAddress))fail('Cluster address must be host:port without a scheme');
+    const registry=await req.dashboard.control.request('/api/servers'),target=registry.find(s=>s.id===serverId);if(!target)fail('Connection not found',404);
+    const inv=await infrastructureInventory(req.dashboard.control,serverId,clock);
+    if(inv.clusterStatus!=='connected')fail('Cluster state is unavailable; try again',503);if(inv.clusterEnabled)fail('Clustering is already enabled on this connection',409);
+    const reviewId=randomUUID(),expires=clock()+300000;clusterReviews.set(reviewId,{session:req.dashboard,serverId,serverName,httpsAddress,expires,connection:{apiUrl:target.apiUrl,fingerprint:target.fingerprint}});
+    res.json({reviewId,serverName,httpsAddress:httpsAddress||null,currentApiUrl:target.apiUrl,newApiUrl:httpsAddress?`https://${httpsAddress}`:target.apiUrl,expiresAt:new Date(expires).toISOString(),warnings:[
+      'Incus regenerates the server certificate when clustering is enabled. Control re-pins the new fingerprint it observes; verify it independently afterwards (Edit connection shows it).',
+      ...(httpsAddress?['The API address changes to the cluster address. Clients and integrations that use the old address must be updated.']:[]),
+      'Clustering cannot be disabled again from here. Joining further members is done with incus admin init on each new member.']});
+  }));
+  router.post('/servers/:serverId/cluster/enable',wrap(async(req,res)=>{
+    const serverId=req.params.serverId,ticket=clusterReviews.get(req.body?.reviewId);
+    if(!ticket||ticket.session!==req.dashboard||ticket.serverId!==serverId||ticket.expires<=clock())fail('Cluster review expired or does not match; review again',409);
+    if(req.body.confirmName!==ticket.serverName)fail('Type the member name to confirm');if(ticket.requestId&&ticket.requestId!==req.body.requestId)fail('Review already submitted',409);
+    const registry=await req.dashboard.control.request('/api/servers'),target=registry.find(s=>s.id===serverId);if(!target||target.apiUrl!==ticket.connection.apiUrl||target.fingerprint!==ticket.connection.fingerprint)fail('Connection changed; review again',409);
+    ticket.requestId=req.body.requestId;
+    res.status(202).json(await enqueue(req,{kind:'enable-cluster',serverId,instanceName:`cluster:${ticket.serverName}`,resourceKey:'cluster',body:{serverName:ticket.serverName,httpsAddress:ticket.httpsAddress},intent:{serverName:ticket.serverName}},async s=>{
+      if(ticket.expires<=clock())fail('Cluster review expired before execution',409);
+      const r=await reviewedRequest(s,`${path(serverId)}/cluster/enable`,{method:'POST',body:JSON.stringify({serverName:ticket.serverName,httpsAddress:ticket.httpsAddress}),timeoutMs:120000});
+      const fp=typeof r?.updated?.fingerprint==='string'?r.updated.fingerprint:null;
+      return {message:`Clustering enabled as ${ticket.serverName}.${r?.updated?.apiUrl?` API address is now ${r.updated.apiUrl}.`:''}${fp?` Control re-pinned fingerprint ${fp}; verify it independently.`:''}${r?.fingerprintError?' The new certificate could not be read yet; verify and update the fingerprint with Edit connection.':''}`};
+    }));
+  }));
   // HAProxy load balancers: Control renders and applies; reviews show the exact file.
   const lbReviews=new Map(),lbPath=(server,name='')=>`${path(server)}/loadbalancers${name?'/'+enc(name):''}`,pause=ms=>new Promise(r=>setTimeout(r,ms));
   router.get('/servers/:serverId/loadbalancers',wrap(async(req,res)=>res.set('Cache-Control','no-store').json(lbListView(await reviewedRequest(req.dashboard,lbPath(req.params.serverId))))));
@@ -631,6 +676,10 @@ export function createNativeModule({dataDir,controlUrl,clock=Date.now,loadBalanc
   router.put('/alert-config',wrap(async(req,res)=>{
     const current=await req.dashboard.control.request('/api/alert-config'),patch=alertPatch(req.body,alertView(current).rules&&current.config.rules);
     await reviewedRequest(req.dashboard,'/api/alert-config',{method:'PUT',body:JSON.stringify(patch)});
+    res.json(alertView(await req.dashboard.control.request('/api/alert-config')));
+  }));
+  router.post('/alert-config/digest/send-now',wrap(async(req,res)=>{
+    await reviewedRequest(req.dashboard,'/api/alert-config/digest/send-now',{method:'POST',body:'{}',timeoutMs:60000});
     res.json(alertView(await req.dashboard.control.request('/api/alert-config')));
   }));
   router.put('/alert-config/webhook',wrap(async(req,res)=>{

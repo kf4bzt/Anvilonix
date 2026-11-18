@@ -18,30 +18,33 @@ new Control routes being missed; it does not prove complete coverage.
 
 | | Routes |
 |---|---|
-| Declared by Control | 161 |
-| Dashboard evidence | 102 |
-| Port planned before Control's UI is retired (Phase A) | 9 |
+| Declared by Control | 168 |
+| Dashboard evidence | 113 |
 | Port planned: Jarvis (Phase B) | 13 |
 | Port planned: GitOps (Phase C) | 11 |
-| Superseded by a newer route the Dashboard uses | 9 |
-| Control UI feed or form schema (retired with Control's UI) | 7 |
+| Superseded by a newer route the Dashboard uses | 10 |
+| Control UI feed or form schema (retired with Control's UI) | 9 |
 | Called through a computed path (checked by hand) | 7 |
 | Machine endpoint (`/metrics`, `/readyz`, monitoring integration) | 3 |
+| Decision pending: template from an existing instance | 1 |
+| Not ported on purpose: refresh fingerprint | 1 |
 
-**Network forwards were ported on 2026-11-17,** after Control's broken forward
-routes were fixed; see [network port forwards](network-forwards.md).
+**Phase A is complete (2026-11-17).** Network forwards and load balancers were
+fixed or redesigned and ported. The Dashboard now also provides:
+- Connection Doctor: **Diagnose** on each connection.
+- Ceph health: in Resources, when a Ceph pool exists.
+- Reviewed **Enable clustering** for standalone servers.
+- **Send digest now** in alert settings.
 
-**Load balancers were redesigned on 2026-11-17** as HAProxy containers with a
-generated configuration, and are managed in the Dashboard; see
-[load balancers](load-balancers.md).
-
-The remaining Phase A routes are:
-- Connection Doctor: diagnostics and its WebSocket and console test tickets (3 routes).
-- Guided maintenance action review (1 route).
-- Cluster enable and server fingerprint refresh (2 routes).
-- Ceph health (1 route).
-- Digest send-now (1 route).
-- Template from an existing instance (1 route).
+Not ported:
+- **Refresh fingerprint** re-pins whatever certificate the server presents.
+  Use Edit connection with an independently verified fingerprint instead.
+- **Connection Doctor's WebSocket tickets** test the browser → Control path,
+  which the Dashboard does not use.
+- **Control's guided maintenance review**: the Dashboard's maintenance preview
+  hands off to its own reviewed migration and evacuation flows instead.
+- **Template from an existing instance** waits on a decision: Control pins the
+  image fingerprint, while Dashboard templates are portable.
 
 Run the script for the current list.
 

@@ -27,7 +27,7 @@ export function alertRulesUI({ api, heading, panel, empty, source, rerender, not
       : (w ? `${esc(w.host)} (${esc(w.flavor)}${w.authHeader ? ', auth header ' + esc(w.authHeader) : ''}) <button class="secondary" data-webhook-edit>Edit</button> <button class="secondary" data-webhook-test>Send test</button>` : 'Not configured <button class="secondary" data-webhook-edit>Add webhook</button>');
     const digestStatus = editing
       ? `<label><input type="checkbox" data-alert-digest-enabled ${digest.enabled ? 'checked' : ''}> Send digest every <input type="number" data-alert-digest-hours value="${esc(digest.intervalHours)}" min="1" max="168" required aria-label="Digest interval hours"> hours</label>`
-      : esc(digest.enabled ? `Every ${digest.intervalHours} hours` : 'Disabled');
+      : esc(digest.enabled ? `Every ${digest.intervalHours} hours` : 'Disabled') + (digest.enabled && w ? ' <button class="secondary" data-digest-send>Send digest now</button>' : '');
     const actions = editing
       ? '<button class="primary" data-alert-save>Save changes</button><button class="secondary" data-alert-cancel>Cancel</button>'
       : '<button class="secondary" data-alert-edit>Edit rules</button>';
@@ -44,6 +44,7 @@ export function alertRulesUI({ api, heading, panel, empty, source, rerender, not
     const $ = s => document.querySelector(s);
     const hook = async (call, ok) => { try { const r = await call(); if (r.rules) config = r; notify(ok + (r.warnings?.length ? ' ' + r.warnings.join(' ') : '')); webhookEditing = false; } catch (err) { notify(err.message); } rerender(); };
     $('[data-webhook-edit]')?.addEventListener('click', () => { webhookEditing = true; rerender(); });
+    $('[data-digest-send]')?.addEventListener('click', e => { e.target.disabled = true; hook(() => api(URL_PATH + '/digest/send-now', { method: 'POST', body: '{}' }), 'Digest sent to the webhook.'); });
     $('[data-webhook-cancel]')?.addEventListener('click', () => { webhookEditing = false; rerender(); });
     $('[data-webhook-test]')?.addEventListener('click', e => { e.target.disabled = true; hook(() => api(URL_PATH + '/webhook/test', { method: 'POST', body: '{}' }), 'Test message delivered.'); });
     $('[data-webhook-save]')?.addEventListener('click', e => { const body = { url: $('[data-webhook-url]').value.trim() || undefined, flavor: $('[data-webhook-flavor]').value, authHeader: $('[data-webhook-header]').value.trim(), secret: $('[data-webhook-secret]').value || undefined, confirmHost: $('[data-webhook-confirm]').value.trim() }; e.target.disabled = true; hook(() => api(URL_PATH + '/webhook', { method: 'PUT', body: JSON.stringify(body) }), 'Webhook saved. Use Send test to check delivery.'); });
