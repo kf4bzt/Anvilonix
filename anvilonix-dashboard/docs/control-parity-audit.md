@@ -45,6 +45,28 @@ The remaining Phase A routes are:
 
 Run the script for the current list.
 
+## Dashboard calls with no Control route (found 2026-11-17)
+
+The script also checks the reverse direction: every static path fragment the
+Dashboard's server code sends must appear in Control's route or WebSocket code,
+or have a reviewed reason under `dashboardCalls` in the allowlist.
+
+That check found Dashboard features whose Control routes were never committed.
+They existed only in hand-built images that are no longer available, and no
+Control release built from `main` has had them:
+- **Managed bridge creation:** restored 2026-11-17 from the `wip/unwired-features` helper (`routes/networkBridges.js`).
+- **Still missing** (marked `MISSING IN CONTROL` in the allowlist):
+  - network addresses and leases
+  - instance network interfaces
+  - resource profiles
+  - profile limits
+  - root disk expansion
+  - startup settings
+  - VM state quota
+  - graphical (SPICE) console
+
+  Each needs its Control route rebuilt from the Dashboard's side of the contract. Some have helpers on `wip/unwired-features`.
+
 ## Historical baseline
 
 | | Routes | Meaning |

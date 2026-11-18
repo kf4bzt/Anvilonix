@@ -1,5 +1,12 @@
 # Native managed bridge creation — 2026-10-13
 
+> **2026-11-17:** The Control side of this feature was never committed: its helper sat
+> unwired on `wip/unwired-features`, and no Control release built from `main` (alpha.33
+> to alpha.55) had the `network-bridges` routes, so creation failed with "Request could
+> not be completed". The helper and its tests are restored in Control and wired as
+> `routes/networkBridges.js`; the release after 0.2.0-alpha.55 includes them. The
+> validation records below describe the original hand-built images.
+
 Infrastructure → Resources → Create managed bridge provides a five-minute review of a new bridge, explicit private IPv4 gateway (or none), DHCP, NAT and MTU. IPv6 is explicitly disabled in this first flow. Names are bounded to Linux interface length; description is bounded; usable private gateway CIDRs and boolean settings are validated. IPv4 none requires DHCP/NAT disabled. Defaults are none/disabled.
 
 Control reads the direct Incus cluster/network inventories and fails closed on unavailable or incomplete membership, duplicate identities or offline members. It rejects existing network/host-interface names and CIDR overlaps with reported Incus network addresses. The inventory/intent revision is checked again immediately before creation. Overlap checks do not inspect LAN/VPN/Kubernetes/host routing tables; other administrators can race the check. A new bridge is local to each member, not an automatic cluster-wide Layer 2 network. Use separate routing or OVN for cross-host connectivity.

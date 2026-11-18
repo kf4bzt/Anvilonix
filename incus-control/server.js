@@ -14,6 +14,7 @@ import { createRecoveryMetadataStore } from './lib/recoveryMetadataStore.js';
 import { createTicketStore } from './lib/wsTickets.js';
 import { authRoutes } from './routes/auth.js';
 import { setupRoutes } from './routes/setup.js';
+import { networkBridgeRoutes } from './routes/networkBridges.js';
 import { createInitialSetup } from './lib/initialSetup.js';
 import { meRoutes } from './routes/me.js';
 import { userRoutes } from './routes/users.js';
@@ -372,6 +373,7 @@ export function createApp({ configPath, usersPath, setupTokenPath, setupEnv = pr
   app.use(healthRoutes({ getServerStore, clientFactory: resolvedClientFactory }));
   app.use(topologyRoutes({ getAlertStore: () => app.locals.alertStore, operationalStore, maintenanceActions, getServerStore, clientFactory: resolvedClientFactory, getLoadBalancerStore: () => app.locals.loadBalancerStore, declarations: topologyDeclarations, readRecoveryStatus: () => fetchAnvilonixStatus({ url: anvilonixUrl, token: anvilonixStatusToken }) }));
   app.use(cephRoutes({ getServerStore, cephClientFactory: resolvedCephClientFactory }));
+  app.use(networkBridgeRoutes({ getServerStore, clientFactory: resolvedClientFactory, invalidateDashboard }));
   app.use(resourceMgmtRoutes({ getServerStore, clientFactory: resolvedClientFactory, invalidateDashboard }));
   app.use(loadBalancerRoutes({ getServerStore, clientFactory: resolvedClientFactory, getLoadBalancerStore: () => app.locals.loadBalancerStore, invalidateDashboard }));
   app.use(imageRoutes({ getServerStore, clientFactory: resolvedClientFactory, fetchRemoteImages: resolvedFetchRemoteImages, invalidateDashboard }));

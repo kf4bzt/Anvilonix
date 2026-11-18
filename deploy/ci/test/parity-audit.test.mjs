@@ -46,3 +46,21 @@ test('the audit separates evidence, allowlisted routes, gaps and stale allowlist
  assert.deepEqual(r.gaps.map(x=>x.key).sort(),['GET /api/servers/:x/images/local','POST /api/servers/:x/cluster/members/:x/:x','POST /api/servers/:x/images/prune']);
  assert.deepEqual(r.staleAllowlist.sort(),['GET /gone','GET /metrics']);
 });
+
+test('the reverse audit finds Dashboard calls with no Control route, including helper-built paths',async()=>{
+ const {reverseAudit,dashboardCalls}=await import('../parity-audit.mjs');
+ const dashboard=[['lib/a.js',`
+  router.get('/servers/:serverId/own-route',h); // the Dashboard's own route is not a call
+  control.request(\`\${bridgePath(s)}/options\`);
+  control.request(\`\${path(s)}/network-bridges\`);
+  control.request('/api/workspace/x'); // local
+  control.request(\`\${path(s)}/snapshot-policy/preview\`);
+ `]];
+ assert.deepEqual([...dashboardCalls(dashboard).keys()].sort(),['/network-bridges','/options','/snapshot-policy/preview']);
+ const controlCode=[['routes/s.js',"const policyPath = '/api/servers/:serverId/instances/:name/snapshot-policy';\nrouter.post(`${policyPath}/preview`,h);\nrouter.get('/api/x/options',h);"]];
+ const r=reverseAudit({controlCode,dashboard,allowlist:{'/gone':'old'}});
+ assert.deepEqual(r.gaps.map(g=>g.fragment),['/network-bridges']);
+ assert.deepEqual(r.stale,['/gone']);
+ const allowed=reverseAudit({controlCode,dashboard,allowlist:{'/network-bridges':'missing'}});
+ assert.deepEqual([allowed.gaps.length,allowed.allowed.map(a=>a.fragment)],[0,['/network-bridges']]);
+});
