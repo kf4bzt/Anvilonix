@@ -37,6 +37,10 @@
  "dashboardCalls": {
   "/adapt": "Other service: Backups, Deploy, Monitoring or Gateway API, not Incus Control",
   "/api/deployments": "Other service: Backups, Deploy, Monitoring or Gateway API, not Incus Control",
+  "/api/hosts": "Other service: Anvilonix Hosts API, not Incus Control",
+  "/api/key": "Other service: Anvilonix Hosts API, not Incus Control",
+  "/api/keyscan": "Other service: Anvilonix Hosts API, not Incus Control",
+  "/api/scan": "Other service: Anvilonix Hosts API, not Incus Control",
   "/api/status/backup-runs": "Other service: Backups, Deploy, Monitoring or Gateway API, not Incus Control",
   "/api/status/host-collectors": "Other service: Backups, Deploy, Monitoring or Gateway API, not Incus Control",
   "/api/status/recovery-points": "Other service: Backups, Deploy, Monitoring or Gateway API, not Incus Control",

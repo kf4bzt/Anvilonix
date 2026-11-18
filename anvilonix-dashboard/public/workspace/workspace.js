@@ -11,6 +11,7 @@ import {protectionUI} from './protection-ui.js';
 import {drillsUI} from './drills-ui.js';
 import {assistantUI} from './assistant-ui.js';
 import {gitopsUI} from './gitops-ui.js';
+import {hostsUI,shortVersion} from './hosts-ui.js';
 import { nativeUI } from './native-ui.js';
 import { instancesOf, placementOptions, filterInstances, deploymentFor, backupCandidates, safeUrl, searchItems, readinessLabels } from './model.js';
 const $ = s => document.querySelector(s);
@@ -24,7 +25,7 @@ const empty = (title,detail) => `<div class="empty"><strong>${esc(title)}</stron
 const link = (url,label,cls='secondary') => safeUrl(url) ? `<a class="${cls}" href="${esc(safeUrl(url))}" target="_blank" rel="noopener noreferrer">${esc(label)} ↗</a>` : '';
 const native=nativeUI({api,getSnapshot:()=>snapshot,refresh,notice:message=>{$('#notice').hidden=false;$('#notice').textContent=message;}});
 let snapshot, templates=[], user, busy=false, timer, category='all', filter='all', placement='', selected=null, detailTab='overview';
-const pages = { assistant:['Jarvis','Ask about your infrastructure; changes are proposals you approve.'], gitops:['GitOps','Declared configuration in Git, reviewed drift and an audit trail.'], topology:['Infrastructure topology','Configuration dependencies and alert signals.'], gateway:['Gateway','Routes, certificates and application access.'], overview:['Workspace overview','A clear view of your lab. A shorter path to your next action.'], infrastructure:['Infrastructure','Every instance, with its deployment, health and protection in one place.'], deploy:['Deploy services','From a curated template to a verified service.'], protection:['Data protection','Know what is stored. See what still needs verification.'], monitoring:['Fleet monitoring','Live resource samples and active alerts, together.'], administration:['Administration','One workspace, with a clear view of its connections and boundaries.'] };
+const pages = { assistant:['Jarvis','Ask about your infrastructure; changes are proposals you approve.'], gitops:['GitOps','Declared configuration in Git, reviewed drift and an audit trail.'], hosts:['Host access','SSH access for Anvilonix Hosts to scan Incus hosts for package and Incus updates.'], topology:['Infrastructure topology','Configuration dependencies and alert signals.'], gateway:['Gateway','Routes, certificates and application access.'], overview:['Workspace overview','A clear view of your lab. A shorter path to your next action.'], infrastructure:['Infrastructure','Every instance, with its deployment, health and protection in one place.'], deploy:['Deploy services','From a curated template to a verified service.'], protection:['Data protection','Know what is stored. See what still needs verification.'], monitoring:['Fleet monitoring','Live resource samples and active alerts, together.'], administration:['Administration','One workspace, with a clear view of its connections and boundaries.'] };
 const READ_ONLY_PAGES = ['overview', 'infrastructure', 'monitoring'];
 let readOnly = false;
 const page = () => pages[location.hash.slice(1)] && (!readOnly || READ_ONLY_PAGES.includes(location.hash.slice(1))) ? location.hash.slice(1) : 'overview';
@@ -37,6 +38,7 @@ const monitor=monitoringUI({getSnapshot:()=>snapshot,heading,panel,metric,bytes,
 const alertRules = alertRulesUI({ api, heading, panel, empty, source, rerender: () => render(), notify: text => { $('#notice').hidden = false; $('#notice').textContent = text; } });
 const assistant=assistantUI({api,user:()=>user,changed:()=>{if(snapshot&&!readOnly&&page()==='assistant')render();}});
 const gitops=gitopsUI({api,servers:()=>snapshot?.fleet?.data||[],changed:()=>{if(snapshot&&!readOnly&&page()==='gitops')render();}});
+const hosts=hostsUI({api,changed:()=>{if(snapshot&&!readOnly&&page()==='hosts')render();},scanned:()=>refresh()});
 const drills=drillsUI({api,changed:()=>{if(snapshot&&!readOnly&&page()==='protection')render();}});
 const insights=insightsUI({api,changed:()=>{if(snapshot&&!readOnly&&page()==='overview')render();}});
 const topology=topologyUI({api,watchOperations:()=>native.watch(),reviewMove:(s,n)=>native.instanceMove(s,n),reviewEvacuate:(s,n)=>native.memberEvacuate(s,n),changed:()=>{if(snapshot&&!readOnly&&page()==='topology')render();}});
@@ -70,11 +72,29 @@ function alertList(limit=5) {
 // Control's update tracker, administrators only. Absent data means not checked, never up to date.
 function updatesPanel() {
   const u=snapshot.updates;if(!u||readOnly)return '';
-  const action='<button class="secondary" data-updates-rescan>Rescan</button>';
+  const h=snapshot.hostUpdates,scanHosts=h?.status==='connected'&&h.data?.hosts?.length?'<button class="secondary" data-hosts-scan-all>Scan hosts</button>':'';
+  const action=`<div class="workflow-actions updates-actions">${scanHosts}<button class="secondary" data-updates-rescan>Rescan</button></div>`;
   if(u.status!=='connected'||!u.data)return panel('Updates','Incus, image and guest package updates reported by Control.',empty('Update information unavailable','Control did not return its update tracker. This is not an all-clear.'),action);
   const d=u.data,rows=(snapshot.fleet.data||[]).map(s=>{const dm=d.daemon[s.id],imgs=Object.values(d.images[s.id]||{}),guests=Object.values(d.guests[s.id]||{}),pending=guests.filter(g=>g.pending>0);
-    return `<tr><td>${esc(s.name)}</td><td>${dm?.version?esc(dm.version)+(dm.outdated?' '+pill('Outdated','warn'):'')+(dm.mismatched?' '+pill('Members differ','warn'):''):'Not checked'}<small>${(dm?.members||[]).map(m=>`${esc(m.name)} ${esc(m.version||'?')}`).join(' · ')}</small></td><td>${imgs.length?`${imgs.filter(i=>i.outdated).length} of ${imgs.length} outdated`:'Not checked'}</td><td>${guests.length?`${pending.length} of ${guests.length} with updates (${pending.reduce((n,g)=>n+g.pending,0)} packages)`:'Not checked'}</td></tr>`;}).join('');
-  return panel('Updates',`Latest Incus release: ${d.latest?.version||'not checked'}. Reported by Control; missing data means not checked, not up to date.`,rows?`<div class="table-wrap"><table><thead><tr><th>SERVER</th><th>INCUS</th><th>IMAGES</th><th>GUEST PACKAGES</th></tr></thead><tbody>${rows}</tbody></table></div>`:empty('No servers reported','No connected Incus servers were listed.'),action);
+    return `<tr><td>${esc(s.name)}</td><td>${dm?.version?esc(dm.version)+(dm.outdated?' '+pill('Outdated','warn'):'')+(dm.mismatched?' '+pill('Members differ','warn'):''):'Not checked'}<small>${(dm?.members||[]).map(m=>`${esc(m.name)} ${esc(m.version||'?')}`).join(' · ')}</small></td><td>${imgs.length?`${imgs.filter(i=>i.outdated).length} of ${imgs.length} outdated`:'Not checked'}</td><td>${guests.length?`${pending.length} of ${guests.length} with updates (${pending.reduce((n,g)=>n+g.pending,0)} packages)`:'Not checked'}</td><td class="updates-hosts">${hostsCell(s)}</td></tr>`;}).join('');
+  return panel('Updates',`Latest Incus release: ${d.latest?.version||'not checked'}. Reported by Control; missing data means not checked, not up to date.`,rows?`<div class="table-wrap"><table><thead><tr><th>SERVER</th><th>INCUS</th><th>IMAGES</th><th>GUEST PACKAGES</th><th>HOSTS</th></tr></thead><tbody>${rows}</tbody></table></div>`:empty('No servers reported','No connected Incus servers were listed.'),action);
+}
+// Host packages and Incus versions from Anvilonix Hosts scans, summed over the server's set-up hosts.
+function hostsCell(s) {
+  const h=snapshot.hostUpdates;
+  if(!h||h.status==='unconfigured')return '<a href="#hosts">Not set up</a>';
+  if(h.status!=='connected'||!h.data)return 'Unavailable';
+  const mapped=h.data.hosts.filter(x=>x.connection===s.id);if(!mapped.length)return '<a href="#hosts">Not set up</a>';
+  const results=mapped.map(x=>h.data.results[s.id]?.[x.member]).filter(Boolean),ok=results.filter(r=>r.ok),failed=results.length-ok.length,unscanned=mapped.length-results.length;
+  const pending=ok.reduce((n,r)=>n+(r.packages.pending||0),0),security=ok.reduce((n,r)=>n+(r.packages.security||0),0),reboot=ok.filter(r=>r.rebootRequired).length;
+  const incus=[...new Set(ok.filter(r=>r.incus.candidate&&r.incus.candidate!==r.incus.installed).map(r=>shortVersion(r.incus.candidate)))];
+  const parts=[];
+  if(ok.length)parts.push(pending?`${pending} package${pending===1?'':'s'}${security?` (<b>${security} security</b>)`:''}`:'Packages up to date');
+  if(reboot)parts.push(`${reboot} need${reboot===1?'s':''} reboot`);
+  if(incus.length)parts.push(`Incus ${incus.map(esc).join(', ')} available`);
+  if(failed)parts.push(pill(`${failed} failed`,'bad'));
+  if(unscanned)parts.push(`${unscanned} not scanned`);
+  return `${parts.join(' · ')}<small>${ok.length} of ${mapped.length} host${mapped.length===1?'':'s'} checked · <a href="#hosts">Host access</a></small>`;
 }
 function activityList(items,limit=6) {
   if (!items.length) return empty('No recent activity reported','Activity will appear here as operations are recorded by the connected tools.');
@@ -117,7 +137,7 @@ function render() {
   $('#breadcrumb').textContent=query?'SEARCH':current.toUpperCase();
   document.querySelectorAll('nav a[data-page]').forEach(a=>{a.hidden=readOnly&&!READ_ONLY_PAGES.includes(a.dataset.page);a.classList.toggle('active',a.dataset.page===current&&!query);if(a.dataset.page===current&&!query)a.setAttribute('aria-current','page');else a.removeAttribute('aria-current');});
   $('#instance-count').textContent=snapshot.fleet.status==='connected'?instancesOf(snapshot).length:'—';
-  $('#content').innerHTML=(readOnly?'<div class="callout">Read-only view: your Control role cannot use Dashboard\'s management tools. You can see the fleet, alerts and monitoring that your Control account may read. Ask an administrator for changes.</div>':'')+(query?searchView(query):({assistant:()=>assistant.render(),gitops:()=>heading(...pages.gitops)+gitops.render(),topology:()=>topology.render(snapshot.fleet.data||[]),overview,infrastructure,deploy:deployPage,protection,monitoring,administration,gateway:()=>gateway.render()}[current])());
+  $('#content').innerHTML=(readOnly?'<div class="callout">Read-only view: your Control role cannot use Dashboard\'s management tools. You can see the fleet, alerts and monitoring that your Control account may read. Ask an administrator for changes.</div>':'')+(query?searchView(query):({assistant:()=>assistant.render(),gitops:()=>heading(...pages.gitops)+gitops.render(),hosts:()=>heading(...pages.hosts)+hosts.render(),topology:()=>topology.render(snapshot.fleet.data||[]),overview,infrastructure,deploy:deployPage,protection,monitoring,administration,gateway:()=>gateway.render()}[current])());
   if(readOnly)document.querySelectorAll('#content a[href^="#"]').forEach(a=>{if(!READ_ONLY_PAGES.includes(a.getAttribute('href').slice(1)))a.hidden=true;});
   $('#checked').textContent=`LIVE SOURCES / LAST REFRESH ${stamp(snapshot.generatedAt)}`;
   bindContent();
@@ -130,9 +150,11 @@ function bindContent() {
   if(!readOnly&&page()==='protection')drills.bind();
   if(!readOnly&&page()==='assistant')assistant.bind();
   if(!readOnly&&page()==='gitops')gitops.bind();
+  if(!readOnly&&page()==='hosts')hosts.bind();
   if(!readOnly&&page()==='administration')releases.bind();
   document.querySelectorAll('[data-native-move]').forEach(b=>b.onclick=()=>native.instanceMove(selected.serverId,selected.name));
   document.querySelectorAll('[data-alert-ack]').forEach(b=>b.onclick=async()=>{b.disabled=true;try{await api('/api/workspace/alerts/ack',{method:'POST',body:JSON.stringify({key:b.dataset.alertAck})});$('#notice').hidden=false;$('#notice').textContent='Alert cleared. Control raises it again on its next check if the condition continues.';await refresh();}catch(e){$('#notice').hidden=false;$('#notice').textContent=e.message;b.disabled=false;}});
+  document.querySelector('[data-hosts-scan-all]')?.addEventListener('click',async e=>{e.target.disabled=true;e.target.textContent='Scanning hosts…';try{const r=await api('/api/workspace/hosts/scan',{method:'POST',body:'{}',timeoutMs:340000});const failed=Object.values(r.results||{}).flatMap(m=>Object.values(m)).filter(x=>!x.ok).length;$('#notice').hidden=false;$('#notice').textContent=failed?`Host scan finished; ${failed} host${failed===1?'':'s'} could not be scanned. See Host access.`:'Host scan finished.';await refresh();}catch(err){$('#notice').hidden=false;$('#notice').textContent=err.message;e.target.disabled=false;e.target.textContent='Scan hosts';}});
   document.querySelector('[data-updates-rescan]')?.addEventListener('click',async e=>{e.target.disabled=true;e.target.textContent='Rescanning…';try{await api('/api/workspace/updates/rescan',{method:'POST',body:'{}',timeoutMs:190000});await refresh();}catch(err){$('#notice').hidden=false;$('#notice').textContent=err.message;e.target.disabled=false;e.target.textContent='Rescan';}});
   gateway.bind();
   monitor.bind();
@@ -208,7 +230,7 @@ function openTemplate(id) {
   $('#instance-actions').innerHTML=appLink('deploy','Configure in Deploy','primary');$('#instance-dialog').showModal();
 }
 function api(path,options={}) { return requestJSON(path,{...(path.startsWith('/api/auth/')?{timeoutMs:15000}:path==='/api/dashboard'?{timeoutMs:60000}:{}),...options}); }
-function signin(message='') { topology.reset();releases.reset();insights.reset();drills.reset();assistant.reset();gitops.reset();native.close();document.querySelectorAll('dialog[open]').forEach(d=>d.close());clearInterval(timer);$('#shell').hidden=true;$('#signin').hidden=false;$('#login-error').textContent=message;showSetupIfRequired(); }
+function signin(message='') { topology.reset();releases.reset();insights.reset();drills.reset();assistant.reset();gitops.reset();hosts.reset();native.close();document.querySelectorAll('dialog[open]').forEach(d=>d.close());clearInterval(timer);$('#shell').hidden=true;$('#signin').hidden=false;$('#login-error').textContent=message;showSetupIfRequired(); }
 // A new install has no Control users; offer the token-protected first-administrator form instead of sign-in.
 async function showSetupIfRequired() { try{const {required}=await api('/api/auth/setup');$('#setup-form').hidden=!required;$('#signin-form').hidden=required;}catch{$('#setup-form').hidden=true;$('#signin-form').hidden=false;} }
 async function refresh() {
@@ -220,7 +242,7 @@ async function refresh() {
 async function enter(identity) { const q=new URLSearchParams(location.search);if(q.has('app')&&q.has('state')){location.assign('/sso/authorize?'+q);return;} user=identity;$('#shell').hidden=false;$('#signin').hidden=true;$('#identity').innerHTML=`${esc(identity.username)}<small>${esc(identity.role)} · Control identity</small>`;await refresh();clearInterval(timer);timer=setInterval(()=>{if(!document.hidden)refresh();},30000); }
 $('#signin-form').onsubmit=async e=>{e.preventDefault();const button=e.currentTarget.querySelector('button');button.disabled=true;const form=new FormData(e.currentTarget);try{const identity=await api('/api/auth/login',{method:'POST',body:JSON.stringify({username:form.get('username'),password:form.get('password')})});e.target.reset();await enter(identity);}catch(error){$('#login-error').textContent=error.message;}finally{button.disabled=false;}};
 $('#setup-form').onsubmit=async e=>{e.preventDefault();const formEl=e.currentTarget,button=formEl.querySelector('button'),form=new FormData(formEl);if(form.get('password')!==form.get('confirm')){$('#setup-error').textContent='Passwords do not match.';return;}button.disabled=true;$('#setup-error').textContent='';try{const credentials={username:form.get('username'),password:form.get('password')};await api('/api/auth/setup',{method:'POST',body:JSON.stringify({token:String(form.get('token')).trim(),...credentials})});formEl.reset();formEl.hidden=true;$('#signin-form').hidden=false;await enter(await api('/api/auth/login',{method:'POST',body:JSON.stringify(credentials)}));}catch(error){$('#setup-error').textContent=error.message;}finally{button.disabled=false;}};
-$('#signout').onclick=async()=>{topology.reset();releases.reset();insights.reset();drills.reset();assistant.reset();gitops.reset();native.close();try{await api('/api/auth/logout',{method:'POST'});$('#instance-dialog').close();signin();}catch{$('#notice').hidden=false;$('#notice').textContent='Sign-out failed. Try again.';}};
+$('#signout').onclick=async()=>{topology.reset();releases.reset();insights.reset();drills.reset();assistant.reset();gitops.reset();hosts.reset();native.close();try{await api('/api/auth/logout',{method:'POST'});$('#instance-dialog').close();signin();}catch{$('#notice').hidden=false;$('#notice').textContent='Sign-out failed. Try again.';}};
 $('#header-signout').onclick=$('#signout').onclick;
 $('#change-password').onclick=()=>native.changePassword();
 $('#refresh').onclick=()=>{$('#notice').hidden=true;refresh();};

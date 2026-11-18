@@ -1,7 +1,7 @@
 # Host Updates — Design
 
 **Date:** 2026-11-18
-**Status:** proposed
+**Status:** step 1 (runner, host access and scans) implemented 2026-11-18, not yet deployed; steps 2–4 not started (see "As built")
 **Apps:** new `anvilonix-hosts/` (headless host runner), `anvilonix-dashboard/` (UI, reviews, orchestration status), `incus-control/` (unchanged: still the only Incus API identity)
 
 ## Summary
@@ -231,6 +231,34 @@ with a stronger review.
 2. OS updates (rolling, with reboot).
 3. Incus upgrade.
 4. Compose profile in the Phase E bundle.
+
+## As built (step 1, 2026-11-18)
+
+- **Anvilonix Hosts 0.1.0** (`anvilonix-hosts/`): token-authenticated API, ed25519 key
+  generated on first start, inventory with reviewed and pinned host keys, read-only
+  `scan.yml`, scheduled scans (`SCAN_INTERVAL_HOURS`, default 6), last 50 runs kept.
+  User doc: `anvilonix-hosts/README.md`.
+- **Dashboard:** a **Host access** page (runner key, setup script, key review and
+  pinning, scans, remove) and a **Hosts** column plus **Scan hosts** in the Updates
+  panel. User doc: `anvilonix-dashboard/docs/hosts.md`.
+- **Decided while building:**
+  - **Standalone default accepted** (2026-11-18): an in-place update with a stronger
+    review, as proposed under "Standalone servers".
+  - **Key review is two-step.** `POST /api/keyscan` returns the fingerprints and a
+    review id valid for 10 minutes; `PUT` pins one by fingerprint. The browser never
+    sees key material.
+  - **The Dashboard checks the member** against Control's
+    `/api/servers/:id/cluster` before pinning. Standalone servers use the reserved
+    member name `_server`.
+  - **Scan results come back as files** written on the runner by a delegated task,
+    not by parsing Ansible's output. Ansible's own failure line is used only for the
+    reason, translated for the common SSH and sudo failures.
+  - **The scan refreshes apt lists** (`apt-get update`). That is the one change it
+    makes on a host.
+- **Validated** against a throwaway Debian 12 container running sshd, set up only
+  with the generated script: key review and pinning, a real Ansible scan, member-name
+  and reboot detection, and clear failures for a changed host key, a missing
+  authorized key and missing sudo. **Not yet run against the real Incus hosts.**
 
 ## Future
 

@@ -364,3 +364,5 @@ HAProxy load balancers with generated, validated configuration and backend healt
 The Jarvis assistant with streamed replies and approved actions: [Jarvis](docs/jarvis.md).
 
 Declared configuration in Git with reviewed drift, a file editor and an audit trail: [GitOps](docs/gitops.md).
+
+SSH access to Incus hosts for package and Incus update scans, through the optional Anvilonix Hosts runner: [Host access](docs/hosts.md).

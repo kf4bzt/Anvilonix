@@ -4,6 +4,7 @@ import {createProtectionRouter} from './lib/protection.js';
 import {createRestoreDrills} from './lib/restoreDrills.js';
 import {createAssistantRouter} from './lib/assistant.js';
 import {createGitopsRouter} from './lib/gitops.js';
+import {createHostsRouter,hostUpdatesView} from './lib/hosts.js';
 import express from 'express';
 import {readFileSync} from 'node:fs';
 import { createIdentityRouter } from './lib/identity.js';
@@ -116,6 +117,8 @@ export function createApp(config, {clientFactory=createClient,clock=Date.now}={}
   }
   if(config.monitoringUrl&&config.monitorUsername&&config.monitorPassword)integrations.monitoring=clientFactory(config.monitoringUrl,{authorization:`Basic ${Buffer.from(`${config.monitorUsername}:${config.monitorPassword}`).toString('base64')}`});
   if(config.backupsUrl&&config.backupsToken)integrations.backups=clientFactory(config.backupsUrl,{authorization:`Bearer ${config.backupsToken}`});
+  // Anvilonix Hosts (optional): SSH-based host scans and updates through fixed playbooks.
+  const hostsClient=config.hostsUrl&&config.hostsToken?clientFactory(config.hostsUrl,{authorization:`Bearer ${config.hostsToken}`}):null;
   const releaseClient=origin=>origin?clientFactory(origin):null;
   const releasePeers={backups:releaseClient(config.backupsUrl||config.apps?.backups?.publicUrl),deploy:releaseClient(config.deployUrl||config.apps?.deploy?.publicUrl),monitoring:releaseClient(config.monitoringUrl||config.apps?.monitoring?.publicUrl),site:releaseClient(config.siteUrl)};
   const releases=createReleaseReader({clock,targets:[
@@ -133,6 +136,7 @@ export function createApp(config, {clientFactory=createClient,clock=Date.now}={}
   // Jarvis: Control keeps the engine, keys and approval tickets; the Dashboard relays.
   app.use('/api/workspace/assistant',auth,createAssistantRouter());
   app.use('/api/workspace/gitops',auth,createGitopsRouter());
+  app.use('/api/workspace/hosts',auth,createHostsRouter({getClient:()=>hostsClient}));
   // Restore drills: isolated, throw-away restores that are booted, checked and deleted.
   if(config.dataDir){const drills=createRestoreDrills({dataDir:config.dataDir,getBackups:()=>integrations.backups,recoveryCall:protection.recoveryCall,clock});app.use('/api/workspace/drills',auth,drills.router);app.locals.drills=drills;}
   // Read-only roles get fleet, alerts and audit from their own Control session only: no
@@ -144,7 +148,7 @@ export function createApp(config, {clientFactory=createClient,clock=Date.now}={}
         return res.json({...s.roCache,readOnly:true,role:req.dashboardRole,capabilities:{native:false},operations:[],apps:[]});
       }
       if(native&&!s.reconciled){s.reconciled=true;native.reconcile(s).catch(()=>{});}
-      if(!s.cache||clock()-s.cachedAt>=15000){if(!s.pending)s.pending=collect({control:s.control,...integrations,now:clock}).then(async d=>{d={...d,updates:await s.control.request('/api/updates',{timeoutMs:15000}).then(r=>({status:'connected',data:updatesView(r)})).catch(()=>({status:'unavailable',data:null}))};s.cache=d;s.cachedAt=clock();return d;}).finally(()=>{s.pending=null;});await s.pending;}
+      if(!s.cache||clock()-s.cachedAt>=15000){if(!s.pending)s.pending=collect({control:s.control,...integrations,now:clock}).then(async d=>{const [updates,hostUpdates]=await Promise.all([s.control.request('/api/updates',{timeoutMs:15000}).then(r=>({status:'connected',data:updatesView(r)})).catch(()=>({status:'unavailable',data:null})),hostsClient?hostsClient.request('/api/hosts',{timeoutMs:15000}).then(r=>({status:'connected',data:hostUpdatesView(r)})).catch(()=>({status:'unavailable',data:null})):{status:'unconfigured',data:null}]);d={...d,updates,hostUpdates};s.cache=d;s.cachedAt=clock();return d;}).finally(()=>{s.pending=null;});await s.pending;}
       const local=native?(await native.records(s)).map(d=>{const server=s.cache.fleet.data?.find(v=>v.id===d.serverId),instance=server?.instances?.find(i=>i.name===d.instanceName);if(['created','deployed'].includes(d.status)&&(!server?.reachable||instance?.status!=='Running'))return {...d,instanceStatus:instance?.status||'Not found',serviceStatus:server?.reachable?'not-running':'unavailable',appUrl:null,verification:{...d.verification,message:server?.reachable?'Instance is not running or is no longer listed. Start it and recheck readiness.':'Cluster connection unavailable. Readiness cannot be confirmed.'}};return d;}):[];
       res.json({...s.cache,capabilities:{native:!!native},operations:native?await native.operations():[],deployments:local.length?{...s.cache.deployments,status:s.cache.deployments.status==='connected'?'connected':'partial',data:[...local,...(s.cache.deployments.data||[])]}:s.cache.deployments,apps:Object.entries(config.apps).map(([id,a])=>({id,name:a.name,url:a.publicUrl,sso:!!a.secret}))});
     }catch(e){next(e);}
