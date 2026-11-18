@@ -10,11 +10,12 @@ upgrade the Incus daemon. This service fills that gap without giving Control or 
 Dashboard SSH access. See the
 [design](../docs/superpowers/specs/2026-11-18-anvilonix-host-updates-design.md).
 
-It sets up host access, scans each host and runs rolling OS updates. The scan is
-read-only and reports:
+It sets up host access, scans each host, runs rolling OS updates and upgrades Incus
+across a cluster. The scan is read-only and reports:
 - pending OS packages, and how many are security updates,
 - whether a reboot is required,
-- installed and candidate `incus` versions, and whether the Zabbly repository is a source,
+- installed and candidate `incus` versions, whether the Zabbly repository is a source,
+  and any held `incus*` packages,
 - kernel and uptime, and the Incus server name (checked against the member it is mapped to).
 
 The scan changes nothing on the host apart from refreshing the apt package lists.
@@ -41,6 +42,25 @@ Started from the Dashboard after a review. One host at a time:
   then restore it from the Dashboard's Infrastructure page.
 - **Stop after this host** finishes the host in progress, then ends the run.
 - **When a run ends**, the connection is scanned again.
+
+## Incus upgrades (`playbooks/incus-upgrade.yml`)
+
+Every member of a cluster must run the same Incus version, so all set-up members are
+upgraded together, to the exact version they all offer (for example
+`1:7.6-ubuntu26.04-202611072126`). Nothing is evacuated: restarting the Incus daemon
+does not stop running instances.
+
+- **Check every member first** (first play): refresh the package lists, confirm the
+  target version is offered, confirm no `incus*` package is held. If any member fails a
+  check, nothing is installed anywhere.
+- **Then install on every member at once** (second play), wait until each member's
+  Incus answers on the new version, and wait until the cluster lists every member
+  online.
+- A failure during the install can leave members on different versions; the run says
+  so. There is no stop between hosts.
+
+The plan refuses when hosts offer different versions, when Incus is already at the
+offered version, or when a member holds an Incus package.
 
 A run starts only if the plan the administrator reviewed is still current: every host of
 the connection set up, scanned successfully within the last day and reporting the right
@@ -130,7 +150,9 @@ All `/api` routes need `Authorization: Bearer <HOSTS_TOKEN>`.
 | `DELETE /api/hosts/:connection/:member` | Remove a host and its results. |
 | `POST /api/scan` | `{connection?, member?, user}`: run the scan and return its results. One run at a time; 409 while busy. |
 | `GET /api/plans/os-update?connection=` | The update plan for a connection: hosts, pending updates, problems and a revision. |
-| `POST /api/runs/os-update` | `{connection, revision, user}`: start a rolling update if the plan still has that revision. Answers 202 with the run. |
+| `POST /api/runs/os-update` | `{connection, revision, skip?, user}`: start a rolling update if the plan still has that revision. Answers 202 with the run. |
+| `GET /api/plans/incus-upgrade?connection=` | The Incus upgrade plan: hosts, installed and offered versions, the target version, problems and a revision. |
+| `POST /api/runs/incus-upgrade` | `{connection, revision, user}`: start the Incus upgrade if the plan still has that revision. |
 | `GET /api/runs`, `GET /api/runs/:id` | Recent runs; one run with per-host progress. |
 | `GET /api/runs/:id/output?offset=` | Log bytes from `offset`, and the next offset, for following a run. |
 | `POST /api/runs/:id/stop` | Stop the active update after the host it is on. |

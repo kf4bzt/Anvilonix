@@ -89,12 +89,15 @@ export function createApp({ token, key, inventory, scanner, runs, updater, sourc
 
   // Rolling OS update: the plan to review, then a start pinned to that review's revision.
   const skipList = (v) => (v === undefined || v === '' ? [] : String(v).split(','));
-  app.get('/api/plans/os-update', wrap(async (req, res) => res.json(await updater.plan(String(req.query.connection || ''), { skip: skipList(req.query.skip) }))));
-  app.post('/api/runs/os-update', wrap(async (req, res) => {
-    const { connection, revision, skip = [] } = req.body || {};
-    if (!validConnection(connection) || typeof revision !== 'string') throw fail(400, 'A connection and the reviewed revision are required');
-    res.status(202).json(await updater.start({ connection, revision, skip, user: userOf(req) }));
-  }));
+  // The same plan-then-start flow for both kinds: a rolling OS update and an Incus upgrade.
+  for (const kind of ['os-update', 'incus-upgrade']) {
+    app.get(`/api/plans/${kind}`, wrap(async (req, res) => res.json(await updater.plan(String(req.query.connection || ''), { kind, skip: skipList(req.query.skip) }))));
+    app.post(`/api/runs/${kind}`, wrap(async (req, res) => {
+      const { connection, revision, skip = [] } = req.body || {};
+      if (!validConnection(connection) || typeof revision !== 'string') throw fail(400, 'A connection and the reviewed revision are required');
+      res.status(202).json(await updater.start({ kind, connection, revision, skip, user: userOf(req) }));
+    }));
+  }
 
   app.get('/api/runs', wrap(async (_req, res) => res.json(await runs.list())));
   app.get('/api/runs/:id', wrap(async (req, res) => {
@@ -109,7 +112,7 @@ export function createApp({ token, key, inventory, scanner, runs, updater, sourc
   }));
   app.post('/api/runs/:id/stop', wrap(async (req, res) => {
     const active = runs.active();
-    if (active?.id === req.params.id && active.kind !== 'os-update') throw fail(409, 'Only update runs can be stopped between hosts');
+    if (active?.id === req.params.id && active.kind !== 'os-update') throw fail(409, 'Only OS update runs can be stopped between hosts. An Incus upgrade runs on every member at once.');
     res.json(await runs.requestStop(req.params.id));
   }));
   app.get('/api/runs/:id/log', wrap(async (req, res) => {

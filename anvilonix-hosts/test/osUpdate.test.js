@@ -171,3 +171,52 @@ test('a skipped member is left out of the plan, the revision and the run', async
   await request(app).get('/api/plans/os-update?connection=srv&skip=incus1,incus2').set(auth).expect(409);
   await request(app).get('/api/plans/os-update?connection=srv&skip=bad%20name').set(auth).expect(400);
 });
+
+const incusResult = (member, incus = {}) => okResult(member, { incus: { installed: '1:7.5.1-ubuntu26.04-202610142155', candidate: '1:7.6-ubuntu26.04-202611072126', held: [], ...incus } });
+
+test('an Incus upgrade plan targets the one version every host offers, and blocks on holds, mixed or missing versions', async (t) => {
+  const { dir, scanner, updater } = await setup(t);
+  await seedScan(scanner, dir, { incus1: incusResult('incus1'), incus2: incusResult('incus2') });
+  const p = await updater.plan('srv', { kind: 'incus-upgrade' });
+  assert.equal(p.ready, true);
+  assert.equal(p.target, '1:7.6-ubuntu26.04-202611072126');
+  assert.notEqual(p.revision, (await updater.plan('srv')).revision);
+  await assert.rejects(() => updater.plan('srv', { kind: 'incus-upgrade', skip: ['incus2'] }), (e) => e.status === 400);
+  await seedScan(scanner, dir, { incus1: incusResult('incus1', { held: ['incus', 'incus-base'] }), incus2: incusResult('incus2', { candidate: '1:7.7-ubuntu26.04-1' }) });
+  const blocked = (await updater.plan('srv', { kind: 'incus-upgrade' })).problems;
+  assert.ok(blocked.includes('incus1 holds incus, incus-base. Release them first: apt-mark unhold incus incus-base'), blocked.join('|'));
+  assert.ok(blocked.some((x) => /offer different Incus versions \(7\.6, 7\.7\)/.test(x)), blocked.join('|'));
+  await seedScan(scanner, dir, { incus1: incusResult('incus1', { installed: '1:7.6-ubuntu26.04-202611072126' }), incus2: incusResult('incus2', { installed: '1:7.6-ubuntu26.04-202611072126' }) });
+  assert.deepEqual((await updater.plan('srv', { kind: 'incus-upgrade' })).problems, ['Incus 7.6 is already installed on every host.']);
+  await seedScan(scanner, dir, { incus1: incusResult('incus1', { candidate: null }), incus2: incusResult('incus2') });
+  assert.ok((await updater.plan('srv', { kind: 'incus-upgrade' })).problems[0].includes('incus1 offers no Incus version to install'));
+});
+
+test('an Incus upgrade run gets the exact target version, has no stop file and cannot be stopped between hosts', async (t) => {
+  let release;
+  const gate = new Promise((r) => { release = r; });
+  const { dir, scanner, updater, runs, ansible, app } = await setup(t, async (child, members) => {
+    for (const m of members) child.stdout.write(marker('start', m));
+    await gate;
+    for (const m of members) child.stdout.write(marker('done', m));
+    child.exit(0);
+  });
+  await seedScan(scanner, dir, { incus1: incusResult('incus1'), incus2: incusResult('incus2') });
+  const auth = { authorization: `Bearer ${TOKEN}` };
+  const { revision } = (await request(app).get('/api/plans/incus-upgrade?connection=srv').set(auth).expect(200)).body;
+  await request(app).post('/api/runs/incus-upgrade').set(auth).send({ connection: 'srv', revision: (await updater.plan('srv')).revision }).expect(409);
+  const run = (await request(app).post('/api/runs/incus-upgrade').set(auth).send({ connection: 'srv', revision, user: 'alice' }).expect(202)).body;
+  assert.equal(run.kind, 'incus-upgrade');
+  assert.equal(run.version, '1:7.6-ubuntu26.04-202611072126');
+  const { args } = ansible.calls[0];
+  assert.ok(args.at(-1).endsWith('playbooks/incus-upgrade.yml'));
+  assert.equal(JSON.parse(args[args.indexOf('-e') + 1]).anvilonix_incus_version, '1:7.6-ubuntu26.04-202611072126');
+  assert.equal(args.some((a) => a.includes('anvilonix_stop_file')), false);
+  for (let i = 0; i < 100 && !(await runs.output(run.id)).text; i++) await new Promise((r) => setTimeout(r, 5));
+  await request(app).post(`/api/runs/${run.id}/stop`).set(auth).expect(409).expect((r) => assert.match(r.body.error, /every member at once/));
+  release();
+  await updater.settled();
+  const detail = (await request(app).get(`/api/runs/${run.id}`).set(auth).expect(200)).body;
+  assert.equal(detail.run.status, 'success');
+  assert.deepEqual(detail.progress.hosts.map((h) => h.state), ['done', 'done']);
+});

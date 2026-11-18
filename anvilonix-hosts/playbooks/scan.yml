@@ -22,6 +22,11 @@
       register: anvilonix_policy
       changed_when: false
 
+    - name: List held packages
+      ansible.builtin.command: apt-mark showhold
+      register: anvilonix_held
+      changed_when: false
+
     - name: Check whether a reboot is required
       ansible.builtin.stat:
         path: /var/run/reboot-required
@@ -54,6 +59,7 @@
         anvilonix_result:
           simulate: "{{ anvilonix_simulate.stdout }}"
           policy: "{{ anvilonix_policy.stdout }}"
+          held: "{{ anvilonix_held.stdout_lines }}"
           rebootRequired: "{{ anvilonix_reboot.stat.exists }}"
           kernel: "{{ anvilonix_kernel.stdout | trim }}"
           uptime: "{{ anvilonix_uptime.content | b64decode }}"

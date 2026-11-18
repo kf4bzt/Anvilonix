@@ -87,3 +87,9 @@ test('scan can target one member, refuses when nothing is set up, and forget dro
   await scanner.forget('srv-a', 'incus2');
   assert.deepEqual(await scanner.results(), {});
 });
+
+test('hostResult reports held Incus packages only', () => {
+  const r = hostResult({ ...rawScan(), held: ['incus', 'incus-base', 'linux-image-generic', 'bad name'] }, { member: 'incus1' }, 'T');
+  assert.deepEqual(r.incus.held, ['incus', 'incus-base']);
+  assert.deepEqual(hostResult(rawScan(), { member: 'incus1' }, 'T').incus.held, []);
+});

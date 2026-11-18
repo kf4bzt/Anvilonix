@@ -1,0 +1,126 @@
+---
+# Cluster-wide Incus upgrade, run by Anvilonix Hosts. Every member of the cluster must run
+# the same Incus version, so all set-up members are upgraded together to one exact
+# version (anvilonix_incus_version, from the reviewed plan). No member is evacuated:
+# restarting the Incus daemon does not stop running instances.
+#
+# Two plays: the first checks every member and must pass everywhere before the second
+# installs anything. A failure in the second play can leave members on different
+# versions; its message says so.
+#
+# Inventory variables: anvilonix_member. Extra variables: anvilonix_incus_version.
+- name: Check every member before installing
+  hosts: targets
+  become: true
+  gather_facts: false
+  any_errors_fatal: true
+  max_fail_percentage: 0
+
+  tasks:
+    - name: Report the host being checked
+      ansible.builtin.debug:
+        msg: "ANVILONIX host-start {{ anvilonix_member }}"
+
+    - name: Check this host
+      block:
+        - name: Refresh the apt package lists
+          ansible.builtin.apt:
+            update_cache: true
+
+        # Each installed incus* package, pinned to the target version when the
+        # repository offers it at that version (Zabbly publishes them together).
+        - name: Work out the packages to install
+          ansible.builtin.shell: >-
+            set -o pipefail;
+            for p in $(dpkg-query -W -f='${Package} ${db:Status-Status}\n' 'incus*' 2>/dev/null | awk '$2 == "installed" {print $1}'); do
+            c=$(apt-cache policy "$p" | awk '/Candidate:/ {print $2}');
+            if [ "$c" = "$TARGET" ]; then echo "$p=$TARGET"; else echo "$p"; fi;
+            done
+          args:
+            executable: /bin/bash
+          environment:
+            TARGET: "{{ anvilonix_incus_version }}"
+          register: anvilonix_packages
+          changed_when: false
+
+        - name: Check that the target version is offered here
+          ansible.builtin.assert:
+            that:
+              - anvilonix_packages.stdout_lines | select('search', '^incus=') | list | length == 1
+            fail_msg: "This host does not offer incus {{ anvilonix_incus_version }}."
+            quiet: true
+
+        - name: Check that no Incus package is held
+          ansible.builtin.shell: >-
+            set -o pipefail; apt-mark showhold | grep '^incus' || true
+          args:
+            executable: /bin/bash
+          register: anvilonix_held
+          changed_when: false
+          failed_when: anvilonix_held.stdout | length > 0
+
+      rescue:
+        - name: Report the host as failed
+          ansible.builtin.debug:
+            msg: "ANVILONIX host-failed {{ anvilonix_member }}"
+
+        - name: Stop before installing anything
+          ansible.builtin.fail:
+            msg: >-
+              The check failed on {{ anvilonix_member }} at "{{ ansible_failed_task.name }}".
+              Nothing was installed on any member.
+
+- name: Upgrade Incus on every member together
+  hosts: targets
+  become: true
+  gather_facts: false
+  any_errors_fatal: true
+  max_fail_percentage: 0
+
+  tasks:
+    - name: Upgrade Incus on this host
+      block:
+        - name: Install the new Incus version
+          ansible.builtin.command:
+            argv: "{{ ['apt-get', 'install', '-y', '--only-upgrade', '-o', 'Dpkg::Options::=--force-confdef', '-o', 'Dpkg::Options::=--force-confold'] + anvilonix_packages.stdout_lines }}"
+          environment:
+            DEBIAN_FRONTEND: noninteractive
+          changed_when: true
+
+        - name: Wait for Incus to answer on the new version
+          ansible.builtin.command: incus query /1.0
+          register: anvilonix_incus
+          until: >-
+            anvilonix_incus.rc == 0 and
+            (anvilonix_incus.stdout | from_json).environment.server_version ==
+            (anvilonix_incus_version | regex_replace('^[0-9]+:', '') | regex_replace('-.*$', ''))
+          retries: 60
+          delay: 10
+          changed_when: false
+
+        - name: Wait until every member is online
+          ansible.builtin.command: incus query /1.0/cluster/members?recursion=1
+          register: anvilonix_members
+          until: >-
+            anvilonix_members.rc == 0 and
+            (anvilonix_members.stdout | from_json | rejectattr('status', 'equalto', 'Online') | list | length) == 0
+          retries: 60
+          delay: 10
+          changed_when: false
+          when: anvilonix_member != '_server'
+
+        - name: Report the host as done
+          ansible.builtin.debug:
+            msg: "ANVILONIX host-done {{ anvilonix_member }}"
+
+      rescue:
+        - name: Report the host as failed
+          ansible.builtin.debug:
+            msg: "ANVILONIX host-failed {{ anvilonix_member }}"
+
+        - name: Stop the run
+          ansible.builtin.fail:
+            msg: >-
+              The Incus upgrade failed on {{ anvilonix_member }} at "{{ ansible_failed_task.name }}".
+              Members may now run different Incus versions: check incus cluster list, and finish
+              any member left behind with apt install --only-upgrade incus incus-base incus-client.

@@ -41,7 +41,7 @@ export function hostResult(raw, host, checkedAt) {
     checkedAt, ok: true, error: null,
     packages: parseSimulate(raw.simulate),
     rebootRequired: raw.rebootRequired === true || raw.rebootRequired === 'True' || raw.rebootRequired === 'true',
-    incus: { ...parsePolicy(raw.policy), running: incus.version },
+    incus: { ...parsePolicy(raw.policy), running: incus.version, held: (Array.isArray(raw.held) ? raw.held : []).filter((p) => typeof p === 'string' && /^incus[a-z0-9.+-]*$/.test(p)).slice(0, 20) },
     kernel: text(raw.kernel, 128),
     uptimeSeconds: Number.isFinite(uptime) ? Math.round(uptime) : null,
     serverName: incus.serverName,
