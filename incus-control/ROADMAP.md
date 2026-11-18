@@ -2,6 +2,7 @@
 
 ## Completed
 
+- GitOps HTTPS clones fixed (v0.2.0-alpha.58): the image installs `ca-certificates`, so cloning an `https://` repository no longer fails certificate verification. Fetch errors now include git's reason, with tokens and URL credentials removed.
 - Jarvis available in the Dashboard (v0.2.0-alpha.57): the assistant config response lists `availableActions` for the Dashboard's policy editor.
 
 - Restored Dashboard-backed routes (v0.2.0-alpha.56): managed bridges, network addresses, profile limits, resource profiles, network interfaces, root disk and VM state quota, startup settings and the SPICE console. The Dashboard called these but no release built from `main` served them; the helpers are restored from `wip/unwired-features` and wired. CI now checks that every Control path the Dashboard calls exists.
