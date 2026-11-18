@@ -32,6 +32,17 @@ export function createIncusClient({ request }) {
     return json.metadata;
   }
 
+  // GET that keeps the ETag, for later conditional writes (If-Match). A 412 on the write
+  // means the object changed; callers report it and never retry.
+  async function callVersion(path, key) {
+    const { statusCode, json, headers } = await request({ method: 'GET', path });
+    if (json.type === 'error') {
+      const e = new Error(json.error || `incus error ${statusCode}`);
+      e.statusCode = json.error_code || statusCode || 500; e.expose = true; throw e;
+    }
+    return { [key]: json.metadata, etag: headers?.etag || null };
+  }
+
   async function callRawResponse(method, path) {
     const { statusCode, json, raw, headers } = await request({ method, path });
     if (json && json.type === 'error') {
@@ -116,6 +127,14 @@ export function createIncusClient({ request }) {
     updateNetwork: (name, body) => call('PUT', `/1.0/networks/${enc(name)}`, body),
     deleteNetwork: (name) => call('DELETE', `/1.0/networks/${enc(name)}`),
     listNetworkForwards: (name) => call('GET', `/1.0/networks/${enc(name)}/forwards?recursion=1`),
+    getInstanceVersion: (name) => callVersion(`/1.0/instances/${enc(name)}`, 'instance'),
+    updateInstanceConditional: (name, body, etag) => call('PUT', `/1.0/instances/${enc(name)}`, body, { ifMatch: etag }),
+    getProfileVersion: (name) => callVersion(`/1.0/profiles/${enc(name)}`, 'profile'),
+    updateProfileConditional: (name, body, etag) => call('PUT', `/1.0/profiles/${enc(name)}`, body, { ifMatch: etag }),
+    getVmRootVolumeVersion: (pool, name, target) => callVersion(`/1.0/storage-pools/${enc(pool)}/volumes/virtual-machine/${enc(name)}${target ? `?target=${enc(target)}` : ''}`, 'volume'),
+    getNetworkLeases: (name) => call('GET', `/1.0/networks/${enc(name)}/leases`),
+    listMemberNetworks: (target) => call('GET', `/1.0/networks?recursion=1${target ? `&target=${enc(target)}` : ''}`),
+    getMemberNetwork: (name, target) => call('GET', `/1.0/networks/${enc(name)}${target ? `?target=${enc(target)}` : ''}`),
     // Forwards are keyed by listen address; `target` selects a cluster member's bridge forward.
     getNetworkForward: (name, listenAddress, target) => call('GET', `/1.0/networks/${enc(name)}/forwards/${enc(listenAddress)}${target ? `?target=${enc(target)}` : ''}`),
     createNetworkForward: (name, body, target) => call('POST', `/1.0/networks/${enc(name)}/forwards${target ? `?target=${enc(target)}` : ''}`, body),

@@ -79,7 +79,7 @@ if(process.argv[1]===fileURLToPath(import.meta.url)){
  const dashboard=[...walk(join(root,'anvilonix-dashboard/lib'),p=>p.endsWith('.js')),...['app.js','server.js','sso-client.js'].map(f=>join(root,'anvilonix-dashboard',f))].map(read);
  const lists=JSON.parse(readFileSync(new URL('./parity-allowlist.json',import.meta.url),'utf8')),allowlist=lists.routes;
  const r=audit({control,dashboard,allowlist});
- const controlCode=[...control,...['lib/consoleWs.js','lib/logFollowWs.js'].map(f=>read(join(root,'incus-control',f)))];
+ const controlCode=[...control,...['lib/consoleWs.js','lib/logFollowWs.js','lib/spiceGateway.js'].map(f=>read(join(root,'incus-control',f)))];
  const back=reverseAudit({controlCode,dashboard,allowlist:lists.dashboardCalls||{}});
  if(process.argv.includes('--json'))console.log(JSON.stringify({covered:r.covered.length,allowed:r.allowed.length,gaps:r.gaps.map(g=>g.key),staleAllowlist:r.staleAllowlist,rows:r.rows,
   dashboardCalls:{found:back.rows.filter(x=>x.found).length,allowed:back.allowed.length,gaps:back.gaps.map(g=>g.fragment),stale:back.stale}},null,2));

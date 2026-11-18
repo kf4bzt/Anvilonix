@@ -15,6 +15,8 @@ import { createTicketStore } from './lib/wsTickets.js';
 import { authRoutes } from './routes/auth.js';
 import { setupRoutes } from './routes/setup.js';
 import { networkBridgeRoutes } from './routes/networkBridges.js';
+import { reviewedResourceRoutes } from './routes/reviewedResources.js';
+import { createSpiceGateway } from './lib/spiceGateway.js';
 import { createInitialSetup } from './lib/initialSetup.js';
 import { meRoutes } from './routes/me.js';
 import { userRoutes } from './routes/users.js';
@@ -154,6 +156,9 @@ export function createApp({ configPath, usersPath, setupTokenPath, setupEnv = pr
   const resolvedCephClientFactory = cephClientFactory || makeCephClientFactory();
   const resolvedFetchRemoteImages = fetchRemoteImages || createRemoteImages();
   const discoverCredsLoader = makeCredsLoader({ getConfig });
+  // VM graphical console (SPICE): administrator sessions, one-use tickets, pinned Incus TLS.
+  const spiceGateway = createSpiceGateway({ getServerStore, getUserStore, loadCreds: discoverCredsLoader });
+  app.locals.spiceGateway = spiceGateway;
   const resolvedDiscoverFingerprint = discoverFingerprint || (async (apiUrl) => {
     const { cert, key } = await discoverCredsLoader();
     return fetchServerFingerprint({ apiUrl, clientCert: cert, clientKey: key });
@@ -373,6 +378,8 @@ export function createApp({ configPath, usersPath, setupTokenPath, setupEnv = pr
   app.use(healthRoutes({ getServerStore, clientFactory: resolvedClientFactory }));
   app.use(topologyRoutes({ getAlertStore: () => app.locals.alertStore, operationalStore, maintenanceActions, getServerStore, clientFactory: resolvedClientFactory, getLoadBalancerStore: () => app.locals.loadBalancerStore, declarations: topologyDeclarations, readRecoveryStatus: () => fetchAnvilonixStatus({ url: anvilonixUrl, token: anvilonixStatusToken }) }));
   app.use(cephRoutes({ getServerStore, cephClientFactory: resolvedCephClientFactory }));
+  app.use(spiceGateway.router);
+  app.use(reviewedResourceRoutes({ getServerStore, clientFactory: resolvedClientFactory, invalidateDashboard }));
   app.use(networkBridgeRoutes({ getServerStore, clientFactory: resolvedClientFactory, invalidateDashboard }));
   app.use(resourceMgmtRoutes({ getServerStore, clientFactory: resolvedClientFactory, invalidateDashboard }));
   app.use(loadBalancerRoutes({ getServerStore, clientFactory: resolvedClientFactory, getLoadBalancerStore: () => app.locals.loadBalancerStore, invalidateDashboard }));
@@ -425,6 +432,7 @@ if (import.meta.url === `file://${process.argv[1]}`) {
   }
   await app.locals.initialSetup.start();
   const server = http.createServer(app);
+  app.locals.spiceGateway.attach(server);
   attachConsole(server, {
     tickets: app.locals.consoleTickets,
     consoleSessions: app.locals.consoleSessions,

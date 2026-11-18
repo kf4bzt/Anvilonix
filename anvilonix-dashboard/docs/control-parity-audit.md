@@ -54,18 +54,15 @@ or have a reviewed reason under `dashboardCalls` in the allowlist.
 That check found Dashboard features whose Control routes were never committed.
 They existed only in hand-built images that are no longer available, and no
 Control release built from `main` has had them:
-- **Managed bridge creation:** restored 2026-11-17 from the `wip/unwired-features` helper (`routes/networkBridges.js`).
-- **Still missing** (marked `MISSING IN CONTROL` in the allowlist):
-  - network addresses and leases
-  - instance network interfaces
-  - resource profiles
-  - profile limits
-  - root disk expansion
-  - startup settings
-  - VM state quota
-  - graphical (SPICE) console
+- **All restored on 2026-11-17** from the helpers and tests left on `wip/unwired-features`, with the missing routes and Incus client methods added (ETag reads and `If-Match` writes):
+  - managed bridges (`routes/networkBridges.js`)
+  - network addresses, profile limits, resource profiles, network interfaces, root disk and VM state quota, and startup settings (`routes/reviewedResources.js`)
+  - the SPICE graphical console (`lib/spiceGateway.js`, mounted with its WebSocket handler)
 
-  Each needs its Control route rebuilt from the Dashboard's side of the contract. Some have helpers on `wip/unwired-features`.
+No Dashboard call is currently missing from Control; CI fails if one appears.
+These routes ship in Incus Control 0.2.0-alpha.56. They are rebuilt from the
+original helpers and tests, but have not yet been exercised against a live Incus
+server.
 
 ## Historical baseline
 
