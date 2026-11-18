@@ -2,6 +2,8 @@
 
 ## Completed
 
+- Restored Dashboard-backed routes (v0.2.0-alpha.56): managed bridges, network addresses, profile limits, resource profiles, network interfaces, root disk and VM state quota, startup settings and the SPICE console. The Dashboard called these but no release built from `main` served them; the helpers are restored from `wip/unwired-features` and wired. CI now checks that every Control path the Dashboard calls exists.
+
 - Failure simulation, restore drills, forwards and load balancers (v0.2.0-alpha.55): first-run administrator setup (setup token or `INITIAL_ADMIN_*`); opt-in topology capacity data with host failure simulation and N-1 readiness; drill-only guest checks, with drill copies excluded from alerts; Incus network forwards corrected to the listen-address model; load balancers redesigned as HAProxy containers with a generated, `haproxy -c`-validated configuration and backend health.
 
 - Dependency-aware alert context (v0.2.0-alpha.54): direct map signal badges, prerequisite alert paths, a useful Topology Health tab, and explicit stale/unmatched/environment-level signals.
