@@ -1,0 +1,83 @@
+import test from 'node:test';
+import assert from 'node:assert/strict';
+import request from 'supertest';
+import {mkdtemp,rm} from 'node:fs/promises';
+import {tmpdir} from 'node:os';
+import {join} from 'node:path';
+import {createApp} from '../app.js';
+
+const SRV='01d55581-84db-4916-91e2-ffc21905c80c',SOLO='9b1f3c2e-0000-4000-8000-000000000001',RUN='0f0e0d0c-0b0a-4908-8706-050403020100';
+
+async function setup(t,o={}){
+  const dataDir=await mkdtemp(join(tmpdir(),'hosts-upd-'));t.after(()=>rm(dataDir,{recursive:true,force:true}));
+  const members=o.members||[{name:'incus1',status:'Online'},{name:'incus2',status:'Online'}];
+  const control={login:async()=>({username:'alice',role:'admin'}),request:async(p)=>{
+    if(p==='/api/me')return {username:'alice',role:'admin'};
+    if(p==='/api/servers')return [{id:SRV,name:'Incus-Cluster'},{id:SOLO,name:'Solo'}];
+    if(p===`/api/servers/${SRV}/cluster`)return {enabled:true,members};
+    if(p===`/api/servers/${SOLO}/cluster`)return {enabled:false};
+    if(p.endsWith('/topology/failure-readiness')){if(o.readiness==='down')throw Object.assign(new Error('x'),{status:503,upstreamMessage:'Cluster mode is unknown'});return {members:members.map(m=>({member:m.name,summary:{displaced:3,noCapacity:m.name==='incus2'?o.noCapacity||0:0,pinned:m.name==='incus1'?o.pinned||0:0}}))};}
+    if(p.endsWith('/ceph/health'))return o.ceph||{configured:false};
+    if(p===`/api/servers/${SOLO}/instances`)return [{name:'web',status:'Running'},{name:'db',status:'Stopped'}];
+    if(p==='/api/alerts')return {active:[]};
+    return [];}};
+  const calls=[];
+  const hosts={request:async(p,opt={})=>{calls.push({p,method:opt.method||'GET',body:opt.body&&JSON.parse(opt.body)});
+    if(p.startsWith('/api/plans/os-update')){const solo=p.includes(SOLO);return {connection:solo?SOLO:SRV,members:(solo?['_server']:o.planMembers||['incus1','incus2']).map(member=>({member,pending:5,security:1,rebootRequired:true,checkedAt:'t',address:'10.0.0.1',fingerprint:'f'})),problems:o.planProblems||[],ready:!(o.planProblems||[]).length,revision:'rev-1'};}
+    if(p==='/api/hosts')return {hosts:[],results:{},activeRun:o.active?{id:RUN,kind:'scan',target:'all',status:'running'}:null};
+    if(p==='/api/runs/os-update')return {id:RUN,kind:'os-update',target:SRV,user:'alice',status:'running',members:['incus1','incus2'],stopRequested:false,secret:'x'};
+    if(p===`/api/runs/${RUN}`)return {run:{id:RUN,kind:'os-update',target:SRV,status:'running',members:['incus1','incus2']},progress:{hosts:[{member:'incus1',state:'rebooting'},{member:'incus2',state:'pending'}],current:'incus1'}};
+    if(p.startsWith(`/api/runs/${RUN}/output`))return {text:'TASK [Upgrade packages]\n',offset:24};
+    if(p===`/api/runs/${RUN}/stop`)return {id:RUN,kind:'os-update',status:'running',stopRequested:true};
+    if(p==='/api/runs')return [{id:RUN,kind:'os-update',target:SRV,user:'alice',status:'success'}];
+    if(p==='/api/key')return {publicKey:'k',fingerprint:'f',setupScript:'s'};
+    throw new Error('unexpected '+p);}};
+  const app=createApp({sessionSecret:'t'.repeat(48),controlUrl:'https://control.test',dataDir,apps:{},hostsUrl:'http://hosts.test',hostsToken:'h'.repeat(40)},{clientFactory:origin=>origin==='http://hosts.test'?hosts:control});
+  await app.locals.native.ready;const agent=request.agent(app);await agent.post('/api/auth/login').send({username:'alice',password:'x'}).expect(200);
+  return {agent,calls,app};
+}
+const review=(agent,id=SRV)=>agent.get(`/api/workspace/hosts/servers/${id}/os-update/review`).expect(200).then(r=>r.body);
+
+test('a clean review starts only with the typed connection name, once, and is audited',async t=>{
+  const {agent,calls,app}=await setup(t);
+  const r=await review(agent);
+  assert.equal(r.ready,true);assert.deepEqual(r.problems,[]);assert.equal(r.name,'Incus-Cluster');
+  assert.deepEqual(r.members.map(m=>[m.member,m.status,m.displaced,m.pending]),[['incus1','Online',3,5],['incus2','Online',3,5]]);
+  await agent.post(`/api/workspace/hosts/servers/${SRV}/os-update`).send({reviewId:r.reviewId,confirmName:'incus-cluster'}).expect(400).expect(x=>assert.match(x.body.error,/Type Incus-Cluster/));
+  const run=(await agent.post(`/api/workspace/hosts/servers/${SRV}/os-update`).send({reviewId:r.reviewId,confirmName:'Incus-Cluster'}).expect(202)).body;
+  assert.equal(run.id,RUN);assert.equal(JSON.stringify(run).includes('secret'),false);
+  assert.deepEqual(calls.find(c=>c.p==='/api/runs/os-update').body,{connection:SRV,revision:'rev-1',user:'alice'});
+  await agent.post(`/api/workspace/hosts/servers/${SRV}/os-update`).send({reviewId:r.reviewId,confirmName:'Incus-Cluster'}).expect(409);
+  const ops=await app.locals.native.operations();
+  assert.equal(ops[0].kind,'host-os-update');assert.match(ops[0].message,/incus1, incus2/);
+});
+
+test('problems block the start: unset members, offline members, capacity, Ceph, an active run and Hosts\' own problems',async t=>{
+  const a=await setup(t,{members:[{name:'incus1',status:'Online'},{name:'incus2',status:'Online'},{name:'incus3',status:'Offline'}],noCapacity:2,pinned:1,ceph:{configured:true,reachable:true,overallStatus:'HEALTH_WARN'},active:true,planProblems:['incus2 was last scanned more than a day ago. Scan again so the review is current.']});
+  const r=await review(a.agent);
+  assert.equal(r.ready,false);
+  for(const p of [/last scanned more than a day ago/,/Another host run is in progress/,/incus3 is not set up in Host access/,/incus2: 2 running instances would not fit/,/Ceph reports HEALTH_WARN/])assert.ok(r.problems.some(x=>p.test(x)),p);
+  assert.match(r.warnings[0],/incus1: 1 instance uses devices only that host has/);
+  await a.agent.post(`/api/workspace/hosts/servers/${SRV}/os-update`).send({reviewId:r.reviewId,confirmName:'Incus-Cluster'}).expect(409).expect(x=>assert.match(x.body.error,/found problems/));
+  const b=await setup(t,{members:[{name:'incus1',status:'Evacuated'},{name:'incus2',status:'Online'}],readiness:'down',ceph:{configured:true,reachable:false}});
+  const rb=await review(b.agent);
+  for(const p of [/incus1 is Evacuated/,/capacity could not be checked: Cluster mode is unknown/,/Ceph health could not be read/])assert.ok(rb.problems.some(x=>p.test(x)),p);
+});
+
+test('a standalone review warns which running instances restart',async t=>{
+  const {agent}=await setup(t);
+  const r=await review(agent,SOLO);
+  assert.equal(r.clustered,false);assert.equal(r.ready,true);assert.deepEqual(r.members.map(m=>m.member),['_server']);
+  assert.match(r.warnings[0],/standalone server.*running instances stop and start again: web\.$/);
+});
+
+test('run status, output and stop relay the runner with bounded fields',async t=>{
+  const {agent,calls}=await setup(t);
+  const s=(await agent.get(`/api/workspace/hosts/runs/${RUN}`).expect(200)).body;
+  assert.deepEqual(s.progress,{hosts:[{member:'incus1',state:'rebooting'},{member:'incus2',state:'pending'}],current:'incus1'});
+  assert.deepEqual((await agent.get(`/api/workspace/hosts/runs/${RUN}/output?offset=10`).expect(200)).body,{text:'TASK [Upgrade packages]\n',offset:24});
+  assert.equal(calls.at(-1).p,`/api/runs/${RUN}/output?offset=10`);
+  assert.equal((await agent.post(`/api/workspace/hosts/runs/${RUN}/stop`).expect(200)).body.stopRequested,true);
+  await agent.get('/api/workspace/hosts/runs/..%2Fkey').expect(400);
+  assert.equal((await agent.get('/api/workspace/hosts').expect(200)).body.runs[0].status,'success');
+});

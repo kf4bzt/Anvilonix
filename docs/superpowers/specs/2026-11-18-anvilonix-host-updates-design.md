@@ -1,7 +1,7 @@
 # Host Updates — Design
 
 **Date:** 2026-11-18
-**Status:** step 1 (runner, host access and scans) implemented and deployed 2026-11-18; steps 2–4 not started (see "As built")
+**Status:** step 1 (runner, host access and scans) deployed 2026-11-18; step 2 (rolling OS updates) implemented 2026-11-18, not yet deployed; steps 3–4 not started (see "As built")
 **Apps:** new `anvilonix-hosts/` (headless host runner), `anvilonix-dashboard/` (UI, reviews, orchestration status), `incus-control/` (unchanged: still the only Incus API identity)
 
 ## Summary
@@ -264,6 +264,39 @@ with a stronger review.
   packages each, none flagged security (unattended-upgrades already applies those),
   reboot required on all three, Incus 7.6 available from Zabbly, member names
   matched.
+
+## As built (step 2, 2026-11-18)
+
+- **Hosts 0.2.0:** `os-update.yml` as described under Playbooks, plus `GET
+  /api/plans/os-update`, `POST /api/runs/os-update`, run progress, output and stop.
+- **Dashboard 0.18.0:** the **Update OS…** review, the run panel and **Recent runs** on
+  Host access, and an operation-history record for each start.
+- **Changes from the plan above:**
+  - **The log is polled every 3 seconds, not streamed with Server-Sent Events.** It is
+    simpler, survives leaving and returning to the page, and is enough for runs
+    measured in minutes.
+  - **Hosts checks scan freshness itself.** A plan needs every host of the connection
+    scanned successfully within 24 hours, with a matching member name. Its revision
+    covers address, key, scan time and pending counts, so a start after any of those
+    changes is refused with 409.
+  - **Capacity comes from Control's failure readiness.** "No capacity" blocks the
+    start. "Pinned" (host-only devices) is a warning, since those instances are
+    stopped by the evacuation rather than lost. Failure readiness assumes a failed
+    host, so local-storage instances it marks "needs restore" are not treated as
+    blockers: a planned evacuation can still copy them.
+  - **The audit record is written when a run starts.** The outcome lives in Hosts'
+    run history, shown under Recent runs, because a run can finish while nobody has the
+    page open.
+  - **Holds are released only for packages the run held**, so an administrator's own
+    holds stay in place.
+- **Validated** with the real playbook against throwaway Debian 12 members whose
+  `incus` is a stand-in that records evacuate and restore calls, with a local apt
+  repository offering newer packages: a two-member rolling run (strictly one member
+  at a time, `demo-pkg` upgraded, `incus-client` held and then released), stop after
+  the first host, a failed restore (run stops, member left evacuated, hold released,
+  second member untouched), and the standalone path (running instances started
+  again). **Not covered: the reboot itself** (containers cannot reboot), and real
+  `incus cluster evacuate/restore` timing. Both need the first live run.
 
 ## Future
 

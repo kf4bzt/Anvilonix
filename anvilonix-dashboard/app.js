@@ -136,7 +136,7 @@ export function createApp(config, {clientFactory=createClient,clock=Date.now}={}
   // Jarvis: Control keeps the engine, keys and approval tickets; the Dashboard relays.
   app.use('/api/workspace/assistant',auth,createAssistantRouter());
   app.use('/api/workspace/gitops',auth,createGitopsRouter());
-  app.use('/api/workspace/hosts',auth,createHostsRouter({getClient:()=>hostsClient}));
+  app.use('/api/workspace/hosts',auth,createHostsRouter({getClient:()=>hostsClient,audit:(session,event)=>native?native.auditEvent(session,event):Promise.resolve(),clock}));
   // Restore drills: isolated, throw-away restores that are booted, checked and deleted.
   if(config.dataDir){const drills=createRestoreDrills({dataDir:config.dataDir,getBackups:()=>integrations.backups,recoveryCall:protection.recoveryCall,clock});app.use('/api/workspace/drills',auth,drills.router);app.locals.drills=drills;}
   // Read-only roles get fleet, alerts and audit from their own Control session only: no

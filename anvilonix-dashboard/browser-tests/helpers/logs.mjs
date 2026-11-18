@@ -68,6 +68,8 @@ export async function startLogDashboard({ stopped = false, snapshotPolicy = fals
             if(drills&&path==='/api/servers/lab/instances')return [instance,...(leftover?[{name:leftover.name,status:leftover.status}]:[])];
             if(drills&&leftover&&path===`/api/servers/lab/instances/${leftover.name}`){if(options.method==='DELETE'){leftover=null;return {};}return leftover;}
             if(hosts&&path==='/api/servers/lab/cluster')return {enabled:true,members:[{name:'member-a',status:'Online'},{name:'member-b',status:'Online'}]};
+            if(hosts&&path==='/api/servers/lab/topology/failure-readiness')return {members:[{member:'member-a',summary:{displaced:1,noCapacity:0,pinned:0}},{member:'member-b',summary:{displaced:0,noCapacity:0,pinned:0}}]};
+            if(hosts&&path==='/api/servers/lab/ceph/health')return {configured:false};
             if(gitops&&(path.startsWith('/api/gitops/')||path.startsWith('/api/operations/audit?')))return gitopsRepo.request(path,options);
             if(assistant&&path==='/api/assistant/status')return {enabled:true};
             if(assistant&&path.startsWith('/api/assistant/actions/')){assistantCalls.push({path,body:JSON.parse(options.body||'{}')});return {ok:true,message:'Instance web started.'};}
@@ -150,7 +152,7 @@ export async function startLogDashboard({ stopped = false, snapshotPolicy = fals
     const server = http.createServer(app); app.locals.attachConsoles(server);
     await new Promise(resolve => server.listen(0, '127.0.0.1', resolve));
     return {
-        url: `http://127.0.0.1:${server.address().port}`, serviceMemory, runMemory, counts, calls, expiryWrites, imageWrites, assistantCalls, gitopsCalls: gitopsRepo.calls, hostsCalls: hostsRunner.calls, recommendationWrites,
+        url: `http://127.0.0.1:${server.address().port}`, serviceMemory, runMemory, counts, calls, expiryWrites, imageWrites, assistantCalls, gitopsCalls: gitopsRepo.calls, hostsCalls: hostsRunner.calls, hostsRunner, recommendationWrites,
         releaseInsights(){releaseInsights?.();},
         send(data) { for (const socket of peers.clients) if (socket.readyState === WebSocket.OPEN) socket.send(data); },
         disconnect() { for (const socket of peers.clients) socket.close(); },
@@ -185,21 +187,43 @@ function failureFixture(member,reserve){
 
 // GitOps: one connection's repository settings, declared files, drift and audit rows,
 // as Control would keep them. A sync turns the declared instance file into drift.
-// Anvilonix Hosts: member-a answers a scan with updates; member-b refuses the runner key.
+// Anvilonix Hosts: member-a answers a scan with updates; member-b refuses the runner key
+// until fixMemberB(). An OS update run advances one host event each time it is read.
 function hostsMemory(){
-    const calls=[],hosts=[],results={};
+    const calls=[],hosts=[],results={},runs=[];let memberBFixed=false;
     const keys={'10.0.0.1':'SHA256:member-a-ed25519','10.0.0.2':'SHA256:member-b-ed25519'};
     const fail=(status,upstreamMessage)=>{throw Object.assign(new Error(upstreamMessage),{status,upstreamMessage});};
-    return {calls,async request(path,options={}){
+    return {calls,fixMemberB(){memberBFixed=true;},async request(path,options={}){
         const method=options.method||'GET',body=options.body?JSON.parse(options.body):undefined;calls.push({path,method,body});
         if(path==='/api/key')return {publicKey:'ssh-ed25519 AAAAsynthetic anvilonix-hosts',fingerprint:'SHA256:runner-key',sourceAddress:null,setupScript:"sudo sh -eu <<'ANVILONIX'\nid anvilonix-hosts >/dev/null 2>&1 || useradd --system anvilonix-hosts\nANVILONIX"};
-        if(path==='/api/hosts')return {hosts,results,scanning:false};
+        const active=runs.find(r=>r.status==='running');
+        if(path==='/api/hosts')return {hosts,results,scanning:false,activeRun:active||null};
+        if(path.startsWith('/api/plans/os-update')){const connection=new URL(path,'http://x').searchParams.get('connection'),mine=hosts.filter(h=>h.connection===connection),problems=[];
+            const members=mine.map(h=>{const r=results[connection]?.[h.member];if(!r)problems.push(`${h.member} has not been scanned yet. Scan it first.`);else if(!r.ok)problems.push(`${h.member}: the last scan failed (${r.error}). Fix it and scan again.`);return {member:h.member,address:h.address,port:22,fingerprint:h.hostKey.fingerprint,checkedAt:r?.checkedAt||null,pending:r?.packages?.pending??null,security:r?.packages?.security??null,rebootRequired:r?.rebootRequired??null};});
+            return {connection,standalone:false,members,problems,ready:!problems.length,revision:'rev-'+JSON.stringify(members).length};}
+        if(path==='/api/runs/os-update'){if(active)fail(409,'another host run is in progress; try again when it finishes');const members=hosts.filter(h=>h.connection===body.connection).map(h=>h.member);
+            const run={id:'0f0e0d0c-0b0a-4908-8706-0504030201'+String(runs.length).padStart(2,'0'),kind:'os-update',target:body.connection,user:body.user,status:'running',members,stopRequested:false,startedAt:new Date().toISOString(),endedAt:null,events:members.flatMap(m=>[['start',m],...(m==='member-a'?[['reboot',m]]:[]),['done',m]]),step:0,log:'PLAY [Update Incus hosts one at a time] ****\n'};
+            runs.unshift(run);const {events,step,log,...view}=run;return view;}
+        if(path==='/api/runs')return runs.map(({events,step,log,...v})=>v);
+        const runPath=path.match(/^\/api\/runs\/([0-9a-f-]{36})(\/output|\/stop)?/);
+        if(runPath){const run=runs.find(r=>r.id===runPath[1]);if(!run)fail(404,'No such run');
+            if(runPath[2]==='/stop'){if(run.status!=='running')fail(409,'that run is not in progress');run.stopRequested=true;const {events,step,log,...v}=run;return v;}
+            if(runPath[2]==='/output'){const offset=Number(new URL(path,'http://x').searchParams.get('offset'))||0;return {text:run.log.slice(offset),offset:run.log.length};}
+            if(run.status==='running'){const next=run.events[run.step];
+                if(!next)run.status='success';
+                else if(next[0]==='start'&&run.stopRequested&&run.step>0)run.status='stopped';
+                else{run.log+=`TASK [${next[0]==='start'?'Report the host being updated':next[0]==='reboot'?'Reboot':'Report the host as done'}] ****\nok: [h0] => {\n    "msg": "ANVILONIX host-${next[0]} ${next[1]}"\n}\n`;run.step++;}
+                if(run.status!=='running')run.endedAt=new Date().toISOString();}
+            const state=Object.fromEntries(run.members.map(m=>[m,'pending']));let current=null;
+            for(const [e,m] of run.events.slice(0,run.step)){state[m]={start:'updating',reboot:'rebooting',done:'done'}[e];current=e==='done'?null:m;}
+            const {events,step,log,...v}=run;return {run:v,progress:{hosts:run.members.map(m=>({member:m,state:state[m]})),current}};}
         if(path==='/api/keyscan'){if(!keys[body.address])fail(502,`no SSH host key received from ${body.address}:${body.port}`);return {reviewId:'review-'+body.address,address:body.address,port:body.port,keys:[{type:'ssh-rsa',fingerprint:'SHA256:rsa-'+body.address},{type:'ssh-ed25519',fingerprint:keys[body.address]}]};}
         const pin=path.match(/^\/api\/hosts\/([^/]+)\/([^/]+)$/);
         if(pin&&method==='PUT'){const address=body.reviewId.replace('review-','');const entry={connection:pin[1],member:pin[2],address,port:22,hostKey:{type:body.fingerprint.includes('rsa')?'ssh-rsa':'ssh-ed25519',fingerprint:body.fingerprint},pinnedAt:new Date().toISOString(),pinnedBy:body.user};hosts.push(entry);return entry;}
         if(pin&&method==='DELETE'){const i=hosts.findIndex(h=>h.connection===pin[1]&&h.member===pin[2]);if(i<0)fail(404,'That host is not set up');hosts.splice(i,1);delete results[pin[1]]?.[pin[2]];return {ok:true};}
         if(path==='/api/scan'){const checkedAt=new Date().toISOString(),out={};for(const h of hosts.filter(h=>(!body.connection||h.connection===body.connection)&&(!body.member||h.member===body.member))){
             const r=h.member==='member-a'?{checkedAt,ok:true,error:null,packages:{pending:12,security:3},rebootRequired:true,incus:{installed:'1:6.18-debian12-202611010000',candidate:'1:6.19-debian12-202611150000',running:'6.18',zabbly:true},kernel:'6.1.0-28-amd64',uptimeSeconds:86400,serverName:'member-a',memberMatches:true}
+                :memberBFixed?{checkedAt,ok:true,error:null,packages:{pending:4,security:0},rebootRequired:false,incus:{installed:'1:6.18-debian12-202611010000',candidate:'1:6.19-debian12-202611150000',running:'6.18',zabbly:true},kernel:'6.1.0-28-amd64',uptimeSeconds:86400,serverName:'member-b',memberMatches:true}
                 :{checkedAt,ok:false,error:'SSH refused the runner key. Run the setup script on this host.'};
             (results[h.connection]||={})[h.member]=r;(out[h.connection]||={})[h.member]=r;}
             return {run:{status:Object.values(out).some(m=>Object.values(m).some(r=>!r.ok))?'failed':'success'},results:out};}

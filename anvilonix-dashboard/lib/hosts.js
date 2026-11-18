@@ -2,6 +2,7 @@
 // dedicated SSH key and scans (and later updates) Incus hosts with fixed playbooks. The
 // runner trusts the Dashboard's token; the administrator role is enforced here.
 import express from 'express';
+import {randomUUID} from 'node:crypto';
 
 export const STANDALONE = '_server';
 const ID = /^[A-Za-z0-9][A-Za-z0-9_.:-]{0,127}$/;
@@ -11,6 +12,8 @@ const text = (v, max = 256) => typeof v === 'string' ? v.slice(0, max) : null;
 const bool = v => typeof v === 'boolean' ? v : null;
 const count = v => Number.isInteger(v) && v >= 0 ? v : null;
 const fail = (statusCode, message) => Object.assign(new Error(message), {expose: true, statusCode});
+const RUN_ID = /^[0-9a-f-]{36}$/;
+const REVIEW_MS = 10 * 60 * 1000;
 const UNREACHABLE = 'Anvilonix Hosts did not answer. Check HOSTS_URL and that the service is running.';
 
 // Keeps only known fields of the expected types; anything missing stays missing.
@@ -37,7 +40,13 @@ export function hostsView(raw) {
     hostKey: {type: text(h.hostKey?.type, 32), fingerprint: text(h.hostKey?.fingerprint, 128)}, pinnedAt: text(h.pinnedAt, 64), pinnedBy: text(h.pinnedBy, 128),
   }));
 }
-export const hostUpdatesView = raw => ({hosts: hostsView(raw), results: resultsView(raw?.results), scanning: raw?.scanning === true});
+export function runView(r) {
+  if (!r || typeof r !== 'object' || !RUN_ID.test(r.id || '')) return null;
+  return {id: r.id, kind: text(r.kind, 32), target: text(r.target, 128), user: text(r.user, 128), status: text(r.status, 32), startedAt: text(r.startedAt, 64), endedAt: text(r.endedAt, 64),
+    members: Array.isArray(r.members) ? r.members.filter(validMember).slice(0, 64) : null, stopRequested: r.stopRequested === true};
+}
+const progressView = p => p && Array.isArray(p.hosts) ? {hosts: p.hosts.filter(h => validMember(h?.member)).slice(0, 64).map(h => ({member: h.member, state: text(h.state, 16)})), current: validMember(p.current) ? p.current : null} : null;
+export const hostUpdatesView = raw => ({hosts: hostsView(raw), results: resultsView(raw?.results), scanning: raw?.scanning === true, activeRun: runView(raw?.activeRun)});
 
 // Upstream errors the administrator can act on keep the runner's message.
 function relay(e) {
@@ -47,7 +56,9 @@ function relay(e) {
   return fail(502, UNREACHABLE);
 }
 
-export function createHostsRouter({getClient}) {
+export function createHostsRouter({getClient, audit = async () => {}, clock = Date.now}) {
+  // Reviewed OS update plans, single use, per signed-in session.
+  const reviews = new Map();
   const router = express.Router();
   const wrap = fn => (req, res, next) => Promise.resolve(fn(req, res)).catch(e => next(relay(e)));
   const client = () => { const c = getClient(); if (!c) throw fail(404, 'Anvilonix Hosts is not configured. Set HOSTS_URL and HOSTS_TOKEN for the Dashboard.'); return c; };
@@ -69,8 +80,9 @@ export function createHostsRouter({getClient}) {
     if (!c) return res.json({configured: false});
     const conns = connections(req.dashboard);
     try {
-      const [key, hosts] = await Promise.all([c.request('/api/key'), c.request('/api/hosts')]);
-      res.json({configured: true, reachable: true, key: {publicKey: text(key.publicKey, 512), fingerprint: text(key.fingerprint, 128), sourceAddress: text(key.sourceAddress, 256), setupScript: text(key.setupScript, 4096)}, ...hostUpdatesView(hosts), connections: await conns});
+      const [key, hosts, runs] = await Promise.all([c.request('/api/key'), c.request('/api/hosts'), c.request('/api/runs').catch(() => [])]);
+      res.json({configured: true, reachable: true, key: {publicKey: text(key.publicKey, 512), fingerprint: text(key.fingerprint, 128), sourceAddress: text(key.sourceAddress, 256), setupScript: text(key.setupScript, 4096)}, ...hostUpdatesView(hosts),
+        runs: (Array.isArray(runs) ? runs : []).slice(0, 10).map(runView).filter(Boolean), connections: await conns});
     } catch (e) {
       await conns.catch(() => {});
       res.json({configured: true, reachable: false, error: relay(e).message});
@@ -113,6 +125,81 @@ export function createHostsRouter({getClient}) {
     const r = await client().request('/api/scan', {method: 'POST', body: JSON.stringify({...(serverId ? {connection: serverId} : {}), ...(member ? {member} : {}), user: req.dashboard.user.username}), timeoutMs: 330000});
     req.dashboard.cache = null;
     res.json({status: text(r.run?.status, 32), results: resultsView(r.results)});
+  }));
+  // Rolling OS update review. Hosts supplies the plan (scans current, every host set up);
+  // the Dashboard adds what Control knows: member status, evacuation capacity and Ceph.
+  router.get('/servers/:serverId/os-update/review', wrap(async (req, res) => {
+    const {serverId} = req.params, control = req.dashboard.control;
+    if (!ID.test(serverId)) throw fail(400, 'Invalid connection');
+    const server = ((await control.request('/api/servers')) || []).find(s => s?.id === serverId);
+    if (!server) throw fail(404, 'That connection is not registered in Incus Control');
+    const c = client(), path = `/api/servers/${encodeURIComponent(serverId)}`;
+    const [plan, hostsNow, cluster] = await Promise.all([
+      c.request(`/api/plans/os-update?connection=${encodeURIComponent(serverId)}`),
+      c.request('/api/hosts'),
+      control.request(`${path}/cluster`, {timeoutMs: 30000}),
+    ]);
+    const problems = [...(Array.isArray(plan.problems) ? plan.problems.map(p => text(p, 300)) : [])], warnings = [];
+    if (hostsNow?.activeRun) problems.push('Another host run is in progress. Wait for it to finish.');
+    const clustered = !!cluster?.enabled, planned = (Array.isArray(plan.members) ? plan.members : []).filter(m => validMember(m?.member));
+    const members = planned.map(m => ({member: m.member, pending: count(m.pending), security: count(m.security), rebootRequired: bool(m.rebootRequired), checkedAt: text(m.checkedAt, 64), status: null, displaced: null}));
+    if (clustered) {
+      for (const m of Array.isArray(cluster.members) ? cluster.members : []) {
+        const row = members.find(x => x.member === m?.name);
+        if (!row) problems.push(`${m?.name} is not set up in Host access. Set up every member before a rolling update.`);
+        else row.status = text(m.status, 32);
+        if (row && m.status !== 'Online') problems.push(`${m.name} is ${m.status || 'not online'}. Every member must be online.`);
+      }
+      try {
+        const readiness = await control.request(`${path}/topology/failure-readiness`, {timeoutMs: 45000});
+        for (const r of Array.isArray(readiness?.members) ? readiness.members : []) {
+          const row = members.find(x => x.member === r?.member), sum = r?.summary || {};
+          if (row) row.displaced = count(sum.displaced);
+          if (count(sum.noCapacity)) problems.push(`${r.member}: ${sum.noCapacity} running instance${sum.noCapacity === 1 ? '' : 's'} would not fit on the other members.`);
+          if (count(sum.pinned)) warnings.push(`${r.member}: ${sum.pinned} instance${sum.pinned === 1 ? ' uses' : 's use'} devices only that host has and will be stopped while it is updated.`);
+        }
+      } catch (e) { problems.push(`Evacuation capacity could not be checked: ${e.upstreamMessage || 'Incus Control did not answer'}.`); }
+    } else {
+      const running = ((await control.request(`${path}/instances`).catch(() => [])) || []).filter(i => i?.status === 'Running').map(i => text(i.name, 128));
+      if (running.length) warnings.push(`This is a standalone server. If a reboot is needed, its running instances stop and start again: ${running.slice(0, 20).join(', ')}${running.length > 20 ? ` and ${running.length - 20} more` : ''}.`);
+    }
+    try {
+      const ceph = await control.request(`${path}/ceph/health`, {timeoutMs: 30000});
+      if (ceph?.configured === true && ceph.reachable !== true) problems.push('Ceph health could not be read. Check Ceph before evacuating hosts.');
+      else if (ceph?.configured === true && ceph.overallStatus !== 'HEALTH_OK') problems.push(`Ceph reports ${text(ceph.overallStatus, 20) || 'an unknown state'}. Wait for HEALTH_OK before evacuating hosts.`);
+    } catch { warnings.push('Ceph health could not be read from Incus Control.'); }
+    for (const [id, r] of reviews) if (r.expires <= clock()) reviews.delete(id);
+    const reviewId = randomUUID(), name = text(server.name, 128) || serverId, expires = clock() + REVIEW_MS;
+    reviews.set(reviewId, {session: req.dashboard, serverId, name, revision: text(plan.revision, 64), ready: !problems.length, members: members.map(m => m.member), expires});
+    res.json({reviewId, expiresAt: new Date(expires).toISOString(), serverId, name, clustered, members, problems, warnings, ready: !problems.length});
+  }));
+
+  router.post('/servers/:serverId/os-update', wrap(async (req, res) => {
+    const {serverId} = req.params, {reviewId, confirmName} = req.body || {}, review = reviews.get(reviewId);
+    if (!review || review.session !== req.dashboard || review.serverId !== serverId || review.expires <= clock()) throw fail(409, 'The review expired or does not match. Review again.');
+    if (!review.ready) throw fail(409, 'The review found problems. Fix them and review again.');
+    if (confirmName !== review.name) throw fail(400, `Type ${review.name} to confirm`);
+    reviews.delete(reviewId);
+    const run = runView(await client().request('/api/runs/os-update', {method: 'POST', body: JSON.stringify({connection: serverId, revision: review.revision, user: req.dashboard.user.username})}));
+    await audit(req.dashboard, {kind: 'host-os-update', serverId, target: review.members.length === 1 ? review.members[0] : `${review.members.length} hosts`, message: `Rolling OS update started on ${review.members.join(', ')} through Anvilonix Hosts (run ${run?.id}).`}).catch(() => {});
+    req.dashboard.cache = null;
+    res.status(202).json(run);
+  }));
+
+  router.get('/runs/:id', wrap(async (req, res) => {
+    if (!RUN_ID.test(req.params.id)) throw fail(400, 'Invalid run');
+    const r = await client().request(`/api/runs/${req.params.id}`);
+    res.json({run: runView(r.run), progress: progressView(r.progress)});
+  }));
+  router.get('/runs/:id/output', wrap(async (req, res) => {
+    if (!RUN_ID.test(req.params.id)) throw fail(400, 'Invalid run');
+    const offset = Math.max(0, Number.parseInt(req.query.offset, 10) || 0);
+    const r = await client().request(`/api/runs/${req.params.id}/output?offset=${offset}`);
+    res.json({text: text(r.text, 300 * 1024) || '', offset: count(r.offset) ?? offset});
+  }));
+  router.post('/runs/:id/stop', wrap(async (req, res) => {
+    if (!RUN_ID.test(req.params.id)) throw fail(400, 'Invalid run');
+    res.json(runView(await client().request(`/api/runs/${req.params.id}/stop`, {method: 'POST', body: '{}'})));
   }));
   return router;
 }

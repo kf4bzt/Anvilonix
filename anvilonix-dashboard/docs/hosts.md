@@ -2,8 +2,8 @@
 
 **Host access** in the sidebar connects the Dashboard to
 [Anvilonix Hosts](../../anvilonix-hosts/README.md), an optional runner that reaches
-Incus hosts over SSH with its own key. Today it scans hosts for updates; updating
-them from the Dashboard comes next (see the
+Incus hosts over SSH with its own key. It scans hosts for updates and runs rolling
+OS updates (see the
 [design](../../docs/superpowers/specs/2026-11-18-anvilonix-host-updates-design.md)).
 
 ## Turning it on
@@ -36,6 +36,35 @@ Without these, Host access explains how to install it and the Updates panel show
   - A failed scan shows a plain reason, for example "The host key changed since it
     was pinned" or "SSH refused the runner key. Run the setup script on this host."
 - Typed addresses survive the 30-second background refresh.
+
+## Rolling OS updates
+
+**Update OS…** on a connection opens a review. It shows each member's status, pending
+packages, whether a reboot is expected and how many running instances move. The review
+blocks the start when:
+- a member is not set up, not online, not scanned in the last day, or its last scan failed,
+- the failure-readiness check finds instances that would not fit on the other members,
+- Ceph is in use and not `HEALTH_OK`, or its health cannot be read,
+- another host run is in progress.
+
+Instances that use devices only their host has are listed as a warning: they stop
+while that host is updated. On a standalone server, the review lists the running
+instances that restart if a reboot is needed.
+
+Type the connection name and click **Start update**. The run panel at the top of the
+page shows each host (Waiting, Updating, Rebooting, Done, Failed) and the live log,
+updated every 3 seconds. You can leave the page; it picks the run up again when you
+come back. **Stop after this host** finishes the current host and ends the run.
+
+What each outcome means:
+- **Finished:** every host was updated.
+- **Stopped:** stopped as requested; hosts it did not reach are unchanged.
+- **Failed:** the run stopped at the first failure. A member that failed stays
+  evacuated. Check it, then restore it from Infrastructure.
+
+Incus itself is held at its current version during the run, so every member stays on
+the same Incus version. Each start is recorded in the Dashboard's operation history.
+**Recent runs** lists the last scans and updates; **View** opens an update's log.
 
 ## Updates panel
 

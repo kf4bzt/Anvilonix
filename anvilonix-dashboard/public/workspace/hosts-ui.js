@@ -20,12 +20,37 @@ export function scanSummary(r){
  return `${parts.join(' · ')}<small>Checked ${esc(stamp(r.checkedAt))}${r.kernel?` · kernel ${esc(r.kernel)}`:''}</small>${warn}`;
 }
 
+const RUN_STATUS={running:['Running','warn'],success:['Finished','good'],stopped:['Stopped','warn'],failed:['Failed','bad'],'timed-out':['Timed out','bad'],interrupted:['Interrupted','bad'],cancelled:['Cancelled','bad']};
+const RUN_OUTCOME={success:'Every host was updated.',stopped:'Stopped as requested. Hosts it did not reach are unchanged.',failed:'Stopped at the first failure. A member that failed is left evacuated: check it, then restore it from Infrastructure.','timed-out':'The run took too long and was stopped. Check the host it was on.',interrupted:'Anvilonix Hosts restarted during the run. Check the host it was on.'};
+const HOST_STATE={pending:['Waiting',''],updating:['Updating','warn'],rebooting:['Rebooting','warn'],done:['Done','good'],failed:['Failed','bad']};
+const pillOf=([label,kind])=>`<span class="pill ${kind}">${esc(label)}</span>`;
+const LOG_LIMIT=200000;
+
 export function hostsUI({api,changed,scanned=()=>{}}){
  let state=null,loading=false,busy='',note='',error='',review=null,removing=null;
+ // OS update: the open review, and the run being watched (polled every 3 seconds while it runs).
+ let update=null,watch=null,timer=null;
  // A background refresh rebuilds the page every 30 seconds, so typed addresses live here.
  let edits={},focus=null;
- function reset(){state=null;loading=false;busy=note=error='';review=removing=null;edits={};focus=null;}
- async function load(){loading=true;try{state=await api('/api/workspace/hosts',{timeoutMs:60000});}catch(e){state={configured:true,reachable:false,error:e.message};}loading=false;changed();}
+ function reset(){clearTimeout(timer);timer=null;state=null;loading=false;busy=note=error='';review=removing=update=watch=null;edits={};focus=null;}
+ async function load(){loading=true;try{state=await api('/api/workspace/hosts',{timeoutMs:60000});if(state.activeRun?.kind==='os-update'&&watch?.id!==state.activeRun.id)follow(state.activeRun.id);}catch(e){state={configured:true,reachable:false,error:e.message};}loading=false;changed();}
+ async function refreshState(){try{state=await api('/api/workspace/hosts',{timeoutMs:60000});changed();}catch{}}
+ const nameOf=id=>state?.connections?.find(c=>c.id===id)?.name||id;
+ // Starts following a run's progress and log from the beginning.
+ function follow(id){clearTimeout(timer);watch={id,run:null,progress:null,log:'',offset:0,stick:true};poll();}
+ async function poll(){
+  const w=watch;if(!w)return;
+  try{
+   const [s,out]=await Promise.all([api(`/api/workspace/hosts/runs/${w.id}`),api(`/api/workspace/hosts/runs/${w.id}/output?offset=${w.offset}`)]);
+   if(watch!==w)return;
+   w.run=s.run;w.progress=s.progress;w.log=(w.log+out.text).slice(-LOG_LIMIT);w.offset=out.offset;
+   if(w.run?.status==='running'){timer=setTimeout(poll,3000);}
+   // Finished: reload the page data now, and again once the rescan that follows has had time to run.
+   else if(w.wasRunning){w.wasRunning=false;refreshState();scanned();setTimeout(()=>{refreshState();scanned();},20000);}
+   if(w.run?.status==='running')w.wasRunning=true;
+  }catch(e){if(watch===w){error=e.message;timer=setTimeout(poll,10000);}}
+  changed();
+ }
  async function run(label,fn){if(busy)return;busy=label;note=error='';changed();try{await fn();}catch(e){error=e.message;}finally{busy='';changed();}}
  const v=(k,d)=>Object.hasOwn(edits,k)?edits[k]:d;
  const keyOf=(serverId,member)=>`${serverId}/${member}`;
@@ -36,6 +61,35 @@ export function hostsUI({api,changed,scanned=()=>{}}){
 <p class="hosts-key">Key fingerprint <code class="inline">${esc(k.fingerprint)}</code></p>
 <pre class="hosts-script">${esc(k.setupScript)}</pre>
 ${k.sourceAddress?`<p class="muted">The key only works from ${esc(k.sourceAddress)}.</p>`:'<p class="callout">Set HOSTS_SOURCE_ADDRESS on Anvilonix Hosts to the address hosts see it connect from. The setup script then accepts the key only from there.</p>'}</section>`;
+ }
+ function runPanel(){
+  if(!watch)return '';
+  const r=watch.run,running=r?.status==='running',[label,kind]=RUN_STATUS[r?.status]||['Loading',''];
+  const hosts=(watch.progress?.hosts||[]).map(h=>`<li><span>${esc(memberLabel(h.member))}</span>${pillOf(HOST_STATE[h.state]||[h.state,''])}</li>`).join('');
+  const stop=running?(r.stopRequested?'<span class="muted">Stopping after the current host…</span>':`<button type="button" class="secondary" data-hosts-stop ${busy?'disabled':''}>Stop after this host</button>`):'<button type="button" class="secondary" data-hosts-close-run>Close</button>';
+  return `<section class="panel hosts-run" data-hosts-run><div class="panel-heading"><div><h2>OS update · ${esc(nameOf(r?.target))} <span class="pill ${kind}">${esc(label)}</span></h2><p>Started ${esc(stamp(r?.startedAt))}${r?.user?` by ${esc(r.user)}`:''}${r?.endedAt?` · ended ${esc(stamp(r.endedAt))}`:''}</p></div><div class="workflow-actions">${stop}</div></div>
+${RUN_OUTCOME[r?.status]?`<p class="callout" ${r.status==='success'?'role="status"':'role="alert"'}>${esc(RUN_OUTCOME[r.status])}</p>`:''}
+${hosts?`<ol class="hosts-progress">${hosts}</ol>`:''}
+<pre class="hosts-log" data-hosts-log>${esc(watch.log||'Waiting for output…')}</pre></section>`;
+ }
+ function recentRuns(){
+  const runs=state.runs||[];if(!runs.length)return '';
+  return `<section class="panel"><div class="panel-heading"><div><h2>Recent runs</h2><p>Scans and updates by Anvilonix Hosts, newest first.</p></div></div><div class="table-wrap"><table><thead><tr><th>RUN</th><th>CONNECTION</th><th>BY</th><th>STARTED</th><th>RESULT</th><th></th></tr></thead><tbody>${runs.map(r=>`<tr><td>${r.kind==='os-update'?'OS update':'Scan'}</td><td>${esc(r.target==='all'?'All connections':nameOf(r.target.split('/')[0]))}</td><td>${esc(r.user||'—')}</td><td>${esc(stamp(r.startedAt))}</td><td>${pillOf(RUN_STATUS[r.status]||[r.status,''])}</td><td>${r.kind==='os-update'?`<div class="workflow-actions"><button type="button" class="secondary" data-hosts-view-run="${esc(r.id)}">View</button></div>`:''}</td></tr>`).join('')}</tbody></table></div></section>`;
+ }
+ // The reviewed plan for a rolling OS update of one connection.
+ function updateReview(conn){
+  if(update?.serverId!==conn.id)return '';
+  if(update.loading)return '<p class="muted hosts-update">Checking the hosts, capacity and Ceph…</p>';
+  const r=update.data,list=items=>`<ul>${items.map(x=>`<li>${esc(x)}</li>`).join('')}</ul>`;
+  const rows=r.members.map(m=>`<tr><td>${esc(memberLabel(m.member))}</td><td>${esc(m.status||'—')}</td><td>${m.pending??'—'}${m.security?` (<b>${m.security} security</b>)`:''}</td><td>${m.rebootRequired?'Yes':'If needed'}</td><td>${m.displaced??'—'}</td></tr>`).join('');
+  return `<div class="hosts-update workspace-form" data-hosts-update><h3>Rolling OS update</h3>
+<p>${r.clustered?'One member at a time: evacuate its instances, upgrade packages with Incus held at its current version, reboot if needed, wait until it is back online, then restore its instances. The first failure stops the run.':'Upgrade packages with Incus held, reboot if needed, then start the instances that were running.'}</p>
+<div class="table-wrap"><table><thead><tr><th>${r.clustered?'MEMBER':'SERVER'}</th><th>STATUS</th><th>PACKAGES</th><th>REBOOT</th><th>INSTANCES TO MOVE</th></tr></thead><tbody>${rows}</tbody></table></div>
+${r.problems.length?`<div class="callout" role="alert"><b>Cannot start yet</b>${list(r.problems)}</div>`:''}
+${r.warnings.length?`<div class="callout">${list(r.warnings)}</div>`:''}
+${r.ready?`<label><span>Type <b>${esc(r.name)}</b> to start</span><input name="confirm-update" value="${esc(v('confirm-update',''))}" autocomplete="off"></label>`:''}
+<div class="workflow-actions">${r.ready?`<button type="button" class="primary" data-hosts-start-update ${busy?'disabled':''}>${busy==='start-update'?'Starting…':'Start update'}</button>`:''}<button type="button" class="secondary" data-hosts-update-cancel>${r.ready?'Cancel':'Close'}</button></div>
+<p class="muted">This review is valid until ${esc(new Date(r.expiresAt).toLocaleTimeString())}.</p></div>`;
  }
  function memberRow(conn,member){
   const key=keyOf(conn.id,member),host=state.hosts.find(h=>h.connection===conn.id&&h.member===member),r=state.results?.[conn.id]?.[member];
@@ -58,8 +112,9 @@ ${k.sourceAddress?`<p class="muted">The key only works from ${esc(k.sourceAddres
   const extra=mapped.filter(h=>!members.includes(h.member)).map(h=>h.member);
   const body=conn.members===null?'<p class="callout">Incus Control could not list this connection\'s members. Reload to try again.</p>'
    :`<div class="table-wrap"><table><thead><tr><th>${conn.clustered?'MEMBER':'SERVER'}</th><th>SSH</th><th>LATEST SCAN</th><th></th></tr></thead><tbody>${[...members,...extra].map(m=>memberRow(conn,m)).join('')}</tbody></table></div>${extra.length?`<p class="muted">${extra.map(esc).join(', ')} ${extra.length===1?'is':'are'} set up but no longer listed by Incus Control.</p>`:''}`;
-  const scan=mapped.length?`<button type="button" class="secondary" data-hosts-scan data-server="${esc(conn.id)}" ${busy?'disabled':''}>${busy==='scan:'+conn.id?'Scanning…':'Scan all'}</button>`:'';
-  return `<section class="panel"><div class="panel-heading"><div><h2>${esc(conn.name)}</h2><p>${conn.clustered?`Cluster with ${members.length} member${members.length===1?'':'s'}`:conn.clustered===false?'Standalone server':'Members unavailable'}. ${mapped.length} set up.</p></div>${scan}</div>${body}</section>`;
+  const runActive=watch?.run?.status==='running'||!!state.activeRun;
+  const scan=mapped.length?`<div class="workflow-actions"><button type="button" class="secondary" data-hosts-scan data-server="${esc(conn.id)}" ${busy||runActive?'disabled':''}>${busy==='scan:'+conn.id?'Scanning…':'Scan all'}</button><button type="button" class="secondary" data-hosts-review-update data-server="${esc(conn.id)}" ${busy||runActive?'disabled':''}>Update OS…</button></div>`:'';
+  return `<section class="panel"><div class="panel-heading"><div><h2>${esc(conn.name)}</h2><p>${conn.clustered?`Cluster with ${members.length} member${members.length===1?'':'s'}`:conn.clustered===false?'Standalone server':'Members unavailable'}. ${mapped.length} set up.</p></div>${scan}</div>${updateReview(conn)}${body}</section>`;
  }
  function render(){
   const active=document.activeElement,root=active?.closest?.('[data-hosts]');
@@ -68,11 +123,22 @@ ${k.sourceAddress?`<p class="muted">The key only works from ${esc(k.sourceAddres
   const messages=`${note?`<p class="callout" role="status">${esc(note)}</p>`:''}${error?`<p class="callout" role="alert">${esc(error)}</p>`:''}`;
   if(!state.configured)return `<section class="panel" data-hosts><p class="callout">Anvilonix Hosts is not configured. Install it (see <code class="inline">anvilonix-hosts/README.md</code>), then set HOSTS_URL and HOSTS_TOKEN for the Dashboard and restart it.</p></section>`;
   if(!state.reachable)return `<section class="panel" data-hosts><p class="callout" role="alert">${esc(state.error||'Anvilonix Hosts did not answer.')}</p><div class="workflow-actions"><button type="button" class="secondary" data-hosts-retry>Try again</button></div></section>`;
-  return `<div data-hosts>${messages}${keySection()}${(state.connections||[]).map(connectionSection).join('')||'<section class="panel"><p class="muted">Register a connection in Incus Control first.</p></section>'}</div>`;
+  return `<div data-hosts>${messages}${runPanel()}${keySection()}${(state.connections||[]).map(connectionSection).join('')||'<section class="panel"><p class="muted">Register a connection in Incus Control first.</p></section>'}${recentRuns()}</div>`;
  }
  function bind(){
   const root=document.querySelector('[data-hosts]');if(!root)return;
-  root.querySelectorAll('input[name^="addr:"],input[name^="port:"]').forEach(el=>{el.oninput=()=>{edits[el.name]=el.value;};});
+  root.querySelectorAll('input[name^="addr:"],input[name^="port:"],input[name="confirm-update"]').forEach(el=>{el.oninput=()=>{edits[el.name]=el.value;};});
+  const logEl=root.querySelector('[data-hosts-log]');
+  if(logEl&&watch){if(watch.stick)logEl.scrollTop=logEl.scrollHeight;else logEl.scrollTop=watch.scroll||0;logEl.onscroll=()=>{watch.stick=logEl.scrollTop+logEl.clientHeight>=logEl.scrollHeight-8;watch.scroll=logEl.scrollTop;};}
+  root.querySelectorAll('[data-hosts-review-update]').forEach(b=>b.onclick=async()=>{const serverId=b.dataset.server;update={serverId,loading:true};delete edits['confirm-update'];note=error='';changed();
+   try{const data=await api(`/api/workspace/hosts/servers/${encodeURIComponent(serverId)}/os-update/review`,{timeoutMs:90000});if(update?.serverId===serverId)update={serverId,data};}catch(e){if(update?.serverId===serverId)update=null;error=e.message;}changed();});
+  root.querySelector('[data-hosts-update-cancel]')?.addEventListener('click',()=>{update=null;delete edits['confirm-update'];changed();});
+  root.querySelector('[data-hosts-start-update]')?.addEventListener('click',()=>{const u=update;run('start-update',async()=>{
+   const started=await api(`/api/workspace/hosts/servers/${encodeURIComponent(u.serverId)}/os-update`,{method:'POST',body:JSON.stringify({reviewId:u.data.reviewId,confirmName:String(v('confirm-update','')).trim()})});
+   update=null;delete edits['confirm-update'];note='Update started. Follow it below; you can leave this page and come back.';follow(started.id);state=await api('/api/workspace/hosts',{timeoutMs:60000});});});
+  root.querySelector('[data-hosts-stop]')?.addEventListener('click',()=>{const id=watch.id;run('stop',async()=>{const r=await api(`/api/workspace/hosts/runs/${id}/stop`,{method:'POST',body:'{}'});if(watch?.id===id&&watch.run)watch.run.stopRequested=r.stopRequested;note='The run stops after the host it is on.';});});
+  root.querySelector('[data-hosts-close-run]')?.addEventListener('click',()=>{clearTimeout(timer);watch=null;changed();});
+  root.querySelectorAll('[data-hosts-view-run]').forEach(b=>b.onclick=()=>{follow(b.dataset.hostsViewRun);window.scrollTo({top:0});});
   if(focus){const el=root.querySelector(`[name="${CSS.escape(focus.name)}"]`);if(el&&!el.disabled){el.focus();if(focus.start!==null)try{el.setSelectionRange(focus.start,focus.end);}catch{}}}
   root.querySelector('[data-hosts-retry]')?.addEventListener('click',()=>{state=null;changed();});
   root.querySelector('[data-hosts-copy]')?.addEventListener('click',async()=>{try{await navigator.clipboard.writeText(state.key.setupScript);note='Setup script copied.';error='';}catch{error='Copy failed. Select the script and copy it by hand.';}changed();});
