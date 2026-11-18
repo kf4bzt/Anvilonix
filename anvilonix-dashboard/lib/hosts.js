@@ -58,7 +58,7 @@ function relay(e) {
   return fail(502, UNREACHABLE);
 }
 
-export function createHostsRouter({getClient, audit = async () => {}, clock = Date.now}) {
+export function createHostsRouter({getClient, audit = async () => {}, clock = Date.now, log = message => console.log(message)}) {
   // Reviewed OS update plans, single use, per signed-in session.
   const reviews = new Map();
   const router = express.Router();
@@ -120,24 +120,27 @@ export function createHostsRouter({getClient, audit = async () => {}, clock = Da
     res.json({ok: true});
   }));
 
-  // Read-only scan; waits for it to finish (a few minutes at most).
+  // Read-only scan. It can take minutes, so it runs in the background; the page polls
+  // GET /scan for the session's latest scan.
   router.post('/scan', wrap(async (req, res) => {
-    const {serverId, member} = req.body || {};
+    const {serverId, member} = req.body || {}, session = req.dashboard;
     if ((serverId !== undefined && !ID.test(serverId)) || (member !== undefined && (!serverId || !validMember(member)))) throw fail(400, 'Invalid connection or member');
-    const r = await client().request('/api/scan', {method: 'POST', body: JSON.stringify({...(serverId ? {connection: serverId} : {}), ...(member ? {member} : {}), user: req.dashboard.user.username}), timeoutMs: 330000});
-    req.dashboard.cache = null;
-    res.json({status: text(r.run?.status, 32), results: resultsView(r.results)});
+    const c = client();
+    if (session.hostScan?.status === 'running') throw fail(409, 'A scan you started is still running');
+    const job = {status: 'running', startedAt: new Date(clock()).toISOString()};
+    session.hostScan = job;
+    c.request('/api/scan', {method: 'POST', body: JSON.stringify({...(serverId ? {connection: serverId} : {}), ...(member ? {member} : {}), user: session.user.username}), timeoutMs: 330000})
+      .then(r => Object.assign(job, {status: 'done', runStatus: text(r.run?.status, 32), results: resultsView(r.results)}), e => Object.assign(job, {status: 'failed', error: relay(e).message}))
+      .finally(() => { session.cache = null; });
+    res.status(202).json({status: 'running'});
   }));
+  router.get('/scan', (req, res) => res.json(req.dashboard.hostScan || {status: 'none'}));
   // Rolling OS update review. Hosts supplies the plan (scans current, every host set up);
   // the Dashboard adds what Control knows: member status, evacuation capacity and Ceph.
-  router.get('/servers/:serverId/os-update/review', wrap(async (req, res) => {
-    const {serverId} = req.params, control = req.dashboard.control;
-    if (!ID.test(serverId)) throw fail(400, 'Invalid connection');
-    const server = ((await control.request('/api/servers')) || []).find(s => s?.id === serverId);
-    if (!server) throw fail(404, 'That connection is not registered in Incus Control');
-    const c = client(), path = `/api/servers/${encodeURIComponent(serverId)}`;
-    // Everything is read in parallel and bounded, so the review answers well inside a
-    // reverse proxy's usual 60-second limit even when Control is slow.
+  // Control can be slow on a real cluster, so a review is prepared in the background and
+  // the page polls for it: no request waits long enough for a reverse proxy to cut it off.
+  async function prepareReview(session, serverId, c) {
+    const control = session.control, path = `/api/servers/${encodeURIComponent(serverId)}`;
     const settle = p => p.then(value => ({value}), error => ({error}));
     const [planR, hostsR, clusterR, readinessR, cephR, instancesR] = await Promise.all([
       settle(c.request(`/api/plans/os-update?connection=${encodeURIComponent(serverId)}`, {timeoutMs: 20000})),
@@ -182,20 +185,45 @@ export function createHostsRouter({getClient, audit = async () => {}, clock = Da
       if (ceph?.configured === true && ceph.reachable !== true) problems.push('Ceph health could not be read. Check Ceph before evacuating hosts.');
       else if (ceph?.configured === true && ceph.overallStatus !== 'HEALTH_OK') problems.push(`Ceph reports ${text(ceph.overallStatus, 20) || 'an unknown state'}. Wait for HEALTH_OK before evacuating hosts.`);
     } catch { warnings.push('Ceph health could not be read from Incus Control.'); }
+    return {revision: text(plan.revision, 64), clustered, members, problems, warnings, ready: !problems.length};
+  }
+
+  router.post('/servers/:serverId/os-update/review', wrap(async (req, res) => {
+    const {serverId} = req.params;
+    if (!ID.test(serverId)) throw fail(400, 'Invalid connection');
+    const c = client();
+    const server = ((await req.dashboard.control.request('/api/servers')) || []).find(s => s?.id === serverId);
+    if (!server) throw fail(404, 'That connection is not registered in Incus Control');
     for (const [id, r] of reviews) if (r.expires <= clock()) reviews.delete(id);
-    const reviewId = randomUUID(), name = text(server.name, 128) || serverId, expires = clock() + REVIEW_MS;
-    reviews.set(reviewId, {session: req.dashboard, serverId, name, revision: text(plan.revision, 64), ready: !problems.length, members: members.map(m => m.member), expires});
-    res.json({reviewId, expiresAt: new Date(expires).toISOString(), serverId, name, clustered, members, problems, warnings, ready: !problems.length});
+    if ([...reviews.values()].filter(r => r.session === req.dashboard && r.status === 'preparing').length >= 3) throw fail(429, 'Wait for the reviews already being prepared');
+    const reviewId = randomUUID(), started = clock();
+    const review = {session: req.dashboard, serverId, name: text(server.name, 128) || serverId, status: 'preparing', expires: started + REVIEW_MS};
+    reviews.set(reviewId, review);
+    prepareReview(req.dashboard, serverId, c).then(data => {
+      Object.assign(review, data, {status: 'ready', expires: clock() + REVIEW_MS});
+      log(`OS update review for ${serverId} prepared in ${clock() - started} ms`);
+    }, e => {
+      Object.assign(review, {status: 'failed', error: relay(e).message});
+      log(`OS update review for ${serverId} failed after ${clock() - started} ms: ${review.error}`);
+    });
+    res.status(202).json({reviewId, status: 'preparing'});
+  }));
+  router.get('/servers/:serverId/os-update/review/:reviewId', wrap(async (req, res) => {
+    const r = reviews.get(req.params.reviewId);
+    if (!r || r.session !== req.dashboard || r.serverId !== req.params.serverId || r.expires <= clock()) throw fail(404, 'That review expired. Open Update OS… again.');
+    if (r.status !== 'ready') return res.json({reviewId: req.params.reviewId, status: r.status, ...(r.error ? {error: r.error} : {})});
+    res.json({reviewId: req.params.reviewId, status: 'ready', expiresAt: new Date(r.expires).toISOString(), serverId: r.serverId, name: r.name, clustered: r.clustered, members: r.members, problems: r.problems, warnings: r.warnings, ready: r.ready});
   }));
 
   router.post('/servers/:serverId/os-update', wrap(async (req, res) => {
     const {serverId} = req.params, {reviewId, confirmName} = req.body || {}, review = reviews.get(reviewId);
     if (!review || review.session !== req.dashboard || review.serverId !== serverId || review.expires <= clock()) throw fail(409, 'The review expired or does not match. Review again.');
-    if (!review.ready) throw fail(409, 'The review found problems. Fix them and review again.');
+    if (review.status !== 'ready' || !review.ready) throw fail(409, 'The review found problems. Fix them and review again.');
     if (confirmName !== review.name) throw fail(400, `Type ${review.name} to confirm`);
     reviews.delete(reviewId);
     const run = runView(await client().request('/api/runs/os-update', {method: 'POST', body: JSON.stringify({connection: serverId, revision: review.revision, user: req.dashboard.user.username})}));
-    await audit(req.dashboard, {kind: 'host-os-update', serverId, target: review.members.length === 1 ? review.members[0] : `${review.members.length} hosts`, message: `Rolling OS update started on ${review.members.join(', ')} through Anvilonix Hosts (run ${run?.id}).`}).catch(() => {});
+    const names = review.members.map(m => m.member);
+    await audit(req.dashboard, {kind: 'host-os-update', serverId, target: names.length === 1 ? names[0] : `${names.length} hosts`, message: `Rolling OS update started on ${names.join(', ')} through Anvilonix Hosts (run ${run?.id}).`}).catch(() => {});
     req.dashboard.cache = null;
     res.status(202).json(run);
   }));

@@ -70,8 +70,11 @@ test('pinning checks the member against Control and records who pinned it',async
 
 test('scan and remove relay the runner, keeping its reasons',async t=>{
   const {agent,calls}=await setup(t);
-  const r=(await agent.post('/api/workspace/hosts/scan').send({serverId:CLUSTER}).expect(200)).body;
-  assert.equal(r.status,'success');assert.deepEqual(calls.at(-1).body,{connection:CLUSTER,user:'alice'});
+  assert.deepEqual((await agent.get('/api/workspace/hosts/scan').expect(200)).body,{status:'none'});
+  assert.deepEqual((await agent.post('/api/workspace/hosts/scan').send({serverId:CLUSTER}).expect(202)).body,{status:'running'});
+  let r;for(let i=0;i<100;i++){r=(await agent.get('/api/workspace/hosts/scan').expect(200)).body;if(r.status!=='running')break;await new Promise(x=>setTimeout(x,5));}
+  assert.equal(r.status,'done');assert.equal(r.runStatus,'success');assert.equal(r.results[CLUSTER].incus1.packages.pending,5);
+  assert.deepEqual(calls.find(c=>c.p==='/api/scan').body,{connection:CLUSTER,user:'alice'});
   await agent.post('/api/workspace/hosts/scan').send({member:'incus1'}).expect(400);
   await agent.delete(`/api/workspace/hosts/servers/${CLUSTER}/members/incus1`).expect(404).expect(r=>assert.equal(r.body.error,'That host is not set up'));
 });
@@ -84,7 +87,9 @@ test('not configured, unreachable, and non-admin roles',async t=>{
   const down=await setup(t,{hostsDown:true});
   const r=(await down.agent.get('/api/workspace/hosts').expect(200)).body;
   assert.equal(r.reachable,false);assert.match(r.error,/did not answer/);
-  await down.agent.post('/api/workspace/hosts/scan').send({}).expect(502);
+  await down.agent.post('/api/workspace/hosts/scan').send({}).expect(202);
+  let d;for(let i=0;i<100;i++){d=(await down.agent.get('/api/workspace/hosts/scan')).body;if(d.status!=='running')break;await new Promise(x=>setTimeout(x,5));}
+  assert.equal(d.status,'failed');assert.match(d.error,/did not answer/);
   const viewer=await setup(t,{role:'viewer'});
   await viewer.agent.get('/api/workspace/hosts').expect(403);
   assert.equal((await viewer.agent.get('/api/dashboard').expect(200)).body.hostUpdates,undefined);

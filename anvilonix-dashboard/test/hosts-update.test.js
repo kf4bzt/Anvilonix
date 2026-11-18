@@ -16,6 +16,7 @@ async function setup(t,o={}){
     if(p==='/api/servers')return [{id:SRV,name:'Incus-Cluster'},{id:SOLO,name:'Solo'}];
     if(p===`/api/servers/${SRV}/cluster`)return {enabled:true,members};
     if(p===`/api/servers/${SOLO}/cluster`)return {enabled:false};
+    if(p.endsWith('/topology/failure-readiness')&&o.gate)await o.gate;
     if(p.endsWith('/topology/failure-readiness')){if(o.readiness==='slow')throw new DOMException('The operation was aborted due to timeout','TimeoutError');if(o.readiness==='down')throw Object.assign(new Error('x'),{status:503,upstreamMessage:'Cluster mode is unknown'});return {members:members.map(m=>({member:m.name,summary:{displaced:3,noCapacity:m.name==='incus2'?o.noCapacity||0:0,pinned:m.name==='incus1'?o.pinned||0:0}}))};}
     if(p.endsWith('/ceph/health'))return o.ceph||{configured:false};
     if(p===`/api/servers/${SOLO}/instances`)return [{name:'web',status:'Running'},{name:'db',status:'Stopped'}];
@@ -38,7 +39,13 @@ async function setup(t,o={}){
   await app.locals.native.ready;const agent=request.agent(app);await agent.post('/api/auth/login').send({username:'alice',password:'x'}).expect(200);
   return {agent,calls,app};
 }
-const review=(agent,id=SRV)=>agent.get(`/api/workspace/hosts/servers/${id}/os-update/review`).expect(200).then(r=>r.body);
+// Reviews are prepared in the background: start one, then poll until it is ready or failed.
+async function review(agent,id=SRV){
+  const base=`/api/workspace/hosts/servers/${id}/os-update/review`,{reviewId,status}=(await agent.post(base).send({}).expect(202)).body;
+  assert.equal(status,'preparing');
+  for(let i=0;i<200;i++){const r=(await agent.get(`${base}/${reviewId}`).expect(200)).body;if(r.status!=='preparing')return r;await new Promise(x=>setTimeout(x,5));}
+  throw new Error('review never finished');
+}
 
 test('a clean review starts only with the typed connection name, once, and is audited',async t=>{
   const {agent,calls,app}=await setup(t);
@@ -86,7 +93,7 @@ test('run status, output and stop relay the runner with bounded fields',async t=
 
 test('an Anvilonix Hosts without update support is reported as outdated, and the page shows its version',async t=>{
   const {agent}=await setup(t,{oldHosts:true});
-  await agent.get(`/api/workspace/hosts/servers/${SRV}/os-update/review`).expect(502).expect(r=>assert.match(r.body.error,/does not support this yet\. Update it/));
+  const r=await review(agent);assert.equal(r.status,'failed');assert.match(r.error,/does not support this yet\. Update it/);
   assert.equal((await agent.get('/api/workspace/hosts').expect(200)).body.version,'0.1.0');
 });
 
@@ -94,4 +101,18 @@ test('a failure-readiness check that times out becomes a problem, not a failed r
   const {agent}=await setup(t,{readiness:'slow'});
   const r=await review(agent);
   assert.equal(r.ready,false);assert.ok(r.problems.some(p=>/capacity could not be checked: Incus Control took too long\. Try again\./.test(p)),r.problems.join('|'));
+});
+
+test('starting a review answers at once while Control is still working, and other sessions cannot read it',async t=>{
+  let release;const gate=new Promise(r=>{release=r;});
+  const {agent,app}=await setup(t,{gate});
+  const base=`/api/workspace/hosts/servers/${SRV}/os-update/review`;
+  const {reviewId}=(await agent.post(base).send({}).expect(202)).body;
+  assert.equal((await agent.get(`${base}/${reviewId}`).expect(200)).body.status,'preparing');
+  await agent.post(`/api/workspace/hosts/servers/${SRV}/os-update`).send({reviewId,confirmName:'Incus-Cluster'}).expect(409);
+  const other=request.agent(app);await other.post('/api/auth/login').send({username:'alice',password:'x'}).expect(200);
+  await other.get(`${base}/${reviewId}`).expect(404);
+  release();
+  let r;for(let i=0;i<200;i++){r=(await agent.get(`${base}/${reviewId}`).expect(200)).body;if(r.status!=='preparing')break;await new Promise(x=>setTimeout(x,5));}
+  assert.equal(r.status,'ready');assert.equal(r.ready,true);
 });

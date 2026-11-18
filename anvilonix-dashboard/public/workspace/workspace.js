@@ -11,7 +11,7 @@ import {protectionUI} from './protection-ui.js';
 import {drillsUI} from './drills-ui.js';
 import {assistantUI} from './assistant-ui.js';
 import {gitopsUI} from './gitops-ui.js';
-import {hostsUI,shortVersion} from './hosts-ui.js';
+import {hostsUI,shortVersion,scanHosts} from './hosts-ui.js';
 import { nativeUI } from './native-ui.js';
 import { instancesOf, placementOptions, filterInstances, deploymentFor, backupCandidates, safeUrl, searchItems, readinessLabels } from './model.js';
 const $ = s => document.querySelector(s);
@@ -154,7 +154,7 @@ function bindContent() {
   if(!readOnly&&page()==='administration')releases.bind();
   document.querySelectorAll('[data-native-move]').forEach(b=>b.onclick=()=>native.instanceMove(selected.serverId,selected.name));
   document.querySelectorAll('[data-alert-ack]').forEach(b=>b.onclick=async()=>{b.disabled=true;try{await api('/api/workspace/alerts/ack',{method:'POST',body:JSON.stringify({key:b.dataset.alertAck})});$('#notice').hidden=false;$('#notice').textContent='Alert cleared. Control raises it again on its next check if the condition continues.';await refresh();}catch(e){$('#notice').hidden=false;$('#notice').textContent=e.message;b.disabled=false;}});
-  document.querySelector('[data-hosts-scan-all]')?.addEventListener('click',async e=>{e.target.disabled=true;e.target.textContent='Scanning hosts…';try{const r=await api('/api/workspace/hosts/scan',{method:'POST',body:'{}',timeoutMs:340000});const failed=Object.values(r.results||{}).flatMap(m=>Object.values(m)).filter(x=>!x.ok).length;$('#notice').hidden=false;$('#notice').textContent=failed?`Host scan finished; ${failed} host${failed===1?'':'s'} could not be scanned. See Host access.`:'Host scan finished.';await refresh();}catch(err){$('#notice').hidden=false;$('#notice').textContent=err.message;e.target.disabled=false;e.target.textContent='Scan hosts';}});
+  document.querySelector('[data-hosts-scan-all]')?.addEventListener('click',async e=>{e.target.disabled=true;e.target.textContent='Scanning hosts…';try{const r=await scanHosts(api);const failed=Object.values(r.results||{}).flatMap(m=>Object.values(m)).filter(x=>!x.ok).length;$('#notice').hidden=false;$('#notice').textContent=failed?`Host scan finished; ${failed} host${failed===1?'':'s'} could not be scanned. See Host access.`:'Host scan finished.';await refresh();}catch(err){$('#notice').hidden=false;$('#notice').textContent=err.message;e.target.disabled=false;e.target.textContent='Scan hosts';}});
   document.querySelector('[data-updates-rescan]')?.addEventListener('click',async e=>{e.target.disabled=true;e.target.textContent='Rescanning…';try{await api('/api/workspace/updates/rescan',{method:'POST',body:'{}',timeoutMs:190000});await refresh();}catch(err){$('#notice').hidden=false;$('#notice').textContent=err.message;e.target.disabled=false;e.target.textContent='Rescan';}});
   gateway.bind();
   monitor.bind();

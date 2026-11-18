@@ -26,6 +26,15 @@ const HOST_STATE={pending:['Waiting',''],updating:['Updating','warn'],rebooting:
 const pillOf=([label,kind])=>`<span class="pill ${kind}">${esc(label)}</span>`;
 const LOG_LIMIT=200000;
 
+const pause=ms=>new Promise(r=>setTimeout(r,ms));
+// Starts a scan and waits for it: the Dashboard runs it in the background, so no single
+// request lasts long enough for a reverse proxy to cut it off.
+export async function scanHosts(api,body={}){
+ await api('/api/workspace/hosts/scan',{method:'POST',body:JSON.stringify(body)});
+ for(let i=0;i<200;i++){await pause(2000);const s=await api('/api/workspace/hosts/scan');if(s.status==='failed')throw new Error(s.error||'The scan failed');if(s.status==='done')return s;}
+ throw new Error('The scan is taking longer than expected. Check Recent runs in a few minutes.');
+}
+
 export function hostsUI({api,changed,scanned=()=>{}}){
  let state=null,loading=false,busy='',note='',error='',review=null,removing=null;
  // OS update: the open review, and the run being watched (polled every 3 seconds while it runs).
@@ -133,7 +142,11 @@ ${r.ready?`<label><span>Type <b>${esc(r.name)}</b> to start</span><input name="c
   if(logEl&&watch){if(watch.stick)logEl.scrollTop=logEl.scrollHeight;else logEl.scrollTop=watch.scroll||0;logEl.onscroll=()=>{watch.stick=logEl.scrollTop+logEl.clientHeight>=logEl.scrollHeight-8;watch.scroll=logEl.scrollTop;};}
   root.querySelectorAll('[data-hosts-review-update]').forEach(b=>b.onclick=async()=>{const serverId=b.dataset.server;update={serverId,loading:true};delete edits['confirm-update'];note=error='';changed();
    // A failed review stays open with its reason, next to the button that opened it.
-   try{const data=await api(`/api/workspace/hosts/servers/${encodeURIComponent(serverId)}/os-update/review`,{timeoutMs:90000});if(update?.serverId===serverId)update={serverId,data};}catch(e){if(update?.serverId===serverId)update={serverId,error:e.message};}changed();});
+   try{
+    const base=`/api/workspace/hosts/servers/${encodeURIComponent(serverId)}/os-update/review`,{reviewId}=await api(base,{method:'POST',body:'{}'});
+    let data;for(let i=0;i<90&&update?.serverId===serverId;i++){await pause(2000);data=await api(`${base}/${reviewId}`);if(data.status!=='preparing')break;}
+    if(update?.serverId===serverId){if(data?.status==='ready')update={serverId,data};else update={serverId,error:data?.status==='failed'?data.error:'The review is taking longer than expected. Try again.'};}
+   }catch(e){if(update?.serverId===serverId)update={serverId,error:e.message};}changed();});
   root.querySelector('[data-hosts-update-cancel]')?.addEventListener('click',()=>{update=null;delete edits['confirm-update'];changed();});
   root.querySelector('[data-hosts-start-update]')?.addEventListener('click',()=>{const u=update;run('start-update',async()=>{
    const started=await api(`/api/workspace/hosts/servers/${encodeURIComponent(u.serverId)}/os-update`,{method:'POST',body:JSON.stringify({reviewId:u.data.reviewId,confirmName:String(v('confirm-update','')).trim()})});
@@ -153,7 +166,7 @@ ${r.ready?`<label><span>Type <b>${esc(r.name)}</b> to start</span><input name="c
    await api(`/api/workspace/hosts/servers/${encodeURIComponent(r.serverId)}/members/${encodeURIComponent(r.member)}`,{method:'PUT',body:JSON.stringify({reviewId:r.reviewId,fingerprint:r.choice})});
    review=null;delete edits['addr:'+r.key];delete edits['port:'+r.key];state=await api('/api/workspace/hosts',{timeoutMs:60000});note=`${memberLabel(r.member)} is set up. Scan it to check access.`;});});
   root.querySelectorAll('[data-hosts-scan]').forEach(b=>b.onclick=()=>{const {server,member}=b.dataset;run('scan:'+(member?keyOf(server,member):server),async()=>{
-   const r=await api('/api/workspace/hosts/scan',{method:'POST',body:JSON.stringify({serverId:server,...(member?{member}:{})}),timeoutMs:340000});
+   const r=await scanHosts(api,{serverId:server,...(member?{member}:{})});
    state=await api('/api/workspace/hosts',{timeoutMs:60000});const failed=Object.values(r.results[server]||{}).filter(x=>!x.ok).length;
    note=failed?'':'Scan finished.';if(failed)error=`Scan finished; ${failed} host${failed===1?'':'s'} could not be scanned. See Latest scan.`;scanned();});});
   root.querySelectorAll('[data-hosts-remove]').forEach(b=>b.onclick=()=>{removing=keyOf(b.dataset.server,b.dataset.member);note=error='';changed();});
