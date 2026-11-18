@@ -16,6 +16,6 @@ export function renderInstanceActions(instance,{native=false,launch='',advanced=
   }
   html+=group('delete','Delete instance','Permanent removal requires confirmation',`<p class="muted">Review the instance identity and backup before permanently deleting its local data.</p>${button('Delete instance…','data-native-delete')}`);
  }else if(launch)html+=`<div class="instance-app-launch">${launch}</div>`;
- if(advanced)html+=group('advanced','Advanced apps','Open the existing Control or Backups app',`<div class="action-group-buttons">${advanced}</div>`);
+ if(advanced)html+=group('advanced','Advanced apps','Open the Backups app',`<div class="action-group-buttons">${advanced}</div>`);
  return html;
 }

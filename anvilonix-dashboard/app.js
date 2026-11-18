@@ -165,7 +165,8 @@ export function createApp(config, {clientFactory=createClient,clock=Date.now}={}
     const identity=tickets.redeem(code,id);if(!identity)return res.status(400).json({error:'Invalid or expired sign-in code'});res.json(identity);
   });
   app.get('/',(req,res)=>res.redirect('/workspace/'+(req.url.includes('?')?req.url.slice(req.url.indexOf('?')):'')));
-  app.get('/classic/',(req,res)=>res.sendFile(fileURLToPath(new URL('./public/index.html',import.meta.url))));
+  // The classic overview is retired; old links land in the workspace.
+  app.get(['/classic','/classic/*'],(req,res)=>res.redirect(301,'/workspace/'));
   const workspaceHtml=readFileSync(fileURLToPath(new URL('./public/workspace/index.html',import.meta.url)),'utf8');
   app.get(['/workspace/','/workspace/index.html'],(req,res)=>res.type('html').send(workspaceHtml.replace('CSP_NONCE_PLACEHOLDER',res.locals.styleNonce)));
   app.use(express.static(fileURLToPath(new URL('./public',import.meta.url))));

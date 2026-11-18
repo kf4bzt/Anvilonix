@@ -26,9 +26,10 @@ vendored file has a small nonce patch at its two style creation sites.
 
 # Anvilonix unified application — early access
 
-The unified workspace at `/workspace/` is now the default entry point. The
-previous overview is available at `/classic/`. This release starts the actual
-module migration; it does not yet replace all four backend services.
+The unified workspace at `/workspace/` is the only interface. The previous
+overview at `/classic/` is retired; old links redirect to `/workspace/`. Incus
+Control's own web UI is retired too (`CONTROL_UI=disabled` by default): Control
+runs as the backend for sign-in and every Incus action.
 
 Native workflows include shared Incus connection registration/edit/unregister,
 live instance/device details, CPU/memory/description editing, graceful power
@@ -152,7 +153,7 @@ Sign in with an existing **Incus Control administrator** account. Dashboard veri
 
 ## Connections
 
-Configure server-side origins using INCUS_CONTROL_URL, DEPLOY_URL, MONITORING_URL, BACKUPS_URL. Configure browser launch origins separately using CONTROL_PUBLIC_URL, DEPLOY_PUBLIC_URL, MONITORING_PUBLIC_URL, BACKUPS_PUBLIC_URL. URLs must be HTTP(S) origins without a path or embedded credentials.
+Configure server-side origins using INCUS_CONTROL_URL, DEPLOY_URL, MONITORING_URL, BACKUPS_URL. Configure browser launch origins separately using DEPLOY_PUBLIC_URL, MONITORING_PUBLIC_URL, BACKUPS_PUBLIC_URL. Incus Control has no launch link: its UI is retired and the Dashboard is its interface. URLs must be HTTP(S) origins without a path or embedded credentials.
 
 Deploy uses its own installation's DEPLOY_USERNAME and DEPLOY_PASSWORD. Monitoring uses MONITOR_USERNAME and MONITOR_PASSWORD. Backups uses the read-only BACKUPS_STATUS_TOKEN for `/api/status`; do not provide its write-capable trigger token. Keep credentials in a Kubernetes Secret or an ignored `.env` file. Dashboard never exposes these credentials to the browser. No direct Incus certificates or storage credentials are needed.
 
@@ -162,9 +163,9 @@ Sources refresh every 30 seconds in the browser, with a 15-second per-user cache
 
 The optional `sso-client.js` adapter adds `/sso/start` and `/sso/callback` in each app. Existing login methods remain available. Dashboard is the sign-in broker backed by Control's administrator login; this small suite-specific bridge is **not** an OpenID Connect provider.
 
-Each app needs SSO_APP_ID (control/deploy/monitoring/backups), its own random 32+ character SSO_SECRET, SSO_DASHBOARD_URL (browser origin), SSO_DASHBOARD_INTERNAL_URL (server-to-server origin), and SSO_PUBLIC_URL (that app's browser origin). Dashboard needs the matching SSO_CONTROL_SECRET / SSO_DEPLOY_SECRET / SSO_MONITORING_SECRET / SSO_BACKUPS_SECRET. Public URLs must agree with Dashboard's app launch origins. Leave secrets absent to disable the feature.
+Each app needs SSO_APP_ID (deploy/monitoring/backups), its own random 32+ character SSO_SECRET, SSO_DASHBOARD_URL (browser origin), SSO_DASHBOARD_INTERNAL_URL (server-to-server origin), and SSO_PUBLIC_URL (that app's browser origin). Dashboard needs the matching SSO_DEPLOY_SECRET / SSO_MONITORING_SECRET / SSO_BACKUPS_SECRET. Public URLs must agree with Dashboard's app launch origins. Leave secrets absent to disable the feature.
 
-Launch tiles then use `/sso/start`. The app generates a browser-bound state with a 60-second expiry. Dashboard issues an opaque, app-bound, one-use code expiring in 30 seconds and redirects only to its fixed configured callback. The app redeems the code server-to-server with its unique secret. Control, Deploy and Backups look up an **existing matching username** and use its **local persisted role**; the bridge does not create users or grant roles. Monitoring retains its existing Basic login and optionally accepts an 8-hour workspace session. Portal and destination app logout are separate; Dashboard logout does not invalidate sessions already issued by the other apps. Monitoring workspace sessions end at `/sso/logout` or on expiry/restart.
+Launch tiles then use `/sso/start`. The app generates a browser-bound state with a 60-second expiry. Dashboard issues an opaque, app-bound, one-use code expiring in 30 seconds and redirects only to its fixed configured callback. The app redeems the code server-to-server with its unique secret. Deploy and Backups look up an **existing matching username** and use its **local persisted role**; the bridge does not create users or grant roles. Monitoring retains its existing Basic login and optionally accepts an 8-hour workspace session. Portal and destination app logout are separate; Dashboard logout does not invalidate sessions already issued by the other apps. Monitoring workspace sessions end at `/sso/logout` or on expiry/restart.
 
 Use HTTPS for browser origins in production, secure cookies, and a trusted private network or TLS for back-channel calls. TLS termination must overwrite forwarded headers; set TRUST_PROXY=true only when traffic reaches the app through a trusted proxy. LAN HTTP is a trial configuration, not a recommendation for internet access. Do not deploy multiple replicas without replacing the in-memory session/code/state stores.
 

@@ -2,7 +2,7 @@
 
 The original read-only preview has been promoted to the default Anvilonix UI.
 Live: https://dashboard.timsseclab.com/workspace/
-Legacy overview: https://dashboard.timsseclab.com/classic/
+Legacy overview: retired; `/classic/` redirects to `/workspace/`.
 
 Version 0.2.1 provides native infrastructure, deployment and operation-history
 workflows. See README.md for capabilities, persistence, identity requirements and

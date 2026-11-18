@@ -100,6 +100,14 @@ properties carry over unchanged if the Dashboard is only a UI and proxy.
 - Login stays Control's identity. Dashboard sign-in already uses Control's auth API, so there is no change.
 - The Control README, `GETTING_STARTED_CHECKLIST.md` and the Ansible/deploy docs are updated, and the CHANGELOG has an operational-impact note.
 
+**Status (2026-11-18):** implemented (Control 0.2.0-alpha.59, Dashboard 0.21.0), not yet deployed. Changes from the plan above:
+- **Voice:** nothing left to delete. Control's voice input and output were already removed (commit `6d8ae86`), with no voice-only routes or settings left.
+- **Control-UI-only routes stay for one release.** The overview, form schemas, backup status and diagnostic tickets serve only Control's UI, but `CONTROL_UI=enabled` still needs them. They go when `incus-control/public/` is deleted.
+- **`/lib` static serving is fixed and gated.** It had been registered inside the error handler, so it only took effect after an error. It is now registered with the UI, and only while `CONTROL_UI=enabled`.
+- **The Dashboard drops Incus Control as a linked app.** No "Open management" or "Advanced tools" links, and no `CONTROL_PUBLIC_URL` / `SSO_CONTROL_SECRET` (Control never had the SSO client). `CONTROL_PUBLIC_URL` is still read as a fallback for `INCUS_CONTROL_URL`.
+- **The classic overview's files are deleted** (`public/index.html`, `app.js`, `style.css`). `/classic` and `/classic/*` redirect (301) to `/workspace/`.
+- **Docs:** Control's README and `GETTING_STARTED_CHECKLIST.md` now point at the Dashboard, as does the deploy port-map note. Control's CHANGELOG stopped at alpha.38, so the operational note is the ROADMAP entry instead.
+
 ## Phase E — One install
 
 - New `deploy/anvilonix/compose.yml` bundle:
