@@ -1,6 +1,6 @@
 {
   "name": "anvilonix-hosts",
-  "version": "0.2.0",
+  "version": "0.3.0",
   "private": true,
   "description": "Headless runner that scans and updates Incus hosts over SSH with fixed Ansible playbooks, for the Anvilonix Dashboard.",
   "type": "module",
