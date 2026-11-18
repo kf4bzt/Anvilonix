@@ -362,3 +362,5 @@ Reviewed per-rule port forwards on managed bridge and OVN networks: [Network por
 HAProxy load balancers with generated, validated configuration and backend health: [Load balancers](docs/load-balancers.md).
 
 The Jarvis assistant with streamed replies and approved actions: [Jarvis](docs/jarvis.md).
+
+Declared configuration in Git with reviewed drift, a file editor and an audit trail: [GitOps](docs/gitops.md).

@@ -3,6 +3,7 @@ import {createGateway} from './lib/gateway.js';
 import {createProtectionRouter} from './lib/protection.js';
 import {createRestoreDrills} from './lib/restoreDrills.js';
 import {createAssistantRouter} from './lib/assistant.js';
+import {createGitopsRouter} from './lib/gitops.js';
 import express from 'express';
 import {readFileSync} from 'node:fs';
 import { createIdentityRouter } from './lib/identity.js';
@@ -30,7 +31,7 @@ export function createApp(config, {clientFactory=createClient,clock=Date.now}={}
   app.use(cookieSession({name:'anvilonix-dashboard',keys:[config.sessionSecret],maxAge:8*3600000,httpOnly:true,sameSite:'lax',secure:!!config.cookieSecure}));
   // The larger template body is parsed only for a signed-in session, so an anonymous caller gets the 16 KB limit.
   const smallJson=express.json({limit:'16kb'}),templateJson=express.json({limit:'256kb'});
-  app.use((req,res,next)=>((['/api/workspace/templates/preview','/api/workspace/assistant/chat/stream','/api/workspace/assistant/explain'].includes(req.path)&&sessions.has(req.session?.id))?templateJson:smallJson)(req,res,next));
+  app.use((req,res,next)=>(((['/api/workspace/templates/preview','/api/workspace/assistant/chat/stream','/api/workspace/assistant/explain'].includes(req.path)||/^\/api\/workspace\/gitops\/servers\/[^/]+\/file$/.test(req.path))&&sessions.has(req.session?.id))?templateJson:smallJson)(req,res,next));
   // Browsers must use the same origin for mutations; machine-only redemption authenticates separately.
   app.use((req,res,next)=>{
     if (['POST','PUT','DELETE','PATCH'].includes(req.method) && req.path!=='/internal/sso/redeem') {
@@ -131,6 +132,7 @@ export function createApp(config, {clientFactory=createClient,clock=Date.now}={}
   app.use('/api/workspace/protection',auth,protection);
   // Jarvis: Control keeps the engine, keys and approval tickets; the Dashboard relays.
   app.use('/api/workspace/assistant',auth,createAssistantRouter());
+  app.use('/api/workspace/gitops',auth,createGitopsRouter());
   // Restore drills: isolated, throw-away restores that are booted, checked and deleted.
   if(config.dataDir){const drills=createRestoreDrills({dataDir:config.dataDir,getBackups:()=>integrations.backups,recoveryCall:protection.recoveryCall,clock});app.use('/api/workspace/drills',auth,drills.router);app.locals.drills=drills;}
   // Read-only roles get fleet, alerts and audit from their own Control session only: no

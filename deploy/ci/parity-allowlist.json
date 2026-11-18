@@ -3,17 +3,6 @@
  "routes": {
   "GET /api/backup-status": "Control UI feed or form schema: retired with Control UI (Phase D)",
   "POST /api/connection-diagnostics/websocket-ticket": "Control UI feed or form schema: retired with Control UI (Phase D)",
-  "GET /api/gitops/config/:x": "Port planned: GitOps (unified dashboard Phase C)",
-  "PUT /api/gitops/config/:x": "Port planned: GitOps (unified dashboard Phase C)",
-  "DELETE /api/gitops/config/:x/file": "Port planned: GitOps (unified dashboard Phase C)",
-  "GET /api/gitops/config/:x/file": "Port planned: GitOps (unified dashboard Phase C)",
-  "PUT /api/gitops/config/:x/file": "Port planned: GitOps (unified dashboard Phase C)",
-  "POST /api/gitops/config/:x/file/revert": "Port planned: GitOps (unified dashboard Phase C)",
-  "GET /api/gitops/config/:x/files": "Port planned: GitOps (unified dashboard Phase C)",
-  "POST /api/gitops/config/:x/sync-now": "Port planned: GitOps (unified dashboard Phase C)",
-  "GET /api/gitops/drift": "Port planned: GitOps (unified dashboard Phase C)",
-  "POST /api/gitops/drift/:x/approve": "Port planned: GitOps (unified dashboard Phase C)",
-  "POST /api/gitops/drift/:x/reject": "Port planned: GitOps (unified dashboard Phase C)",
   "GET /api/integrations/monitoring/v1/snapshot": "Machine endpoint: health, metrics or integration, not a UI feature",
   "GET /api/network-schemas": "Control UI feed or form schema: retired with Control UI (Phase D)",
   "GET /api/overview": "Control UI feed or form schema: retired with Control UI (Phase D)",
@@ -42,9 +31,7 @@
   "GET /api/storage-pool-schemas": "Control UI feed or form schema: retired with Control UI (Phase D)",
   "GET /metrics": "Machine endpoint: health, metrics or integration, not a UI feature",
   "GET /readyz": "Machine endpoint: health, metrics or integration, not a UI feature",
-  "DELETE /api/servers/:x/networks/:x/forwards/:x/:x/:x": "Called by Dashboard through a computed path (checked by hand)",
-  "POST /api/assistant/actions/:x/approve": "Called by Dashboard through a computed path (checked by hand)",
-  "POST /api/assistant/actions/:x/reject": "Called by Dashboard through a computed path (checked by hand)"
+  "DELETE /api/servers/:x/networks/:x/forwards/:x/:x/:x": "Called by Dashboard through a computed path (checked by hand)"
  },
  "//dashboardCalls": "Path fragments the Dashboard sends that are not found in Control route code. Entries marked MISSING IN CONTROL are known broken features; remove each when its Control route exists. parity-audit --check fails on new or stale entries.",
  "dashboardCalls": {

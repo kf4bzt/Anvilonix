@@ -83,6 +83,13 @@ properties carry over unchanged if the Dashboard is only a UI and proxy.
 - The repository token is write-only and handled as it is today.
 - Auto-apply stays a per-server switch with its existing semantic bounds checks.
 
+**Status (2026-11-18):** ported. Changes from the plan above:
+- **Drift approval** is a review on the drift item itself, not a Jarvis ticket. Control stores drift durably, so a Jarvis-style ticket would add nothing. The Dashboard sends a revision of the reviewed plan and refuses with 409 if a newer sync changed it.
+- **Typed-name checks:** deleting an instance through drift, and removing a declared file, both need the name typed back.
+- **Refused pushes:** Control reports these as 401. The Dashboard maps them to 502 with Control's reason, so they are not mistaken for an expired sign-in.
+- **Audit tab** is fed by Control's `/api/operations/audit` filtered to GitOps actions, as in Control's own UI.
+- **Parity:** the 11 GitOps routes are now covered and their allowlist entries are removed.
+
 ## Phase D — Retire Control's UI and `/classic`
 
 - Control gains `CONTROL_UI=disabled|enabled`, defaulting to **disabled** from the release after Phases A–C ship.

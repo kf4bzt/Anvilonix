@@ -10,7 +10,7 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { createApp } from '../../app.js';
 
-export async function startLogDashboard({ stopped = false, snapshotPolicy = false, snapshotExpiry = false, imageCleanup = false, resources = false, insights = false, releases = false, diagnostics = false, topology = false, declarations = false, maintenanceRuns = false, failure = false, drills = false, forwards = false, loadBalancers = false, assistant = false } = {}) {
+export async function startLogDashboard({ stopped = false, snapshotPolicy = false, snapshotExpiry = false, imageCleanup = false, resources = false, insights = false, releases = false, diagnostics = false, topology = false, declarations = false, maintenanceRuns = false, failure = false, drills = false, forwards = false, loadBalancers = false, assistant = false, gitops = false } = {}) {
     const runMemory=maintenanceMemory();
     const serviceMemory=declarationMemory();
     const releasePalette=createHash('sha256').update(readFileSync(new URL('../../public/anvilonix-palette.css',import.meta.url))).digest('hex');
@@ -45,6 +45,7 @@ export async function startLogDashboard({ stopped = false, snapshotPolicy = fals
         await writeFile(join(dataDir,'operations.json'),JSON.stringify(records));
     }
 
+    const gitopsRepo=gitopsMemory();
     // Jarvis: a streamed reply that ends with one pending proposal.
     const assistantCalls=[];
     const control = {
@@ -66,6 +67,7 @@ export async function startLogDashboard({ stopped = false, snapshotPolicy = fals
             if(topology==='cluster'&&options.method==='POST'&&(/\/move$/.test(path)||/\/(evacuate|restore)$/.test(path)))return {ok:true};
             if(drills&&path==='/api/servers/lab/instances')return [instance,...(leftover?[{name:leftover.name,status:leftover.status}]:[])];
             if(drills&&leftover&&path===`/api/servers/lab/instances/${leftover.name}`){if(options.method==='DELETE'){leftover=null;return {};}return leftover;}
+            if(gitops&&(path.startsWith('/api/gitops/')||path.startsWith('/api/operations/audit?')))return gitopsRepo.request(path,options);
             if(assistant&&path==='/api/assistant/status')return {enabled:true};
             if(assistant&&path.startsWith('/api/assistant/actions/')){assistantCalls.push({path,body:JSON.parse(options.body||'{}')});return {ok:true,message:'Instance web started.'};}
             if (path === '/api/me') return { username: 'alice', role: 'admin' };
@@ -146,7 +148,7 @@ export async function startLogDashboard({ stopped = false, snapshotPolicy = fals
     const server = http.createServer(app); app.locals.attachConsoles(server);
     await new Promise(resolve => server.listen(0, '127.0.0.1', resolve));
     return {
-        url: `http://127.0.0.1:${server.address().port}`, serviceMemory, runMemory, counts, calls, expiryWrites, imageWrites, assistantCalls, recommendationWrites,
+        url: `http://127.0.0.1:${server.address().port}`, serviceMemory, runMemory, counts, calls, expiryWrites, imageWrites, assistantCalls, gitopsCalls: gitopsRepo.calls, recommendationWrites,
         releaseInsights(){releaseInsights?.();},
         send(data) { for (const socket of peers.clients) if (socket.readyState === WebSocket.OPEN) socket.send(data); },
         disconnect() { for (const socket of peers.clients) socket.close(); },
@@ -177,4 +179,33 @@ function failureFixture(member,reserve){
     workloads:[{name:'web',status:'Running',running:true,outcome:'needs-restore',reason:'A standalone server has no other host. Its workloads return only with the host or from backup. '+'long-explanation-'.repeat(8),pool:'default',demandBytes:2*GiB,unbounded:false,placement:null,recovery:{latestBackupAt:'2026-11-17T01:00:00Z',lastRunStatus:'success',remoteStatus:'success',ambiguous:false,path:'do-not-copy'}}],
     survivorLoad:[],services:[{id:'app',label:'Frontend',outcome:'needs-restore',evidence:'declared',via:['web']}],recovery:{status:'available',checkedAt:new Date().toISOString()},
     uncertainties:['This is a model, not a test.']};
+}
+
+// GitOps: one connection's repository settings, declared files, drift and audit rows,
+// as Control would keep them. A sync turns the declared instance file into drift.
+function gitopsMemory(){
+    const calls=[],files=new Map([['instance:web','name: web\ntype: container\nimage: debian/12/cloud\ncpu: "2"\n']]),audit=[];
+    let config={serverId:'lab',url:'',branch:'main',path:'',enabled:false,intervalMinutes:10,autoApplyInstanceConfig:false,tokenConfigured:false,lastRunAt:null,lastOk:null,lastError:null},drift=[];
+    const fail=(status,error)=>{throw Object.assign(new Error(`Upstream HTTP ${status}`),{status,upstreamMessage:error});};
+    const log=(action,resource)=>audit.unshift({timestamp:new Date().toISOString(),username:'alice',role:'admin',action,resource,outcome:'success',status:200});
+    async function request(path,options={}){
+        const method=options.method||'GET',body=options.body?JSON.parse(options.body):null,u=new URL(path,'http://x');
+        calls.push({path,method,body});
+        if(u.pathname==='/api/operations/audit')return [...audit,{action:'instance.start',username:'bob'}];
+        if(u.pathname==='/api/gitops/drift')return {drift};
+        if(u.pathname==='/api/gitops/config/lab'){if(method==='PUT'){const {token,...rest}=body;config={...config,...rest,tokenConfigured:config.tokenConfigured||!!token};return {ok:true,config};}return {config:config.url?config:null};}
+        if(u.pathname==='/api/gitops/config/lab/sync-now'){config={...config,lastRunAt:new Date().toISOString(),lastOk:true};drift=files.has('instance:web')?[{id:'drift-web-0001',serverId:'lab',detectedAt:config.lastRunAt,status:'pending',kind:'update_instance_config',resourceName:'web',instance:'web',description:'Update "web" on Synthetic lab to match its declared GitOps spec (cpu)',rollback:'To undo: revert the repo file.',diff:[{field:'cpu',oldValue:'1',newValue:'2'}],intent:{cpu:'2'}},{id:'drift-old-00001',serverId:'lab',detectedAt:config.lastRunAt,status:'pending',kind:'delete_instance',resourceName:'old',instance:'old',description:'Delete instance "old" on Synthetic lab'}]:[];return {ok:true,drift};}
+        const approve=u.pathname.match(/^\/api\/gitops\/drift\/([^/]+)\/(approve|reject)$/);
+        if(approve){const item=drift.find(d=>d.id===approve[1]);if(!item)fail(404,'gone');drift=drift.filter(d=>d!==item);if(approve[2]==='approve')log(`${item.kind}.viaGitOps`,item.resourceName);return {ok:true};}
+        if(u.pathname==='/api/gitops/config/lab/files')return {files:[...files.keys()].map(k=>{const [kind,name]=k.split(':');return {kind,name,path:`servers/Synthetic lab/${kind}s/${name}.yaml`};})};
+        if(u.pathname==='/api/gitops/config/lab/file'){
+            if(method==='PUT'){if(!new RegExp(`^name: ${body.name}$`,'m').test(body.content))fail(400,'the YAML name must match');files.set(`${body.kind}:${body.name}`,body.content);log('gitops.file.update',body.name);return {ok:true,path:`servers/lab/${body.name}.yaml`};}
+            const key=`${u.searchParams.get('kind')}:${u.searchParams.get('name')}`;
+            if(method==='DELETE'){if(!files.delete(key))fail(404,'file not found');log('gitops.file.delete',u.searchParams.get('name'));return {ok:true};}
+            return {path:'p',content:files.get(key)??'',exists:files.has(key)};
+        }
+        if(u.pathname==='/api/gitops/config/lab/file/revert')fail(409,'this file has no previous version to revert to');
+        fail(404,'unknown');
+    }
+    return {request,calls};
 }
