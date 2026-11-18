@@ -67,6 +67,13 @@ properties carry over unchanged if the Dashboard is only a UI and proxy.
 - **Voice control is dropped (decision 2026-11-17).** It had reliability and latency problems in use. It is not ported, and it is removed along with Control's UI in Phase D. Any Control routes and settings used only for voice are deleted then, not allowlisted in the parity script. A faster, better voice option may be designed later as a separate spec; nothing in this port should depend on the old implementation.
 - **CSP:** the chat renderer must not use `innerHTML` for model output. Port `renderJarvisMarkdown` with its existing table and code-fence fixes onto DOM APIs.
 
+**Status (2026-11-17):** ported. Changes from the plan above:
+- Chat, approvals, explain, settings, policy and usage are implemented.
+- Replies are rendered by an escape-first Markdown renderer rather than DOM APIs. All model text is escaped before formatting, and XSS tests cover it.
+- Explain buttons on other pages are not yet wired in.
+- Account-setup approvals send no account data, matching Control's own UI.
+- Control adds `availableActions` to its config response for the policy editor.
+
 ## Phase C — Port GitOps
 
 **Feasibility: yes, small to moderate.** It has never been configured, so it is the lowest priority within this spec.

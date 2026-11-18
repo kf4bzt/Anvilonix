@@ -1,19 +1,6 @@
 {
  "//": "Control routes with no Dashboard path evidence, each with a reviewed reason. Remove an entry when the Dashboard starts calling the route; parity-audit --check fails on stale entries.",
  "routes": {
-  "POST /api/assistant/actions/:x/approve": "Port planned: Jarvis assistant (unified dashboard Phase B)",
-  "POST /api/assistant/actions/:x/reject": "Port planned: Jarvis assistant (unified dashboard Phase B)",
-  "POST /api/assistant/chat": "Port planned: Jarvis assistant (unified dashboard Phase B)",
-  "POST /api/assistant/chat/stream": "Port planned: Jarvis assistant (unified dashboard Phase B)",
-  "DELETE /api/assistant/config": "Port planned: Jarvis assistant (unified dashboard Phase B)",
-  "GET /api/assistant/config": "Port planned: Jarvis assistant (unified dashboard Phase B)",
-  "PUT /api/assistant/config": "Port planned: Jarvis assistant (unified dashboard Phase B)",
-  "POST /api/assistant/config/test": "Port planned: Jarvis assistant (unified dashboard Phase B)",
-  "POST /api/assistant/explain": "Port planned: Jarvis assistant (unified dashboard Phase B)",
-  "PUT /api/assistant/policy": "Port planned: Jarvis assistant (unified dashboard Phase B)",
-  "GET /api/assistant/status": "Port planned: Jarvis assistant (unified dashboard Phase B)",
-  "GET /api/assistant/usage": "Port planned: Jarvis assistant (unified dashboard Phase B)",
-  "POST /api/assistant/usage/reset": "Port planned: Jarvis assistant (unified dashboard Phase B)",
   "GET /api/backup-status": "Control UI feed or form schema: retired with Control UI (Phase D)",
   "POST /api/connection-diagnostics/websocket-ticket": "Control UI feed or form schema: retired with Control UI (Phase D)",
   "GET /api/gitops/config/:x": "Port planned: GitOps (unified dashboard Phase C)",
@@ -55,7 +42,9 @@
   "GET /api/storage-pool-schemas": "Control UI feed or form schema: retired with Control UI (Phase D)",
   "GET /metrics": "Machine endpoint: health, metrics or integration, not a UI feature",
   "GET /readyz": "Machine endpoint: health, metrics or integration, not a UI feature",
-  "DELETE /api/servers/:x/networks/:x/forwards/:x/:x/:x": "Called by Dashboard through a computed path (checked by hand)"
+  "DELETE /api/servers/:x/networks/:x/forwards/:x/:x/:x": "Called by Dashboard through a computed path (checked by hand)",
+  "POST /api/assistant/actions/:x/approve": "Called by Dashboard through a computed path (checked by hand)",
+  "POST /api/assistant/actions/:x/reject": "Called by Dashboard through a computed path (checked by hand)"
  },
  "//dashboardCalls": "Path fragments the Dashboard sends that are not found in Control route code. Entries marked MISSING IN CONTROL are known broken features; remove each when its Control route exists. parity-audit --check fails on new or stale entries.",
  "dashboardCalls": {

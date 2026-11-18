@@ -3,6 +3,7 @@ import assert from 'node:assert/strict';
 import express from 'express';
 import request from 'supertest';
 import { assistantConfigRoutes } from '../routes/assistantConfig.js';
+import { WRITE_TOOL_KINDS } from '../lib/assistantDirective.js';
 import { createAssistantConfigStore } from '../lib/assistantConfigStore.js';
 import { createAssistantUsageStore } from '../lib/assistantUsageStore.js';
 import { mkdtemp } from 'node:fs/promises';
@@ -44,7 +45,7 @@ test('GET reflects an unconfigured store', async () => {
   const { app } = await harness();
   const res = await request(app).get('/api/assistant/config');
   assert.equal(res.status, 200);
-  assert.deepEqual(res.body, { provider: '', baseUrl: '', model: '', hasCredential: false, disabledActions: [], pricePerMillionInputTokens: null, pricePerMillionOutputTokens: null });
+  assert.deepEqual(res.body, { provider: '', baseUrl: '', model: '', hasCredential: false, disabledActions: [], pricePerMillionInputTokens: null, pricePerMillionOutputTokens: null, availableActions: WRITE_TOOL_KINDS });
 });
 
 test('PUT rejects an invalid provider', async () => {
@@ -105,7 +106,7 @@ test('DELETE clears the stored config', async () => {
   const del = await request(app).delete('/api/assistant/config');
   assert.equal(del.status, 200);
   const get = await request(app).get('/api/assistant/config');
-  assert.deepEqual(get.body, { provider: '', baseUrl: '', model: '', hasCredential: false, disabledActions: [], pricePerMillionInputTokens: null, pricePerMillionOutputTokens: null });
+  assert.deepEqual(get.body, { provider: '', baseUrl: '', model: '', hasCredential: false, disabledActions: [], pricePerMillionInputTokens: null, pricePerMillionOutputTokens: null, availableActions: WRITE_TOOL_KINDS });
 });
 
 test('POST test-connection succeeds with a submitted apiKey via the injected fake', async () => {

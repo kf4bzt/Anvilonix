@@ -10,7 +10,7 @@ import {createApp} from '../app.js';
 // Default-deny regression: every route declared in the workspace routers must refuse an
 // unauthenticated caller (401) and a read-only Control role (403). The route list is read
 // from the source so a newly added route is covered without editing this test.
-const MOUNTS = {'lib/native.js': '/api/workspace', 'lib/consoleGateway.js': '/api/workspace', 'lib/logFollowGateway.js': '/api/workspace', 'lib/graphicalGateway.js': '/api/workspace', 'lib/protection.js': '/api/workspace/protection', 'lib/identity.js': '/api/workspace/identity', 'lib/gateway.js': '/api/workspace/gateway', 'lib/restoreDrills.js': '/api/workspace/drills'};
+const MOUNTS = {'lib/native.js': '/api/workspace', 'lib/consoleGateway.js': '/api/workspace', 'lib/logFollowGateway.js': '/api/workspace', 'lib/graphicalGateway.js': '/api/workspace', 'lib/protection.js': '/api/workspace/protection', 'lib/identity.js': '/api/workspace/identity', 'lib/gateway.js': '/api/workspace/gateway', 'lib/restoreDrills.js': '/api/workspace/drills', 'lib/assistant.js': '/api/workspace/assistant'};
 function declared() {
   const out = [];
   for (const [file, prefix] of Object.entries(MOUNTS)) {

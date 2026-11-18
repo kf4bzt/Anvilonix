@@ -20,7 +20,6 @@ new Control routes being missed; it does not prove complete coverage.
 |---|---|
 | Declared by Control | 168 |
 | Dashboard evidence | 113 |
-| Port planned: Jarvis (Phase B) | 13 |
 | Port planned: GitOps (Phase C) | 11 |
 | Superseded by a newer route the Dashboard uses | 10 |
 | Control UI feed or form schema (retired with Control's UI) | 9 |
@@ -28,6 +27,8 @@ new Control routes being missed; it does not prove complete coverage.
 | Machine endpoint (`/metrics`, `/readyz`, monitoring integration) | 3 |
 | Decision pending: template from an existing instance | 1 |
 | Not ported on purpose: refresh fingerprint | 1 |
+
+**Phase B (Jarvis) is ported (2026-11-17):** see [Jarvis](jarvis.md). Approve and reject are called through a computed path.
 
 **Phase A is complete (2026-11-17).** Network forwards and load balancers were
 fixed or redesigned and ported. The Dashboard now also provides:

@@ -360,3 +360,5 @@ Proof that a backup recovers — isolated restore, boot, in-guest checks, cleanu
 Reviewed per-rule port forwards on managed bridge and OVN networks: [Network port forwards](docs/network-forwards.md).
 
 HAProxy load balancers with generated, validated configuration and backend health: [Load balancers](docs/load-balancers.md).
+
+The Jarvis assistant with streamed replies and approved actions: [Jarvis](docs/jarvis.md).

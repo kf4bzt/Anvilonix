@@ -10,7 +10,7 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { createApp } from '../../app.js';
 
-export async function startLogDashboard({ stopped = false, snapshotPolicy = false, snapshotExpiry = false, imageCleanup = false, resources = false, insights = false, releases = false, diagnostics = false, topology = false, declarations = false, maintenanceRuns = false, failure = false, drills = false, forwards = false, loadBalancers = false } = {}) {
+export async function startLogDashboard({ stopped = false, snapshotPolicy = false, snapshotExpiry = false, imageCleanup = false, resources = false, insights = false, releases = false, diagnostics = false, topology = false, declarations = false, maintenanceRuns = false, failure = false, drills = false, forwards = false, loadBalancers = false, assistant = false } = {}) {
     const runMemory=maintenanceMemory();
     const serviceMemory=declarationMemory();
     const releasePalette=createHash('sha256').update(readFileSync(new URL('../../public/anvilonix-palette.css',import.meta.url))).digest('hex');
@@ -45,7 +45,14 @@ export async function startLogDashboard({ stopped = false, snapshotPolicy = fals
         await writeFile(join(dataDir,'operations.json'),JSON.stringify(records));
     }
 
+    // Jarvis: a streamed reply that ends with one pending proposal.
+    const assistantCalls=[];
     const control = {
+        stream: async (path, options) => {
+            assistantCalls.push({path,body:JSON.parse(options.body)});
+            const frames=[{type:'token',text:'Checking '},{type:'token',text:'<b>web</b>'},{type:'done',reply:'**web** is stopped. <img src=x onerror=alert(1)>',pendingAction:{id:'proposal-0123456789abcdef',description:'Start instance web',rollback:'Stop it again from Infrastructure.'}}];
+            return new Response(new ReadableStream({start(c){const e=new TextEncoder();for(const f of frames)c.enqueue(e.encode(`data: ${JSON.stringify(f)}\n\n`));c.close();}}),{status:200,headers:{'content-type':'text/event-stream'}});
+        },
         login: async () => ({ username: 'alice', role: 'admin' }),
         async request(path, options = {}) {
             calls.push({ path, method: options.method || 'GET' });
@@ -59,6 +66,8 @@ export async function startLogDashboard({ stopped = false, snapshotPolicy = fals
             if(topology==='cluster'&&options.method==='POST'&&(/\/move$/.test(path)||/\/(evacuate|restore)$/.test(path)))return {ok:true};
             if(drills&&path==='/api/servers/lab/instances')return [instance,...(leftover?[{name:leftover.name,status:leftover.status}]:[])];
             if(drills&&leftover&&path===`/api/servers/lab/instances/${leftover.name}`){if(options.method==='DELETE'){leftover=null;return {};}return leftover;}
+            if(assistant&&path==='/api/assistant/status')return {enabled:true};
+            if(assistant&&path.startsWith('/api/assistant/actions/')){assistantCalls.push({path,body:JSON.parse(options.body||'{}')});return {ok:true,message:'Instance web started.'};}
             if (path === '/api/me') return { username: 'alice', role: 'admin' };
             if (path === '/api/servers') return [{ id: 'lab', name: 'Synthetic lab', apiUrl: 'https://control.invalid:8443', fingerprint: 'a'.repeat(64) },...(insights==='switch'||insights==='delayed'||topology==='switch'?[{id:'other',name:'Other lab',apiUrl:'https://other.invalid:8443',fingerprint:'b'.repeat(64)}]:[])];
             if (path === '/api/servers/lab/instances') return [instance];
@@ -137,7 +146,7 @@ export async function startLogDashboard({ stopped = false, snapshotPolicy = fals
     const server = http.createServer(app); app.locals.attachConsoles(server);
     await new Promise(resolve => server.listen(0, '127.0.0.1', resolve));
     return {
-        url: `http://127.0.0.1:${server.address().port}`, serviceMemory, runMemory, counts, calls, expiryWrites, imageWrites, recommendationWrites,
+        url: `http://127.0.0.1:${server.address().port}`, serviceMemory, runMemory, counts, calls, expiryWrites, imageWrites, assistantCalls, recommendationWrites,
         releaseInsights(){releaseInsights?.();},
         send(data) { for (const socket of peers.clients) if (socket.readyState === WebSocket.OPEN) socket.send(data); },
         disconnect() { for (const socket of peers.clients) socket.close(); },

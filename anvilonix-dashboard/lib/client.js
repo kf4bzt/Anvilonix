@@ -39,5 +39,13 @@ export function createClient(baseUrl, { loginPath = '/login', authorization } = 
     const u=new URL('/spice',url);u.protocol=url.protocol==='https:'?'wss:':'ws:';u.searchParams.set('ticket',ticket);
     return new Promise((resolve,reject)=>{const ws=new WebSocket(u,'binary',{headers:{cookie:[...cookies].map(([k,v])=>`${k}=${v}`).join('; '),origin:url.origin},handshakeTimeout:12000,maxPayload:16*1024*1024,perMessageDeflate:false});ws.once('open',()=>resolve(ws));ws.on('error',()=>{ws.terminate();reject(new Error('Graphical console unavailable'));});});
   }
-  return { request, consoleSocket, graphicalSocket, logFollowSocket, login: (username,password) => request(loginPath, {method:'POST',body:JSON.stringify({username,password})}) };
+  // Raw streaming request (Server-Sent Events): same cookies and origin rules as request(),
+  // but the Response is returned unread so the caller can relay it as it arrives.
+  async function stream(path, options = {}) {
+    return fetch(new URL(path, url), {
+      ...options, redirect: 'error',
+      headers: { 'Content-Type': 'application/json', accept: 'text/event-stream', ...(authorization ? { authorization } : {}), ...(cookies.size ? {cookie: [...cookies].map(([k,v]) => `${k}=${v}`).join('; ')} : {}) },
+    });
+  }
+  return { request, stream, consoleSocket, graphicalSocket, logFollowSocket, login: (username,password) => request(loginPath, {method:'POST',body:JSON.stringify({username,password})}) };
 }

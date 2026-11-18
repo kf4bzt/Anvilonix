@@ -23,7 +23,7 @@ export function assistantConfigRoutes({ getAssistantConfigStore, getBackupSecret
     if (!getBackupSecret()) { res.status(501).json({ error: 'Jarvis AI credentials require BACKUP_SECRET to be configured on the deployment' }); return false; }
     return true;
   };
-  const publicShape = (cfg) => ({ provider: cfg.provider || '', baseUrl: cfg.baseUrl || '', model: cfg.model || '', hasCredential: !!cfg.credentialEnc, disabledActions: Array.isArray(cfg.disabledActions) ? cfg.disabledActions : [], pricePerMillionInputTokens: cfg.pricePerMillionInputTokens ?? null, pricePerMillionOutputTokens: cfg.pricePerMillionOutputTokens ?? null });
+  const publicShape = (cfg) => ({ provider: cfg.provider || '', baseUrl: cfg.baseUrl || '', model: cfg.model || '', hasCredential: !!cfg.credentialEnc, disabledActions: Array.isArray(cfg.disabledActions) ? cfg.disabledActions : [], pricePerMillionInputTokens: cfg.pricePerMillionInputTokens ?? null, pricePerMillionOutputTokens: cfg.pricePerMillionOutputTokens ?? null, availableActions: WRITE_TOOL_KINDS });
 
   router.get('/api/assistant/config', admin, asyncHandler(async (_req, res) => {
     res.json(publicShape(await getAssistantConfigStore().getConfig()));
