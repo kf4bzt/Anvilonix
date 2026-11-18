@@ -1,7 +1,7 @@
 # Host Updates — Design
 
 **Date:** 2026-11-18
-**Status:** step 1 (runner, host access and scans) implemented 2026-11-18, not yet deployed; steps 2–4 not started (see "As built")
+**Status:** step 1 (runner, host access and scans) implemented and deployed 2026-11-18; steps 2–4 not started (see "As built")
 **Apps:** new `anvilonix-hosts/` (headless host runner), `anvilonix-dashboard/` (UI, reviews, orchestration status), `incus-control/` (unchanged: still the only Incus API identity)
 
 ## Summary
@@ -258,7 +258,12 @@ with a stronger review.
 - **Validated** against a throwaway Debian 12 container running sshd, set up only
   with the generated script: key review and pinning, a real Ansible scan, member-name
   and reboot detection, and clear failures for a changed host key, a missing
-  authorized key and missing sudo. **Not yet run against the real Incus hosts.**
+  authorized key and missing sudo.
+- **Live (2026-11-18, Hosts 0.1.0, Dashboard 0.17.0):** all three members of
+  Incus-Cluster (Ubuntu, kernel 7.0.0-38-generic) set up and scanned: 28–34 pending
+  packages each, none flagged security (unattended-upgrades already applies those),
+  reboot required on all three, Incus 7.6 available from Zabbly, member names
+  matched.
 
 ## Future
 
