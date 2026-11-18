@@ -1,7 +1,7 @@
 # Host Updates — Design
 
 **Date:** 2026-11-18
-**Status:** steps 1–2 deployed 2026-11-18 and revised after the first live run (see "First live run"); step 3 (Incus upgrade) implemented 2026-11-18, not yet deployed; step 4 not started (see "As built")
+**Status:** steps 1–2 deployed 2026-11-18 and revised after the first live run (see "First live run"); step 3 (Incus upgrade) deployed 2026-11-18 (Hosts 0.4.0, Dashboard 0.20.0), upgrades confirmed working by the administrator; step 4 not started (see "As built")
 **Apps:** new `anvilonix-hosts/` (headless host runner), `anvilonix-dashboard/` (UI, reviews, orchestration status), `incus-control/` (unchanged: still the only Incus API identity)
 
 ## Summary
