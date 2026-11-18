@@ -16,7 +16,7 @@ const fail = (status, message) => Object.assign(new Error(message), { status, ex
 const wrap = (fn) => (req, res, next) => Promise.resolve(fn(req, res, next)).catch(next);
 const userOf = (req) => (typeof req.body?.user === 'string' && USER.test(req.body.user) ? req.body.user : null);
 
-export function createApp({ token, key, inventory, scanner, runs, updater, sourceAddress = null, keyscanFn = realKeyscan, clock = Date.now }) {
+export function createApp({ token, key, inventory, scanner, runs, updater, sourceAddress = null, runnerInstance = null, keyscanFn = realKeyscan, clock = Date.now }) {
   if (typeof token !== 'string' || token.length < 32) throw new Error('HOSTS_TOKEN must contain at least 32 characters');
   const expected = digest(`Bearer ${token}`);
   // Host keys fetched by a key scan wait here until an administrator confirms one.
@@ -33,7 +33,7 @@ export function createApp({ token, key, inventory, scanner, runs, updater, sourc
   });
 
   app.get('/api/key', (_req, res) => {
-    res.json({ publicKey: key.publicKey, fingerprint: key.fingerprint, sourceAddress, setupScript: setupScript(key.publicKey, sourceAddress) });
+    res.json({ publicKey: key.publicKey, fingerprint: key.fingerprint, sourceAddress, instance: runnerInstance, setupScript: setupScript(key.publicKey, sourceAddress) });
   });
 
   app.get('/api/hosts', wrap(async (_req, res) => {
@@ -88,11 +88,12 @@ export function createApp({ token, key, inventory, scanner, runs, updater, sourc
   }));
 
   // Rolling OS update: the plan to review, then a start pinned to that review's revision.
-  app.get('/api/plans/os-update', wrap(async (req, res) => res.json(await updater.plan(String(req.query.connection || '')))));
+  const skipList = (v) => (v === undefined || v === '' ? [] : String(v).split(','));
+  app.get('/api/plans/os-update', wrap(async (req, res) => res.json(await updater.plan(String(req.query.connection || ''), { skip: skipList(req.query.skip) }))));
   app.post('/api/runs/os-update', wrap(async (req, res) => {
-    const { connection, revision } = req.body || {};
+    const { connection, revision, skip = [] } = req.body || {};
     if (!validConnection(connection) || typeof revision !== 'string') throw fail(400, 'A connection and the reviewed revision are required');
-    res.status(202).json(await updater.start({ connection, revision, user: userOf(req) }));
+    res.status(202).json(await updater.start({ connection, revision, skip, user: userOf(req) }));
   }));
 
   app.get('/api/runs', wrap(async (_req, res) => res.json(await runs.list())));

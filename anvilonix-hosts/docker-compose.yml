@@ -13,6 +13,7 @@ services:
     environment:
       HOSTS_TOKEN: ${HOSTS_TOKEN:?Set HOSTS_TOKEN in .env}
       HOSTS_SOURCE_ADDRESS: ${HOSTS_SOURCE_ADDRESS:-}
+      HOSTS_INSTANCE: ${HOSTS_INSTANCE:-}
       SCAN_INTERVAL_HOURS: ${SCAN_INTERVAL_HOURS:-6}
       DATA_DIR: /app/data
     volumes:

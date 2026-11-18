@@ -23,13 +23,19 @@ The scan changes nothing on the host apart from refreshing the apt package lists
 
 Started from the Dashboard after a review. One host at a time:
 
-- **Cluster member:** `incus cluster evacuate`, then `apt-get dist-upgrade` and
+- **Never the member Anvilonix runs on.** The Dashboard finds the instance this service
+  runs in (`HOSTS_INSTANCE`, or the instance at `HOSTS_SOURCE_ADDRESS`) and skips its
+  member: evacuating it would stop the runner, and the Dashboard and Control with it,
+  partway through. Move that instance to an updated member and update the skipped one
+  in a second run, or update it by hand.
+- **Cluster member:** `incus cluster evacuate` (skipped if the member is already
+  evacuated, so a member left that way is picked up), then `apt-get dist-upgrade` and
   `autoremove`, then a reboot if `/var/run/reboot-required` exists, then wait for Incus
   and for the member to rejoin, then `incus cluster restore`.
 - **Standalone server:** upgrade, reboot if needed, then start the instances that were
   running before.
-- **Incus stays put.** Installed `incus*` packages are held (`apt-mark hold`) for the
-  run and released afterwards, even after a failure. Holds you set yourself are left
+- **Incus stays put.** Installed `incus*` packages are held (`apt-mark hold`) after
+  evacuation and released afterwards, even after a failure. Holds you set yourself are left
   alone. Upgrading Incus is a separate, cluster-wide step.
 - **The first failure stops the run.** A member that failed stays evacuated; check it,
   then restore it from the Dashboard's Infrastructure page.
@@ -68,6 +74,7 @@ No host port is published. The container listens on 8086 on `anvilonix-net` only
 |---|---|---|
 | `HOSTS_TOKEN` | required | Bearer token the Dashboard sends. At least 32 characters: `openssl rand -hex 32`. |
 | `HOSTS_SOURCE_ADDRESS` | empty | The address or CIDR range Incus hosts see this runner connect from, usually the Docker host's LAN address. When set, the setup script only accepts the key from there. |
+| `HOSTS_INSTANCE` | empty | The Incus instance this service runs in (for example `docker-host`), if it runs inside a cluster it updates. A rolling update skips that instance's member, so it never stops itself partway. Without it, the Dashboard looks for an instance whose address is `HOSTS_SOURCE_ADDRESS`. |
 | `SCAN_INTERVAL_HOURS` | `6` | Hours between scheduled scans of every set-up host; `0` turns them off. The first one runs 2 minutes after start. |
 
 ## Setting up a host

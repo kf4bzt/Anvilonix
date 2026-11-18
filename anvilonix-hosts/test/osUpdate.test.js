@@ -146,3 +146,28 @@ test('a failed host leaves the run failed', async (t) => {
   await updater.settled();
   assert.equal((await runs.get(run.id)).status, 'failed');
 });
+
+test('a skipped member is left out of the plan, the revision and the run', async (t) => {
+  const { dir, scanner, updater, runs, ansible, app } = await setup(t);
+  // incus2's scan is stale, but it is skipped, so it does not block the plan.
+  await seedScan(scanner, dir, { incus1: okResult('incus1'), incus2: okResult('incus2', { checkedAt: new Date(NOW - 48 * 3600e3).toISOString() }) });
+  const auth = { authorization: `Bearer ${TOKEN}` };
+  const full = (await request(app).get('/api/plans/os-update?connection=srv').set(auth).expect(200)).body;
+  assert.equal(full.ready, false);
+  const skipped = (await request(app).get('/api/plans/os-update?connection=srv&skip=incus2').set(auth).expect(200)).body;
+  assert.equal(skipped.ready, true);
+  assert.deepEqual(skipped.members.map((m) => m.member), ['incus1']);
+  assert.deepEqual(skipped.skipped, ['incus2']);
+  assert.notEqual(skipped.revision, full.revision);
+  // The skip must match the review: starting without it is refused.
+  await request(app).post('/api/runs/os-update').set(auth).send({ connection: 'srv', revision: skipped.revision }).expect(409);
+  const run = (await request(app).post('/api/runs/os-update').set(auth).send({ connection: 'srv', revision: skipped.revision, skip: ['incus2'], user: 'alice' }).expect(202)).body;
+  assert.deepEqual(run.members, ['incus1']);
+  assert.deepEqual(run.skipped, ['incus2']);
+  const inventory = await readFile(ansible.calls[0].args[ansible.calls[0].args.indexOf('-i') + 1], 'utf8').catch(() => null);
+  assert.ok(inventory === null || !inventory.includes('incus2'));
+  await updater.settled();
+  assert.equal((await runs.get(run.id)).status, 'success');
+  await request(app).get('/api/plans/os-update?connection=srv&skip=incus1,incus2').set(auth).expect(409);
+  await request(app).get('/api/plans/os-update?connection=srv&skip=bad%20name').set(auth).expect(400);
+});

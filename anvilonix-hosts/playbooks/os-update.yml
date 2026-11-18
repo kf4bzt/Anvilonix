@@ -1,5 +1,6 @@
 ---
-# Rolling OS update, run by Anvilonix Hosts, one host at a time:
+# Rolling OS update, run by Anvilonix Hosts, one host at a time (never the member that
+# runs Anvilonix Hosts itself: the Dashboard skips it):
 #   clustered member: evacuate -> upgrade -> reboot if needed -> wait online -> restore
 #   standalone server: upgrade -> reboot if needed -> start instances that were running
 # Installed incus* packages are held for the run, so every cluster member stays on the
@@ -36,6 +37,28 @@
 
     - name: Update this host
       block:
+        - name: Record the running instances (standalone server)
+          ansible.builtin.command: incus list --format csv --columns ns
+          register: anvilonix_before
+          changed_when: false
+          when: not anvilonix_clustered
+
+        - name: Read this member's state
+          ansible.builtin.command:
+            argv: [incus, query, "/1.0/cluster/members/{{ anvilonix_member }}"]
+          register: anvilonix_member_before
+          changed_when: false
+          when: anvilonix_clustered
+
+        # A member already evacuated (for example by a run that stopped partway) is picked
+        # up where it was left.
+        - name: Evacuate this member
+          ansible.builtin.command:
+            argv: [incus, cluster, evacuate, "{{ anvilonix_member }}", --force]
+          when: anvilonix_clustered and (anvilonix_member_before.stdout | from_json).status == 'Online'
+          changed_when: true
+
+        # Held only now, after evacuation, so a run that dies while evacuating leaves no holds.
         - name: List installed Incus packages
           ansible.builtin.shell: >-
             set -o pipefail &&
@@ -61,17 +84,6 @@
           when: anvilonix_held_now | length > 0
           changed_when: true
 
-        - name: Record the running instances (standalone server)
-          ansible.builtin.command: incus list --format csv --columns ns
-          register: anvilonix_before
-          changed_when: false
-          when: not anvilonix_clustered
-
-        - name: Evacuate this member
-          ansible.builtin.command:
-            argv: [incus, cluster, evacuate, "{{ anvilonix_member }}", --force]
-          when: anvilonix_clustered
-          changed_when: true
 
         - name: Upgrade packages
           ansible.builtin.apt:

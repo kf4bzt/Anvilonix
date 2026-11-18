@@ -3,7 +3,7 @@
 // scan of the connection once the run ends.
 import { createHash } from 'node:crypto';
 import { join } from 'node:path';
-import { STANDALONE, validConnection } from './inventory.js';
+import { STANDALONE, validConnection, validMember } from './inventory.js';
 import { prepareRun } from './ansible.js';
 
 const SCAN_MAX_AGE_MS = 24 * 3600 * 1000;
@@ -28,11 +28,16 @@ export function createOsUpdater({ inventory, runs, scanner, key, dataDir, clock 
   let followUp = Promise.resolve();
 
   // What a review shows, and why it cannot start yet. Every set-up host of the connection
-  // is updated; the revision changes when any of them, or its last scan, changes.
-  async function plan(connection) {
+  // is updated except `skip` (for example the member that runs this service); the revision
+  // changes when any host, its last scan or the skipped list changes.
+  async function plan(connection, { skip = [] } = {}) {
     if (!validConnection(connection)) throw fail(400, 'Invalid connection');
-    const hosts = (await inventory.list()).filter((h) => h.connection === connection);
-    if (!hosts.length) throw fail(404, 'No hosts are set up for this connection');
+    if (!Array.isArray(skip) || skip.length > 64 || !skip.every(validMember)) throw fail(400, 'Invalid members to skip');
+    const all = (await inventory.list()).filter((h) => h.connection === connection);
+    if (!all.length) throw fail(404, 'No hosts are set up for this connection');
+    const hosts = all.filter((h) => !skip.includes(h.member));
+    const skipped = all.filter((h) => skip.includes(h.member)).map((h) => h.member);
+    if (!hosts.length) throw fail(409, 'Every set-up host is skipped, so there is nothing to update');
     const results = (await scanner.results())[connection] || {};
     const problems = [];
     const members = hosts.map((h) => {
@@ -48,16 +53,16 @@ export function createOsUpdater({ inventory, runs, scanner, key, dataDir, clock 
       };
     });
     if (!problems.length && members.every((m) => m.pending === 0 && !m.rebootRequired)) problems.push('Every host is up to date and none needs a reboot.');
-    const revision = createHash('sha256').update(JSON.stringify({ kind: 'os-update', connection, members })).digest('hex').slice(0, 32);
-    return { connection, standalone: hosts.some((h) => h.member === STANDALONE), members, problems, ready: !problems.length, revision };
+    const revision = createHash('sha256').update(JSON.stringify({ kind: 'os-update', connection, members, skipped })).digest('hex').slice(0, 32);
+    return { connection, standalone: hosts.some((h) => h.member === STANDALONE), members, skipped, problems, ready: !problems.length, revision };
   }
 
-  async function start({ connection, revision, user }) {
-    const current = await plan(connection);
+  async function start({ connection, revision, skip = [], user }) {
+    const current = await plan(connection, { skip });
     if (current.revision !== revision) throw fail(409, 'The hosts or their pending updates changed since the review. Review again.');
     if (!current.ready) throw fail(409, current.problems[0]);
     const all = await inventory.list();
-    const hosts = all.filter((h) => h.connection === connection);
+    const hosts = all.filter((h) => h.connection === connection && !skip.includes(h.member));
     const members = hosts.map((h) => h.member);
     const prepared = await prepareRun({
       allHosts: all, hosts, knownHostsPath, key, playbook: 'os-update.yml',
@@ -70,7 +75,7 @@ export function createOsUpdater({ inventory, runs, scanner, key, dataDir, clock 
         kind: 'os-update', target: connection, user,
         cmd: prepared.cmd, args: prepared.args, env: prepared.env, cwd: prepared.work,
         timeoutMs: hosts.length * 3600 * 1000 + 15 * 60 * 1000,
-        fields: { members, stopRequested: false },
+        fields: { members, skipped: current.skipped, stopRequested: false },
         argsFor: (id) => [...prepared.args.slice(0, -1), '-e', JSON.stringify({ anvilonix_stop_file: runs.stopFile(id) }), prepared.args.at(-1)],
         finalStatus: async (status, record) => {
           if (status !== 'success') return status;
