@@ -14,8 +14,9 @@ import {gitopsUI} from './gitops-ui.js';
 import {hostsUI,shortVersion,scanHosts} from './hosts-ui.js';
 import { nativeUI } from './native-ui.js';
 import {firstRunUI,needsFirstRun} from './first-run-ui.js';
-import {icon,fillIcons} from './icons.js';
+import {icon,fillIcons,categoryIcon} from './icons.js';
 import {createCommandPalette} from './command-palette.js';
+import {watchTimes} from './time.js';
 import {instanceMetrics,instanceHealth,HEALTH_LABEL,createHistory,sparkline,duration} from './instance-health.js';
 const history=createHistory();
 
@@ -33,8 +34,20 @@ const pill = (text,kind='') => `<span class="pill ${esc(kind)}">${esc(text)}</sp
 const source = s => pill(s?.status === 'connected' ? 'Connected' : s?.status === 'partial' ? 'Partial data' : s?.status === 'stale' ? 'Stale sample' : s?.status === 'unconfigured' ? 'Not configured' : 'Unavailable', s?.status === 'connected' ? 'good' : 'warn');
 const empty = (title,detail) => `<div class="empty"><strong>${esc(title)}</strong>${esc(detail)}</div>`;
 const link = (url,label,cls='secondary') => safeUrl(url) ? `<a class="${cls}" href="${esc(safeUrl(url))}" target="_blank" rel="noopener noreferrer">${esc(label)} ↗</a>` : '';
-const native=nativeUI({api,getSnapshot:()=>snapshot,refresh,notice:message=>{$('#notice').hidden=false;$('#notice').textContent=message;}});
-const firstRun=firstRunUI({api,refresh:()=>render(),notice:message=>{$('#notice').hidden=false;$('#notice').textContent=message;}});
+// Notifications: one at a time in #notice, with an icon and a colour for the kind, a close
+// button, and a timeout (paused while hovered). Kind defaults from the wording.
+let noticeTimer;
+function notify(message,kind){
+  const text=String(message??'').trim();if(!text)return;
+  kind??=/\b(fail|failed|could not|cannot|unavailable|refused|denied|error|stale)\b/i.test(text)?'warn':'success';
+  const el=$('#notice'),wait=kind==='error'?15000:kind==='warn'?10000:6000,arm=()=>{clearTimeout(noticeTimer);noticeTimer=setTimeout(()=>{el.hidden=true;},wait);};
+  el.className=`notice-${kind}`;el.setAttribute('role',kind==='error'?'alert':'status');
+  el.innerHTML=`${icon(kind==='success'?'check':'alert')}<span class="notice-text">${esc(text)}</span><button type="button" class="notice-close" aria-label="Dismiss">×</button>`;
+  el.hidden=false;el.querySelector('.notice-close').onclick=()=>{clearTimeout(noticeTimer);el.hidden=true;};
+  el.onmouseenter=()=>clearTimeout(noticeTimer);el.onmouseleave=arm;arm();
+}
+const native=nativeUI({api,getSnapshot:()=>snapshot,refresh,notice:message=>{notify(message);}});
+const firstRun=firstRunUI({api,refresh:()=>render(),notice:message=>{notify(message);}});
 let snapshot, templates=[], user, busy=false, timer, category='all', filter='all', placement='', selected=null, detailTab='overview';
 const pages = { assistant:['Jarvis','Ask about your infrastructure; changes are proposals you approve.'], gitops:['GitOps','Declared configuration in Git, reviewed drift and an audit trail.'], hosts:['Host access','SSH access for Anvilonix Hosts to scan Incus hosts for package and Incus updates.'], topology:['Infrastructure topology','Configuration dependencies and alert signals.'], gateway:['Gateway','Routes, certificates and application access.'], overview:['Workspace overview','A clear view of your lab. A shorter path to your next action.'], infrastructure:['Infrastructure','Every instance, with its deployment, health and protection in one place.'], deploy:['Deploy services','From a curated template to a verified service.'], protection:['Data protection','Know what is stored. See what still needs verification.'], monitoring:['Fleet monitoring','Live resource samples and active alerts, together.'], administration:['Administration','One workspace, with a clear view of its connections and boundaries.'] };
 const READ_ONLY_PAGES = ['overview', 'infrastructure', 'monitoring'];
@@ -44,9 +57,9 @@ function appLink(id,label,cls='secondary') { const app=snapshot?.apps?.find(a=>a
 const heading = (name,description,actions='') => `<div class="page-heading"><div><h1>${esc(name)}</h1><p class="muted">${esc(description)}</p></div><div class="actions">${actions}</div></div>`;
 const panel = (title,description,content,action='') => `<section class="panel"><div class="panel-heading"><div><h2>${esc(title)}</h2>${description ? `<p>${esc(description)}</p>` : ''}</div>${action}</div>${content}</section>`;
 function metric(label,value,detail,iconName) { return `<div class="metric"><div class="metric-label">${esc(label)}<span>${icon(iconName)}</span></div><div class="metric-value">${esc(value)}</div><small>${esc(detail)}</small></div>`; }
-const gateway=gatewayUI({api,getSnapshot:()=>snapshot,heading,panel,changed:()=>{if(snapshot&&page()==='gateway')render();},notice:message=>{$('#notice').hidden=false;$('#notice').textContent=message;}});
+const gateway=gatewayUI({api,getSnapshot:()=>snapshot,heading,panel,changed:()=>{if(snapshot&&page()==='gateway')render();},notice:message=>{notify(message);}});
 const monitor=monitoringUI({getSnapshot:()=>snapshot,heading,panel,metric,bytes,stamp,pill,esc,empty,source,appLink,alertList});
-const alertRules = alertRulesUI({ api, heading, panel, empty, source, rerender: () => render(), notify: text => { $('#notice').hidden = false; $('#notice').textContent = text; } });
+const alertRules = alertRulesUI({ api, heading, panel, empty, source, rerender: () => render(), notify: text => { notify(text); } });
 const assistant=assistantUI({api,user:()=>user,changed:()=>{if(snapshot&&!readOnly&&page()==='assistant')render();}});
 const gitops=gitopsUI({api,servers:()=>snapshot?.fleet?.data||[],changed:()=>{if(snapshot&&!readOnly&&page()==='gitops')render();}});
 const hosts=hostsUI({api,changed:()=>{if(snapshot&&!readOnly&&page()==='hosts')render();},scanned:()=>refresh()});
@@ -87,6 +100,12 @@ function tabStatus(){
 }
 // Overview: how the whole fleet is doing, and what to look at first.
 const NEEDS_ATTENTION=['bad','warn','unknown'],HEALTH_ORDER=['bad','warn','unknown','off','good'];
+// Instance table sorting: name A-Z; health worst first; usage largest first. Unknown last.
+let sortKey='name',sortDir=1;
+const SORT_FIRST={name:1,health:1,cpu:-1,memory:-1,disk:-1};
+function sortValue(i,key){if(key==='name')return i.name.toLowerCase();if(key==='health')return HEALTH_ORDER.indexOf(instanceHealth(snapshot,i).level);const m=instanceMetrics(snapshot,i);return key==='cpu'?m.cpuPercent:key==='memory'?m.memoryUsed:m.diskUsed;}
+function sortInstances(items){const v=new Map(items.map(i=>[i,sortValue(i,sortKey)]));return [...items].sort((a,b)=>{const x=v.get(a),y=v.get(b);if(x===null||x===undefined)return y===null||y===undefined?a.name.localeCompare(b.name):1;if(y===null||y===undefined)return -1;return (x<y?-1:x>y?1:a.name.localeCompare(b.name))*sortDir;});}
+const sortHeader=(key,label)=>`<th aria-sort="${sortKey===key?(sortDir===1?'ascending':'descending'):'none'}"><button class="sort-button" data-sort="${key}">${label}<span class="sort-mark">${sortKey===key?(sortDir===1?'▲':'▼'):''}</span></button></th>`;
 function fleetHealth(){
   if(snapshot.fleet.status!=='connected')return '';
   const items=instancesOf(snapshot).map(i=>({i,h:instanceHealth(snapshot,i)}));if(!items.length)return '';
@@ -100,7 +119,7 @@ function fleetHealth(){
 }
 function table(items,limit=Infinity) {
   if (!items.length) return empty('No instances in this view','Register a cluster in Control, deploy a service, or adjust the filter.');
-  return `<div class="table-wrap"><table><thead><tr><th>INSTANCE</th><th>HEALTH</th><th>ADDRESS</th><th>CPU</th><th>MEMORY</th><th>DISK</th><th>CONNECTION / HOST</th><th></th></tr></thead><tbody>${items.slice(0,limit).map(i => { const d=deploymentFor(snapshot,i); return `<tr><td><button class="name-button" data-instance="${esc(i.serverId)}" data-name="${esc(i.name)}"><span class="instance-icon">${icon(i.type==='virtual-machine'?'monitor':'box')}</span><span class="name-copy"><strong>${esc(i.name)}</strong><small>${i.type==='virtual-machine'?'Virtual machine':'Container'} · ${esc(i.status||'Unknown')}</small></span></button></td>${instanceCells(i,d)}<td>${esc(i.serverName)}<small>${esc(i.host||'Host not reported')}</small></td><td class="table-actions"><button data-instance="${esc(i.serverId)}" data-name="${esc(i.name)}" aria-label="Inspect ${esc(i.name)}">Inspect →</button></td></tr>`; }).join('')}</tbody></table></div>`;
+  return `<div class="table-wrap"><table><thead><tr>${sortHeader('name','INSTANCE')}${sortHeader('health','HEALTH')}<th>ADDRESS</th>${sortHeader('cpu','CPU')}${sortHeader('memory','MEMORY')}${sortHeader('disk','DISK')}<th>CONNECTION / HOST</th><th></th></tr></thead><tbody>${sortInstances(items).slice(0,limit).map(i => { const d=deploymentFor(snapshot,i); return `<tr><td><button class="name-button" data-instance="${esc(i.serverId)}" data-name="${esc(i.name)}"><span class="instance-icon">${icon(i.type==='virtual-machine'?'monitor':'box')}</span><span class="name-copy"><strong>${esc(i.name)}</strong><small>${i.type==='virtual-machine'?'Virtual machine':'Container'} · ${esc(i.status||'Unknown')}</small></span></button></td>${instanceCells(i,d)}<td>${esc(i.serverName)}<small>${esc(i.host||'Host not reported')}</small></td><td class="table-actions"><button data-instance="${esc(i.serverId)}" data-name="${esc(i.name)}" aria-label="Inspect ${esc(i.name)}">Inspect →</button></td></tr>`; }).join('')}</tbody></table></div>`;
 }
 function alertList(limit=5) {
   if (snapshot.alerts.status!=='connected') return empty('Alert source unavailable','Current alert state could not be read. This is not an all-clear.');
@@ -161,7 +180,7 @@ function infrastructure() {
 function deployPage() {
   const records=snapshot.deployments.data||[],categories=[...new Set(templates.map(t=>t.category))].sort(),items=templates.filter(t=>category==='all'||t.category===category);
   const history=records.length?`<div class="table-wrap"><table><thead><tr><th>SERVICE / INSTANCE</th><th>CREATION</th><th>READINESS</th><th>CHECKED</th><th></th></tr></thead><tbody>${records.slice(0,20).map(d=>`<tr><td>${esc(d.templateName)}<small>${esc(d.instanceName)}</small></td><td>${pill(d.status,d.status==='created'?'good':'')}</td><td>${d.status==='deleted'?pill('Deleted'):evidence(d)}</td><td>${esc(ago(d.verification?.checkedAt))}</td><td>${d.appUrl?link(d.appUrl,'Open app','text-link'):''}${deploymentRouteSuggestion(d,snapshot)?`<button class="secondary" data-publish-deployment="${esc(d.id)}">Publish through Gateway</button>`:''}${d.origin==='native'&&['created','deployed'].includes(d.status)?`<button class="secondary" data-verify="${esc(d.id)}">Recheck</button>${['created','deployed'].includes(d.status)?`<button class="secondary" data-delete-deployment="${esc(d.id)}">Delete</button>`:''}`:''}</td></tr>`).join('')}</tbody></table></div>`:empty('Your next service starts here','Choose a template below and open Deploy to configure its instance.');
-  return heading(...pages.deploy,snapshot.capabilities?.native?'<span class="pill good">Native deployment</span>':appLink('deploy','Open deployment tools'))+panel('Deployment progress','Creation and application readiness are separate milestones.',history,source(snapshot.deployments))+(snapshot.capabilities?.native?native.operationsPanel():'')+`<div class="toolbar"><div><h2>Service library</h2><p class="muted">${templates.length} service templates · ${snapshot.capabilities?.native?'Ready to configure and deploy':'Catalog snapshot'}</p></div><label class="muted">Category <select id="category" aria-label="Template category">${['all',...categories].map(c=>`<option value="${esc(c)}" ${category===c?'selected':''}>${esc(c==='all'?'All categories':c)}</option>`).join('')}</select></label>${snapshot.capabilities?.native?'<button class="secondary" data-import-template>Import template</button>':''}</div><div class="template-grid">${items.map(t=>`<article class="template"><div class="template-top"><span class="template-icon">${esc(t.icon)}</span>${t.origin==='custom'?pill('Custom'):''}${pill(t.type==='virtual-machine'?'VM':'Container')}</div><h3>${esc(t.name)}</h3><p>${esc(t.description)}</p><div class="resources">${esc(t.cpu)} vCPU · ${esc(t.memory)} RAM · ${esc(t.disk)} disk</div><button class="secondary" data-template="${esc(t.id)}">Review template →</button>${snapshot.capabilities?.native?`<button class="secondary" data-export-template="${esc(t.id)}">Export</button>${t.origin==='custom'?`<button class="secondary" data-remove-template="${esc(t.id)}">Remove</button>`:''}`:''}</article>`).join('')}</div>`;
+  return heading(...pages.deploy,snapshot.capabilities?.native?'<span class="pill good">Native deployment</span>':appLink('deploy','Open deployment tools'))+panel('Deployment progress','Creation and application readiness are separate milestones.',history,source(snapshot.deployments))+(snapshot.capabilities?.native?native.operationsPanel():'')+`<div class="toolbar"><div><h2>Service library</h2><p class="muted">${templates.length} service templates · ${snapshot.capabilities?.native?'Ready to configure and deploy':'Catalog snapshot'}</p></div><label class="muted">Category <select id="category" aria-label="Template category">${['all',...categories].map(c=>`<option value="${esc(c)}" ${category===c?'selected':''}>${esc(c==='all'?'All categories':c)}</option>`).join('')}</select></label>${snapshot.capabilities?.native?'<button class="secondary" data-import-template>Import template</button>':''}</div><div class="template-grid">${items.map(t=>`<article class="template"><div class="template-top"><span class="template-icon">${icon(categoryIcon(t.category))}</span>${t.origin==='custom'?pill('Custom'):''}${pill(t.type==='virtual-machine'?'VM':'Container')}</div><h3>${esc(t.name)}</h3><p>${esc(t.description)}</p><div class="resources">${esc(t.cpu)} vCPU · ${esc(t.memory)} RAM · ${esc(t.disk)} disk</div><button class="secondary" data-template="${esc(t.id)}">Review template →</button>${snapshot.capabilities?.native?`<button class="secondary" data-export-template="${esc(t.id)}">Export</button>${t.origin==='custom'?`<button class="secondary" data-remove-template="${esc(t.id)}">Remove</button>`:''}`:''}</article>`).join('')}</div>`;
 }
 function protection() {return protectionUI({snapshot,heading,panel,metric,bytes,stamp,pill,esc,empty,source,appLink})+(!readOnly&&snapshot.capabilities?.native?drills.render(snapshot.fleet.data||[]):'');}
 function monitoring() {return monitor.render() + (readOnly ? '' : alertRules.render());}
@@ -196,9 +215,9 @@ function bindContent() {
   if(!readOnly&&page()==='hosts')hosts.bind();
   if(!readOnly&&page()==='administration'){releases.bind();document.querySelector('[data-first-run-reopen]')?.addEventListener('click',()=>{firstRun.reopen();if(page()==='overview')render();else location.hash='#overview';});}
   document.querySelectorAll('[data-native-move]').forEach(b=>b.onclick=()=>native.instanceMove(selected.serverId,selected.name));
-  document.querySelectorAll('[data-alert-ack]').forEach(b=>b.onclick=async()=>{b.disabled=true;try{await api('/api/workspace/alerts/ack',{method:'POST',body:JSON.stringify({key:b.dataset.alertAck})});$('#notice').hidden=false;$('#notice').textContent='Alert cleared. Control raises it again on its next check if the condition continues.';await refresh();}catch(e){$('#notice').hidden=false;$('#notice').textContent=e.message;b.disabled=false;}});
-  document.querySelector('[data-hosts-scan-all]')?.addEventListener('click',async e=>{e.target.disabled=true;e.target.textContent='Scanning hosts…';try{const r=await scanHosts(api);const failed=Object.values(r.results||{}).flatMap(m=>Object.values(m)).filter(x=>!x.ok).length;$('#notice').hidden=false;$('#notice').textContent=failed?`Host scan finished; ${failed} host${failed===1?'':'s'} could not be scanned. See Host access.`:'Host scan finished.';await refresh();}catch(err){$('#notice').hidden=false;$('#notice').textContent=err.message;e.target.disabled=false;e.target.textContent='Scan hosts';}});
-  document.querySelector('[data-updates-rescan]')?.addEventListener('click',async e=>{e.target.disabled=true;e.target.textContent='Rescanning…';try{await api('/api/workspace/updates/rescan',{method:'POST',body:'{}',timeoutMs:190000});await refresh();}catch(err){$('#notice').hidden=false;$('#notice').textContent=err.message;e.target.disabled=false;e.target.textContent='Rescan';}});
+  document.querySelectorAll('[data-alert-ack]').forEach(b=>b.onclick=async()=>{b.disabled=true;try{await api('/api/workspace/alerts/ack',{method:'POST',body:JSON.stringify({key:b.dataset.alertAck})});notify('Alert cleared. Control raises it again on its next check if the condition continues.');await refresh();}catch(e){notify(e.message, 'error');b.disabled=false;}});
+  document.querySelector('[data-hosts-scan-all]')?.addEventListener('click',async e=>{e.target.disabled=true;e.target.textContent='Scanning hosts…';try{const r=await scanHosts(api);const failed=Object.values(r.results||{}).flatMap(m=>Object.values(m)).filter(x=>!x.ok).length;notify(failed?`Host scan finished; ${failed} host${failed===1?'':'s'} could not be scanned. See Host access.`:'Host scan finished.');await refresh();}catch(err){notify(err.message, 'error');e.target.disabled=false;e.target.textContent='Scan hosts';}});
+  document.querySelector('[data-updates-rescan]')?.addEventListener('click',async e=>{e.target.disabled=true;e.target.textContent='Rescanning…';try{await api('/api/workspace/updates/rescan',{method:'POST',body:'{}',timeoutMs:190000});await refresh();}catch(err){notify(err.message, 'error');e.target.disabled=false;e.target.textContent='Rescan';}});
   gateway.bind();
   monitor.bind();
   alertRules.bind();
@@ -206,10 +225,11 @@ function bindContent() {
   document.querySelectorAll('[data-recovery-source]').forEach(b=>b.onclick=()=>native.recoveryPoints(b.dataset.recoverySource,b.dataset.recoveryName));
   document.querySelector('[data-protection-backup]')?.addEventListener('click',()=>native.chooseBackup());
   document.querySelectorAll('[data-backup-server]').forEach(b=>b.onclick=()=>{const i=instancesOf(snapshot).find(i=>i.serverId===b.dataset.backupServer&&i.name===b.dataset.backupName);if(i)native.backup(i);});
-  document.querySelectorAll('[data-verify]').forEach(b=>b.onclick=async()=>{b.disabled=true;try{await api('/api/workspace/deployments/'+encodeURIComponent(b.dataset.verify)+'/verify',{method:'POST'});await refresh();}catch(e){$('#notice').hidden=false;$('#notice').textContent=e.message;}finally{b.disabled=false;}});
+  document.querySelectorAll('[data-verify]').forEach(b=>b.onclick=async()=>{b.disabled=true;try{await api('/api/workspace/deployments/'+encodeURIComponent(b.dataset.verify)+'/verify',{method:'POST'});await refresh();}catch(e){notify(e.message, 'error');}finally{b.disabled=false;}});
   document.querySelectorAll('[data-instance]').forEach(b=>b.onclick=()=>openInstance(b.dataset.instance,b.dataset.name));
   document.querySelectorAll('[data-template]').forEach(b=>b.onclick=()=>openTemplate(b.dataset.template));
   document.querySelectorAll('[data-filter]').forEach(b=>b.onclick=()=>{filter=b.dataset.filter;render();});
+  document.querySelectorAll('[data-sort]').forEach(b=>b.onclick=()=>{const k=b.dataset.sort;if(sortKey===k)sortDir=-sortDir;else{sortKey=k;sortDir=SORT_FIRST[k];}render();document.querySelector(`[data-sort="${k}"]`)?.focus();});
   document.querySelectorAll('[data-health-attention]').forEach(b=>b.onclick=()=>{filter='attention';if(page()==='infrastructure')render();else location.hash='#infrastructure';});
   if ($('#instance-host')) $('#instance-host').onchange=e=>{placement=e.target.value;render();};
   if ($('#category')) $('#category').onchange=e=>{category=e.target.value;render();};
@@ -253,9 +273,9 @@ function renderInstance() {
   actionRoot.innerHTML=renderInstanceActions(instance,{native:!!snapshot.capabilities?.native,expanded,advanced:appLink('backups','Open Backups'),launch:d?.appUrl?link(d.appUrl,'Open app','primary'):'',canMove:canMoveInstance(instance,snapshot),canManagePorts:canManagePorts(instance,snapshot)});actionRoot.dataset.instanceKey=actionKey;
   $('[data-native-snapshots]')?.addEventListener('click',()=>native.snapshots(instance));
   $('[data-native-publish]')?.addEventListener('click',()=>native.publishImage(instance));
-  $('[data-check-updates]')?.addEventListener('click',async e=>{if(!confirm(`Check ${instance.name} for package updates? This runs a read-only package-manager query inside the guest.`))return;e.target.disabled=true;e.target.textContent='Checking…';try{await api(`/api/workspace/servers/${encodeURIComponent(instance.serverId)}/instances/${encodeURIComponent(instance.name)}/check-updates`,{method:'POST',body:'{}',timeoutMs:130000});await refresh();}catch(err){$('#notice').hidden=false;$('#notice').textContent=err.message;e.target.disabled=false;e.target.textContent='Check for updates';}});
+  $('[data-check-updates]')?.addEventListener('click',async e=>{if(!confirm(`Check ${instance.name} for package updates? This runs a read-only package-manager query inside the guest.`))return;e.target.disabled=true;e.target.textContent='Checking…';try{await api(`/api/workspace/servers/${encodeURIComponent(instance.serverId)}/instances/${encodeURIComponent(instance.name)}/check-updates`,{method:'POST',body:'{}',timeoutMs:130000});await refresh();}catch(err){notify(err.message, 'error');e.target.disabled=false;e.target.textContent='Check for updates';}});
   $('#publish-instance-deployment')?.addEventListener('click',()=>{$('#instance-dialog').close();gateway.publish(d.id);});
-  $('#native-recheck')?.addEventListener('click',async e=>{e.target.disabled=true;try{await api('/api/workspace/deployments/'+encodeURIComponent(d.id)+'/verify',{method:'POST'});await refresh();}catch(error){$('#notice').hidden=false;$('#notice').textContent=error.message;}finally{e.target.disabled=false;}});
+  $('#native-recheck')?.addEventListener('click',async e=>{e.target.disabled=true;try{await api('/api/workspace/deployments/'+encodeURIComponent(d.id)+'/verify',{method:'POST'});await refresh();}catch(error){notify(error.message, 'error');}finally{e.target.disabled=false;}});
   document.querySelectorAll('[data-instance-recovery]').forEach(b=>b.onclick=()=>native.recoveryPoints(b.dataset.instanceRecovery,instance.name));
   const target={...instance};
   document.querySelector('[data-native-delete]')?.addEventListener('click',()=>native.deleteInstance(target));
@@ -289,14 +309,14 @@ function signin(message='') { document.title=BASE_TITLE;document.getElementById(
 async function showSetupIfRequired() { try{const {required}=await api('/api/auth/setup');$('#setup-form').hidden=!required;$('#signin-form').hidden=required;}catch{$('#setup-form').hidden=true;$('#signin-form').hidden=false;} }
 async function refresh() {
   if(busy)return;busy=true;$('#refresh').disabled=true;
-  try { snapshot=await api('/api/dashboard');readOnly=!!snapshot.readOnly;history.record(snapshot,instancesOf(snapshot));if(snapshot.capabilities?.native){await alertRules.load();try{const catalog=await native.load();if(catalog)templates=catalog;}catch{snapshot.capabilities.native=false;$('#notice').hidden=false;$('#notice').textContent='Native tools unavailable. Previously loaded data may be stale.';}}render();if(selected&&$('#instance-dialog').open)renderInstance();if(!readOnly)alertRules.load().catch(()=>{});monitor.refresh();if(snapshot.operations?.some(j=>['queued','running'].includes(j.status)))native.watch(); }
-  catch(error) { if(error.status===401||error.status===403)signin(error.message);else{$('#notice').hidden=false;$('#notice').textContent=snapshot?'Refresh failed. Previously loaded values may be stale; check Dashboard connectivity.':'Live data could not be loaded. Check connectivity and retry.';if(!snapshot){$('#content').innerHTML='<section class="panel"><h2>Live data unavailable</h2><p class="muted">Dashboard could not finish reading its sources. Retry to load current data.</p><button class="primary" data-retry-live>Retry live data</button></section>';$('#content').querySelector('[data-retry-live]').onclick=refresh;$('#checked').textContent='Live data unavailable';}} }
+  try { snapshot=await api('/api/dashboard');readOnly=!!snapshot.readOnly;history.record(snapshot,instancesOf(snapshot));if(snapshot.capabilities?.native){await alertRules.load();try{const catalog=await native.load();if(catalog)templates=catalog;}catch{snapshot.capabilities.native=false;notify('Native tools unavailable. Previously loaded data may be stale.');}}render();if(selected&&$('#instance-dialog').open)renderInstance();if(!readOnly)alertRules.load().catch(()=>{});monitor.refresh();if(snapshot.operations?.some(j=>['queued','running'].includes(j.status)))native.watch(); }
+  catch(error) { if(error.status===401||error.status===403)signin(error.message);else{notify(snapshot?'Refresh failed. Previously loaded values may be stale; check Dashboard connectivity.':'Live data could not be loaded. Check connectivity and retry.');if(!snapshot){$('#content').innerHTML='<section class="panel"><h2>Live data unavailable</h2><p class="muted">Dashboard could not finish reading its sources. Retry to load current data.</p><button class="primary" data-retry-live>Retry live data</button></section>';$('#content').querySelector('[data-retry-live]').onclick=refresh;$('#checked').textContent='Live data unavailable';}} }
   finally { busy=false;$('#refresh').disabled=false; }
 }
 async function enter(identity) { const q=new URLSearchParams(location.search);if(q.has('app')&&q.has('state')){location.assign('/sso/authorize?'+q);return;} user=identity;$('#shell').hidden=false;$('#signin').hidden=true;$('#identity').innerHTML=`${esc(identity.username)}<small>${esc(identity.role)} · Control identity</small>`;await refresh();clearInterval(timer);timer=setInterval(()=>{if(!document.hidden)refresh();},30000); }
 $('#signin-form').onsubmit=async e=>{e.preventDefault();const button=e.currentTarget.querySelector('button');button.disabled=true;const form=new FormData(e.currentTarget);try{const identity=await api('/api/auth/login',{method:'POST',body:JSON.stringify({username:form.get('username'),password:form.get('password')})});e.target.reset();await enter(identity);}catch(error){$('#login-error').textContent=error.message;}finally{button.disabled=false;}};
 $('#setup-form').onsubmit=async e=>{e.preventDefault();const formEl=e.currentTarget,button=formEl.querySelector('button'),form=new FormData(formEl);if(form.get('password')!==form.get('confirm')){$('#setup-error').textContent='Passwords do not match.';return;}button.disabled=true;$('#setup-error').textContent='';try{const credentials={username:form.get('username'),password:form.get('password')};await api('/api/auth/setup',{method:'POST',body:JSON.stringify({token:String(form.get('token')).trim(),...credentials})});formEl.reset();formEl.hidden=true;$('#signin-form').hidden=false;await enter(await api('/api/auth/login',{method:'POST',body:JSON.stringify(credentials)}));}catch(error){$('#setup-error').textContent=error.message;}finally{button.disabled=false;}};
-$('#signout').onclick=async()=>{topology.reset();releases.reset();insights.reset();drills.reset();assistant.reset();gitops.reset();hosts.reset();native.close();try{await api('/api/auth/logout',{method:'POST'});$('#instance-dialog').close();signin();}catch{$('#notice').hidden=false;$('#notice').textContent='Sign-out failed. Try again.';}};
+$('#signout').onclick=async()=>{topology.reset();releases.reset();insights.reset();drills.reset();assistant.reset();gitops.reset();hosts.reset();native.close();try{await api('/api/auth/logout',{method:'POST'});$('#instance-dialog').close();signin();}catch{notify('Sign-out failed. Try again.');}};
 $('#header-signout').onclick=$('#signout').onclick;
 $('#change-password').onclick=()=>native.changePassword();
 $('#refresh').onclick=()=>{$('#notice').hidden=true;refresh();};
@@ -335,7 +355,8 @@ function paletteCommands(){
     act(`Snapshots: ${i.name}`,'camera',()=>native.snapshots({...i}));
     act(`Create image from ${i.name}`,'layers',()=>native.publishImage({...i}));
   }
-  if(manage)for(const t of templates)out.push({group:'Templates',label:`Deploy ${t.name}`,hint:t.category,icon:'send',keywords:`${t.id} ${t.category||''}`,run:()=>native.deploy(t.id)});
+  if(manage)for(const t of templates)out.push({group:'Templates',label:`Deploy ${t.name}`,hint:t.category,icon:categoryIcon(t.category),keywords:`${t.id} ${t.category||''}`,run:()=>native.deploy(t.id)});
+  out.push({group:'Workspace',label:'Keyboard shortcuts',icon:'keyboard',keywords:'help keys hotkeys',run:()=>showShortcuts()});
   out.push({group:'Workspace',label:'Refresh',icon:'refresh',keywords:'reload update',run:()=>refresh()});
   for(const [t,[ic,label]] of Object.entries(THEMES))out.push({group:'Workspace',label:`Theme: ${label}`,icon:ic,keywords:'appearance colour color mode dark light',run:()=>applyTheme(t)});
   if(manage)out.push({group:'Workspace',label:'Getting started',icon:'check',keywords:'setup checklist first run',run:()=>{firstRun.reopen();location.hash='#overview';render();}});
@@ -344,8 +365,14 @@ function paletteCommands(){
   return out;
 }
 const palette=createCommandPalette({getCommands:paletteCommands});
+// Keyboard shortcuts overview ("?").
+const SHORTCUTS=[['Ctrl K','Open the command palette (⌘K on a Mac)'],['/','Search instances and templates'],['?','Show these shortcuts'],['↑ ↓','Move through palette results'],['Enter','Run the selected palette result'],['Esc','Close a dialog, the palette or this list']];
+function showShortcuts(){let d=document.getElementById('shortcuts-dialog');if(!d){d=document.createElement('dialog');d.id='shortcuts-dialog';d.setAttribute('aria-labelledby','shortcuts-title');document.body.append(d);d.addEventListener('click',e=>{if(e.target===d)d.close();});}
+  d.innerHTML=`<div class="shortcuts-head">${icon('keyboard')}<h2 id="shortcuts-title">Keyboard shortcuts</h2><button class="icon-button" aria-label="Close" data-close>×</button></div><dl>${SHORTCUTS.map(([k,v])=>`<div><dt>${k.split(' ').map(x=>`<kbd>${esc(x)}</kbd>`).join('')}</dt><dd>${esc(v)}</dd></div>`).join('')}</dl>`;d.querySelector('[data-close]').onclick=()=>d.close();if(!d.open)d.showModal();}
+document.addEventListener('keydown',e=>{if(e.key==='?'&&!e.ctrlKey&&!e.metaKey&&!$('#shell').hidden&&!['INPUT','TEXTAREA','SELECT'].includes(document.activeElement?.tagName)&&!document.activeElement?.isContentEditable&&!document.querySelector('dialog[open]')){e.preventDefault();showShortcuts();}});
 $('#palette-open').onclick=()=>palette.open();
 if(/Mac|iPhone|iPad/.test(navigator.platform||navigator.userAgent))$('#palette-key').textContent='⌘K';
 document.addEventListener('keydown',e=>{if((e.ctrlKey||e.metaKey)&&!e.altKey&&e.key.toLowerCase()==='k'&&!$('#shell').hidden){e.preventDefault();palette.toggle();}});
+watchTimes();
 window.dispatchEvent(new Event('anvilonix-workspace-started'));
 try { await enter(await api('/api/auth/me')); } catch(error) { signin(error.timeout?error.message:''); }

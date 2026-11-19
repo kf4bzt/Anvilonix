@@ -29,4 +29,5 @@ test('ranking groups results, best group first, and an empty query shows suggest
  assert.equal(rank(cmds,'10.0.0.5')[0].label,'web','keywords such as the address match');
  assert.equal(rank(cmds,'nextcl')[0].label,'Deploy Nextcloud');
  assert.equal(rank(cmds,'zzz').length,0);
+ assert.equal(score('restart','Deploy PostgreSQL Database'),0,'scattered letters do not match');
 });

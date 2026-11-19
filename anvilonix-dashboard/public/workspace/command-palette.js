@@ -11,13 +11,17 @@ export function score(query, text) {
   const t = String(text).toLowerCase();
   let total = 0;
   for (const word of String(query).toLowerCase().split(/\s+/).filter(Boolean)) {
-    let pos = -1, last = -2, s = 0;
+    let pos = -1, last = -2, s = 0, pieces = 0;
     for (const ch of word) {
       pos = t.indexOf(ch, pos + 1);
       if (pos < 0) return 0;
+      if (pos !== last + 1) pieces++;
       s += 1 + (pos === last + 1 ? 2 : 0) + (pos === 0 || /[\s/·:-]/.test(t[pos - 1]) ? 3 : 0);
       last = pos;
     }
+    // Letters scattered across the text are not a match: a word must appear whole or in
+    // at most two pieces ("nextcl", "rest" match; "restart" in "PostgreSQL Database" does not).
+    if (pieces > 2 && !t.includes(word)) return 0;
     if (t.includes(word)) s += 5 + (t.startsWith(word) ? 5 : 0);
     total += s;
   }
