@@ -4,7 +4,7 @@
 
 services:
   anvilonix-dashboard:
-    image: ${IMAGE_REGISTRY:-registry.timsseclab.com/kf4bzt/homelab}/anvilonix-dashboard:${IMAGE_TAG:-0.25.0}
+    image: ${IMAGE_REGISTRY:-registry.timsseclab.com/kf4bzt/homelab}/anvilonix-dashboard:${IMAGE_TAG:-0.26.0}
     container_name: anvilonix-dashboard
     ports: ["${PUBLISH_PORT:-8083}:8083"]
     volumes:
