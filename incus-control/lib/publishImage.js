@@ -56,6 +56,16 @@ export function templateSettings(inst) {
   return out;
 }
 
+// The temporary copy keeps only its root disk (and Incus's own agent and cloud-init
+// drives). Everything else is removed: NICs could clash with the source on the network,
+// proxy devices would try to bind host ports the source already holds, and extra disks,
+// GPUs, USB or PCI devices may be in use by the source or not shareable. An image is built
+// from the root disk only, so none of them is needed.
+export function keepOnCopy(d) {
+  if (d?.type !== 'disk') return false;
+  return d.path === '/' || /^(agent|cloud-init):/.test(String(d.source || ''));
+}
+
 const isWindows = (inst) => String(inst?.config?.['image.os'] || '').toLowerCase().includes('windows');
 const rootSize = (inst) => inst?.expanded_devices?.root?.size || null;
 
@@ -103,10 +113,10 @@ export async function publishImage(client, name, { alias, description = '', prep
     let source = { type: 'snapshot', name: `${name}/${snap}` };
     if (prepare) {
       const devices = {};
-      for (const [key, d] of Object.entries(inst.expanded_devices || {})) if (d?.type === 'nic') devices[key] = { type: 'none' };
+      for (const [key, d] of Object.entries(inst.expanded_devices || {})) if (!keepOnCopy(d)) devices[key] = { type: 'none' };
       await client.createInstance({ name: temp, type: inst.type, source: { type: 'copy', source: `${name}/${snap}`, instance_only: true }, devices, config: { 'boot.autostart': 'false' } }, inst.location && inst.location !== 'none' ? inst.location : undefined);
       tempCreated = true;
-      report.push(`Copied it to ${temp} with networking removed.`);
+      report.push(`Copied it to ${temp} with only its root disk attached (no network, port forwards or other devices).`);
       await client.instanceAction(temp, 'start');
       await waitForExec(client, temp, { timeoutMs: execTimeoutMs, sleep, now });
       const out = await client.execNonInteractive(temp, ['/bin/sh', '-c', PREPARE_SCRIPT]);

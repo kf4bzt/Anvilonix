@@ -1057,7 +1057,7 @@ ${field('Template name','templateName',v.templateName||`${name} copy`,'maxlength
       const problems=[r.aliasTaken?`An image named ${v.alias} already exists on ${r.connectionName}. Go back and choose another name.`:'',v.prepare&&r.windows?'Preparation supports Linux guests only. Go back and turn it off.':''].filter(Boolean);
       open('Review image',`${name} → ${v.alias}`,`<form class="workspace-form"><dl class="fact-list">${[...facts,...tfacts].map(([k,x])=>`<div><dt>${esc(k)}</dt><dd>${esc(x)}</dd></div>`).join('')}</dl>
 ${problems.map(p=>`<p class="form-error" role="alert">${esc(p)}</p>`).join('')}
-<div class="callout">Takes a snapshot of ${esc(name)}${v.prepare?', copies it to a temporary instance with no network, clears its machine ID and SSH host keys, publishes it':' and publishes it'}, then deletes the snapshot${v.prepare?' and the temporary instance':''}. A large disk can take several minutes. ${esc(name)} keeps running.</div>
+<div class="callout">Takes a snapshot of ${esc(name)}${v.prepare?', copies it to a temporary instance with only its root disk (no network or port forwards), clears its machine ID and SSH host keys, publishes it':' and publishes it'}, then deletes the snapshot${v.prepare?' and the temporary instance':''}. A large disk can take several minutes. ${esc(name)} keeps running.</div>
 ${problems.length?'':field(`Type ${name} to confirm`,'confirmName','','required autocomplete="off"')}<div class="workflow-actions"><button type="button" class="secondary" data-publish-back>← Back</button>${problems.length?'':'<button class="primary">Create image</button>'}</div></form>`);
       dialog.querySelector('[data-publish-back]').onclick=()=>show(v);
       if(problems.length)return;

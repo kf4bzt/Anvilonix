@@ -9,7 +9,7 @@ function source(extra = {}) {
   return {
     name: 'web', type: 'container', status: 'Running', location: 'lab02', profiles: ['default'],
     config: { 'volatile.uuid': UUID, 'image.os': 'Debian', 'image.release': 'bookworm', 'limits.cpu': '2', 'limits.memory': '2GiB', ...(extra.config || {}) },
-    expanded_devices: { root: { type: 'disk', path: '/', pool: 'default', size: '10GiB' }, eth0: { type: 'nic', network: 'incusbr0' }, eth1: { type: 'nic', nictype: 'macvlan', parent: 'eno1' }, proxy: { type: 'proxy', listen: 'tcp:0.0.0.0:8080', connect: 'tcp:127.0.0.1:80' } },
+    expanded_devices: { root: { type: 'disk', path: '/', pool: 'default', size: '10GiB' }, eth0: { type: 'nic', network: 'incusbr0' }, eth1: { type: 'nic', nictype: 'macvlan', parent: 'eno1' }, proxy: { type: 'proxy', listen: 'tcp:0.0.0.0:8080', connect: 'tcp:127.0.0.1:80' }, data: { type: 'disk', pool: 'default', source: 'appdata', path: '/srv' }, gpu: { type: 'gpu' }, agent: { type: 'disk', source: 'agent:config' } },
     ...extra.inst,
   };
 }
@@ -43,7 +43,7 @@ test('preparation copies the snapshot without networking, prepares it, publishes
   const [, spec, target] = c.calls.find((x) => x[0] === 'createInstance');
   assert.equal(target, 'lab02');
   assert.deepEqual(spec.source, { type: 'copy', source: 'web/anvilonix-publish-20261119-102030', instance_only: true });
-  assert.deepEqual(spec.devices, { eth0: { type: 'none' }, eth1: { type: 'none' } });
+  assert.deepEqual(spec.devices, { eth0: { type: 'none' }, eth1: { type: 'none' }, proxy: { type: 'none' }, data: { type: 'none' }, gpu: { type: 'none' } }, 'only the root disk and agent drive stay');
   assert.equal(spec.name, 'anvilonix-publish-abc123');
   assert.ok(names.indexOf('exec') > names.indexOf('instanceAction'));
   const pub = c.calls.find((x) => x[0] === 'publishImage')[1];

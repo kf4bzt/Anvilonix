@@ -20,8 +20,10 @@ name to confirm. Progress and the result appear in Recent operations.
 ### What happens
 
 1. Incus Control snapshots the source. The source keeps running and is not changed.
-2. With preparation: the snapshot is copied to a temporary instance on the same member,
-   with every network device removed. Control starts it, waits for it to accept commands
+2. With preparation: the snapshot is copied to a temporary instance on the same member
+   with only its root disk attached. Network cards, port forwards (proxy devices), extra
+   disks and passthrough devices are removed, so the copy cannot clash with the running
+   source. Control starts it, waits for it to accept commands
    (up to 3 minutes for a VM agent), and runs a script that:
    - empties `/etc/machine-id` (systemd creates a new one on first boot, so copies don't
      collide on DHCP),

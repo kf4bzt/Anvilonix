@@ -27,8 +27,10 @@ feature is not ported. This design replaces it.
 2. Snapshot the source (`anvilonix-publish-<time>`). Nothing else touches the source.
 3. **Prepare for copying (default on):**
    - Copy that snapshot into a temporary instance (`anvilonix-publish-<id>`), on the same
-     cluster member, with every network device replaced by `type: none`. The temporary
-     instance can never reach the network or clash with the source.
+     cluster member, with every device except the root disk (and Incus's `agent:` and
+     `cloud-init:` drives) replaced by `type: none`. NICs would clash on the network, proxy
+     devices would bind host ports the source holds (found in the first live run), and
+     other disks or passthrough devices may be in use. The image needs only the root disk.
    - Start it, wait for exec (up to 3 minutes for a VM agent), and run one shell script:
      - empty `/etc/machine-id`, and remove `/var/lib/dbus/machine-id` if it is a separate
        file. systemd creates a new ID on each copy's first boot, so DHCP leases and
