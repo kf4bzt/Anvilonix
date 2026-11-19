@@ -181,6 +181,16 @@ body.wall-mode aside,body.wall-mode .main-shell>header,body.wall-mode footer,bod
 .wall-stat{display:flex;align-items:baseline;gap:12px;margin-bottom:12px}.wall-stat strong{font-size:44px;line-height:1;font-variant-numeric:tabular-nums}.wall-stat strong small{font-size:22px;color:var(--muted)}.wall-stat span{font-size:16px;color:var(--muted)}
 @media(max-width:1000px){.wall-counts{grid-template-columns:repeat(3,minmax(0,1fr))}.wall-grid{grid-template-columns:minmax(0,1fr)}.wall-wide{grid-column:auto;grid-row:auto}.wall-top{flex-wrap:wrap}}
 
+/* Dialog and side-panel headers match the pages: no "ANVILONIX / ..." label above the title. */
+.drawer-top .eyebrow{display:none}.drawer-top h2{font-size:22px}
+/* Workspace settings (Administration). */
+.workspace-name-form{display:flex;align-items:flex-end;gap:10px;flex-wrap:wrap}.workspace-name-form label{display:grid;gap:6px;font-size:12px;color:var(--muted);flex:1;min-width:220px;max-width:420px}.workspace-name-form input{padding:9px 11px;border:1px solid var(--line);border-radius:5px;background:var(--bg);color:var(--text)}
+.wall-brand>span:last-child{display:flex;flex-direction:column;line-height:1.15}.wall-brand small{font-size:14px;letter-spacing:.5px;color:var(--muted);font-weight:500}
+/* What's new. */
+#whats-new{position:fixed;right:20px;bottom:20px;z-index:21;display:flex;align-items:center;gap:12px;max-width:min(440px,92vw);padding:12px 12px 12px 16px;border:1px solid rgba(var(--anvilonix-primary-rgb),.35);border-radius:10px;background:var(--raised);box-shadow:0 10px 30px rgba(0,0,0,.25)}#whats-new>.icon{width:18px;height:18px;color:var(--mint);flex-shrink:0}#whats-new strong{display:block;font-size:13px}#whats-new small{display:block;font-size:11px;color:var(--muted)}#whats-new .secondary{margin-left:auto}
+#whats-new-dialog{margin:12vh auto auto;bottom:auto;height:auto;max-height:76vh;overflow:auto;width:min(520px,92vw);border:1px solid var(--line);border-radius:10px;padding:18px 20px}.whats-new-release{margin-top:14px}.whats-new-release h3{display:flex;align-items:baseline;gap:10px;font-size:14px}.whats-new-release h3 small{font-size:11px;color:var(--muted);font-weight:400}.whats-new-release ul{margin:8px 0 0;padding-left:18px;display:grid;gap:6px;font-size:12px;line-height:1.6;color:var(--text)}
+@media(max-width:760px){#whats-new{bottom:calc(80px + env(safe-area-inset-bottom));right:12px;left:12px;max-width:none}}
+
 /* Themes. Dark is the palette's default. Light applies when chosen, or when "system" is
    chosen and the device prefers light. theme.js sets data-theme before the first paint.
    The graphical console stays dark in both. */
@@ -191,3 +201,10 @@ body.wall-mode aside,body.wall-mode .main-shell>header,body.wall-mode footer,bod
 @media(max-width:760px){#mobile-tabs span{font-size:11px!important;width:auto;display:block;line-height:1.4;padding-bottom:1px}#mobile-tabs>a.active,#mobile-tabs>a:hover{background:none;box-shadow:none}}
 .brand small{letter-spacing:.7px;white-space:nowrap}
 .wall-conn{grid-column:1/-1}.wall-conn ul{flex-direction:row;flex-wrap:wrap;gap:12px 40px}
+/* Administration: one compact list of connected apps. */
+.integration-grid{display:block}.app-row{gap:12px}.app-row .push{margin-left:auto}.app-row .pill{flex-shrink:0}
+/* Protection: leftover drill copies stay compact. */
+[data-drills-panel] h3+p.muted{font-size:12px;margin:4px 0 10px}[data-drills-panel] form[data-drill-leftover]{display:flex;flex-wrap:wrap;align-items:flex-end;gap:10px;margin-top:10px;padding:12px;border:1px solid var(--line);border-radius:8px}[data-drills-panel] form[data-drill-leftover] p{flex-basis:100%;font-size:13px}[data-drills-panel] form[data-drill-leftover] label{flex:1;min-width:200px;max-width:360px;font-size:12px}[data-drills-panel] form[data-drill-leftover] .secondary{flex:0 0 auto;width:auto}
+.resource-workflow>.workflow-body{padding-bottom:6px}
+.app-copy{min-width:0}.app-copy small{overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.app-row .app-copy{flex:1}

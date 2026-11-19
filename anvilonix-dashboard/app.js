@@ -5,6 +5,7 @@ import {createRestoreDrills} from './lib/restoreDrills.js';
 import {createAssistantRouter} from './lib/assistant.js';
 import {createGitopsRouter} from './lib/gitops.js';
 import {createHostsRouter,hostUpdatesView} from './lib/hosts.js';
+import {createWorkspaceSettings} from './lib/workspaceSettings.js';
 import express from 'express';
 import {readFileSync} from 'node:fs';
 import { createIdentityRouter } from './lib/identity.js';
@@ -141,16 +142,21 @@ export function createApp(config, {clientFactory=createClient,clock=Date.now}={}
   if(config.dataDir){const drills=createRestoreDrills({dataDir:config.dataDir,getBackups:()=>integrations.backups,recoveryCall:protection.recoveryCall,clock});app.use('/api/workspace/drills',auth,drills.router);app.locals.drills=drills;}
   // Read-only roles get fleet, alerts and audit from their own Control session only: no
   // integration-credential data (Deploy, Monitoring, Backups), operations or app links.
+  // Workspace settings (the lab's name): everyone signed in reads them with the overview;
+  // administrators change them.
+  const settings=config.dataDir?createWorkspaceSettings(config.dataDir):null;
+  const workspaceInfo=async()=>settings?await settings.get():{labName:''};
+  app.put('/api/workspace/settings',auth,async(req,res,next)=>{try{if(!settings)return res.status(501).json({error:'Workspace settings need a data directory'});res.json(await settings.update({labName:req.body?.labName??''}));}catch(e){if(e.statusCode===400)return res.status(400).json({error:e.message});next(e);}});
   app.get('/api/dashboard',authAny,async(req,res,next)=>{
     try{const s=req.dashboard;
       if(req.dashboardRole!=='admin'){
         if(!s.roCache||clock()-s.roCachedAt>=15000){s.roCache=await collect({control:s.control,now:clock});s.roCachedAt=clock();}
-        return res.json({...s.roCache,readOnly:true,role:req.dashboardRole,capabilities:{native:false},operations:[],apps:[]});
+        return res.json({...s.roCache,readOnly:true,role:req.dashboardRole,capabilities:{native:false},operations:[],apps:[],version:packageVersion,workspace:await workspaceInfo()});
       }
       if(native&&!s.reconciled){s.reconciled=true;native.reconcile(s).catch(()=>{});}
       if(!s.cache||clock()-s.cachedAt>=15000){if(!s.pending)s.pending=collect({control:s.control,...integrations,now:clock}).then(async d=>{const [updates,hostUpdates]=await Promise.all([s.control.request('/api/updates',{timeoutMs:15000}).then(r=>({status:'connected',data:updatesView(r)})).catch(()=>({status:'unavailable',data:null})),hostsClient?hostsClient.request('/api/hosts',{timeoutMs:15000}).then(r=>({status:'connected',data:hostUpdatesView(r)})).catch(()=>({status:'unavailable',data:null})):{status:'unconfigured',data:null}]);d={...d,updates,hostUpdates};s.cache=d;s.cachedAt=clock();return d;}).finally(()=>{s.pending=null;});await s.pending;}
       const local=native?(await native.records(s)).map(d=>{const server=s.cache.fleet.data?.find(v=>v.id===d.serverId),instance=server?.instances?.find(i=>i.name===d.instanceName);if(['created','deployed'].includes(d.status)&&(!server?.reachable||instance?.status!=='Running'))return {...d,instanceStatus:instance?.status||'Not found',serviceStatus:server?.reachable?'not-running':'unavailable',appUrl:null,verification:{...d.verification,message:server?.reachable?'Instance is not running or is no longer listed. Start it and recheck readiness.':'Cluster connection unavailable. Readiness cannot be confirmed.'}};return d;}):[];
-      res.json({...s.cache,capabilities:{native:!!native},operations:native?await native.operations():[],deployments:local.length?{...s.cache.deployments,status:s.cache.deployments.status==='connected'?'connected':'partial',data:[...local,...(s.cache.deployments.data||[])]}:s.cache.deployments,apps:Object.entries(config.apps).map(([id,a])=>({id,name:a.name,url:a.publicUrl,sso:!!a.secret}))});
+      res.json({...s.cache,version:packageVersion,workspace:await workspaceInfo(),capabilities:{native:!!native},operations:native?await native.operations():[],deployments:local.length?{...s.cache.deployments,status:s.cache.deployments.status==='connected'?'connected':'partial',data:[...local,...(s.cache.deployments.data||[])]}:s.cache.deployments,apps:Object.entries(config.apps).map(([id,a])=>({id,name:a.name,url:a.publicUrl,sso:!!a.secret}))});
     }catch(e){next(e);}
   });
   // Only fixed configured callbacks receive codes. No caller-supplied redirect URI.

@@ -91,10 +91,14 @@ function instanceCells(i){const h=instanceHealth(snapshot,i),m=instanceMetrics(s
 // The browser tab shows how many instances need attention: "(2) Anvilonix · …" and an
 // amber or red dot on the icon, so problems are visible from any other tab.
 const BASE_TITLE=document.title;
+// The lab's name (Administration → Workspace) leads the tab title and replaces the tagline.
+const labName=()=>snapshot?.workspace?.labName||'';
+const baseTitle=()=>labName()?`${labName()} · Anvilonix`:BASE_TITLE;
+function applyLabName(){const t=$('#brand-tagline');if(t)t.textContent=labName()?labName().toUpperCase():'YOUR LAB, CONNECTED.';}
 function tabStatus(){
   const levels=snapshot&&snapshot.fleet.status==='connected'?instancesOf(snapshot).map(i=>instanceHealth(snapshot,i).level):[];
   const bad=levels.filter(l=>l==='bad').length,warn=levels.filter(l=>l==='warn').length,n=bad+warn;
-  document.title=n?`(${n}) ${BASE_TITLE}`:BASE_TITLE;
+  document.title=n?`(${n}) ${baseTitle()}`:baseTitle();applyLabName();
   const icon=document.getElementById('favicon'),href=`/workspace/favicon${bad?'-bad':warn?'-warn':''}.svg`;
   if(icon&&icon.getAttribute('href')!==href)icon.setAttribute('href',href);
 }
@@ -133,7 +137,7 @@ function wallView(){
   const backups=cov?`<div class="wall-stat"><strong>${recent}<small>/${cov.length}</small></strong><span>backed up in the last 48 hours</span></div><div class="wall-stat"><strong>${cov.filter(c=>c.coverage==='missing').length}</strong><span>with no backup or schedule</span></div>`:`<div class="wall-stat muted"><span>${snapshot.backups?.status==='unconfigured'?'Backups not added':'Backups could not be read'}</span></div>`;
   const servers=(snapshot.fleet.data||[]).map(sv=>`<li class="${sv.reachable?'health-good':'health-bad'}"><span class="health-dot"></span><strong>${esc(sv.name)}</strong><small>${sv.reachable?`${sv.running} running of ${sv.total}`:'Not reachable'}</small></li>`).join('')||'<li class="wall-unknown">No connections</li>';
   const clock=new Date().toLocaleTimeString([], {hour:'2-digit',minute:'2-digit'});
-  return `<section class="wall" data-wall><header class="wall-top"><div class="wall-brand"><span class="brand-icon">A</span>ANVILONIX</div><div class="wall-meta"><span class="wall-clock" data-wall-clock>${esc(clock)}</span><span>${known?'Updated '+esc(ago(snapshot.generatedAt)):'Fleet data unavailable'}</span></div><div class="wall-controls"><button class="secondary" data-wall-fullscreen>${icon('monitor')}Full screen</button><a class="secondary" href="#overview" data-wall-exit>Exit</a></div></header>
+  return `<section class="wall" data-wall><header class="wall-top"><div class="wall-brand"><span class="brand-icon">A</span><span>ANVILONIX${labName()?`<small>${esc(labName())}</small>`:''}</span></div><div class="wall-meta"><span class="wall-clock" data-wall-clock>${esc(clock)}</span><span>${known?'Updated '+esc(ago(snapshot.generatedAt)):'Fleet data unavailable'}</span></div><div class="wall-controls"><button class="secondary" data-wall-fullscreen>${icon('monitor')}Full screen</button><a class="secondary" href="#overview" data-wall-exit>Exit</a></div></header>
 <div class="wall-counts">${tiles}</div>
 <div class="wall-grid"><div class="wall-card wall-wide"><h2>Needs attention</h2><ul>${list}</ul></div><div class="wall-card"><h2>Active alerts</h2><ul>${alerts}</ul></div><div class="wall-card"><h2>Backups</h2>${backups}</div><div class="wall-card wall-conn"><h2>Connections</h2><ul>${servers}</ul></div></div></section>`;
 }
@@ -147,6 +151,29 @@ function bindWall(){
 }
 document.addEventListener('keydown',e=>{if(e.key==='Escape'&&document.body.classList.contains('wall-mode')&&!document.fullscreenElement&&!document.querySelector('dialog[open]'))location.hash='#overview';});
 setInterval(()=>{const c=document.querySelector('[data-wall-clock]');if(c)c.textContent=new Date().toLocaleTimeString([], {hour:'2-digit',minute:'2-digit'});},15000);
+function bindWorkspaceForm(){const f=document.querySelector('[data-workspace-form]');if(!f)return;f.onsubmit=async e=>{e.preventDefault();const b=f.querySelector('button');b.disabled=true;try{const r=await api('/api/workspace/settings',{method:'PUT',body:JSON.stringify({labName:f.elements.labName.value})});snapshot.workspace=r;notify(r.labName?`Lab name saved: ${r.labName}.`:'Lab name cleared.');render();}catch(err){notify(err.message,'error');}finally{b.disabled=false;}};}
+// "What's new": once per browser after the Dashboard is updated. The first visit only
+// records the version; later visits offer the change list for every newer release.
+const SEEN_KEY='anvilonix.seenVersion';
+const semver=v=>String(v||'0').split(/[.-]/).slice(0,3).map(n=>parseInt(n,10)||0);
+const newer=(a,b)=>{const x=semver(a),y=semver(b);for(let k=0;k<3;k++){if(x[k]!==y[k])return x[k]>y[k];}return false;};
+let whatsNewChecked=false;
+async function whatsNew(){
+  if(whatsNewChecked||!snapshot?.version)return;whatsNewChecked=true;
+  let seen=null;try{seen=localStorage.getItem(SEEN_KEY);}catch{}
+  const remember=()=>{try{localStorage.setItem(SEEN_KEY,snapshot.version);}catch{}};
+  if(!seen){remember();return;}
+  if(!newer(snapshot.version,seen))return;
+  let log=[];try{log=await requestJSON('/workspace/changelog.json',{timeoutMs:8000});}catch{}
+  const entries=(Array.isArray(log)?log:[]).filter(e=>newer(e.version,seen)&&!newer(e.version,snapshot.version)).slice(0,6);
+  const card=document.createElement('div');card.id='whats-new';card.setAttribute('role','status');
+  card.innerHTML=`${icon('sparkle')}<div><strong>Updated to ${esc(snapshot.version)}</strong><small>${entries.length?`${entries.reduce((n,e)=>n+e.items.length,0)} changes since ${esc(seen)}`:'See what changed'}</small></div><button class="secondary" data-whats-new-open>What's new</button><button class="icon-button" data-whats-new-close aria-label="Dismiss">×</button>`;
+  document.body.append(card);
+  const done=()=>{remember();card.remove();};
+  card.querySelector('[data-whats-new-close]').onclick=done;
+  card.querySelector('[data-whats-new-open]').onclick=()=>{done();let d=document.getElementById('whats-new-dialog');if(!d){d=document.createElement('dialog');d.id='whats-new-dialog';d.setAttribute('aria-labelledby','whats-new-title');document.body.append(d);d.addEventListener('click',e=>{if(e.target===d||e.target.closest('[data-close]'))d.close();});}
+    d.innerHTML=`<div class="shortcuts-head">${icon('sparkle')}<h2 id="whats-new-title">What's new</h2><button class="icon-button" aria-label="Close" data-close>×</button></div>${entries.length?entries.map(e=>`<section class="whats-new-release"><h3>${esc(e.version)}<small>${esc(e.date||'')}</small></h3><ul>${e.items.map(x=>`<li>${esc(x)}</li>`).join('')}</ul></section>`).join(''):'<p class="muted">The change list for this release is not available.</p>'}`;d.showModal();};
+}
 // Quick actions on a row: shown on hover or keyboard focus (always on touch screens). Each
 // opens the same reviewed dialog as its button in the instance panel.
 function rowActions(i){
@@ -224,7 +251,8 @@ function protection() {return protectionUI({snapshot,heading,panel,metric,bytes,
 function monitoring() {return monitor.render() + (readOnly ? '' : alertRules.render());}
 function administration() {
   const status={control:snapshot.fleet,deploy:snapshot.deployments,monitoring:snapshot.monitoring,backups:snapshot.backups};
-  return heading(...pages.administration,snapshot.capabilities?.native?'<button class="secondary" data-first-run-reopen>Getting started</button><button class="secondary" data-manage-users>Users</button><button class="secondary" data-connection-check>Connection check</button><button class="secondary" data-identity-audit>Identity audit</button>':'')+(snapshot.capabilities?.native?releases.render()+native.connectionsPanel()+native.operationsPanel():'')+`<div class="integration-grid">${(snapshot.apps||[]).map(a=>panel(a.name,'Connected workspace service.',`<div class="integration-top">${source(status[a.id])}${pill(a.sso?'Shared sign-in enabled':'Separate login',a.sso?'good':'warn')}</div><p class="integration-detail">${esc(a.url)}</p>${appLink(a.id,'Open settings in '+a.name)}`)).join('')}</div>`+panel('Identity and permissions','Current behavior, with the target design made explicit.',`<dl class="fact-list"><div><dt>SIGNED IN AS</dt><dd>${esc(user.username)}</dd></div><div><dt>WORKSPACE ACCESS</dt><dd>Administrator only</dd></div><div><dt>AUTHENTICATION</dt><dd>Incus Control login</dd></div><div><dt>MANAGEMENT AUTHORIZATION</dt><dd>Control administrator identity for native actions</dd></div></dl><div class="panel-foot">Native infrastructure and deployment actions use your Control identity. Backup management and advanced monitoring remain on existing engines during migration. Native operations are persisted; interrupted actions require inspection before retrying.</div>`);
+  const workspacePanel=readOnly?'':panel('Workspace','Shown in the sidebar, the browser tab and the wall display, for everyone who signs in.',`<form class="workspace-name-form" data-workspace-form><label>Lab name<input name="labName" maxlength="40" placeholder="For example: Home lab" value="${esc(labName())}" autocomplete="off"></label><button class="secondary">Save</button></form>`);
+  return heading(...pages.administration,snapshot.capabilities?.native?'<button class="secondary" data-first-run-reopen>Getting started</button><button class="secondary" data-manage-users>Users</button><button class="secondary" data-connection-check>Connection check</button><button class="secondary" data-identity-audit>Identity audit</button>':'')+workspacePanel+(snapshot.capabilities?.native?releases.render()+native.connectionsPanel()+native.operationsPanel():'')+`<div class="integration-grid">${(snapshot.apps||[]).length?panel('Connected apps','The separate Anvilonix apps this workspace reads from, and how you sign in to each.',(snapshot.apps||[]).map(a=>{const st=status[a.id]?.status;const what=st==='connected'?'Answering':st==='partial'?'Partly answering':st==='unconfigured'?'Not set up in this Dashboard':'Not answering';return `<div class="mini-row app-row"><span class="instance-icon">${icon(a.id==='backups'?'archive':a.id==='monitoring'?'activity':a.id==='deploy'?'send':'grid')}</span><div class="app-copy"><strong>${esc(a.name.charAt(0).toUpperCase()+a.name.slice(1))}</strong><small>${esc(what)} · ${esc(a.url)}</small></div>${source(status[a.id])}${pill(a.sso?'Shared sign-in':'Separate login',a.sso?'good':'warn')}<span class="push">${appLink(a.id,'Open')}</span></div>`;}).join('')):''}</div>`+panel('Identity and permissions','Current behavior, with the target design made explicit.',`<dl class="fact-list"><div><dt>SIGNED IN AS</dt><dd>${esc(user.username)}</dd></div><div><dt>WORKSPACE ACCESS</dt><dd>Administrator only</dd></div><div><dt>AUTHENTICATION</dt><dd>Incus Control login</dd></div><div><dt>MANAGEMENT AUTHORIZATION</dt><dd>Control administrator identity for native actions</dd></div></dl><div class="panel-foot">Infrastructure and deployment actions use your Incus Control identity. Backups, Monitoring, Deploy and Hosts are separate apps that this workspace reads from and links to. Operations are recorded before they run; an interrupted one needs a check before you retry it.</div>`);
 }
 function searchView(query) {
   const matches=searchItems(snapshot,templates,query);
@@ -254,7 +282,7 @@ function bindContent() {
   if(!readOnly&&page()==='assistant')assistant.bind();
   if(!readOnly&&page()==='gitops')gitops.bind();
   if(!readOnly&&page()==='hosts')hosts.bind();
-  if(!readOnly&&page()==='administration'){releases.bind();document.querySelector('[data-first-run-reopen]')?.addEventListener('click',()=>{firstRun.reopen();if(page()==='overview')render();else location.hash='#overview';});}
+  if(!readOnly&&page()==='administration'){bindWorkspaceForm();releases.bind();document.querySelector('[data-first-run-reopen]')?.addEventListener('click',()=>{firstRun.reopen();if(page()==='overview')render();else location.hash='#overview';});}
   document.querySelectorAll('[data-native-move]').forEach(b=>b.onclick=()=>native.instanceMove(selected.serverId,selected.name));
   document.querySelectorAll('[data-alert-ack]').forEach(b=>b.onclick=async()=>{b.disabled=true;try{await api('/api/workspace/alerts/ack',{method:'POST',body:JSON.stringify({key:b.dataset.alertAck})});notify('Alert cleared. Control raises it again on its next check if the condition continues.');await refresh();}catch(e){notify(e.message, 'error');b.disabled=false;}});
   document.querySelector('[data-hosts-scan-all]')?.addEventListener('click',async e=>{e.target.disabled=true;e.target.textContent='Scanning hosts…';try{const r=await scanHosts(api);const failed=Object.values(r.results||{}).flatMap(m=>Object.values(m)).filter(x=>!x.ok).length;notify(failed?`Host scan finished; ${failed} host${failed===1?'':'s'} could not be scanned. See Host access.`:'Host scan finished.');await refresh();}catch(err){notify(err.message, 'error');e.target.disabled=false;e.target.textContent='Scan hosts';}});
@@ -345,12 +373,12 @@ function openTemplate(id) {
   $('#instance-actions').innerHTML=appLink('deploy','Configure in Deploy','primary');$('#instance-dialog').showModal();
 }
 function api(path,options={}) { return requestJSON(path,{...(path.startsWith('/api/auth/')?{timeoutMs:15000}:path==='/api/dashboard'?{timeoutMs:60000}:{}),...options}); }
-function signin(message='') { document.title=BASE_TITLE;document.getElementById('favicon')?.setAttribute('href','/workspace/favicon.svg');topology.reset();releases.reset();insights.reset();drills.reset();assistant.reset();gitops.reset();hosts.reset();native.close();document.querySelectorAll('dialog[open]').forEach(d=>d.close());clearInterval(timer);$('#shell').hidden=true;$('#signin').hidden=false;$('#login-error').textContent=message;showSetupIfRequired(); }
+function signin(message='') { document.title=BASE_TITLE;const tl=$('#brand-tagline');if(tl)tl.textContent='YOUR LAB, CONNECTED.';document.getElementById('favicon')?.setAttribute('href','/workspace/favicon.svg');topology.reset();releases.reset();insights.reset();drills.reset();assistant.reset();gitops.reset();hosts.reset();native.close();document.querySelectorAll('dialog[open]').forEach(d=>d.close());clearInterval(timer);$('#shell').hidden=true;$('#signin').hidden=false;$('#login-error').textContent=message;showSetupIfRequired(); }
 // A new install has no Control users; offer the token-protected first-administrator form instead of sign-in.
 async function showSetupIfRequired() { try{const {required}=await api('/api/auth/setup');$('#setup-form').hidden=!required;$('#signin-form').hidden=required;}catch{$('#setup-form').hidden=true;$('#signin-form').hidden=false;} }
 async function refresh() {
   if(busy)return;busy=true;$('#refresh').disabled=true;
-  try { snapshot=await api('/api/dashboard');readOnly=!!snapshot.readOnly;history.record(snapshot,instancesOf(snapshot));if(snapshot.capabilities?.native){await alertRules.load();try{const catalog=await native.load();if(catalog)templates=catalog;}catch{snapshot.capabilities.native=false;notify('Native tools unavailable. Previously loaded data may be stale.');}}render();if(selected&&$('#instance-dialog').open)renderInstance();if(!readOnly)alertRules.load().catch(()=>{});monitor.refresh();if(snapshot.operations?.some(j=>['queued','running'].includes(j.status)))native.watch(); }
+  try { snapshot=await api('/api/dashboard');readOnly=!!snapshot.readOnly;whatsNew();history.record(snapshot,instancesOf(snapshot));if(snapshot.capabilities?.native){await alertRules.load();try{const catalog=await native.load();if(catalog)templates=catalog;}catch{snapshot.capabilities.native=false;notify('Native tools unavailable. Previously loaded data may be stale.');}}render();if(selected&&$('#instance-dialog').open)renderInstance();if(!readOnly)alertRules.load().catch(()=>{});monitor.refresh();if(snapshot.operations?.some(j=>['queued','running'].includes(j.status)))native.watch(); }
   catch(error) { if(error.status===401||error.status===403)signin(error.message);else{notify(snapshot?'Refresh failed. Previously loaded values may be stale; check Dashboard connectivity.':'Live data could not be loaded. Check connectivity and retry.');if(!snapshot){$('#content').innerHTML='<section class="panel"><h2>Live data unavailable</h2><p class="muted">Dashboard could not finish reading its sources. Retry to load current data.</p><button class="primary" data-retry-live>Retry live data</button></section>';$('#content').querySelector('[data-retry-live]').onclick=refresh;$('#checked').textContent='Live data unavailable';}} }
   finally { busy=false;$('#refresh').disabled=false; }
 }
