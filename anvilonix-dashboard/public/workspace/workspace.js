@@ -49,8 +49,8 @@ function notify(message,kind){
 const native=nativeUI({api,getSnapshot:()=>snapshot,refresh,notice:message=>{notify(message);}});
 const firstRun=firstRunUI({api,refresh:()=>render(),notice:message=>{notify(message);}});
 let snapshot, templates=[], user, busy=false, timer, category='all', filter='all', placement='', selected=null, detailTab='overview';
-const pages = { assistant:['Jarvis','Ask about your infrastructure; changes are proposals you approve.'], gitops:['GitOps','Declared configuration in Git, reviewed drift and an audit trail.'], hosts:['Host access','SSH access for Anvilonix Hosts to scan Incus hosts for package and Incus updates.'], topology:['Infrastructure topology','Configuration dependencies and alert signals.'], gateway:['Gateway','Routes, certificates and application access.'], overview:['Workspace overview','A clear view of your lab. A shorter path to your next action.'], infrastructure:['Infrastructure','Every instance, with its deployment, health and protection in one place.'], deploy:['Deploy services','From a curated template to a verified service.'], protection:['Data protection','Know what is stored. See what still needs verification.'], monitoring:['Fleet monitoring','Live resource samples and active alerts, together.'], administration:['Administration','One workspace, with a clear view of its connections and boundaries.'] };
-const READ_ONLY_PAGES = ['overview', 'infrastructure', 'monitoring'];
+const pages = { wall:['Wall display','Fleet health for a spare screen.'], assistant:['Jarvis','Ask about your infrastructure; changes are proposals you approve.'], gitops:['GitOps','Declared configuration in Git, reviewed drift and an audit trail.'], hosts:['Host access','SSH access for Anvilonix Hosts to scan Incus hosts for package and Incus updates.'], topology:['Infrastructure topology','Configuration dependencies and alert signals.'], gateway:['Gateway','Routes, certificates and application access.'], overview:['Workspace overview','A clear view of your lab. A shorter path to your next action.'], infrastructure:['Infrastructure','Every instance, with its deployment, health and protection in one place.'], deploy:['Deploy services','From a curated template to a verified service.'], protection:['Data protection','Know what is stored. See what still needs verification.'], monitoring:['Fleet monitoring','Live resource samples and active alerts, together.'], administration:['Administration','One workspace, with a clear view of its connections and boundaries.'] };
+const READ_ONLY_PAGES = ['overview', 'infrastructure', 'monitoring', 'wall'];
 let readOnly = false;
 const page = () => pages[location.hash.slice(1)] && (!readOnly || READ_ONLY_PAGES.includes(location.hash.slice(1))) ? location.hash.slice(1) : 'overview';
 function appLink(id,label,cls='secondary') { const app=snapshot?.apps?.find(a=>a.id===id); return app ? link(app.sso ? new URL('/sso/start',app.url).href : app.url,label,cls) : ''; }
@@ -117,9 +117,47 @@ function fleetHealth(){
   const more=attention.length>6?`<button class="text-link" data-health-attention>${attention.length-6} more in Infrastructure →</button>`:'';
   return panel('Fleet health',`${items.length} instance${items.length===1?'':'s'}. State, alerts, backups, updates and usage, combined.`,`<div class="health-counts">${chips}</div>${attention.length?`<h3 class="attention-title">Needs attention</h3>${rows}${more}`:empty('Nothing needs attention','Every instance is healthy or stopped.')}`);
 }
+// Wall display (#wall): fleet health, attention, alerts, backups and connections in large type
+// for a spare screen. No sidebar or header; refreshes with the workspace every 30 seconds.
+let wakeLock=null;
+function wallView(){
+  const known=snapshot.fleet.status==='connected',items=known?instancesOf(snapshot).map(i=>({i,h:instanceHealth(snapshot,i)})):[];
+  const count=l=>items.filter(x=>x.h.level===l).length;
+  const tiles=HEALTH_ORDER.map(l=>`<div class="wall-count health-${l}${count(l)?'':' zero'}"><strong>${count(l)}</strong><span>${esc(HEALTH_LABEL[l])}</span></div>`).join('');
+  const attention=items.filter(x=>NEEDS_ATTENTION.includes(x.h.level)).sort((a,b)=>HEALTH_ORDER.indexOf(a.h.level)-HEALTH_ORDER.indexOf(b.h.level)||a.i.name.localeCompare(b.i.name));
+  const why=h=>h.reasons.filter(r=>r.level===h.level).map(r=>r.text).join(' · ');
+  const list=attention.length?attention.slice(0,10).map(({i,h})=>`<li class="health-${h.level}"><span class="health-dot"></span><strong>${esc(i.name)}</strong><small>${esc(i.serverName)} · ${esc(why(h))}</small></li>`).join('')+(attention.length>10?`<li class="wall-more">${attention.length-10} more</li>`:''):'<li class="wall-ok">Nothing needs attention</li>';
+  const alerts=snapshot.alerts.status!=='connected'?'<li class="wall-unknown">Alerts could not be read</li>':(snapshot.alerts.data?.active||[]).length?(snapshot.alerts.data.active).slice(0,8).map(a=>`<li class="${a.severity==='critical'?'health-bad':'health-warn'}"><span class="health-dot"></span><strong>${esc(a.title||a.rule||'Alert')}</strong><small>${esc(a.subject||a.message||'')}</small></li>`).join(''):'<li class="wall-ok">No active alerts</li>';
+  const cov=snapshot.backups?.status==='connected'?(snapshot.backups.data?.coverage||[]):null,now=Date.now();
+  const recent=cov?cov.filter(c=>c.latestBackup?.createdAt&&now-Date.parse(c.latestBackup.createdAt)<48*3600000).length:0;
+  const backups=cov?`<div class="wall-stat"><strong>${recent}<small>/${cov.length}</small></strong><span>backed up in the last 48 hours</span></div><div class="wall-stat"><strong>${cov.filter(c=>c.coverage==='missing').length}</strong><span>with no backup or schedule</span></div>`:`<div class="wall-stat muted"><span>${snapshot.backups?.status==='unconfigured'?'Backups not added':'Backups could not be read'}</span></div>`;
+  const servers=(snapshot.fleet.data||[]).map(sv=>`<li class="${sv.reachable?'health-good':'health-bad'}"><span class="health-dot"></span><strong>${esc(sv.name)}</strong><small>${sv.reachable?`${sv.running} running of ${sv.total}`:'Not reachable'}</small></li>`).join('')||'<li class="wall-unknown">No connections</li>';
+  const clock=new Date().toLocaleTimeString([], {hour:'2-digit',minute:'2-digit'});
+  return `<section class="wall" data-wall><header class="wall-top"><div class="wall-brand"><span class="brand-icon">A</span>ANVILONIX</div><div class="wall-meta"><span class="wall-clock" data-wall-clock>${esc(clock)}</span><span>${known?'Updated '+esc(ago(snapshot.generatedAt)):'Fleet data unavailable'}</span></div><div class="wall-controls"><button class="secondary" data-wall-fullscreen>${icon('monitor')}Full screen</button><a class="secondary" href="#overview" data-wall-exit>Exit</a></div></header>
+<div class="wall-counts">${tiles}</div>
+<div class="wall-grid"><div class="wall-card wall-wide"><h2>Needs attention</h2><ul>${list}</ul></div><div class="wall-card"><h2>Active alerts</h2><ul>${alerts}</ul></div><div class="wall-card"><h2>Backups</h2>${backups}</div><div class="wall-card wall-conn"><h2>Connections</h2><ul>${servers}</ul></div></div></section>`;
+}
+function bindWall(){
+  const fs=document.querySelector('[data-wall-fullscreen]');if(!fs)return;
+  fs.onclick=async()=>{try{if(document.fullscreenElement)await document.exitFullscreen();else await document.documentElement.requestFullscreen();}catch{notify('Full screen is not available in this browser.','warn');}};
+  document.querySelector('[data-wall-exit]').onclick=()=>{if(document.fullscreenElement)document.exitFullscreen().catch(()=>{});};
+  if(!wakeLock&&navigator.wakeLock)navigator.wakeLock.request('screen').then(l=>{wakeLock=l;l.addEventListener('release',()=>{wakeLock=null;});}).catch(()=>{});
+  // Fade the controls while the mouse is still.
+  const wall=document.querySelector('[data-wall]');let idle;const wake=()=>{wall.classList.remove('idle');clearTimeout(idle);idle=setTimeout(()=>wall.classList.add('idle'),4000);};wall.onmousemove=wake;wake();
+}
+document.addEventListener('keydown',e=>{if(e.key==='Escape'&&document.body.classList.contains('wall-mode')&&!document.fullscreenElement&&!document.querySelector('dialog[open]'))location.hash='#overview';});
+setInterval(()=>{const c=document.querySelector('[data-wall-clock]');if(c)c.textContent=new Date().toLocaleTimeString([], {hour:'2-digit',minute:'2-digit'});},15000);
+// Quick actions on a row: shown on hover or keyboard focus (always on touch screens). Each
+// opens the same reviewed dialog as its button in the instance panel.
+function rowActions(i){
+  if(readOnly||!snapshot.capabilities?.native)return '';
+  const b=(action,ic,label)=>`<button class="row-action" data-row-action="${action}" data-server="${esc(i.serverId)}" data-name="${esc(i.name)}" aria-label="${esc(label)} ${esc(i.name)}" title="${esc(label)}">${icon(ic)}</button>`;
+  const running=i.status==='Running';
+  return `<span class="row-actions">${running?b('terminal','terminal','Terminal')+b('restart','refresh','Restart'):i.status==='Stopped'?b('start','play','Start'):''}${b('snapshots','camera','Snapshots')}</span>`;
+}
 function table(items,limit=Infinity) {
   if (!items.length) return empty('No instances in this view','Register a cluster in Control, deploy a service, or adjust the filter.');
-  return `<div class="table-wrap"><table><thead><tr>${sortHeader('name','INSTANCE')}${sortHeader('health','HEALTH')}<th>ADDRESS</th>${sortHeader('cpu','CPU')}${sortHeader('memory','MEMORY')}${sortHeader('disk','DISK')}<th>CONNECTION / HOST</th><th></th></tr></thead><tbody>${sortInstances(items).slice(0,limit).map(i => { const d=deploymentFor(snapshot,i); return `<tr><td><button class="name-button" data-instance="${esc(i.serverId)}" data-name="${esc(i.name)}"><span class="instance-icon">${icon(i.type==='virtual-machine'?'monitor':'box')}</span><span class="name-copy"><strong>${esc(i.name)}</strong><small>${i.type==='virtual-machine'?'Virtual machine':'Container'} · ${esc(i.status||'Unknown')}</small></span></button></td>${instanceCells(i,d)}<td>${esc(i.serverName)}<small>${esc(i.host||'Host not reported')}</small></td><td class="table-actions"><button data-instance="${esc(i.serverId)}" data-name="${esc(i.name)}" aria-label="Inspect ${esc(i.name)}">Inspect →</button></td></tr>`; }).join('')}</tbody></table></div>`;
+  return `<div class="table-wrap"><table><thead><tr>${sortHeader('name','INSTANCE')}${sortHeader('health','HEALTH')}<th>ADDRESS</th>${sortHeader('cpu','CPU')}${sortHeader('memory','MEMORY')}${sortHeader('disk','DISK')}<th>CONNECTION / HOST</th><th></th></tr></thead><tbody>${sortInstances(items).slice(0,limit).map(i => { const d=deploymentFor(snapshot,i); return `<tr><td><button class="name-button" data-instance="${esc(i.serverId)}" data-name="${esc(i.name)}"><span class="instance-icon">${icon(i.type==='virtual-machine'?'monitor':'box')}</span><span class="name-copy"><strong>${esc(i.name)}</strong><small>${i.type==='virtual-machine'?'Virtual machine':'Container'} · ${esc(i.status||'Unknown')}</small></span></button></td>${instanceCells(i,d)}<td>${esc(i.serverName)}<small>${esc(i.host||'Host not reported')}</small></td><td class="table-actions">${rowActions(i)}<button data-instance="${esc(i.serverId)}" data-name="${esc(i.name)}" aria-label="Inspect ${esc(i.name)}">Inspect →</button></td></tr>`; }).join('')}</tbody></table></div>`;
 }
 function alertList(limit=5) {
   if (snapshot.alerts.status!=='connected') return empty('Alert source unavailable','Current alert state could not be read. This is not an all-clear.');
@@ -163,7 +201,7 @@ function overview() {
   if(needsFirstRun(snapshot,readOnly))return heading('Set up Anvilonix','Connect your first Incus server. Each step is checked before the next one.')+firstRun.render(snapshot);
   const instances=instancesOf(snapshot),running=instances.filter(i=>i.status==='Running').length, servers=snapshot.fleet.data||[],resources=snapshot.backups.data?.resources||[],active=snapshot.alerts.data?.active||[],known=snapshot.fleet.status==='connected',unreachable=servers.filter(s=>!s.reachable).length,alertsKnown=snapshot.alerts.status==='connected';
   const deploy=(snapshot.deployments.data||[]).filter(d=>d.status!=='deleted'),ready=deploy.filter(d=>d.serviceStatus==='ready');
-  return heading('Workspace overview','A clear view of your lab. A shorter path to your next action.', `<a class="secondary" href="#infrastructure">View infrastructure</a><a class="primary" href="#deploy">＋ Deploy a service</a>`)
+  return heading('Workspace overview','A clear view of your lab. A shorter path to your next action.', `<a class="secondary" href="#wall">${icon('monitor')}Wall display</a><a class="secondary" href="#infrastructure">View infrastructure</a><a class="primary" href="#deploy">＋ Deploy a service</a>`)
   + `<div class="source-line"><span class="live-dot"></span><span>${known?(unreachable?'Partial fleet data · some servers unavailable':'Connected to your infrastructure'):'Fleet data unavailable'}</span><span>·</span><span>Checked ${esc(ago(snapshot.generatedAt))}</span><span class="right">Updates every 30 seconds</span></div>`
   + (!readOnly&&snapshot.capabilities?.native?firstRun.checklist(snapshot):'')
   + fleetHealth()
@@ -198,12 +236,14 @@ function render() {
   $('#breadcrumb').textContent=query?'SEARCH':current.toUpperCase();
   document.querySelectorAll('nav a[data-page]').forEach(a=>{a.hidden=readOnly&&!READ_ONLY_PAGES.includes(a.dataset.page);a.classList.toggle('active',a.dataset.page===current&&!query);if(a.dataset.page===current&&!query)a.setAttribute('aria-current','page');else a.removeAttribute('aria-current');});
   $('#instance-count').textContent=snapshot.fleet.status==='connected'?instancesOf(snapshot).length:'—';
-  $('#content').innerHTML=(readOnly?'<div class="callout">Read-only view: your Control role cannot use Dashboard\'s management tools. You can see the fleet, alerts and monitoring that your Control account may read. Ask an administrator for changes.</div>':'')+(query?searchView(query):({assistant:()=>heading('Jarvis','Ask about your infrastructure. Jarvis reads live state; any change is a proposal you approve.')+assistant.render(),gitops:()=>heading(...pages.gitops)+gitops.render(),hosts:()=>heading(...pages.hosts)+hosts.render(),topology:()=>heading('Infrastructure topology','Read-only configuration evidence. Arrows point from prerequisite to consumer.')+topology.render(snapshot.fleet.data||[]),overview,infrastructure,deploy:deployPage,protection,monitoring,administration,gateway:()=>gateway.render()}[current])());
+  $('#content').innerHTML=(readOnly?'<div class="callout">Read-only view: your Control role cannot use Dashboard\'s management tools. You can see the fleet, alerts and monitoring that your Control account may read. Ask an administrator for changes.</div>':'')+(query?searchView(query):({assistant:()=>heading('Jarvis','Ask about your infrastructure. Jarvis reads live state; any change is a proposal you approve.')+assistant.render(),gitops:()=>heading(...pages.gitops)+gitops.render(),hosts:()=>heading(...pages.hosts)+hosts.render(),topology:()=>heading('Infrastructure topology','Read-only configuration evidence. Arrows point from prerequisite to consumer.')+topology.render(snapshot.fleet.data||[]),overview,infrastructure,deploy:deployPage,protection,monitoring,administration,gateway:()=>gateway.render(),wall:wallView}[current])());
   if(readOnly)document.querySelectorAll('#content a[href^="#"]').forEach(a=>{if(!READ_ONLY_PAGES.includes(a.getAttribute('href').slice(1)))a.hidden=true;});
   $('#checked').textContent=`LIVE SOURCES / LAST REFRESH ${stamp(snapshot.generatedAt)}`;
   bindContent();
   tabStatus();
   syncMobileNav();
+  document.body.classList.toggle('wall-mode',current==='wall'&&!query);
+  if(current==='wall'&&!query)bindWall();else if(wakeLock){wakeLock.release().catch(()=>{});wakeLock=null;}
 }
 function bindContent() {
   document.querySelectorAll('[data-publish-deployment]').forEach(b=>b.onclick=()=>gateway.publish(b.dataset.publishDeployment));
@@ -230,6 +270,7 @@ function bindContent() {
   document.querySelectorAll('[data-instance]').forEach(b=>b.onclick=()=>openInstance(b.dataset.instance,b.dataset.name));
   document.querySelectorAll('[data-template]').forEach(b=>b.onclick=()=>openTemplate(b.dataset.template));
   document.querySelectorAll('[data-filter]').forEach(b=>b.onclick=()=>{filter=b.dataset.filter;render();});
+  document.querySelectorAll('[data-row-action]').forEach(b=>b.onclick=e=>{e.stopPropagation();const i=instancesOf(snapshot).find(x=>x.serverId===b.dataset.server&&x.name===b.dataset.name);if(!i)return;const t={...i},a=b.dataset.rowAction;if(a==='terminal')native.terminal(t);else if(a==='snapshots')native.snapshots(t);else native.power(t,a);});
   document.querySelectorAll('[data-sort]').forEach(b=>b.onclick=()=>{const k=b.dataset.sort;if(sortKey===k)sortDir=-sortDir;else{sortKey=k;sortDir=SORT_FIRST[k];}render();document.querySelector(`[data-sort="${k}"]`)?.focus();});
   document.querySelectorAll('[data-health-attention]').forEach(b=>b.onclick=()=>{filter='attention';if(page()==='infrastructure')render();else location.hash='#infrastructure';});
   if ($('#instance-host')) $('#instance-host').onchange=e=>{placement=e.target.value;render();};
@@ -356,6 +397,7 @@ function paletteCommands(){
     act(`Create image from ${i.name}`,'layers',()=>native.publishImage({...i}));
   }
   if(manage)for(const t of templates)out.push({group:'Templates',label:`Deploy ${t.name}`,hint:t.category,icon:categoryIcon(t.category),keywords:`${t.id} ${t.category||''}`,run:()=>native.deploy(t.id)});
+  out.push({group:'Workspace',label:'Wall display',icon:'monitor',keywords:'tv kiosk full screen status board',run:()=>{location.hash='#wall';}});
   out.push({group:'Workspace',label:'Keyboard shortcuts',icon:'keyboard',keywords:'help keys hotkeys',run:()=>showShortcuts()});
   out.push({group:'Workspace',label:'Refresh',icon:'refresh',keywords:'reload update',run:()=>refresh()});
   for(const [t,[ic,label]] of Object.entries(THEMES))out.push({group:'Workspace',label:`Theme: ${label}`,icon:ic,keywords:'appearance colour color mode dark light',run:()=>applyTheme(t)});
