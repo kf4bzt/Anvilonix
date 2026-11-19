@@ -57,6 +57,8 @@ export function projectInstance(inst, serverName) {
     ipv4: instanceIPv4(inst),
     host: loc && loc !== 'none' ? loc : (serverName || ''),
     createdAt: inst.created_at || '',
+    // Incus sets last_used_at when an instance starts, so for a running one it is its uptime start.
+    startedAt: inst.status === 'Running' && inst.last_used_at && !String(inst.last_used_at).startsWith('0001-') ? inst.last_used_at : '',
     image: instanceImageName(config),
     category,
     memory: (inst.state && inst.state.memory && inst.state.memory.usage) || 0,

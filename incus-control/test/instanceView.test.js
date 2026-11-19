@@ -23,7 +23,7 @@ test('maps image, created, ipv4, and core fields', () => {
   }), 'srv');
   assert.deepEqual(out, {
     name: 'web', type: 'container', status: 'Running', ipv4: '192.168.1.50',
-    host: 'srv', createdAt: '2026-07-23T14:00:00Z', image: 'Debian bookworm amd64', category: 'container', memory: 52428800,
+    host: 'srv', createdAt: '2026-07-23T14:00:00Z', startedAt: '', image: 'Debian bookworm amd64', category: 'container', memory: 52428800,
     cpu: 0,
     diskUsed: 0,
     diskTotal: 0,
@@ -106,4 +106,11 @@ test('exposes only topology NIC fields including inherited devices', () => {
     { name: 'ens3', network: 'br0', parent: '' },
     { name: 'eth1', network: '', parent: 'lan0' },
   ]);
+});
+
+test('startedAt is the last start time of a running instance only', async () => {
+  const { projectInstance } = await import('../lib/instanceView.js');
+  assert.equal(projectInstance({ name: 'a', status: 'Running', last_used_at: '2026-11-19T10:00:00Z' }).startedAt, '2026-11-19T10:00:00Z');
+  assert.equal(projectInstance({ name: 'a', status: 'Stopped', last_used_at: '2026-11-19T10:00:00Z' }).startedAt, '');
+  assert.equal(projectInstance({ name: 'a', status: 'Running', last_used_at: '0001-01-01T00:00:00Z' }).startedAt, '');
 });
