@@ -2,6 +2,7 @@
 
 ## Completed
 
+- Golden image fix (v0.2.0-alpha.62): the temporary preparation copy keeps only its root disk, so a source with port forwards (proxy devices) no longer fails with "address already in use".
 - Golden images (v0.2.0-alpha.61): `POST /api/servers/:id/instances/:name/publish-image` publishes an instance's disk as a local image. By default it prepares a network-less temporary copy of a snapshot (clears the machine ID and SSH host keys, resets cloud-init); the snapshot and copy are always removed. `GET .../images/published` lists them, and create accepts `imageSource: "local"`. Replaces the settings-only template-spec for the Dashboard.
 - Client certificate for the Dashboard's first run (v0.2.0-alpha.60): `GET /api/client-certificate` (administrators) returns Control's public Incus client certificate and its SHA-256 fingerprint, so the Dashboard's Set up Anvilonix page can show the `incus config trust add-certificate` step. The private key is never read.
 - Control's web UI retired (v0.2.0-alpha.59): `CONTROL_UI` defaults to `disabled`, so `/` serves a short page pointing at the Anvilonix Dashboard (`DASHBOARD_URL`). The API, WebSockets, `/metrics` and sign-in are unchanged. `CONTROL_UI=enabled` keeps the old UI for one release. **Operational impact:** bookmarks to Control's UI now land on that page; use the Dashboard.
