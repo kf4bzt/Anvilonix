@@ -109,6 +109,9 @@ start failure that rolled back on its own, and rollback.
   → Users), then set `DEPLOY_CONTROL_USERNAME` and `DEPLOY_CONTROL_PASSWORD`. For the
   Dashboard to list deployments, create a Deploy login and set `DEPLOY_USERNAME` and
   `DEPLOY_PASSWORD`. Then run `docker compose up -d` again.
+- **Wall displays:** create a Control **viewer** account, set `DISPLAY_USERNAME` and
+  `DISPLAY_PASSWORD`, then create links under Administration → Wall displays
+  ([guide](../../anvilonix-dashboard/docs/wall-displays.md)).
 - **Hosts:** set `HOSTS_SOURCE_ADDRESS` (this machine's address as the Incus hosts see
   it). If this install runs inside an Incus instance of the cluster it updates, also set
   `HOSTS_INSTANCE`. Then follow Host access in the Dashboard.

@@ -209,3 +209,4 @@ body.wall-mode aside,body.wall-mode .main-shell>header,body.wall-mode footer,bod
 .app-copy{min-width:0}.app-copy small{overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
 .app-row .app-copy{flex:1}
 .display-link{display:grid;gap:8px}.display-link-row{display:flex;align-items:center;gap:8px;min-width:0}.display-link-row code{overflow-wrap:anywhere;font-size:12px;padding:6px 8px;border:1px solid var(--line);border-radius:5px;background:var(--bg);flex:1;min-width:0}.display-list{margin-top:14px}
+.display-link{margin-bottom:14px}

@@ -1,30 +1,65 @@
 [
-  {"version": "0.31.0", "date": "2026-11-19", "items": [
-    "What's new: after an update, this note lists what changed.",
-    "Name your lab under Administration → Workspace; it shows in the sidebar, the browser tab and the wall display.",
-    "Dialogs and side panels match the page style; Protection and Administration are easier to read."
-  ]},
-  {"version": "0.30.0", "date": "2026-11-19", "items": [
-    "Quick actions on instance rows: terminal, start or restart, and snapshots.",
-    "Wall display: full-screen fleet health for a spare screen (overview header or Ctrl+K → wall)."
-  ]},
-  {"version": "0.29.0", "date": "2026-11-19", "items": [
-    "Larger small text throughout.",
-    "Phones get a bottom bar and a More sheet.",
-    "Topology and Jarvis use the shared page header; the instance panel's Health tab is merged into its overview."
-  ]},
-  {"version": "0.28.0", "date": "2026-11-19", "items": [
-    "Notifications with icons, colours and a close button.",
-    "Readable dates (\"5 min ago\") with the full date on hover.",
-    "Sortable instance table, loading placeholders and a ? shortcut list."
-  ]},
-  {"version": "0.27.0", "date": "2026-11-19", "items": [
-    "Fleet health on the overview, in the browser tab and on the topology map."
-  ]},
-  {"version": "0.26.0", "date": "2026-11-19", "items": [
-    "Light theme and a Ctrl+K command palette."
-  ]},
-  {"version": "0.25.0", "date": "2026-11-19", "items": [
-    "Instance health, live usage columns and an instance summary."
-  ]}
+  {
+    "version": "0.32.0",
+    "date": "2026-11-20",
+    "items": [
+      "Wall display links: Administration → Wall displays creates a link that keeps a screen on the wall display, signed in across restarts, and can be revoked."
+    ]
+  },
+  {
+    "version": "0.31.0",
+    "date": "2026-11-19",
+    "items": [
+      "What's new: after an update, this note lists what changed.",
+      "Name your lab under Administration → Workspace; it shows in the sidebar, the browser tab and the wall display.",
+      "Dialogs and side panels match the page style; Protection and Administration are easier to read."
+    ]
+  },
+  {
+    "version": "0.30.0",
+    "date": "2026-11-19",
+    "items": [
+      "Quick actions on instance rows: terminal, start or restart, and snapshots.",
+      "Wall display: full-screen fleet health for a spare screen (overview header or Ctrl+K → wall)."
+    ]
+  },
+  {
+    "version": "0.29.0",
+    "date": "2026-11-19",
+    "items": [
+      "Larger small text throughout.",
+      "Phones get a bottom bar and a More sheet.",
+      "Topology and Jarvis use the shared page header; the instance panel's Health tab is merged into its overview."
+    ]
+  },
+  {
+    "version": "0.28.0",
+    "date": "2026-11-19",
+    "items": [
+      "Notifications with icons, colours and a close button.",
+      "Readable dates (\"5 min ago\") with the full date on hover.",
+      "Sortable instance table, loading placeholders and a ? shortcut list."
+    ]
+  },
+  {
+    "version": "0.27.0",
+    "date": "2026-11-19",
+    "items": [
+      "Fleet health on the overview, in the browser tab and on the topology map."
+    ]
+  },
+  {
+    "version": "0.26.0",
+    "date": "2026-11-19",
+    "items": [
+      "Light theme and a Ctrl+K command palette."
+    ]
+  },
+  {
+    "version": "0.25.0",
+    "date": "2026-11-19",
+    "items": [
+      "Instance health, live usage columns and an instance summary."
+    ]
+  }
 ]

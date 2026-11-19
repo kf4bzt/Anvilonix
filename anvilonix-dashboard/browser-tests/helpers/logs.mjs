@@ -10,7 +10,7 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { createApp } from '../../app.js';
 
-export async function startLogDashboard({ stopped = false, snapshotPolicy = false, snapshotExpiry = false, imageCleanup = false, resources = false, insights = false, releases = false, diagnostics = false, topology = false, declarations = false, maintenanceRuns = false, failure = false, drills = false, forwards = false, loadBalancers = false, assistant = false, gitops = false, hosts = false, fresh = false, golden = false, live = false } = {}) {
+export async function startLogDashboard({ stopped = false, snapshotPolicy = false, snapshotExpiry = false, imageCleanup = false, resources = false, insights = false, releases = false, diagnostics = false, topology = false, declarations = false, maintenanceRuns = false, failure = false, drills = false, forwards = false, loadBalancers = false, assistant = false, gitops = false, hosts = false, fresh = false, golden = false, live = false, display = false } = {}) {
     const runMemory=maintenanceMemory();
     const serviceMemory=declarationMemory();
     const releasePalette=createHash('sha256').update(readFileSync(new URL('../../public/anvilonix-palette.css',import.meta.url))).digest('hex');
@@ -60,7 +60,8 @@ export async function startLogDashboard({ stopped = false, snapshotPolicy = fals
             const frames=[{type:'token',text:'Checking '},{type:'token',text:'<b>web</b>'},{type:'done',reply:'**web** is stopped. <img src=x onerror=alert(1)>',pendingAction:{id:'proposal-0123456789abcdef',description:'Start instance web',rollback:'Stop it again from Infrastructure.'}}];
             return new Response(new ReadableStream({start(c){const e=new TextEncoder();for(const f of frames)c.enqueue(e.encode(`data: ${JSON.stringify(f)}\n\n`));c.close();}}),{status:200,headers:{'content-type':'text/event-stream'}});
         },
-        login: async () => ({ username: 'alice', role: 'admin' }),
+        // display: the wall display account signs in as a viewer.
+        login: async (username) => display && username === 'wall' ? { username: 'wall', role: 'viewer' } : { username: 'alice', role: 'admin' },
         async request(path, options = {}) {
             calls.push({ path, method: options.method || 'GET' });
             if(maintenanceRuns&&path.includes('/topology/maintenance-runs'))return runMemory.request(path,options);
@@ -149,7 +150,7 @@ export async function startLogDashboard({ stopped = false, snapshotPolicy = fals
         },
     };
     const peerApps=releases?Object.fromEntries(['backups','deploy','monitoring'].map(id=>[id,{name:id,publicUrl:`https://${id}.invalid`}])):{};
-    const app = createApp({ dataDir, sessionSecret: 'test-log-session-'.repeat(4), controlUrl: 'https://control.invalid', siteUrl:releases?'https://site.invalid':undefined, apps: peerApps, ...(hosts?{hostsUrl:'http://hosts.invalid',hostsToken:'h'.repeat(40)}:{}) }, { clientFactory: origin => {
+    const app = createApp({ dataDir, ...(display?{displayUsername:'wall',displayPassword:'pw'}:{}), sessionSecret: 'test-log-session-'.repeat(4), controlUrl: 'https://control.invalid', siteUrl:releases?'https://site.invalid':undefined, apps: peerApps, ...(hosts?{hostsUrl:'http://hosts.invalid',hostsToken:'h'.repeat(40)}:{}) }, { clientFactory: origin => {
         if(hosts&&origin==='http://hosts.invalid')return hostsRunner;
         if(!releases||origin==='https://control.invalid')return control;
         const id=new URL(origin).hostname.split('.')[0],app='anvilonix-'+id;
