@@ -2,11 +2,14 @@ import { randomUUID } from 'node:crypto';
 import { waitForInstanceOperationsToEnd } from './incusOperations.js';
 const GiB=1024**3;
 export const backupSafetyPolicy={maxConcurrent:1,maxQueued:20,cooldownSeconds:60,minHeadroomBytes:2*GiB,minHeadroomFraction:0.15,maxLoadPerThread:0.8,retryMinutes:15};
+// Incus reports the one-minute load as resources.load.average1min (json tag). Older code
+// and fixtures used the Go field name Average1Min, which Incus never sends; accept both.
+export const loadAverage1Min=r=>r?.load?.average1min??r?.load?.Average1Min;
 export const deferred=message=>Object.assign(new Error(message),{backupDeferred:true});
 // Incus reports used memory rather than Linux MemAvailable. Headroom is a
 // conservative total-used estimate; cache-heavy hosts can be deferred too.
 export function assessHost(resources){
- const total=resources?.memory?.total,used=resources?.memory?.used,threads=resources?.cpu?.total,load=resources?.load?.Average1Min;
+ const total=resources?.memory?.total,used=resources?.memory?.used,threads=resources?.cpu?.total,load=loadAverage1Min(resources);
  if(![total,used,threads,load].every(v=>typeof v==='number'&&Number.isFinite(v))||total<=0||used<0||used>total||threads<=0||load<0)throw deferred('Host memory/load metrics unavailable; export not started');
  const headroom=total-used,required=Math.max(backupSafetyPolicy.minHeadroomBytes,total*backupSafetyPolicy.minHeadroomFraction);
  if(headroom<required)throw deferred('Host memory headroom below 15% or 2 GiB reserve; export not started');

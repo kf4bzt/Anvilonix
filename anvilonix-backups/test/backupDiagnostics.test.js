@@ -6,7 +6,7 @@ import {join} from 'node:path';
 import {appendDiagnostic,publicDiagnostics,createRunDiagnostics} from '../lib/backupDiagnostics.js';
 import {createBackupStore} from '../lib/backupStore.js';
 import {publicBackupRun} from '../lib/protectionView.js';
-const healthy=()=>({memory:{total:16*1024**3,used:4*1024**3},cpu:{total:4},load:{Average1Min:0.2}});
+const healthy=()=>({memory:{total:16*1024**3,used:4*1024**3},cpu:{total:4},load:{average1min:0.2}});
 async function setup(t){const dir=await mkdtemp(join(tmpdir(),'backup-diagnostics-'));t.after(()=>rm(dir,{recursive:true,force:true}));const store=createBackupStore(join(dir,'backups.json')),run=await store.recordRun({sourceId:'s',instance:'app',status:'running'});return {store,run};}
 test('bounded diagnostics retain first samples, latest samples and whole-run peaks without raw errors',()=>{
  let d;for(let i=0;i<200;i++)d=appendDiagnostic(d,{kind:'sample',at:new Date(i*1000).toISOString(),host:'node3',state:i===20?'pressure':'ok',headroomBytes:i===20?1:1000,loadPerThread:i===20?4:0.2,rawError:'secret-url'});
@@ -15,7 +15,7 @@ test('bounded diagnostics retain first samples, latest samples and whole-run pea
 test('sampler records pressure, unreachable/moved gaps; stop removes timers and does not leak errors',async t=>{
  const {store,run}=await setup(t);let callback,cleared=false,mode='ok';
  const d=createRunDiagnostics({store,runId:run.id,setTimer:fn=>{callback=fn;return 1;},clearTimer:()=>cleared=true});
- const client={getInstance:async()=>({location:mode==='moved'?'node4':'node3'}),getResources:async()=>{if(mode==='unavailable')throw Error('credential://secret');const r=healthy();if(mode==='pressure')r.load.Average1Min=8;return r;}};
+ const client={getInstance:async()=>({location:mode==='moved'?'node4':'node3'}),getResources:async()=>{if(mode==='unavailable')throw Error('credential://secret');const r=healthy();if(mode==='pressure')r.load.average1min=8;return r;}};
  await d.phase('export');const sample=await d.start({source:{type:'incus'},client,instance:'app',host:'node3'});
  for(const next of ['pressure','unavailable','moved']){mode=next;await sample();}
  await d.stop();callback();await sample();

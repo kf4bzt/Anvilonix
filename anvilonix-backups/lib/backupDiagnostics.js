@@ -1,3 +1,4 @@
+import { loadAverage1Min } from './backupSafety.js';
 // Bounded, allowlisted evidence. Never persist upstream errors or credentials.
 const phases=new Set(['database-export','s3-upload','s3-verify','s3-stored','queued','cooldown','preflight','export','download','source-cleanup','local-stored','offsite-copy','offsite-copied','offsite-failed','success','failed','deferred','needs-review','incus-check']);
 const number=v=>typeof v==='number'&&Number.isFinite(v)&&v>=0?v:null;
@@ -36,7 +37,7 @@ export function createRunDiagnostics({store,runId,clock=()=>Date.now(),intervalM
      const placement=resource?.kind==='custom-volume'?await client.getStorageVolume(resource.pool,'custom',resource.name,resource.standalone?'':resource.member):await client.getInstance(instance);
      const placementLocation=resource?(placement.location||(resource.standalone?'':resource.member)):placement.location;
      if((placementLocation||'Standalone')!==host){await record({kind:'sample',host,state:'moved'});return;}
-     const r=await client.getResources(placementLocation||''),total=r?.memory?.total,used=r?.memory?.used,threads=r?.cpu?.total,load=r?.load?.Average1Min;
+     const r=await client.getResources(placementLocation||''),total=r?.memory?.total,used=r?.memory?.used,threads=r?.cpu?.total,load=loadAverage1Min(r);
      if([total,used,threads,load].some(v=>number(v)===null)||!total||used>total||!threads)throw Error('metrics unavailable');
      const headroomBytes=total-used,requiredBytes=Math.max(2*1024**3,total*0.15),loadPerThread=load/threads;
      const collected=await collectHost({source,host,before:previousHost});previousHost=collected.before||null;

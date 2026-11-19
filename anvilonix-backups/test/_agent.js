@@ -17,7 +17,7 @@ import { createApp } from '../server.js';
 // and getResources), added to any fake Incus client that doesn't define them.
 export const healthyHost = {
   getInstance: async () => ({ location: 'node-1', devices: {} }),
-  getResources: async () => ({ memory: { total: 64 * 1024 ** 3, used: 8 * 1024 ** 3 }, cpu: { total: 16 }, load: { Average1Min: 1 } }),
+  getResources: async () => ({ memory: { total: 64 * 1024 ** 3, used: 8 * 1024 ** 3 }, cpu: { total: 16 }, load: { average1min: 1 } }),
 };
 
 export async function makeApp({ users = [], appVersion, ...extra } = {}) {

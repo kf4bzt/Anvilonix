@@ -5,13 +5,13 @@ import {tmpdir} from 'node:os';
 import {join} from 'node:path';
 import {createBackupStore} from '../lib/backupStore.js';
 import {createBackupSafety,assessHost,preflightIncus} from '../lib/backupSafety.js';
-const healthy=()=>({memory:{total:16*1024**3,used:4*1024**3},cpu:{total:4},load:{Average1Min:0.1}});
+const healthy=()=>({memory:{total:16*1024**3,used:4*1024**3},cpu:{total:4},load:{average1min:0.1}});
 const client={getInstance:async()=>({location:'node3'}),getResources:async target=>{assert.equal(target,'node3');return healthy();}};
 const args={source:{id:'s',type:'incus'},instance:'app',client};
 async function setup(t,extra={}){const dir=await mkdtemp(join(tmpdir(),'backup-safety-'));t.after(()=>rm(dir,{recursive:true,force:true}));const store=createBackupStore(join(dir,'backups.json'));return {store,safety:createBackupSafety({store,cooldownMs:0,...extra})};}
 test('headroom and load guards reject pressure, invalid and missing metrics',()=>{
  assert.ok(assessHost(healthy()).headroomBytes>0);
- for(const r of [{}, {...healthy(),load:{}},{...healthy(),memory:{total:16*1024**3,used:15*1024**3}},{...healthy(),load:{Average1Min:4}},{...healthy(),cpu:{total:0}}])assert.throws(()=>assessHost(r),e=>e.backupDeferred);
+ for(const r of [{}, {...healthy(),load:{}},{...healthy(),memory:{total:16*1024**3,used:15*1024**3}},{...healthy(),load:{average1min:4}},{...healthy(),cpu:{total:0}}])assert.throws(()=>assessHost(r),e=>e.backupDeferred);
 });
 test('preflight reads the actual instance member and rejects movement/unreachable metrics',async()=>{
  assert.equal((await preflightIncus(args)).host,'node3');let n=0;
@@ -109,7 +109,7 @@ test('a lock held by an export running in this process cannot be released',async
 
 test('a deliberate stop releases the lock only after Incus confirms the export ended',async t=>{
  const stop=()=>Object.assign(Error('S3 streaming backup did not verify: Streaming archive exceeds its reviewed bound (5 GiB)'),{localStop:true,stopReason:'Streaming archive exceeds its reviewed bound (5 GiB)'});
- const incusArgs=(running)=>({source:{id:'src',type:'incus'},instance:'linkwarden',client:{getInstance:async()=>({location:'lab02'}),getResources:async()=>({memory:{total:64*1024**3,used:8*1024**3},cpu:{total:4},load:{Average1Min:0.1}}),getOperations:async()=>({running:running()})}});
+ const incusArgs=(running)=>({source:{id:'src',type:'incus'},instance:'linkwarden',client:{getInstance:async()=>({location:'lab02'}),getResources:async()=>({memory:{total:64*1024**3,used:8*1024**3},cpu:{total:4},load:{average1min:0.1}}),getOperations:async()=>({running:running()})}});
  // Incus still exporting on the first check, then done.
  {const {store,safety}=await setup(t,{sleep:async()=>{},settleIntervalMs:1});let checks=0;
   await assert.rejects(safety.run(incusArgs(()=>++checks<2?[{status:'Running',description:'Backing up instance'}]:[]),async()=>{throw stop();}),e=>!e.backupUncertain&&!e.backupDeferred&&/Export stopped: Streaming archive exceeds its reviewed bound \(5 GiB\)\. Incus confirmed no export is running/.test(e.message));
@@ -123,4 +123,13 @@ test('a deliberate stop releases the lock only after Incus confirms the export e
  {const {store,safety}=await setup(t);let asked=0;
   await assert.rejects(safety.run(incusArgs(()=>{asked++;return [];}),async()=>{throw Error('source disconnected');}),e=>e.backupUncertain===true);
   assert.equal(asked,0);assert.ok((await store.getBackupSafety()).lease);}
+});
+
+test('the host load is read from Incus\'s real field name (average1min); the Go field name is still accepted', async () => {
+  const { assessHost, loadAverage1Min } = await import('../lib/backupSafety.js');
+  const incus = { memory: { total: 16 * 1024 ** 3, used: 4 * 1024 ** 3 }, cpu: { total: 4 }, load: { average1min: 0.69, average5min: 1.1, average10min: 1.29, processes: 1234 } };
+  assert.equal(loadAverage1Min(incus), 0.69);
+  assert.ok(assessHost(incus).loadPerThread > 0.17 && assessHost(incus).loadPerThread < 0.18);
+  assert.equal(loadAverage1Min({ load: { Average1Min: 0.2 } }), 0.2);
+  assert.throws(() => assessHost({ ...incus, load: {} }), /metrics unavailable/);
 });
