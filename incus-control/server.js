@@ -21,6 +21,7 @@ import { createInitialSetup } from './lib/initialSetup.js';
 import { meRoutes } from './routes/me.js';
 import { userRoutes } from './routes/users.js';
 import { serverRoutes } from './routes/servers.js';
+import { clientCertificateRoutes } from './routes/clientCertificate.js';
 import { templateRoutes } from './routes/templates.js';
 import { createTemplateStore } from './lib/templateStore.js';
 import { makeClientFactory } from './lib/clientFactory.js';
@@ -379,6 +380,7 @@ export function createApp({ configPath, usersPath, setupTokenPath, setupEnv = pr
   app.use(meRoutes({ getUserStore, appVersion }));
   app.use(userRoutes({ getUserStore }));
   app.use(serverRoutes({ getServerStore }));
+  app.use(clientCertificateRoutes({ getConfig }));
   app.use(templateRoutes({ getTemplateStore }));
   const invalidateDashboard = (serverId) => { dashboardSnapshotCache.invalidate(serverId); assistantFleetCache.invalidate(serverId); };
   app.use(instanceRoutes({
