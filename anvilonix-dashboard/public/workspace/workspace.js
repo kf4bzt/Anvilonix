@@ -52,7 +52,7 @@ const gitops=gitopsUI({api,servers:()=>snapshot?.fleet?.data||[],changed:()=>{if
 const hosts=hostsUI({api,changed:()=>{if(snapshot&&!readOnly&&page()==='hosts')render();},scanned:()=>refresh()});
 const drills=drillsUI({api,changed:()=>{if(snapshot&&!readOnly&&page()==='protection')render();}});
 const insights=insightsUI({api,changed:()=>{if(snapshot&&!readOnly&&page()==='overview')render();}});
-const topology=topologyUI({api,watchOperations:()=>native.watch(),reviewMove:(s,n)=>native.instanceMove(s,n),reviewEvacuate:(s,n)=>native.memberEvacuate(s,n),changed:()=>{if(snapshot&&!readOnly&&page()==='topology')render();}});
+const topology=topologyUI({api,healthOf:(serverId,name)=>{const i=snapshot&&instancesOf(snapshot).find(x=>x.serverId===serverId&&x.name===name);return i?instanceHealth(snapshot,i):null;},watchOperations:()=>native.watch(),reviewMove:(s,n)=>native.instanceMove(s,n),reviewEvacuate:(s,n)=>native.memberEvacuate(s,n),changed:()=>{if(snapshot&&!readOnly&&page()==='topology')render();}});
 const releases=releasesUI({api,changed:()=>{if(snapshot&&!readOnly&&page()==='administration')render();}});
 function evidence(d) { return d ? pill(readinessLabels[d.serviceStatus] || 'Not verified', d.serviceStatus==='ready'?'good':['setup-failed','timed-out'].includes(d.serviceStatus)?'bad':'warn') : pill('Not tracked'); }
 function canMoveInstance(instance,snapshot){
@@ -75,6 +75,29 @@ function healthBadge(h,{reasons=false}={}){const top=h.reasons.find(r=>r.level==
 const usage=(used,total,fmt)=>used===null?'<span class="muted">—</span>':`${esc(fmt(used))}${total?`<small>of ${esc(fmt(total))}</small><progress value="${Math.min(used,total)}" max="${total}" aria-label="${esc(Math.round(used/total*100))}% used"></progress>`:''}`;
 function instanceCells(i){const h=instanceHealth(snapshot,i),m=instanceMetrics(snapshot,i),cpu=m.cpuPercent===null?`<span class="muted" title="${i.status==='Running'?'Add Monitoring to measure CPU':'Not running'}">—</span>`:`${esc(m.cpuPercent.toFixed(m.cpuPercent<10?1:0))}%<progress value="${Math.min(m.cpuPercent,100)}" max="100" aria-label="CPU ${esc(Math.round(m.cpuPercent))}%"></progress>`;
  return `<td>${healthBadge(h)}</td><td>${m.ipv4?`<code>${esc(m.ipv4)}</code>`:'<span class="muted">—</span>'}${m.startedAt?`<small>up ${esc(duration(Date.now()-Date.parse(m.startedAt)))}</small>`:''}</td><td class="usage">${cpu}</td><td class="usage">${usage(m.memoryUsed,m.memoryLimit,bytes)}</td><td class="usage">${usage(m.diskUsed,m.diskTotal,bytes)}</td>`;}
+// The browser tab shows how many instances need attention: "(2) Anvilonix · …" and an
+// amber or red dot on the icon, so problems are visible from any other tab.
+const BASE_TITLE=document.title;
+function tabStatus(){
+  const levels=snapshot&&snapshot.fleet.status==='connected'?instancesOf(snapshot).map(i=>instanceHealth(snapshot,i).level):[];
+  const bad=levels.filter(l=>l==='bad').length,warn=levels.filter(l=>l==='warn').length,n=bad+warn;
+  document.title=n?`(${n}) ${BASE_TITLE}`:BASE_TITLE;
+  const icon=document.getElementById('favicon'),href=`/workspace/favicon${bad?'-bad':warn?'-warn':''}.svg`;
+  if(icon&&icon.getAttribute('href')!==href)icon.setAttribute('href',href);
+}
+// Overview: how the whole fleet is doing, and what to look at first.
+const NEEDS_ATTENTION=['bad','warn','unknown'],HEALTH_ORDER=['bad','warn','unknown','off','good'];
+function fleetHealth(){
+  if(snapshot.fleet.status!=='connected')return '';
+  const items=instancesOf(snapshot).map(i=>({i,h:instanceHealth(snapshot,i)}));if(!items.length)return '';
+  const count=l=>items.filter(x=>x.h.level===l).length;
+  const chips=HEALTH_ORDER.filter(count).map(l=>NEEDS_ATTENTION.includes(l)?`<button class="health-count health-${l}" data-health-attention><span class="health-dot"></span><strong>${count(l)}</strong>${esc(HEALTH_LABEL[l])}</button>`:`<span class="health-count health-${l}"><span class="health-dot"></span><strong>${count(l)}</strong>${esc(HEALTH_LABEL[l])}</span>`).join('');
+  const attention=items.filter(x=>NEEDS_ATTENTION.includes(x.h.level)).sort((a,b)=>HEALTH_ORDER.indexOf(a.h.level)-HEALTH_ORDER.indexOf(b.h.level)||a.i.name.localeCompare(b.i.name));
+  const why=h=>h.reasons.filter(r=>r.level===h.level).map(r=>r.text).join(' · ');
+  const rows=attention.slice(0,6).map(({i,h})=>`<div class="mini-row attention-row"><span class="health health-${h.level}"><span class="health-dot"></span></span><div><strong>${esc(i.name)}</strong><small>${esc(i.serverName)} · ${esc(why(h))}</small></div><button class="secondary push" data-instance="${esc(i.serverId)}" data-name="${esc(i.name)}">Open</button></div>`).join('');
+  const more=attention.length>6?`<button class="text-link" data-health-attention>${attention.length-6} more in Infrastructure →</button>`:'';
+  return panel('Fleet health',`${items.length} instance${items.length===1?'':'s'}. State, alerts, backups, updates and usage, combined.`,`<div class="health-counts">${chips}</div>${attention.length?`<h3 class="attention-title">Needs attention</h3>${rows}${more}`:empty('Nothing needs attention','Every instance is healthy or stopped.')}`);
+}
 function table(items,limit=Infinity) {
   if (!items.length) return empty('No instances in this view','Register a cluster in Control, deploy a service, or adjust the filter.');
   return `<div class="table-wrap"><table><thead><tr><th>INSTANCE</th><th>HEALTH</th><th>ADDRESS</th><th>CPU</th><th>MEMORY</th><th>DISK</th><th>CONNECTION / HOST</th><th></th></tr></thead><tbody>${items.slice(0,limit).map(i => { const d=deploymentFor(snapshot,i); return `<tr><td><button class="name-button" data-instance="${esc(i.serverId)}" data-name="${esc(i.name)}"><span class="instance-icon">${icon(i.type==='virtual-machine'?'monitor':'box')}</span><span class="name-copy"><strong>${esc(i.name)}</strong><small>${i.type==='virtual-machine'?'Virtual machine':'Container'} · ${esc(i.status||'Unknown')}</small></span></button></td>${instanceCells(i,d)}<td>${esc(i.serverName)}<small>${esc(i.host||'Host not reported')}</small></td><td class="table-actions"><button data-instance="${esc(i.serverId)}" data-name="${esc(i.name)}" aria-label="Inspect ${esc(i.name)}">Inspect →</button></td></tr>`; }).join('')}</tbody></table></div>`;
@@ -124,15 +147,16 @@ function overview() {
   return heading('Workspace overview','A clear view of your lab. A shorter path to your next action.', `<a class="secondary" href="#infrastructure">View infrastructure</a><a class="primary" href="#deploy">＋ Deploy a service</a>`)
   + `<div class="source-line"><span class="live-dot"></span><span>${known?(unreachable?'Partial fleet data · some servers unavailable':'Connected to your infrastructure'):'Fleet data unavailable'}</span><span>·</span><span>Checked ${esc(ago(snapshot.generatedAt))}</span><span class="right">Updates every 30 seconds</span></div>`
   + (!readOnly&&snapshot.capabilities?.native?firstRun.checklist(snapshot):'')
+  + fleetHealth()
   + `<div class="metrics">${metric('Instances',known?instances.length:'—',known?`${running} running · ${servers.length} registered clusters / servers${unreachable?` · ${unreachable} unreachable, excluded`:''}`:'Control source unavailable','server')}${metric('Verified services',['connected','partial'].includes(snapshot.deployments.status)?ready.length:'—',`${deploy.length} tracked deployments · readiness checked separately`,'check')}${metric('Stored backups',snapshot.backups.status==='connected'?(snapshot.backups.data.storage?.backupCount??resources.reduce((n,r)=>n+(r.backupCount||0),0)):'—','Stored copies · restore verification not reported','archive')}${metric('Active alerts',alertsKnown?active.length:'—',alertsKnown?(active.length?'Review current alerts':'No active alerts reported'):'Alert source unavailable','bell')}</div>`
   + (!readOnly?insights.render(servers):'')
   + `<div class="columns"><div>${panel('Your infrastructure','Select an instance to see the complete picture.',table(instances,6),'<a class="text-link" href="#infrastructure">View all →</a>')}${panel('Recent activity','Across operations and deployments.',activityList(activities()),source(snapshot.audit))}</div><div>${panel('Needs attention','Live alerts from Incus Control.',alertList(3),source(snapshot.alerts))}${panel('Protection at a glance','Stored backups and last recorded runs.',snapshot.backups.status!=='connected'?empty('Protection data unavailable','Connect or check the Backups status integration.'):resources.length?resources.slice(0,3).map(r=>`<div class="mini-row"><span class="instance-icon">${icon('archive')}</span><div>${esc(r.instance)}<small>Latest copy ${esc(ago(r.latestBackup?.createdAt))}</small></div><div class="push">${esc(r.backupCount)} copies<small>${esc(r.lastRun?.status || 'Run not reported')}</small></div></div>`).join('')+`<div class="panel-foot">Restore verification is not reported.</div>`:empty('No stored backups reported','Create a protection plan in Backups.'),'<a class="text-link" href="#protection">Protection →</a>')}</div></div>`
   + panel('One continuous workflow','The modules share the same workspace and instance context.',`<div class="journey"><a href="#deploy">01 / Deploy<span>Choose a service template</span></a><a href="#infrastructure">02 / Operate<span>Inspect instance and readiness</span></a><a href="#monitoring">03 / Observe<span>Review health and alerts</span></a><a href="#protection">04 / Protect<span>Inspect backups and recovery</span></a></div>`);
 }
 function infrastructure() {
-  const all=instancesOf(snapshot),items=filterInstances(all,filter,placement),hosts=placementOptions(all);
+  const all=instancesOf(snapshot),items=filter==='attention'?filterInstances(all,'all',placement).filter(i=>NEEDS_ATTENTION.includes(instanceHealth(snapshot,i).level)):filterInstances(all,filter,placement),hosts=placementOptions(all);
   const hostFilter=`<label class="host-filter">Host<select id="instance-host"><option value="">All hosts</option>${placement&&!hosts.some(h=>h.key===placement)?'<option value="'+esc(placement)+'" selected>Selected host unavailable in latest inventory</option>':''}${hosts.map(h=>`<option value="${esc(h.key)}" ${h.key===placement?'selected':''}>${esc(h.label)}</option>`).join('')}</select></label>`;
-  return heading(...pages.infrastructure, snapshot.capabilities?.native?'<button class="secondary" data-connect>＋ Connect Incus</button><button class="primary" data-create-instance>＋ Create instance</button>':'')+`<div class="toolbar"><div class="filters">${[['all','All instances'],['running','Running'],['container','Containers'],['vm','Virtual machines']].map(([id,label])=>`<button class="filter ${id===filter?'active':''}" data-filter="${id}">${label}</button>`).join('')}</div>${hostFilter}<span class="muted tiny-label">${items.length} OF ${all.length} INSTANCES / ${esc(snapshot.fleet.status)}</span></div>`+panel('Instance inventory','Same instance. Deployment, health, protection and activity.',table(items),source(snapshot.fleet))+(snapshot.capabilities?.native?native.connectionsPanel()+native.operationsPanel():panel('Cluster connections','Control remains the source of truth for cluster registration.',(snapshot.fleet.data||[]).map(s=>`<div class="mini-row"><span class="instance-icon">${icon('server')}</span><div>${esc(s.name)}<small>${s.reachable?`${s.running} running / ${s.total} total`:'Connection unavailable'}</small></div><div class="push">${pill(s.reachable?'Connected':'Unavailable',s.reachable?'good':'bad')}</div></div>`).join('')||empty('No cluster connections reported','Use Open management to register your Incus server.')))+updatesPanel();
+  return heading(...pages.infrastructure, snapshot.capabilities?.native?'<button class="secondary" data-connect>＋ Connect Incus</button><button class="primary" data-create-instance>＋ Create instance</button>':'')+`<div class="toolbar"><div class="filters">${[['all','All instances'],['attention','Needs attention'],['running','Running'],['container','Containers'],['vm','Virtual machines']].map(([id,label])=>`<button class="filter ${id===filter?'active':''}" data-filter="${id}">${label}</button>`).join('')}</div>${hostFilter}<span class="muted tiny-label">${items.length} OF ${all.length} INSTANCES / ${esc(snapshot.fleet.status)}</span></div>`+panel('Instance inventory','Same instance. Deployment, health, protection and activity.',table(items),source(snapshot.fleet))+(snapshot.capabilities?.native?native.connectionsPanel()+native.operationsPanel():panel('Cluster connections','Control remains the source of truth for cluster registration.',(snapshot.fleet.data||[]).map(s=>`<div class="mini-row"><span class="instance-icon">${icon('server')}</span><div>${esc(s.name)}<small>${s.reachable?`${s.running} running / ${s.total} total`:'Connection unavailable'}</small></div><div class="push">${pill(s.reachable?'Connected':'Unavailable',s.reachable?'good':'bad')}</div></div>`).join('')||empty('No cluster connections reported','Use Open management to register your Incus server.')))+updatesPanel();
 }
 function deployPage() {
   const records=snapshot.deployments.data||[],categories=[...new Set(templates.map(t=>t.category))].sort(),items=templates.filter(t=>category==='all'||t.category===category);
@@ -159,6 +183,7 @@ function render() {
   if(readOnly)document.querySelectorAll('#content a[href^="#"]').forEach(a=>{if(!READ_ONLY_PAGES.includes(a.getAttribute('href').slice(1)))a.hidden=true;});
   $('#checked').textContent=`LIVE SOURCES / LAST REFRESH ${stamp(snapshot.generatedAt)}`;
   bindContent();
+  tabStatus();
 }
 function bindContent() {
   document.querySelectorAll('[data-publish-deployment]').forEach(b=>b.onclick=()=>gateway.publish(b.dataset.publishDeployment));
@@ -185,6 +210,7 @@ function bindContent() {
   document.querySelectorAll('[data-instance]').forEach(b=>b.onclick=()=>openInstance(b.dataset.instance,b.dataset.name));
   document.querySelectorAll('[data-template]').forEach(b=>b.onclick=()=>openTemplate(b.dataset.template));
   document.querySelectorAll('[data-filter]').forEach(b=>b.onclick=()=>{filter=b.dataset.filter;render();});
+  document.querySelectorAll('[data-health-attention]').forEach(b=>b.onclick=()=>{filter='attention';if(page()==='infrastructure')render();else location.hash='#infrastructure';});
   if ($('#instance-host')) $('#instance-host').onchange=e=>{placement=e.target.value;render();};
   if ($('#category')) $('#category').onchange=e=>{category=e.target.value;render();};
 }
@@ -258,7 +284,7 @@ function openTemplate(id) {
   $('#instance-actions').innerHTML=appLink('deploy','Configure in Deploy','primary');$('#instance-dialog').showModal();
 }
 function api(path,options={}) { return requestJSON(path,{...(path.startsWith('/api/auth/')?{timeoutMs:15000}:path==='/api/dashboard'?{timeoutMs:60000}:{}),...options}); }
-function signin(message='') { topology.reset();releases.reset();insights.reset();drills.reset();assistant.reset();gitops.reset();hosts.reset();native.close();document.querySelectorAll('dialog[open]').forEach(d=>d.close());clearInterval(timer);$('#shell').hidden=true;$('#signin').hidden=false;$('#login-error').textContent=message;showSetupIfRequired(); }
+function signin(message='') { document.title=BASE_TITLE;document.getElementById('favicon')?.setAttribute('href','/workspace/favicon.svg');topology.reset();releases.reset();insights.reset();drills.reset();assistant.reset();gitops.reset();hosts.reset();native.close();document.querySelectorAll('dialog[open]').forEach(d=>d.close());clearInterval(timer);$('#shell').hidden=true;$('#signin').hidden=false;$('#login-error').textContent=message;showSetupIfRequired(); }
 // A new install has no Control users; offer the token-protected first-administrator form instead of sign-in.
 async function showSetupIfRequired() { try{const {required}=await api('/api/auth/setup');$('#setup-form').hidden=!required;$('#signin-form').hidden=required;}catch{$('#setup-form').hidden=true;$('#signin-form').hidden=false;} }
 async function refresh() {
