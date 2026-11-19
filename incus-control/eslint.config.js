@@ -3,7 +3,7 @@ import globals from 'globals';
 
 export default [
   {
-    ignores: ['public/vendor/**', 'data/**', 'coverage/**'],
+    ignores: ['data/**', 'coverage/**'],
   },
   js.configs.recommended,
   {
@@ -18,16 +18,9 @@ export default [
     },
   },
   {
-    files: ['server.js', 'bin/**/*.js', 'lib/**/*.js', 'routes/**/*.js', 'auth/**/*.js', 'test/**/*.js', 'browser-tests/**/*.mjs', 'playwright.config.js'],
+    files: ['server.js', 'bin/**/*.js', 'lib/**/*.js', 'routes/**/*.js', 'shared/**/*.js', 'auth/**/*.js', 'test/**/*.js'],
     languageOptions: {
       globals: { ...globals.node },
-    },
-  },
-  {
-    files: ['public/**/*.js'],
-    languageOptions: {
-      // Terminal/FitAddon come from the xterm <script> tags loaded before app.js.
-      globals: { ...globals.browser, Terminal: 'readonly', FitAddon: 'readonly' },
     },
   },
 ];

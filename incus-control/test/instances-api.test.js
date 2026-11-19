@@ -67,7 +67,7 @@ test('unknown action is rejected', async () => {
 test('successful instance actions, creation, and deletion invalidate the affected dashboard once', async () => {
   const { app, serverId } = await seededApp([{ username: 'op', role: 'operator' }]);
   const invalidations = [];
-  app.locals.dashboardSnapshotCache.invalidate = (id) => invalidations.push(id);
+  app.locals.assistantFleetCache.invalidate = (id) => invalidations.push(id);
   const op = await loggedInAgent(app, 'pw', 'op');
 
   assert.equal((await op.post(`/api/servers/${serverId}/instances/web/action`).send({ action: 'restart' })).status, 200);
@@ -94,7 +94,7 @@ test('instance reads, validation failures, and failed upstream writes do not inv
   const admin = await loggedInAgent(app);
   const created = await admin.post('/api/servers').send({ name: 'p', apiUrl: 'https://x:8443', fingerprint: 'aa' });
   const invalidations = [];
-  app.locals.dashboardSnapshotCache.invalidate = (id) => invalidations.push(id);
+  app.locals.assistantFleetCache.invalidate = (id) => invalidations.push(id);
   const base = `/api/servers/${created.body.id}/instances`;
 
   assert.equal((await admin.get(base)).status, 200);
@@ -149,7 +149,7 @@ test('every snapshot-relevant instance mutation invalidates once after its write
     markMutationComplete();
     return result;
   };
-  app.locals.dashboardSnapshotCache.invalidate = (id) => {
+  app.locals.assistantFleetCache.invalidate = (id) => {
     assert.equal(currentMutation?.complete, true, `invalidated before ${currentMutation?.name} completed`);
     invalidations.push(id);
     currentMutation = null;
@@ -167,12 +167,9 @@ test('every snapshot-relevant instance mutation invalidates once after its write
   await expectInvalidation('add port', () => admin.post(`${base}/ports`).send({ host: 8081, container: 81, protocol: 'tcp' }), 201);
   await expectInvalidation('delete port', () => admin.delete(`${base}/ports/port-tcp-8080`), 200);
   await expectInvalidation('assign profiles', () => admin.put(`${base}/profiles`).send({ profiles: ['default', 'app'] }), 200);
-  await expectInvalidation('add nic', () => admin.post(`${base}/nics`).send({ network: 'br0', name: 'eth2' }), 201);
-  await expectInvalidation('delete nic', () => admin.delete(`${base}/nics/eth1`), 200);
   await expectInvalidation('edit config', () => admin.put(`${base}/config`).send({ cpu: '2' }), 200);
-  await expectInvalidation('resize disk', () => admin.put(`${base}/disk`).send({ size: '20GiB' }), 200);
   await expectInvalidation('move instance', () => admin.post(`${base}/move`).send({ target: 'node2' }), 200);
-  assert.equal(invalidations.length, 9);
+  assert.equal(invalidations.length, 6);
 });
 
 test('failed, invalid, and missing-resource instance mutations do not invalidate', async () => {
@@ -215,7 +212,7 @@ test('failed, invalid, and missing-resource instance mutations do not invalidate
   const created = await admin.post('/api/servers').send({ name: 'p', apiUrl: 'https://x:8443', fingerprint: 'aa' });
   const base = `/api/servers/${created.body.id}/instances/web`;
   const invalidations = [];
-  app.locals.dashboardSnapshotCache.invalidate = (id) => invalidations.push(id);
+  app.locals.assistantFleetCache.invalidate = (id) => invalidations.push(id);
   app.locals.updatesStore.saveGuestUpdateEntry = async () => { throw failed('update persistence rejected', 503); };
 
   assert.equal((await admin.post(`${base}/check-updates`)).status, 503);
@@ -223,12 +220,7 @@ test('failed, invalid, and missing-resource instance mutations do not invalidate
   assert.equal((await admin.delete(`${base}/ports/port-tcp-8080`)).status, 502);
   assert.equal((await admin.delete(`${base}/ports/port-tcp-9999`)).status, 404);
   assert.equal((await admin.put(`${base}/profiles`).send({ profiles: ['default', 'app'] })).status, 502);
-  assert.equal((await admin.post(`${base}/nics`).send({ network: 'br0', name: 'eth2' })).status, 502);
-  assert.equal((await admin.delete(`${base}/nics/eth1`)).status, 502);
-  assert.equal((await admin.delete(`${base}/nics/eth9`)).status, 404);
   assert.equal((await admin.put(`${base}/config`).send({ cpu: '2' })).status, 502);
-  assert.equal((await admin.put(`${base}/disk`).send({ size: '20GiB' })).status, 502);
-  assert.equal((await admin.put(`${base}/disk`).send({ size: 'invalid' })).status, 400);
   assert.equal((await admin.post(`${base}/move`).send({ target: 'node2' })).status, 502);
   assert.equal((await admin.post(`${base}/move`).send({ target: 'bad target' })).status, 400);
   assert.deepEqual(invalidations, []);
@@ -633,18 +625,6 @@ test('viewer cannot read logs (operator only)', async () => {
   assert.equal((await val.get(`${base}/console`)).status, 403);
 });
 
-test('GET net-config returns profiles + parsed nics', async () => {
-  const factory = async () => ({ getInstance: async () => ({ name: 'k', profiles: ['default'], devices: { eth1: { type: 'nic', name: 'eth1', nictype: 'bridged', parent: 'br0' } }, expanded_devices: { eth0: { type: 'nic', name: 'eth0', nictype: 'bridged', parent: 'br0' }, eth1: { type: 'nic', name: 'eth1', nictype: 'bridged', parent: 'br0' } } }) });
-  const { app } = await makeApp({ clientFactory: factory });
-  const ad = await loggedInAgent(app);
-  const srv = await ad.post('/api/servers').send({ name: 'p', apiUrl: 'https://x:8443', fingerprint: 'aa' });
-  const res = await ad.get(`/api/servers/${srv.body.id}/instances/k/net-config`);
-  assert.equal(res.status, 200);
-  assert.deepEqual(res.body.profiles, ['default']);
-  assert.equal(res.body.nics.length, 2);
-  assert.equal(res.body.nics.find((n) => n.key === 'eth0').inherited, true);
-});
-
 test('PUT profiles patches the instance; invalid 400', async () => {
   const calls = [];
   const factory = async () => ({ patchInstance: async (n, b) => { calls.push(b); return {}; } });
@@ -656,41 +636,6 @@ test('PUT profiles patches the instance; invalid 400', async () => {
   assert.deepEqual(calls.at(-1), { profiles: ['default', 'bridgeprofile'] });
   assert.equal((await ad.put(base).send({ profiles: [] })).status, 400);
   assert.equal((await ad.put(base).send({ profiles: 'x' })).status, 400);
-});
-
-test('POST nics adds a nic; dup 409; bad network 400; bad name 400', async () => {
-  const calls = [];
-  const factory = async () => ({
-    getInstance: async () => ({ name: 'k', devices: { eth0: { type: 'nic', name: 'eth0' } } }),
-    getNetwork: async (n) => (n === 'br0' ? { name: 'br0', type: 'bridge', managed: false } : (() => { const e = new Error('not found'); e.statusCode = 404; throw e; })()),
-    patchInstance: async (nm, b) => { calls.push(b); return {}; },
-  });
-  const { app } = await makeApp({ clientFactory: factory });
-  const ad = await loggedInAgent(app);
-  const srv = await ad.post('/api/servers').send({ name: 'p', apiUrl: 'https://x:8443', fingerprint: 'aa' });
-  const base = `/api/servers/${srv.body.id}/instances/k/nics`;
-  const ok = await ad.post(base).send({ network: 'br0', name: 'eth1' });
-  assert.equal(ok.status, 201);
-  assert.deepEqual(calls.at(-1), { devices: { eth1: { type: 'nic', name: 'eth1', nictype: 'bridged', parent: 'br0' } } });
-  assert.equal((await ad.post(base).send({ network: 'br0', name: 'eth0' })).status, 409); // dup interface
-  assert.equal((await ad.post(base).send({ network: 'nope', name: 'eth2' })).status, 400); // unknown network
-  assert.equal((await ad.post(base).send({ network: 'br0', name: 'bad name' })).status, 400); // bad iface
-});
-
-test('DELETE nics removes via full-config PUT; unknown 404', async () => {
-  let put = null;
-  const inst = { name: 'k', architecture: 'x86_64', config: { 'limits.cpu': '2' }, ephemeral: false, profiles: ['default'], description: 'd',
-    devices: { eth1: { type: 'nic', name: 'eth1', nictype: 'bridged', parent: 'br0' }, root: { type: 'disk' } } };
-  const factory = async () => ({ getInstance: async () => inst, putInstance: async (n, b) => { put = b; return {}; } });
-  const { app } = await makeApp({ clientFactory: factory });
-  const ad = await loggedInAgent(app);
-  const srv = await ad.post('/api/servers').send({ name: 'p', apiUrl: 'https://x:8443', fingerprint: 'aa' });
-  const base = `/api/servers/${srv.body.id}/instances/k/nics`;
-  assert.equal((await ad.delete(`${base}/eth1`)).status, 200);
-  assert.equal('eth1' in put.devices, false);
-  assert.equal(put.devices.root.type, 'disk');
-  assert.deepEqual(put.profiles, ['default']);
-  assert.equal((await ad.delete(`${base}/eth9`)).status, 404);
 });
 
 test('create honors profiles + network (adds eth0 nic)', async () => {
@@ -709,7 +654,7 @@ test('create honors profiles + network (adds eth0 nic)', async () => {
   assert.deepEqual(captured.devices.eth0, { type: 'nic', name: 'eth0', nictype: 'bridged', parent: 'br0' });
 });
 
-test('viewer cannot change profiles or nics (operator only)', async () => {
+test('viewer cannot change profiles (operator only)', async () => {
   const factory = async () => ({ getInstance: async () => ({ name: 'k', devices: {} }), patchInstance: async () => ({}), putInstance: async () => ({}), getNetwork: async () => ({ name: 'br0', type: 'bridge' }) });
   const { app } = await makeApp({ users: [{ username: 'val', role: 'viewer' }], clientFactory: factory });
   const ad = await loggedInAgent(app);
@@ -717,8 +662,6 @@ test('viewer cannot change profiles or nics (operator only)', async () => {
   const val = await loggedInAgent(app, 'pw', 'val');
   const b = `/api/servers/${srv.body.id}/instances/k`;
   assert.equal((await val.put(`${b}/profiles`).send({ profiles: ['default'] })).status, 403);
-  assert.equal((await val.post(`${b}/nics`).send({ network: 'br0' })).status, 403);
-  assert.equal((await val.delete(`${b}/nics/eth1`)).status, 403);
 });
 
 test('POST .../check-updates runs the probe for a running instance and upserts the store', async () => {
@@ -764,79 +707,3 @@ test('POST .../check-updates is operator-role (viewer forbidden)', async () => {
   assert.equal(res.status, 403);
 });
 
-test('GET .../template-spec derives a template spec from the raw instance (works for a stopped instance too)', async () => {
-  const factory = async () => ({
-    getInstance: async (n) => ({
-      name: n, type: 'container', status: 'Stopped',
-      config: { 'volatile.base_image': 'fp123', 'limits.cpu': '1' },
-      profiles: ['default'],
-      expanded_devices: { 'port-tcp-80': { type: 'proxy', listen: 'tcp:0.0.0.0:80', connect: 'tcp:127.0.0.1:80' } },
-    }),
-  });
-  const { app } = await makeApp({ clientFactory: factory });
-  const ad = await loggedInAgent(app);
-  const srv = await ad.post('/api/servers').send({ name: 'p', apiUrl: 'https://x:8443', fingerprint: 'aa' });
-  const res = await ad.get(`/api/servers/${srv.body.id}/instances/web/template-spec`);
-  assert.equal(res.status, 200);
-  assert.equal(res.body.imageFingerprint, 'fp123');
-  assert.equal(res.body.cpu, '1');
-  assert.deepEqual(res.body.profiles, ['default']);
-  assert.deepEqual(res.body.ports, [{ host: '80', container: '80', protocol: 'tcp' }]);
-});
-
-test('GET .../template-spec is operator-role (viewer forbidden)', async () => {
-  const factory = async () => ({ getInstance: async (n) => ({ name: n, type: 'container', config: {}, profiles: [], expanded_devices: {} }) });
-  const { app } = await makeApp({ clientFactory: factory, users: [{ username: 'val', role: 'viewer' }] });
-  const ad = await loggedInAgent(app);
-  const srv = await ad.post('/api/servers').send({ name: 'p', apiUrl: 'https://x:8443', fingerprint: 'aa' });
-  const val = await loggedInAgent(app, 'pw', 'val');
-  const res = await val.get(`/api/servers/${srv.body.id}/instances/web/template-spec`);
-  assert.equal(res.status, 403);
-});
-
-test('PUT .../disk merges size onto the existing (possibly profile-inherited) root device, and clears it on blank', async () => {
-  const calls = [];
-  const inst = { name: 'k', expanded_devices: { root: { type: 'disk', pool: 'default', path: '/' } }, devices: {} };
-  const factory = async () => ({ getInstance: async () => inst, patchInstance: async (n, b) => { calls.push(b); return {}; } });
-  const { app } = await makeApp({ clientFactory: factory });
-  const ad = await loggedInAgent(app);
-  const srv = await ad.post('/api/servers').send({ name: 'p', apiUrl: 'https://x:8443', fingerprint: 'aa' });
-  const base = `/api/servers/${srv.body.id}/instances/k/disk`;
-  const res = await ad.put(base).send({ size: '20GiB' });
-  assert.equal(res.status, 200);
-  assert.deepEqual(calls.at(-1), { devices: { root: { type: 'disk', pool: 'default', path: '/', size: '20GiB' } } });
-
-  const clear = await ad.put(base).send({ size: '' });
-  assert.equal(clear.status, 200);
-  assert.deepEqual(calls.at(-1), { devices: { root: { type: 'disk', pool: 'default', path: '/' } } });
-});
-
-test('PUT .../disk rejects an invalid size and never patches', async () => {
-  const calls = [];
-  const factory = async () => ({ getInstance: async () => ({ name: 'k', expanded_devices: { root: { type: 'disk' } } }), patchInstance: async (n, b) => { calls.push(b); return {}; } });
-  const { app } = await makeApp({ clientFactory: factory });
-  const ad = await loggedInAgent(app);
-  const srv = await ad.post('/api/servers').send({ name: 'p', apiUrl: 'https://x:8443', fingerprint: 'aa' });
-  const res = await ad.put(`/api/servers/${srv.body.id}/instances/k/disk`).send({ size: 'not-a-size' });
-  assert.equal(res.status, 400);
-  assert.equal(calls.length, 0);
-});
-
-test('PUT .../disk rejects when the instance has no disk-type root device', async () => {
-  const factory = async () => ({ getInstance: async () => ({ name: 'k', expanded_devices: { root: { type: 'none' } } }) });
-  const { app } = await makeApp({ clientFactory: factory });
-  const ad = await loggedInAgent(app);
-  const srv = await ad.post('/api/servers').send({ name: 'p', apiUrl: 'https://x:8443', fingerprint: 'aa' });
-  const res = await ad.put(`/api/servers/${srv.body.id}/instances/k/disk`).send({ size: '20GiB' });
-  assert.equal(res.status, 400);
-});
-
-test('PUT .../disk is operator-role (viewer forbidden)', async () => {
-  const factory = async () => ({ getInstance: async () => ({ name: 'k', expanded_devices: { root: { type: 'disk' } } }), patchInstance: async () => ({}) });
-  const { app } = await makeApp({ clientFactory: factory, users: [{ username: 'val', role: 'viewer' }] });
-  const ad = await loggedInAgent(app);
-  const srv = await ad.post('/api/servers').send({ name: 'p', apiUrl: 'https://x:8443', fingerprint: 'aa' });
-  const val = await loggedInAgent(app, 'pw', 'val');
-  const res = await val.put(`/api/servers/${srv.body.id}/instances/k/disk`).send({ size: '20GiB' });
-  assert.equal(res.status, 403);
-});

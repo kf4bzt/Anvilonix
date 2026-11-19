@@ -103,19 +103,3 @@ test('GET /metrics has no confidence gauge for a server until its confidence has
   assert.match(after.text, /^incus_control_confidence_last_evaluated_timestamp_seconds\{server="tardis-lab",server_id="[^"]+"\} \d+$/m);
 });
 
-test('GET /metrics also picks up a confidence score cached via GET /api/overview (Fleet Overview)', async () => {
-  const clientFactory = () => async () => ({
-    listInstances: async () => [],
-    getResources: async () => ({ cpu: { total: 4 }, memory: { used: 1, total: 8 } }),
-    listStoragePools: async () => [],
-    storagePoolResources: async () => ({}),
-    listSnapshots: async () => [],
-  });
-  const { app } = await makeApp({ clientFactory: clientFactory() });
-  const admin = await loggedInAgent(app);
-  const addRes = await admin.post('/api/servers').send({ name: 'tardis-lab', apiUrl: 'https://x:8443', fingerprint: 'aa' });
-  const serverId = addRes.body.id;
-  await admin.get('/api/overview');
-  const res = await request(app).get('/metrics');
-  assert.match(res.text, new RegExp(`incus_control_confidence_score\\{server="tardis-lab",server_id="${serverId}"\\} \\d+$`, 'm'));
-});

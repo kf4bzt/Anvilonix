@@ -26,24 +26,6 @@ export function attachConsole(server, { tickets, getServerStore, loadCreds, cons
     // Attach an 'error' listener BEFORE any await: a 'ws' error with zero listeners
     // throws and would crash the whole process during the async setup window.
     browserWs.on('error', () => { try { browserWs.close(); } catch { /* ignore */ } });
-    if (bound.kind === 'connection-doctor') {
-      // Probe the real console upgrade route without touching Incus or a guest.
-      const timer = setTimeout(() => browserWs.close(1000, 'Diagnostic probe timed out'), 7000);
-      timer.unref?.();
-      browserWs.on('close', () => clearTimeout(timer));
-      browserWs.on('message', (data, binary) => {
-        if (browserWs.readyState !== WebSocket.OPEN) return;
-        if (binary || data.length > 256) { browserWs.close(1008, 'Invalid diagnostic message'); return; }
-        let message;
-        try { message = JSON.parse(data.toString()); } catch { browserWs.close(1008, 'Invalid diagnostic message'); return; }
-        if (message.type !== 'connection-doctor-ping' || typeof message.nonce !== 'string' || !/^[a-zA-Z0-9-]{1,64}$/.test(message.nonce)) {
-          browserWs.close(1008, 'Invalid diagnostic message'); return;
-        }
-        browserWs.send(JSON.stringify({ type: 'connection-doctor-pong', nonce: message.nonce }));
-        browserWs.close(1000, 'Diagnostic complete');
-      });
-      return;
-    }
     const probe = bound.kind === 'console-session-doctor';
     const release = consoleSessions.acquire(bound.serverId, bound.name, probe);
     if (!release) { browserWs.close(1013, 'An active console or diagnostic already uses this instance.'); return; }

@@ -17,14 +17,6 @@ async function seed(calls) {
   return { app, admin, id };
 }
 
-test('schema route serves device types + curated config keys', async () => {
-  const res = await (await loggedInAgent((await makeApp()).app)).get('/api/profile-schema');
-  assert.equal(res.status, 200);
-  assert.deepEqual(res.body.deviceTypes, ['nic', 'disk', 'gpu', 'proxy']);
-  assert.ok(res.body.config.curated.includes('limits.cpu'));
-  assert.ok(res.body.config.curated.includes('cloud-init.user-data'));
-});
-
 test('create assembles config (cpu/mem + advanced) and devices map', async () => {
   const calls = []; const { admin, id } = await seed(calls);
   const res = await admin.post(`/api/servers/${id}/profiles`).send({

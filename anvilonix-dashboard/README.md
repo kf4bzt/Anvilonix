@@ -28,8 +28,8 @@ vendored file has a small nonce patch at its two style creation sites.
 
 The unified workspace at `/workspace/` is the only interface. The previous
 overview at `/classic/` is retired; old links redirect to `/workspace/`. Incus
-Control's own web UI is retired too (`CONTROL_UI=disabled` by default): Control
-runs as the backend for sign-in and every Incus action.
+Incus Control's own web UI was removed (0.2.0-alpha.63): Control runs as the
+backend for sign-in and every Incus action.
 
 Native workflows include shared Incus connection registration/edit/unregister,
 live instance/device details, CPU/memory/description editing, graceful power

@@ -74,8 +74,7 @@ background, like any other app on your machine.
 
 > **Where the interface lives:** Incus Control runs as the backend. You use it through the
 > **Anvilonix Dashboard** (`anvilonix-dashboard/`, port `8083` by default). Control's own
-> web page only says where the Dashboard is, unless you set `CONTROL_UI=enabled` (the old
-> interface, kept for one more release).
+> web page only says where the Dashboard is.
 
 - [ ] Install the Anvilonix Dashboard next to Control (see its README) and point its
       `INCUS_CONTROL_URL` at Control.

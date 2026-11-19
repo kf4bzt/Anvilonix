@@ -42,7 +42,6 @@ import { createTopologyDeclarationStore } from './lib/topologyDeclarations.js';
 import { connectionDiagnosticRoutes } from './routes/connectionDiagnostics.js';
 import { createConsoleSessionRegistry } from './lib/consoleSessionRegistry.js';
 import { confidenceRoutes } from './routes/confidence.js';
-import { overviewRoutes } from './routes/overview.js';
 import { clusterRoutes } from './routes/cluster.js';
 import { attachConsole } from './lib/consoleWs.js';
 import { attachLogFollow } from './lib/logFollowWs.js';
@@ -76,12 +75,9 @@ import { createLoadBalancerStore } from './lib/loadBalancerStore.js';
 import { dataPath } from './lib/dataDir.js';
 import { assistantConfigRoutes } from './routes/assistantConfig.js';
 import { isAuditable, classifyAudit, auditActor, buildAuditEntry } from './lib/auditLog.js';
-import { buildDashboardSnapshot } from './lib/dashboardSnapshot.js';
 import { createDashboardSnapshotCache } from './lib/dashboardSnapshotCache.js';
 import { summarizeServer } from './lib/overview.js';
-import { dashboardSnapshotRoutes } from './routes/dashboardSnapshot.js';
 import { fetchAnvilonixStatus as realFetchAnvilonixStatus, triggerAnvilonixBackup as realTriggerAnvilonixBackup, matchSourceForServer } from './lib/anvilonixStatus.js';
-import { backupStatusRoutes } from './routes/backupStatus.js';
 import { loadBalancerRoutes } from './routes/loadBalancers.js';
 
 const __dirname = dirname(fileURLToPath(import.meta.url));
@@ -90,7 +86,7 @@ const __dirname = dirname(fileURLToPath(import.meta.url));
 // fallback for when APP_VERSION isn't set (e.g. running outside the deployed container).
 const packageJsonVersion = JSON.parse(readFileSync(join(__dirname, 'package.json'), 'utf8')).version;
 
-// The page Control serves at / when its own UI is off. Plain markup: no scripts, no styles.
+// The page Control serves at /. Plain markup: no scripts, no styles.
 const escapeHtml = (v) => String(v).replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
 function backendPageLink(url) {
   let u;
@@ -103,11 +99,9 @@ function backendPage(dashboardLink) {
   return `<!doctype html><html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>Incus Control</title></head><body><h1>Incus Control</h1><p>Incus Control is running as the Anvilonix backend. Its own web interface is turned off.</p>${open}</body></html>`;
 }
 
-export function createApp({ configPath, usersPath, setupTokenPath, setupEnv = process.env, loadBalancerDataPath, serversPath, templatesPath, topologyDataPath, recoveryMetadataPath, operationalDataPath, alertDataPath, updatesDataPath, backupSecret = process.env.BACKUP_SECRET || '', appVersion = process.env.APP_VERSION || packageJsonVersion, clientFactory, cephClientFactory, fetchRemoteImages, discoverFingerprint, postWebhook = realPostWebhook, postDigestWebhook = realPostDigestWebhook, fetchLatestIncusVersion = realFetchLatestIncusVersion, assistantConfigDataPath, assistantUsageDataPath, gitopsDataPath, resolveAssistant, buildSnapshot, anvilonixUrl = process.env.ANVILONIX_URL || '', anvilonixStatusToken = process.env.ANVILONIX_STATUS_TOKEN || '', anvilonixTriggerToken = process.env.ANVILONIX_TRIGGER_TOKEN || '', anvilonixPublicUrl = process.env.ANVILONIX_PUBLIC_URL || '', fetchAnvilonixStatus = realFetchAnvilonixStatus, triggerAnvilonixBackup = realTriggerAnvilonixBackup, controlUi = process.env.CONTROL_UI, dashboardUrl = process.env.DASHBOARD_URL } = {}) {
-  // Control's own web UI is retired in favour of the Anvilonix Dashboard. CONTROL_UI=enabled
-  // keeps serving it for one more release as an escape hatch.
-  const uiMode = controlUi === undefined || controlUi === '' ? 'disabled' : controlUi;
-  if (!['disabled', 'enabled'].includes(uiMode)) throw new Error('CONTROL_UI must be "disabled" or "enabled"');
+export function createApp({ configPath, usersPath, setupTokenPath, setupEnv = process.env, loadBalancerDataPath, serversPath, templatesPath, topologyDataPath, recoveryMetadataPath, operationalDataPath, alertDataPath, updatesDataPath, backupSecret = process.env.BACKUP_SECRET || '', appVersion = process.env.APP_VERSION || packageJsonVersion, clientFactory, cephClientFactory, fetchRemoteImages, discoverFingerprint, postWebhook = realPostWebhook, postDigestWebhook = realPostDigestWebhook, fetchLatestIncusVersion = realFetchLatestIncusVersion, assistantConfigDataPath, assistantUsageDataPath, gitopsDataPath, resolveAssistant, buildSnapshot, anvilonixUrl = process.env.ANVILONIX_URL || '', anvilonixStatusToken = process.env.ANVILONIX_STATUS_TOKEN || '', anvilonixTriggerToken = process.env.ANVILONIX_TRIGGER_TOKEN || '', fetchAnvilonixStatus = realFetchAnvilonixStatus, triggerAnvilonixBackup = realTriggerAnvilonixBackup, controlUi = process.env.CONTROL_UI, dashboardUrl = process.env.DASHBOARD_URL } = {}) {
+  // Control's own web UI was removed (0.2.0-alpha.63); the Anvilonix Dashboard is the interface.
+  if (controlUi === 'enabled') console.warn('CONTROL_UI=enabled is ignored: Control no longer has a web UI. Use the Anvilonix Dashboard.');
   const dashboardLink = dashboardUrl ? backendPageLink(dashboardUrl) : null;
   const app = express();
   app.locals.configPath = configPath;
@@ -233,32 +227,7 @@ export function createApp({ configPath, usersPath, setupTokenPath, setupEnv = pr
     fetchAnvilonixStatus, getAnvilonixUrl: () => anvilonixUrl, getAnvilonixStatusToken: () => anvilonixStatusToken,
   });
   app.locals.digestScheduler = digestScheduler;
-  async function assembleDashboardSnapshot(serverId, { includeRecovery = true } = {}) {
-    const server = await serverStore.get(serverId);
-    if (!server) {
-      const error = new Error('unknown server');
-      error.statusCode = 404;
-      throw error;
-    }
-    const [client, updates, anvilonixStatus] = await Promise.all([
-      resolvedClientFactory(server),
-      updatesStore.snapshot(),
-      fetchAnvilonixStatus({ url: anvilonixUrl, token: anvilonixStatusToken }),
-    ]);
-    return buildDashboardSnapshot({
-      client,
-      server,
-      guestUpdatesByInstance: (updates.guestUpdates || {})[serverId] || {},
-      getRecoveryMetadata: (id, instance) => recoveryMetadataStore.list(id, instance),
-      anvilonixStatus,
-      includeRecovery,
-    });
-  }
-  const dashboardSnapshotCache = createDashboardSnapshotCache({
-    generate: (serverId) => assembleDashboardSnapshot(serverId),
-  });
-  app.locals.dashboardSnapshotCache = dashboardSnapshotCache;
-  // Separate from dashboardSnapshotCache above: Jarvis's fleet snapshot needs only the
+  // Jarvis's fleet snapshot needs only the
   // lightweight summarizeServer() rollup (confidence/instance-count/pool%), not the full
   // per-instance dashboard payload — same cache/coalescing primitive, its own TTL'd store.
   const assistantFleetCache = createDashboardSnapshotCache({
@@ -372,17 +341,14 @@ export function createApp({ configPath, usersPath, setupTokenPath, setupEnv = pr
   // Only this read-only route accepts the dedicated integration token.
   app.use(liveMonitoringRoutes({ getServerStore, clientFactory: resolvedClientFactory }));
   app.use('/api', requireAuth({ getUserStore }));
-  app.use(dashboardSnapshotRoutes({
-    getServerStore,
-    getDashboardSnapshotCache: () => dashboardSnapshotCache,
-    buildInstancesSnapshot: (serverId) => assembleDashboardSnapshot(serverId, { includeRecovery: false }),
-  }));
   app.use(meRoutes({ getUserStore, appVersion }));
   app.use(userRoutes({ getUserStore }));
   app.use(serverRoutes({ getServerStore }));
   app.use(clientCertificateRoutes({ getConfig }));
   app.use(templateRoutes({ getTemplateStore }));
-  const invalidateDashboard = (serverId) => { dashboardSnapshotCache.invalidate(serverId); assistantFleetCache.invalidate(serverId); };
+  app.locals.assistantFleetCache = assistantFleetCache;
+  // After a change, Jarvis's fleet summary for that server is rebuilt on next use.
+  const invalidateDashboard = (serverId) => { app.locals.assistantFleetCache.invalidate(serverId); };
   app.use(instanceRoutes({
     maintenanceActions,
     getServerStore, clientFactory: resolvedClientFactory, getUpdatesStore: () => updatesStore, invalidateDashboard,
@@ -407,31 +373,13 @@ export function createApp({ configPath, usersPath, setupTokenPath, setupEnv = pr
   app.use(consoleRoutes({ getServerStore, tickets: consoleTickets }));
   app.use(connectionDiagnosticRoutes({ getServerStore, clientFactory: resolvedClientFactory, tickets: consoleTickets, appVersion, consoleSessions }));
   app.use(confidenceRoutes({ getServerStore, clientFactory: resolvedClientFactory, getUpdatesStore: () => updatesStore, getConfidenceCache: () => confidenceCache, fetchAnvilonixStatus, getAnvilonixUrl: () => anvilonixUrl, getAnvilonixStatusToken: () => anvilonixStatusToken }));
-  app.use(overviewRoutes({ getServerStore, clientFactory: resolvedClientFactory, getUpdatesStore: () => updatesStore, getConfidenceCache: () => confidenceCache, getAlertStore: () => alertStore, fetchAnvilonixStatus, getAnvilonixUrl: () => anvilonixUrl, getAnvilonixStatusToken: () => anvilonixStatusToken }));
-  app.use(backupStatusRoutes({ getServerStore, fetchAnvilonixStatus, getAnvilonixUrl: () => anvilonixUrl, getAnvilonixStatusToken: () => anvilonixStatusToken, getAnvilonixPublicUrl: () => anvilonixPublicUrl }));
   app.use(clusterRoutes({ maintenanceActions, getServerStore, clientFactory: resolvedClientFactory, discoverFingerprint: resolvedDiscoverFingerprint, getUpdatesStore: () => updatesStore }));
   app.use(operationsRoutes({ getOperationalStore: () => operationalStore }));
   app.use(assistantRoutes({ triggerAnvilonixBackup, getAnvilonixTriggerToken: () => anvilonixTriggerToken, resolveAssistant: doResolveAssistant, buildSnapshot: doBuildSnapshot, getServerStore, clientFactory: resolvedClientFactory, getPendingActionTickets: () => pendingActionTickets, fetchRemoteImages: resolvedFetchRemoteImages, getUpdatesStore: () => updatesStore, fetchAnvilonixStatus, getAnvilonixUrl: () => anvilonixUrl, getAnvilonixStatusToken: () => anvilonixStatusToken, getAssistantConfigStore: () => assistantConfigStore, getConfidenceCache: () => confidenceCache, getAlertStore: () => alertStore, getAssistantUsageStore: () => assistantUsageStore }));
   app.use(assistantConfigRoutes({ getAssistantConfigStore: () => assistantConfigStore, getBackupSecret: () => backupSecret, getAssistantUsageStore: () => assistantUsageStore }));
 
-  if (uiMode === 'enabled') {
-    // Force browsers to revalidate the SPA shell/assets so a new deploy is never served stale
-    // (ETag/Last-Modified still yield cheap 304s when unchanged).
-    app.use(express.static(join(__dirname, 'public'), {
-      setHeaders: (res, filePath) => {
-        if (/\.(?:html|js|css)$/.test(filePath)) res.setHeader('Cache-Control', 'no-cache');
-      },
-    }));
-    // lib/ for the UI's client-side ES module imports (e.g. loadBalancerTemplates).
-    app.use('/lib', express.static(join(__dirname, 'lib'), {
-      setHeaders: (res, filePath) => {
-        if (/\.js$/.test(filePath)) res.setHeader('Cache-Control', 'no-cache');
-      },
-      index: false,
-    }));
-  } else {
-    app.get(['/', '/index.html'], (_req, res) => res.set('Cache-Control', 'no-store').type('html').send(backendPage(dashboardLink)));
-  }
+  // / says where the interface is. Control serves no other pages.
+  app.get(['/', '/index.html'], (_req, res) => res.set('Cache-Control', 'no-store').type('html').send(backendPage(dashboardLink)));
 
   app.use((err, _req, res, _next) => {
     const code = err.statusCode && err.statusCode >= 400 && err.statusCode < 600 ? err.statusCode : 500;

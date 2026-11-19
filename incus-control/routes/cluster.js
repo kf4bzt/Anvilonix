@@ -78,15 +78,6 @@ export function clusterRoutes({ maintenanceActions, getServerStore, clientFactor
     res.json({ ok: true, updated: patch, fingerprintError });
   }));
 
-  router.post('/api/servers/:serverId/refresh-fingerprint', admin, asyncHandler(async (req, res) => {
-    if (!discoverFingerprint) return res.status(501).json({ error: 'fingerprint discovery not available' });
-    const server = await getServerStore().get(req.params.serverId);
-    if (!server) return res.status(404).json({ error: 'unknown server' });
-    const fingerprint = await discoverFingerprint(server.apiUrl);
-    await getServerStore().update(req.params.serverId, { fingerprint });
-    res.json({ ok: true, fingerprint });
-  }));
-
   router.post('/api/servers/:serverId/cluster/members', admin, asyncHandler(async (req, res) => {
     const serverName = ((req.body && req.body.serverName) || '').trim();
     if (!isValidMemberName(serverName)) return res.status(400).json({ error: 'invalid member name' });

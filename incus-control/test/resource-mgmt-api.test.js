@@ -58,7 +58,7 @@ test('generic loop wires all three types', async () => {
 test('successful resource creates, updates, and deletes invalidate the affected dashboard once', async () => {
   const { app, serverId } = await seeded();
   const invalidations = [];
-  app.locals.dashboardSnapshotCache.invalidate = (id) => invalidations.push(id);
+  app.locals.assistantFleetCache.invalidate = (id) => invalidations.push(id);
   const admin = await loggedInAgent(app);
   const base = `/api/servers/${serverId}`;
 
@@ -91,7 +91,7 @@ test('resource reads, validation failures, and failed upstream writes do not inv
   const admin = await loggedInAgent(app);
   const created = await admin.post('/api/servers').send({ name: 'p', apiUrl: 'https://x:8443', fingerprint: 'aa' });
   const invalidations = [];
-  app.locals.dashboardSnapshotCache.invalidate = (id) => invalidations.push(id);
+  app.locals.assistantFleetCache.invalidate = (id) => invalidations.push(id);
   const base = `/api/servers/${created.body.id}/profiles`;
 
   assert.equal((await admin.get(`${base}/default`)).status, 200);

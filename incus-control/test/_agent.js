@@ -8,7 +8,7 @@ import { createUserStore } from '../lib/userStore.js';
 import { createApp } from '../server.js';
 
 // clientFactory defaults to a stub so foundation tests never touch a real Incus server.
-export async function makeApp({ users = [], clientFactory = () => ({}), cephClientFactory, fetchRemoteImages, discoverFingerprint, backupSecret, appVersion, postWebhook, postDigestWebhook, resolveAssistant, buildSnapshot, fetchLatestIncusVersion = async () => null, anvilonixUrl, anvilonixStatusToken, anvilonixTriggerToken, anvilonixPublicUrl, fetchAnvilonixStatus, triggerAnvilonixBackup, controlUi = 'enabled', dashboardUrl } = {}) {
+export async function makeApp({ users = [], clientFactory = () => ({}), cephClientFactory, fetchRemoteImages, discoverFingerprint, backupSecret, appVersion, postWebhook, postDigestWebhook, resolveAssistant, buildSnapshot, fetchLatestIncusVersion = async () => null, anvilonixUrl, anvilonixStatusToken, anvilonixTriggerToken, anvilonixPublicUrl, fetchAnvilonixStatus, triggerAnvilonixBackup, controlUi, dashboardUrl } = {}) {
   const dir = await mkdtemp(join(tmpdir(), 'icp-'));
   const configPath = join(dir, 'config.json');
   const usersPath = join(dir, 'users.json');

@@ -1,7 +1,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import * as yaml from 'js-yaml';
-import { cloudInitPreset } from '../public/cloudInitPresets.js';
+import { cloudInitPreset } from '../shared/cloudInitPresets.js';
 import { buildCreateSpec } from '../lib/createInstanceSpec.js';
 test('account presets quote passwords and use distribution-specific groups',()=>{
  for(const family of ['debian','rhel']) {

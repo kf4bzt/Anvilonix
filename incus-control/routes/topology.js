@@ -1,7 +1,7 @@
 import {baselineInput,recordMaintenanceBaseline} from '../lib/maintenanceBaselines.js';
 import { collectTopologyAlerts } from '../lib/topologyAlerts.js';
 import { compareMaintenanceState, maintenanceServerIdentity, publicMaintenanceRun } from '../lib/maintenanceVerification.js';
-import { buildMaintenancePlan, collectMaintenanceRecovery } from '../lib/maintenancePlan.js';
+import { collectMaintenanceRecovery } from '../lib/maintenancePlan.js';
 import { buildFailureReadiness, buildFailureSimulation, failureOptions } from '../lib/failureSimulation.js';
 import { Router } from 'express';
 import { asyncHandler } from '../lib/asyncHandler.js';
@@ -26,18 +26,6 @@ export function topologyRoutes({ getServerStore, clientFactory, getLoadBalancerS
   router.get('/api/servers/:serverId/topology/alert-context', asyncHandler(async (req, res) => {
     res.set('Cache-Control', 'no-store'); if (!await serverFor(req, res)) return;
     res.json(await collectTopologyAlerts(getAlertStore(), req.params.serverId));
-  }));
-  router.get('/api/servers/:serverId/topology/maintenance-plan', asyncHandler(async (req, res) => {
-    res.set('Cache-Control', 'no-store');
-    const { nodeId, includeInferred } = req.query;
-    if (typeof nodeId !== 'string' || nodeId.length > 1024 || !['host:', 'inst:'].some(prefix => nodeId.startsWith(prefix))
-      || (includeInferred !== undefined && !['true', 'false'].includes(includeInferred))) return res.status(400).json({ error: 'Select a host or workload and a valid inference option.' });
-    const server = await serverFor(req, res); if (!server) return;
-    const snapshot = await buildTopologySnapshot({ server, clientFactory, declarations, loadBalancers: () => getLoadBalancerStore().list() });
-    const options = { snapshot, nodeId, includeInferred: includeInferred === 'true' };
-    const preview = buildMaintenancePlan(options);
-    const recovery = await collectMaintenanceRecovery({ server, names: preview.workloads.map(workload => workload.name), readStatus: readRecoveryStatus });
-    res.json(buildMaintenancePlan({ ...options, recovery }));
   }));
   // Read-only host failure model: one fresh inventory read with capacity, plus reported recovery metadata.
   const failureInputs = async (server) => {

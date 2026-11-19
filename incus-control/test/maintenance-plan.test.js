@@ -1,8 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import request from 'supertest';
 import { buildMaintenancePlan, collectMaintenanceRecovery } from '../lib/maintenancePlan.js';
-import { makeApp, loggedInAgent } from './_agent.js';
 
 const now = Date.parse('2026-11-12T12:00:00Z');
 const source = { status: 'available', label: 'Source' };
@@ -84,29 +82,4 @@ test('recovery failure, deadline and duplicate records preserve uncertainty', as
   const status = backupStatus(); status.resources.push(status.resources[0]);
   const ambiguous = await collectMaintenanceRecovery({ server, names: ['web'], readStatus: async () => status });
   assert.equal(ambiguous.workloads[0].ambiguous, true);
-});
-test('signed-in API collects fresh data, stays read-only and validates scope and input', async () => {
-  let inventoryCalls = 0, mutationCalls = 0;
-  const client = {
-    listInstances: async () => { inventoryCalls++; return [{ name: 'web', type: 'virtual-machine', status: 'Running', location: 'one' }]; },
-    listNetworks: async () => [], listStoragePools: async () => [], getCluster: async () => ({ enabled: true }),
-    listClusterMembers: async () => [{ server_name: 'one', status: 'Online' }], serverInfo: async () => ({ environment: { server_name: 'Lab' } }),
-    stopInstance: async () => { mutationCalls++; }, evacuateMember: async () => { mutationCalls++; },
-  };
-  const { app } = await makeApp({ users: [{ username: 'viewer', role: 'viewer' }], clientFactory: async () => client, fetchAnvilonixStatus: async () => backupStatus(), triggerAnvilonixBackup: async () => { mutationCalls++; } });
-  app.locals.loadBalancerStore = { list: () => [] };
-  const admin = await loggedInAgent(app), viewer = await loggedInAgent(app, 'pw', 'viewer');
-  const created = await admin.post('/api/servers').send(server); assert.equal(created.status, 201);
-  const path = `/api/servers/${created.body.id}/topology/maintenance-plan`;
-  assert.equal((await request(app).get(path).query({ nodeId: 'host:one' })).status, 401);
-  for (let i = 0; i < 2; i++) {
-    const response = await viewer.get(path).query({ nodeId: 'inst:web' });
-    assert.equal(response.status, 200); assert.equal(response.headers['cache-control'], 'no-store');
-    assert.equal(response.body.readOnly, true); assert.equal(response.body.target.name, 'web'); assert.ok(!JSON.stringify(response.body).includes('PRIVATE'));
-  }
-  assert.equal(inventoryCalls, 2); assert.equal(mutationCalls, 0);
-  assert.equal((await viewer.get(path).query({ nodeId: 'inst:removed' })).status, 404);
-  assert.equal((await viewer.get(path).query({ nodeId: 'pool:shared' })).status, 400);
-  assert.equal((await viewer.get(path).query({ nodeId: 'host:one', includeInferred: 'maybe' })).status, 400);
-  assert.equal((await viewer.get('/api/servers/unknown/topology/maintenance-plan').query({ nodeId: 'host:one' })).status, 404);
 });

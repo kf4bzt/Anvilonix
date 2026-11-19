@@ -1,4 +1,4 @@
-import { cloudInitPreset } from '../public/cloudInitPresets.js';
+import { cloudInitPreset } from '../shared/cloudInitPresets.js';
 
 export function applyJarvisAccountSetup(ticket, account) {
   if (!['create_instance', 'recreate_instance'].includes(ticket.kind)) throw Error('Account setup is only supported for instance creation.');

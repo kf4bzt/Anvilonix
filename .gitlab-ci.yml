@@ -97,7 +97,7 @@ test:anvilonix-topology:
     - changes:
         - .gitlab-ci.yml
         - deploy/ci/sync-topology.mjs
-        - incus-control/public/topology*.js
+        - incus-control/shared/topology*.js
         - anvilonix-dashboard/public/workspace/topology*.js
 
 # Every Control route must be called by the Dashboard or carry a reviewed allowlist reason,
@@ -181,28 +181,10 @@ test:incus-control:
   extends: .node-test
   variables: {APP: incus-control, RELEASE_TAG: '/^incus-control-v/'}
 
-browser:incus-control:
-  extends: .per-app-rules
-  stage: test
-  image: mcr.microsoft.com/playwright:v1.64.1-noble
-  variables: {APP: incus-control, RELEASE_TAG: '/^incus-control-v/'}
-  script:
-    - cd incus-control
-    - npm ci --no-audit --no-fund
-    - npm run test:browser
-  artifacts:
-    when: always
-    paths:
-      - incus-control/playwright-report/
-      - incus-control/test-results/
-    reports:
-      junit: incus-control/test-results/browser-junit.xml
-    expire_in: 7 days
-
 image:incus-control:
   extends: .image
   variables: {APP: incus-control, RELEASE_TAG: '/^incus-control-v/'}
-  needs: [test:incus-control, browser:incus-control, {job: "test:anvilonix-palette", optional: true}, {job: "test:anvilonix-build-info", optional: true}, {job: "test:dashboard-control-snapshots", optional: true}, {job: "test:anvilonix-topology", optional: true}]
+  needs: [test:incus-control, {job: "test:anvilonix-palette", optional: true}, {job: "test:anvilonix-build-info", optional: true}, {job: "test:dashboard-control-snapshots", optional: true}, {job: "test:anvilonix-topology", optional: true}]
 
 # --- anvilonix-backups -----------------------------------------------------
 

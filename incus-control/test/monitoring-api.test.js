@@ -54,14 +54,6 @@ test('returns 500 with details when the upstream client call fails', async () =>
   assert.equal(res.body.details, 'boom');
 });
 
-test('instance detail route returns 404 when the instance is missing', async () => {
-  const client = { getInstance: async () => null };
-  const { app, serverId } = await setup(client);
-  await request(app)
-    .get(`/api/servers/${serverId}/monitoring/instance/missing`)
-    .expect(404, { error: 'Instance not found' });
-});
-
 test('instance logs route proxies the client response', async () => {
   const client = { getInstanceLogs: async () => 'log output' };
   const { app, serverId } = await setup(client);

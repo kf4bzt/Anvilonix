@@ -108,6 +108,16 @@ properties carry over unchanged if the Dashboard is only a UI and proxy.
 - **The classic overview's files are deleted** (`public/index.html`, `app.js`, `style.css`). `/classic` and `/classic/*` redirect (301) to `/workspace/`.
 - **Docs:** Control's README and `GETTING_STARTED_CHECKLIST.md` now point at the Dashboard, as does the deploy port-map note. Control's CHANGELOG stopped at alpha.38, so the operational note is the ROADMAP entry instead.
 
+**UI deleted (2026-11-19, Control 0.2.0-alpha.63).** `incus-control/public/` now holds only
+the shared palette and the generated `build-info.json`. Server-side modules that lived there
+moved to `incus-control/shared/` (topology graph and alert context, which the Dashboard
+copies; cloud-init presets). Removed with it: `CONTROL_UI` (an old `enabled` value logs a
+warning), the UI-only routes (overview, form schemas, backup status, dashboard snapshot,
+diagnostic tickets, refresh-fingerprint, template-spec, net-config/NICs, disk, snapshot
+schedule and metadata, image prune, instance monitoring detail, maintenance plan),
+`ANVILONIX_PUBLIC_URL`, Control's browser tests and their CI job. The maintenance review
+token path (`maintenance-action-review`) stays: it is an API safety check, not UI code.
+
 ## Phase E — One install
 
 - New `deploy/anvilonix/compose.yml` bundle:

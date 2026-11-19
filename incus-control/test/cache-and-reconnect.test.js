@@ -1,15 +1,6 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import request from 'supertest';
 import { makeApp, loggedInAgent } from './_agent.js';
-
-test('static SPA assets are served no-cache so new deploys are not stale', async () => {
-  const { app } = await makeApp();
-  const html = await request(app).get('/');
-  assert.match(html.headers['cache-control'] || '', /no-cache/);
-  const js = await request(app).get('/app.js');
-  assert.match(js.headers['cache-control'] || '', /no-cache/);
-});
 
 function enableFactory() {
   const client = {
@@ -48,23 +39,6 @@ test('enable reports fingerprintError but still enables when discovery fails', a
   assert.equal(res.status, 200);
   assert.equal(res.body.fingerprintError, 'unreachable');
   assert.equal(res.body.updated.apiUrl, 'https://new:8443'); // apiUrl still updated
-});
-
-test('refresh-fingerprint re-discovers and updates (admin only)', async () => {
-  const { app, serversPath } = await makeApp({
-    users: [{ username: 'op', role: 'operator' }],
-    clientFactory: async () => ({}),
-    discoverFingerprint: async () => 'REFRESHED',
-  });
-  const admin = await loggedInAgent(app);
-  const srv = await admin.post('/api/servers').send({ name: 'c', apiUrl: 'https://h:8443', fingerprint: 'OLD' });
-  const res = await admin.post(`/api/servers/${srv.body.id}/refresh-fingerprint`);
-  assert.equal(res.status, 200);
-  assert.equal(res.body.fingerprint, 'REFRESHED');
-  const { readFile } = await import('node:fs/promises');
-  assert.equal(JSON.parse(await readFile(serversPath, 'utf8'))[0].fingerprint, 'REFRESHED');
-  const op = await loggedInAgent(app, 'pw', 'op');
-  assert.equal((await op.post(`/api/servers/${srv.body.id}/refresh-fingerprint`)).status, 403);
 });
 
 test('enable rejects a cluster address that is not host:port (400, no bricking)', async () => {

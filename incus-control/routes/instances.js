@@ -5,10 +5,9 @@ import { isValidInstanceName, isValidMemberName } from '../lib/validate.js';
 import { projectInstance, instancePorts } from '../lib/instanceView.js';
 import { instanceCategory } from '../lib/instanceCategory.js';
 import { proxyDeviceEntry } from '../lib/ports.js';
-import { nicDeviceFor, instanceNics } from '../lib/nic.js';
-import { validateConfigEdit, mergeConfig, changedKeys, restartRequired, validateDiskSize } from '../lib/instanceConfig.js';
+import { nicDeviceFor } from '../lib/nic.js';
+import { validateConfigEdit, mergeConfig, changedKeys, restartRequired } from '../lib/instanceConfig.js';
 import { detectPackageManagerCommand, packageManagerFromDetectOutput, updateCountCommand, parseUpdateCount } from '../lib/guestUpdateProbe.js';
-import { instanceToTemplateSpec } from '../lib/instanceToTemplateSpec.js';
 import { resolveCreateStorage } from '../lib/createStorageSelection.js';
 import { buildCreateSpec } from '../lib/createInstanceSpec.js';
 import { deleteInstanceWithStop } from '../lib/deleteInstance.js';
@@ -128,12 +127,6 @@ export function instanceRoutes({ maintenanceActions, getServerStore, clientFacto
     res.json(entry);
   }));
 
-  router.get('/api/servers/:serverId/instances/:name/template-spec', operator, asyncHandler(async (req, res) => {
-    const c = await clientFor(req, res); if (!c) return;
-    const inst = await c.getInstance(req.params.name);
-    res.json(instanceToTemplateSpec(inst));
-  }));
-
   router.post('/api/servers/:serverId/instances', operator, asyncHandler(async (req, res) => {
     const body = req.body || {};
     if (!isValidInstanceName(body.name)) return res.status(400).json({ error: 'invalid instance name' });
@@ -236,12 +229,6 @@ export function instanceRoutes({ maintenanceActions, getServerStore, clientFacto
     res.json({ content: content || '' });
   }));
 
-  router.get('/api/servers/:serverId/instances/:name/net-config', operator, asyncHandler(async (req, res) => {
-    const c = await clientFor(req, res); if (!c) return;
-    const inst = await c.getInstance(req.params.name);
-    res.json({ profiles: (inst && inst.profiles) || [], nics: instanceNics(inst) });
-  }));
-
   router.put('/api/servers/:serverId/instances/:name/profiles', operator, asyncHandler(async (req, res) => {
     const { profiles } = req.body || {};
     if (!Array.isArray(profiles) || !profiles.length || !profiles.every((p) => typeof p === 'string' && p)) {
@@ -249,38 +236,6 @@ export function instanceRoutes({ maintenanceActions, getServerStore, clientFacto
     }
     const c = await clientFor(req, res); if (!c) return;
     await c.patchInstance(req.params.name, { profiles });
-    invalidateDashboard(req.params.serverId);
-    res.json({ ok: true });
-  }));
-
-  router.post('/api/servers/:serverId/instances/:name/nics', operator, asyncHandler(async (req, res) => {
-    const { network } = req.body || {};
-    const name = (req.body && req.body.name) || 'eth0';
-    if (!network || !LOG_SOURCE_RE.test(name)) return res.status(400).json({ error: 'invalid interface or network' });
-    const c = await clientFor(req, res); if (!c) return;
-    const inst = await c.getInstance(req.params.name);
-    if (inst && inst.devices && name in inst.devices) return res.status(409).json({ error: 'interface already exists' });
-    let net;
-    try { net = await c.getNetwork(network); } catch { return res.status(400).json({ error: 'unknown network' }); }
-    let device;
-    try { device = nicDeviceFor(net, name); } catch (e) { return res.status(400).json({ error: e.message }); }
-    await c.patchInstance(req.params.name, { devices: { [name]: device } });
-    invalidateDashboard(req.params.serverId);
-    res.status(201).json({ ok: true, key: name });
-  }));
-
-  router.delete('/api/servers/:serverId/instances/:name/nics/:key', operator, asyncHandler(async (req, res) => {
-    const c = await clientFor(req, res); if (!c) return;
-    const inst = await c.getInstance(req.params.name);
-    const devices = (inst && inst.devices) || {};
-    const { key } = req.params;
-    if (!devices[key] || devices[key].type !== 'nic') return res.status(404).json({ error: 'interface not found' });
-    const newDevices = { ...devices };
-    delete newDevices[key];
-    await c.putInstance(req.params.name, {
-      architecture: inst.architecture, config: inst.config, devices: newDevices,
-      ephemeral: inst.ephemeral, profiles: inst.profiles, description: inst.description,
-    });
     invalidateDashboard(req.params.serverId);
     res.json({ ok: true });
   }));
@@ -304,26 +259,6 @@ export function instanceRoutes({ maintenanceActions, getServerStore, clientFacto
     });
     invalidateDashboard(req.params.serverId);
     res.json({ ok: true, restartRequired: restartRequired({ type: inst.type, running: inst.status === 'Running', changed }) });
-  }));
-
-  router.put('/api/servers/:serverId/instances/:name/disk', operator, asyncHandler(async (req, res) => {
-    const check = validateDiskSize(req.body && req.body.size);
-    if (!check.ok) return res.status(400).json({ error: check.error });
-    const c = await clientFor(req, res); if (!c) return;
-    const inst = await c.getInstance(req.params.name);
-    // Root device may be inherited from a profile (not on the instance's own `devices`) —
-    // read the effective one from expanded_devices for its pool/path, then write the merged
-    // result onto the INSTANCE directly (a normal device override), never touching the
-    // profile. Same "merge onto what exists" reasoning as the storage-pool per-member PUT
-    // fix earlier — patchInstance's devices map merges by key, but each device's own value
-    // is still replaced wholesale, so this app must send the whole merged root object.
-    const base = (inst && inst.expanded_devices && inst.expanded_devices.root) || (inst && inst.devices && inst.devices.root) || { type: 'disk', pool: 'default', path: '/' };
-    if (base.type !== 'disk') return res.status(400).json({ error: 'instance has no editable root disk device' });
-    const nextRoot = { ...base };
-    if (check.size) nextRoot.size = check.size; else delete nextRoot.size;
-    await c.patchInstance(req.params.name, { devices: { root: nextRoot } });
-    invalidateDashboard(req.params.serverId);
-    res.json({ ok: true });
   }));
 
   router.post('/api/servers/:serverId/instances/:name/move', operator, asyncHandler(async (req, res) => {

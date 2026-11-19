@@ -18,15 +18,6 @@ async function seed(calls, opts = {}) {
   return { app, admin, id };
 }
 
-test('schema route serves the Phase-1 drivers', async () => {
-  const { app } = await makeApp();
-  const agent = await loggedInAgent(app);
-  const res = await agent.get('/api/storage-pool-schemas');
-  assert.equal(res.status, 200);
-  assert.deepEqual(res.body.drivers, ['dir', 'nfs', 'btrfs', 'zfs', 'lvm', 'ceph']);
-  assert.ok(res.body.schemas.ceph.perMember.length === 0);
-});
-
 test('single create builds config and calls createStoragePool once (no target)', async () => {
   const calls = []; const { admin, id } = await seed(calls);
   const res = await admin.post(`/api/servers/${id}/storage-pools`).send({ driver: 'ceph', name: 'cephpool', description: 'd', values: { 'ceph.osd.pool_name': 'incus' } });

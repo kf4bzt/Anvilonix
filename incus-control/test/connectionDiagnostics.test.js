@@ -1,7 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { runConnectionDiagnostics, classifyConnectionError } from '../lib/connectionDiagnostics.js';
-import { formatConnectionReport } from '../public/connectionDoctor.js';
 
 const reply = 'incus-control-connection-ok\n';
 function client(overrides = {}) {
@@ -22,9 +21,7 @@ test('running guest gets a fixed read-only probe; interactive console remains un
   assert.equal(stage(report, 'guest').status, 'passed');
   assert.equal(stage(report, 'interactive-console').status, 'skipped');
   assert.equal(report.stages.length, 5);
-  const exported = formatConnectionReport({ ...report, version: '0.2.0-alpha.46' });
-  assert.ok(!exported.includes('SECRET') && !exported.includes('private.invalid'));
-  assert.ok(!exported.includes(reply.trim()), 'guest output is not included');
+  assert.ok(!JSON.stringify(report).includes('SECRET') && !JSON.stringify(report).includes('private.invalid'));
 });
 
 test('certificate failures stop dependent probes without leaking errors or saved settings', async () => {
@@ -84,11 +81,8 @@ test('invalid API replies and timeouts cannot be reported as healthy', async () 
   assert.equal(stage(timeout, 'guest').status, 'skipped');
 });
 
-test('error categories and reports omit raw transport metadata', () => {
+test('error categories omit raw transport metadata', () => {
   for (const error of [Object.assign(new Error('SECRET'), { code: 'ENOENT' }), new Error('TLS error SECRET'), Object.assign(new Error('SECRET'), { code: 'ECONNREFUSED' })]) {
     assert.ok(!JSON.stringify(classifyConnectionError(error, 'api')).includes('SECRET'));
   }
-  const report = formatConnectionReport({ version: 'SECRET', startedAt: 'now', completedAt: 'now',
-    apiUrl: 'SECRET', ticket: 'SECRET', stages: [{ label: 'Check', status: 'passed', summary: 'Complete', raw: 'SECRET' }] });
-  assert.ok(!report.includes('SECRET'));
 });

@@ -63,11 +63,3 @@ test('responses carry security headers and a CSP without inline script', async (
   assert.equal(res.headers['x-powered-by'], undefined);
 });
 
-test('the served HTML pages contain no inline script', async () => {
-  const { readFileSync } = await import('node:fs');
-  for (const f of ['public/index.html', 'public/monitoring.html']) {
-    const html = readFileSync(new URL(`../${f}`, import.meta.url), 'utf8');
-    assert.doesNotMatch(html, /<script(?![^>]*\bsrc=)[^>]*>/i, f);
-    assert.doesNotMatch(html, /\son(click|change|submit|load)=/i, f);
-  }
-});

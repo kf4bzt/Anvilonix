@@ -4,7 +4,6 @@ import { asyncHandler } from '../lib/asyncHandler.js';
 import { normalizeLocalImage } from '../lib/imageNormalize.js';
 import { incusArchToSimplestreams } from '../lib/archMap.js';
 import { requireRole } from '../auth/auth.js';
-import { pruneCachedImages } from '../lib/imagePrune.js';
 import { publishPreview, publishImage } from '../lib/publishImage.js';
 import { isValidInstanceName } from '../lib/validate.js';
 
@@ -41,13 +40,6 @@ export function imageRoutes({ getServerStore, clientFactory, fetchRemoteImages, 
     await c.deleteImage(req.params.fingerprint);
     invalidateDashboard(req.params.serverId);
     res.json({ ok: true });
-  }));
-
-  router.post('/api/servers/:serverId/images/prune', admin, asyncHandler(async (req, res) => {
-    const c = await clientFor(req, res); if (!c) return;
-    const result = await pruneCachedImages(c);
-    invalidateDashboard(req.params.serverId);
-    res.json(result);
   }));
 
   // Golden images: publish an instance's disk as a local image (see lib/publishImage.js).

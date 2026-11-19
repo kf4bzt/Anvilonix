@@ -1,4 +1,4 @@
-import { buildTopologyGraph, topologyDependencies } from '../public/topologyGraph.js';
+import { buildTopologyGraph, topologyDependencies } from '../shared/topologyGraph.js';
 import { bytes } from './liveMonitoring.js';
 
 // Pools whose data is reachable from every member. Everything else is local to the host.

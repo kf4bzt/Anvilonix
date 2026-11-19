@@ -1,4 +1,4 @@
-import { buildTopologyGraph, topologyDependencies } from '../public/topologyGraph.js';
+import { buildTopologyGraph, topologyDependencies } from '../shared/topologyGraph.js';
 import { matchSourceForServer } from './anvilonixStatus.js';
 
 const iso = value => {

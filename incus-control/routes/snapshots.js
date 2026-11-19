@@ -5,7 +5,7 @@ import { snapshotPolicyOptions, snapshotPolicyPreview, applySnapshotPolicy } fro
 import { Router } from 'express';
 import { asyncHandler } from '../lib/asyncHandler.js';
 import { requireRole } from '../auth/auth.js';
-import { normalizeSnapshot, scheduleFromConfig, buildScheduleConfig, isValidSnapshotName } from '../lib/snapshot.js';
+import { normalizeSnapshot, scheduleFromConfig, isValidSnapshotName } from '../lib/snapshot.js';
 
 export function snapshotRoutes({ getServerStore, getRecoveryMetadataStore, clientFactory, invalidateDashboard = () => {} }) {
   const router = Router();
@@ -49,24 +49,11 @@ export function snapshotRoutes({ getServerStore, getRecoveryMetadataStore, clien
   }));
 
 
-  router.put('/api/servers/:serverId/instances/:name/snapshots/:snap/metadata', operator, asyncHandler(async (req, res) => {
-    if (!getRecoveryMetadataStore) return res.status(501).json({ error: 'recovery metadata is unavailable' });
-    const metadata = await getRecoveryMetadataStore().set(req.params.serverId, req.params.name, req.params.snap, req.body || {});
-    res.json({ ok: true, metadata });
-  }));
-
   router.post('/api/servers/:serverId/instances/:name/snapshots/:snap/restore', operator, asyncHandler(async (req, res) => {
     const c = await clientFor(req, res); if (!c) return;
     const result = await c.restoreSnapshot(req.params.name, req.params.snap);
     invalidateDashboard(req.params.serverId);
     res.json(result);
-  }));
-
-  router.put('/api/servers/:serverId/instances/:name/snapshot-schedule', operator, asyncHandler(async (req, res) => {
-    const c = await clientFor(req, res); if (!c) return;
-    await c.patchInstance(req.params.name, { config: buildScheduleConfig(req.body || {}) });
-    invalidateDashboard(req.params.serverId);
-    res.json({ ok: true });
   }));
 
   const admin = requireRole('admin'), snapshotWrites = new Set();

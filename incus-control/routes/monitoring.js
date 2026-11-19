@@ -79,39 +79,6 @@ export function monitoringRoutes({ getServerStore, clientFactory }) {
     }
   }));
 
-  // Get specific instance monitoring data
-  router.get('/api/servers/:serverId/monitoring/instance/:instanceName', asyncHandler(async (req, res) => {
-    const c = await clientFor(req, res); 
-    if (!c) return;
-
-    try {
-      const instance = await c.getInstance(req.params.instanceName);
-      
-      if (!instance) {
-        return res.status(404).json({ error: 'Instance not found' });
-      }
-
-      const instanceData = {
-        name: instance.name,
-        status: instance.status,
-        cpu: instance.cpu?.used || 0,
-        memory: instance.memory?.used || 0,
-        disk: instance.disk?.used || 0,
-        type: instance.type,
-        architecture: instance.architecture,
-        ipv4: instance.ipv4 || [],
-        created: instance.created_at,
-        updated: instance.updated_at,
-        config: instance.config,
-        devices: instance.devices
-      };
-
-      res.json(instanceData);
-    } catch (error) {
-      res.status(500).json({ error: 'Failed to fetch instance monitoring data', details: error.message });
-    }
-  }));
-
   // Get instance logs
   router.get('/api/servers/:serverId/monitoring/instance/:instanceName/logs', asyncHandler(async (req, res) => {
     const c = await clientFor(req, res); 

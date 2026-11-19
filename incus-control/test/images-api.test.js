@@ -81,20 +81,10 @@ test('admin can delete a local image; bad fingerprint 400; unknown server 404; n
   assert.equal((await op.delete(`/api/servers/${serverId}/images/aaaa1111`)).status, 403);
 });
 
-test('admin prune reports removed/freed/skipped; non-admin 403', async () => {
-  const { app, serverId } = await seededPrune([{ username: 'op', role: 'operator' }]);
-  const admin = await login2(app);
-  const res = await admin.post(`/api/servers/${serverId}/images/prune`).send({});
-  assert.equal(res.status, 200);
-  assert.deepEqual(res.body, { removed: 1, freed: 100, skipped: 1 });
-  const op = await login2(app, 'pw', 'op');
-  assert.equal((await op.post(`/api/servers/${serverId}/images/prune`).send({})).status, 403);
-});
-
 test('successful image mutations invalidate the dashboard while failed mutations do not', async () => {
-  const { app, factory, serverId } = await seededPrune();
+  const { app, serverId } = await seededPrune();
   const invalidations = [];
-  app.locals.dashboardSnapshotCache.invalidate = (id) => invalidations.push(id);
+  app.locals.assistantFleetCache.invalidate = (id) => invalidations.push(id);
   const admin = await login2(app);
 
   assert.equal((await admin.delete(`/api/servers/${serverId}/images/aaaa1111`)).status, 200);
@@ -103,10 +93,4 @@ test('successful image mutations invalidate the dashboard while failed mutations
   assert.equal((await admin.delete(`/api/servers/${serverId}/images/cccc3333`)).status, 400);
   assert.deepEqual(invalidations, [serverId]);
 
-  assert.equal((await admin.post(`/api/servers/${serverId}/images/prune`).send({})).status, 200);
-  assert.deepEqual(invalidations, [serverId, serverId]);
-
-  factory.client.listImages = async () => { throw new Error('image inventory unavailable'); };
-  assert.equal((await admin.post(`/api/servers/${serverId}/images/prune`).send({})).status, 500);
-  assert.deepEqual(invalidations, [serverId, serverId]);
 });

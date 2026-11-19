@@ -3,7 +3,7 @@ import assert from 'node:assert/strict';
 import { mkdtemp, readFile, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
-import { buildTopologyGraph, topologyDependencies } from '../public/topologyGraph.js';
+import { buildTopologyGraph, topologyDependencies } from '../shared/topologyGraph.js';
 import { buildTopologySnapshot } from '../lib/topologySnapshot.js';
 import { createTopologyDeclarationStore, validateTopologyService } from '../lib/topologyDeclarations.js';
 import { makeApp, loggedInAgent } from './_agent.js';

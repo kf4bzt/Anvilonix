@@ -1,13 +1,13 @@
 import { Router } from 'express';
 import { asyncHandler } from '../lib/asyncHandler.js';
 import { requireRole } from '../auth/auth.js';
-import { POOL_DRIVERS, poolFormSchema, buildPoolConfig, validatePoolForm, validatePoolResize } from '../lib/storagePoolForm.js';
-import { NETWORK_TYPES, networkFormSchema, buildNetworkConfig, validateNetworkForm } from '../lib/networkForm.js';
+import { POOL_DRIVERS, buildPoolConfig, validatePoolForm, validatePoolResize } from '../lib/storagePoolForm.js';
+import { NETWORK_TYPES, buildNetworkConfig, validateNetworkForm } from '../lib/networkForm.js';
 import { createNetworkWithRollback } from '../lib/createNetworkAction.js';
 import { createStoragePoolWithRollback } from '../lib/createStoragePoolAction.js';
-import { DEVICE_TYPES, deviceTypeSchema, buildDevices, validateProfile } from '../lib/profileForm.js';
-import { CURATED_KEYS, PROTECTED_PREFIXES, CLOUD_INIT_KEYS, validateConfigEdit, mergeConfig } from '../lib/instanceConfig.js';
-import { validateForwardForm, FORWARD_PROTOCOLS, forwardRule, normalizeNetworkForward, addForwardRule, removeForwardRule } from '../lib/forwardForm.js';
+import { buildDevices, validateProfile } from '../lib/profileForm.js';
+import { validateConfigEdit, mergeConfig } from '../lib/instanceConfig.js';
+import { validateForwardForm, forwardRule, normalizeNetworkForward, addForwardRule, removeForwardRule } from '../lib/forwardForm.js';
 
 const TYPES = {
   profiles: { get: (c, n) => c.getProfile(n), create: (c, b) => c.createProfile(b), update: (c, n, b) => c.updateProfile(n, b), del: (c, n) => c.deleteProfile(n) },
@@ -58,13 +58,6 @@ export function resourceMgmtRoutes({ getServerStore, clientFactory, invalidateDa
       res.json(result);
     }));
   }
-
-  // Storage-pool form schema (field metadata; no secrets) — any authenticated user.
-  router.get('/api/storage-pool-schemas', asyncHandler(async (_req, res) => {
-    const schemas = {};
-    for (const d of POOL_DRIVERS) schemas[d] = poolFormSchema(d);
-    res.json({ drivers: POOL_DRIVERS, schemas });
-  }));
 
   router.post('/api/servers/:serverId/storage-pools', admin, asyncHandler(async (req, res) => {
     const { driver, name, description = '', values = {}, perMember = [] } = req.body || {};
@@ -118,12 +111,6 @@ export function resourceMgmtRoutes({ getServerStore, clientFactory, invalidateDa
     res.json({ ok: true });
   }));
 
-  router.get('/api/network-schemas', asyncHandler(async (_req, res) => {
-    const schemas = {};
-    for (const t of NETWORK_TYPES) schemas[t] = networkFormSchema(t);
-    res.json({ types: NETWORK_TYPES, schemas });
-  }));
-
   router.post('/api/servers/:serverId/networks', admin, asyncHandler(async (req, res) => {
     const { type, name, description = '', values = {}, perMember = [] } = req.body || {};
     if (!NETWORK_TYPES.includes(type)) return res.status(400).json({ error: 'unknown network type' });
@@ -143,12 +130,6 @@ export function resourceMgmtRoutes({ getServerStore, clientFactory, invalidateDa
     await c.updateNetwork(req.params.name, buildNetworkConfig(type, { description, ...values }, { edit: true, existing }));
     invalidateDashboard(req.params.serverId);
     res.json({ ok: true });
-  }));
-
-  router.get('/api/profile-schema', asyncHandler(async (_req, res) => {
-    const deviceSchemas = {};
-    for (const t of DEVICE_TYPES) deviceSchemas[t] = deviceTypeSchema(t);
-    res.json({ deviceTypes: DEVICE_TYPES, deviceSchemas, config: { curated: [...CURATED_KEYS, ...CLOUD_INIT_KEYS], protectedPrefixes: PROTECTED_PREFIXES } });
   }));
 
   router.post('/api/servers/:serverId/profiles', admin, asyncHandler(async (req, res) => {
@@ -179,10 +160,6 @@ export function resourceMgmtRoutes({ getServerStore, clientFactory, invalidateDa
     const c = await clientFor(req, res); if (!c) return;
     const forwards = await c.listNetworkForwards(req.params.name);
     res.set('Cache-Control', 'no-store').json((Array.isArray(forwards) ? forwards : []).map(normalizeNetworkForward));
-  }));
-
-  router.get('/api/servers/:serverId/networks/:name/forward-schema', asyncHandler(async (_req, res) => {
-    res.json({ protocols: FORWARD_PROTOCOLS, schema: validateForwardForm({}) });
   }));
 
   // Reads the forward for the listen address, then creates it or appends the rule.

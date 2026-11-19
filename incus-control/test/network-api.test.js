@@ -18,13 +18,6 @@ async function seed(calls) {
   return { app, admin, id };
 }
 
-test('schema route serves the network types', async () => {
-  const { app } = await makeApp();
-  const res = await (await loggedInAgent(app)).get('/api/network-schemas');
-  assert.equal(res.status, 200);
-  assert.deepEqual(res.body.types, ['bridge', 'ovn', 'macvlan', 'physical']);
-});
-
 test('clustered bridge create: per-member pending (empty) then final', async () => {
   const calls = []; const { admin, id } = await seed(calls);
   const res = await admin.post(`/api/servers/${id}/networks`).send({ type: 'bridge', name: 'br', values: { 'ipv4.address': 'auto', 'ipv4.nat': true }, perMember: [{ target: 'n1', values: {} }, { target: 'n2', values: {} }] });
