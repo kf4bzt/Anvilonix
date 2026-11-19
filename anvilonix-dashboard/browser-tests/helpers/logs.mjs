@@ -10,7 +10,7 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { createApp } from '../../app.js';
 
-export async function startLogDashboard({ stopped = false, snapshotPolicy = false, snapshotExpiry = false, imageCleanup = false, resources = false, insights = false, releases = false, diagnostics = false, topology = false, declarations = false, maintenanceRuns = false, failure = false, drills = false, forwards = false, loadBalancers = false, assistant = false, gitops = false, hosts = false, fresh = false, golden = false } = {}) {
+export async function startLogDashboard({ stopped = false, snapshotPolicy = false, snapshotExpiry = false, imageCleanup = false, resources = false, insights = false, releases = false, diagnostics = false, topology = false, declarations = false, maintenanceRuns = false, failure = false, drills = false, forwards = false, loadBalancers = false, assistant = false, gitops = false, hosts = false, fresh = false, golden = false, live = false } = {}) {
     const runMemory=maintenanceMemory();
     const serviceMemory=declarationMemory();
     const releasePalette=createHash('sha256').update(readFileSync(new URL('../../public/anvilonix-palette.css',import.meta.url))).digest('hex');
@@ -23,7 +23,9 @@ export async function startLogDashboard({ stopped = false, snapshotPolicy = fals
         socket.on('message', () => counts.input++); socket.on('close', () => counts.closed++);
     });
     await new Promise(resolve => upstream.listen(0, '127.0.0.1', resolve));
-    const instance = { name: 'web', status: stopped ? 'Stopped' : 'Running', type: 'container', host: 'member-a', location:'member-a', config: { 'volatile.uuid': 'synthetic-web' } };
+    const instance = { name: 'web', status: stopped ? 'Stopped' : 'Running', type: 'container', host: 'member-a', location:'member-a', config: { 'volatile.uuid': 'synthetic-web' },
+        // live: what Control reports for a running instance (address, usage, start time).
+        ...(live ? { ipv4: '10.0.234.73', memory: 734003200, diskUsed: 3221225472, diskTotal: 10737418240, startedAt: new Date(Date.now() - 5 * 3600000).toISOString() } : {}) };
     if(diagnostics==='replaced')instance.config['volatile.uuid']='replacement';
     const diagnosticTime=Date.now();
     // Restore drills: one passed and one degraded record, plus a leftover labelled copy.
@@ -130,7 +132,7 @@ export async function startLogDashboard({ stopped = false, snapshotPolicy = fals
             if(releases && path==='/healthz')return {ok:true,app:'incus-control'};
             if(releases && path==='/build-info.json')return {schemaVersion:1,app:'incus-control',version:'0.2.0',revision:'a'.repeat(40),paletteSha256:releasePalette,builtAt:'2026-11-16T00:00:00Z'};
             if(diagnostics && path.endsWith('/instances/web/snapshots'))return {snapshots:diagnostics==='missing'?[]:[{name:'manual-check',createdAt:new Date(diagnosticTime-1500).toISOString(),stateful:false,expiresAt:null}],schedule:{}};
-            if (path === '/api/alerts') return { active: [], history: [] };
+            if (path === '/api/alerts') return { active: live ? [{ key: 'lab:memory:web', rule: 'instance-memory', serverId: 'lab', subject: 'web', severity: 'warning', title: 'Memory above 85%', message: 'web uses 86% of its memory limit.' }] : [], history: [] };
             if (path.endsWith('/logs')) return { tabs: [{ source: 'console' }, { source: 'lxc.log' }] };
             if (path.endsWith('/logs/console')) {
                 if (delayRead) await new Promise(resolve => { releaseRead = resolve; });

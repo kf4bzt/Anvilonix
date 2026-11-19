@@ -1,6 +1,15 @@
 import {monitoringView} from './monitoring.js';
 import {protectionView} from './protection.js';
 import { appUrl } from './appAccess.js';
+// One instance as the workspace shows it. Usage values are what Control measured; a
+// missing or malformed value stays null ("not reported"), never zero.
+const size=v=>Number.isSafeInteger(v)&&v>=0?v:null;
+const when=v=>typeof v==='string'&&v.length<=40&&Number.isFinite(Date.parse(v))?v:null;
+export function instanceFields(i){
+  return {name:i.name,status:i.status,type:i.type,host:typeof i.host==='string'&&i.host.trim()&&i.host.length<=128?i.host.trim():null,
+    ipv4:typeof i.ipv4==='string'&&/^\d{1,3}(\.\d{1,3}){3}$/.test(i.ipv4)?i.ipv4:null,
+    memoryUsed:i.status==='Running'&&size(i.memory)?i.memory:null,diskUsed:size(i.diskUsed),diskTotal:size(i.diskTotal)||null,startedAt:when(i.startedAt)};
+}
 function list(data) { if (!Array.isArray(data)) throw new Error('Invalid upstream list'); return data; }
 export async function collect({control,deploy,monitoring,backups,now=Date.now}) {
   async function source(fn) {
@@ -12,7 +21,7 @@ export async function collect({control,deploy,monitoring,backups,now=Date.now}) 
   const [fleet,alerts,audit,deployment,monitor,backup] = await Promise.all([
     source(() => control.request('/api/servers').then(list).then(async servers => {controlServers=servers;return Promise.all(servers.map(async s => {
       try { const instances = list(await control.request(`/api/servers/${encodeURIComponent(s.id)}/instances`));
-        return {id:s.id,name:s.name,reachable:true,total:instances.length,running:instances.filter(i=>i.status==='Running').length,instances:instances.map(i=>({name:i.name,status:i.status,type:i.type,host:typeof i.host==='string'&&i.host.trim()&&i.host.length<=128?i.host.trim():null}))};
+        return {id:s.id,name:s.name,reachable:true,total:instances.length,running:instances.filter(i=>i.status==='Running').length,instances:instances.map(instanceFields)};
       } catch { return {id:s.id,name:s.name,reachable:false,total:null,running:null,instances:[]}; }
     }));})),
     source(() => control.request('/api/alerts').then(d=>({active:list(d.active)}))),
