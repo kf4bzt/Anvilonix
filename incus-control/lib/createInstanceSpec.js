@@ -14,6 +14,10 @@ export function buildCreateSpec(body, { rootDeviceName = 'root' } = {}) {
   };
   if (body.imageFingerprint) {
     spec.source = { type: 'image', fingerprint: body.imageFingerprint };
+  } else if (body.imageSource === 'local') {
+    // An image published on this server (golden image); no remote server.
+    if (typeof body.image !== 'string' || !/^[a-z0-9][a-z0-9._-]{0,62}$/.test(body.image)) throw new Error('Invalid local image name');
+    spec.source = { type: 'image', alias: body.image };
   } else if (isOci) {
     spec.source = { type: 'image', alias: body.image, server: body.imageServer || 'https://docker.io', protocol: 'oci' };
   } else {

@@ -5,6 +5,8 @@ import { normalizeLocalImage } from '../lib/imageNormalize.js';
 import { incusArchToSimplestreams } from '../lib/archMap.js';
 import { requireRole } from '../auth/auth.js';
 import { pruneCachedImages } from '../lib/imagePrune.js';
+import { publishPreview, publishImage } from '../lib/publishImage.js';
+import { isValidInstanceName } from '../lib/validate.js';
 
 const DEFAULT_IMAGE_SERVER = 'https://images.linuxcontainers.org';
 
@@ -46,6 +48,38 @@ export function imageRoutes({ getServerStore, clientFactory, fetchRemoteImages, 
     const result = await pruneCachedImages(c);
     invalidateDashboard(req.params.serverId);
     res.json(result);
+  }));
+
+  // Golden images: publish an instance's disk as a local image (see lib/publishImage.js).
+  const publishing = new Set();
+  const publishPath = '/api/servers/:serverId/instances/:name/publish-image';
+  router.post(publishPath + '/preview', admin, asyncHandler(async (req, res) => {
+    if (!isValidInstanceName(req.params.name)) return res.status(400).json({ error: 'invalid instance name' });
+    const c = await clientFor(req, res); if (!c) return;
+    res.set('Cache-Control', 'no-store').json(await publishPreview(c, req.params.name, req.body?.alias));
+  }));
+  router.post(publishPath, admin, asyncHandler(async (req, res) => {
+    if (!isValidInstanceName(req.params.name)) return res.status(400).json({ error: 'invalid instance name' });
+    const key = `${req.params.serverId}/${req.params.name}`;
+    if (publishing.has(key)) return res.status(409).json({ error: 'An image is already being published from this instance' });
+    const c = await clientFor(req, res); if (!c) return;
+    publishing.add(key);
+    try {
+      const b = req.body || {};
+      const result = await publishImage(c, req.params.name, { alias: b.alias, description: b.description ?? '', prepare: b.prepare !== false, uuid: b.uuid, user: req.session?.username });
+      invalidateDashboard(req.params.serverId);
+      res.status(201).json(result);
+    } finally { publishing.delete(key); }
+  }));
+  router.get('/api/servers/:serverId/images/published', admin, asyncHandler(async (req, res) => {
+    const c = await clientFor(req, res); if (!c) return;
+    const list = await c.listImages();
+    res.set('Cache-Control', 'no-store').json((Array.isArray(list) ? list : []).filter((i) => i?.properties?.['anvilonix.source']).map((i) => ({
+      alias: i.aliases?.[0]?.name || '', fingerprint: i.fingerprint || '', type: i.type || 'container',
+      description: i.properties.description || '', source: i.properties['anvilonix.source'], sourceUuid: i.properties['anvilonix.source-uuid'] || '',
+      publishedBy: i.properties['anvilonix.published-by'] || '', prepared: i.properties['anvilonix.prepared'] === 'true',
+      size: Number(i.size) || 0, uploadedAt: i.uploaded_at || '',
+    })));
   }));
 
   const cleanupPath='/api/servers/:serverId/image-cleanup',cleaning=new Set();

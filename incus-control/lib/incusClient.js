@@ -64,6 +64,9 @@ export function createIncusClient({ request }) {
     listMonitoringInstances: () => call('GET', '/1.0/instances?recursion=2&all-projects=true'),
     listImages: () => call('GET', '/1.0/images?recursion=1'),
     deleteImage: (fingerprint) => call('DELETE', `/1.0/images/${enc(fingerprint)}`),
+    getImageAlias: (alias) => call('GET', `/1.0/images/aliases/${enc(alias)}`),
+    getImage: (fingerprint) => call('GET', `/1.0/images/${enc(fingerprint)}`),
+    publishImage: (body) => call('POST', '/1.0/images', body, createDeadlines),
     getInstance: (name) => call('GET', `/1.0/instances/${enc(name)}`),
     getInstanceState: (name) => call('GET', `/1.0/instances/${enc(name)}/state`),
     instanceAction: (name, action, opts = {}) =>
