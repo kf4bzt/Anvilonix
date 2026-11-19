@@ -15,6 +15,7 @@ import {hostsUI,shortVersion,scanHosts} from './hosts-ui.js';
 import { nativeUI } from './native-ui.js';
 import {firstRunUI,needsFirstRun} from './first-run-ui.js';
 import {icon,fillIcons} from './icons.js';
+import {createCommandPalette} from './command-palette.js';
 import {instanceMetrics,instanceHealth,HEALTH_LABEL,createHistory,sparkline,duration} from './instance-health.js';
 const history=createHistory();
 
@@ -282,5 +283,43 @@ document.addEventListener('keydown',e=>{if(e.key==='/'&&!['INPUT','TEXTAREA','SE
 // Optional templates must never block session discovery or sign-in.
 requestJSON('/workspace/catalog.json',{timeoutMs:8000}).then(catalog=>{if(Array.isArray(catalog)&&!templates.length){templates=catalog;if(snapshot)render();}}).catch(()=>{});
 fillIcons();
+// Theme: dark (default), light or system; theme.js already applied the saved one.
+const THEMES={dark:['moon','Dark'],light:['sun','Light'],system:['monitor','System']};
+function applyTheme(t){if(!THEMES[t])t='dark';document.documentElement.setAttribute('data-theme',t);try{localStorage.setItem('anvilonix.theme',t);}catch{}const b=$('#theme-toggle'),next=Object.keys(THEMES)[(Object.keys(THEMES).indexOf(t)+1)%3];b.innerHTML=icon(THEMES[t][0]);b.title=`Theme: ${THEMES[t][1]}. Switch to ${THEMES[next][1]}`;b.setAttribute('aria-label',b.title);b.dataset.next=next;}
+applyTheme(document.documentElement.getAttribute('data-theme'));
+$('#theme-toggle').onclick=e=>applyTheme(e.currentTarget.dataset.next);
+// Command palette.
+const nodeText=a=>[...a.childNodes].filter(n=>n.nodeType===3).map(n=>n.textContent).join('').trim();
+function paletteCommands(){
+  if(!snapshot||$('#shell').hidden)return [];
+  const manage=!readOnly&&snapshot.capabilities?.native,out=[];
+  for(const a of document.querySelectorAll('nav a[data-page]'))if(!a.hidden)out.push({group:'Pages',label:nodeText(a),icon:a.querySelector('[data-icon]')?.dataset.icon,suggested:true,run:()=>{$('#search').value='';location.hash='#'+a.dataset.page;render();}});
+  if(manage){
+    out.push({group:'Actions',label:'Create instance',icon:'plus',suggested:true,keywords:'new container vm launch',run:()=>native.createInstance()});
+    out.push({group:'Actions',label:'Connect Incus',icon:'server',keywords:'add connection register server cluster',run:()=>native.connect()});
+    out.push({group:'Actions',label:'Deploy a service',icon:'send',keywords:'template install app',run:()=>{location.hash='#deploy';}});
+  }
+  for(const i of instancesOf(snapshot)){
+    const hint=`${i.serverName} · ${i.status||'Unknown'}${i.ipv4?' · '+i.ipv4:''}`,kw=`${i.host||''} ${i.ipv4||''} ${i.type}`;
+    out.push({group:'Instances',label:i.name,hint,icon:i.type==='virtual-machine'?'monitor':'box',keywords:kw,run:()=>openInstance(i.serverId,i.name)});
+    if(!manage)continue;
+    const running=i.status==='Running',act=(label,ic,run)=>out.push({group:'Actions',label,hint:i.serverName,icon:ic,keywords:kw,run});
+    if(running){act(`Terminal: ${i.name}`,'terminal',()=>native.terminal({...i}));act(`Restart ${i.name}`,'refresh',()=>native.power({...i},'restart'));act(`Stop ${i.name}`,'stop',()=>native.power({...i},'stop'));}
+    else if(i.status==='Stopped')act(`Start ${i.name}`,'play',()=>native.power({...i},'start'));
+    act(`Snapshots: ${i.name}`,'camera',()=>native.snapshots({...i}));
+    act(`Create image from ${i.name}`,'layers',()=>native.publishImage({...i}));
+  }
+  if(manage)for(const t of templates)out.push({group:'Templates',label:`Deploy ${t.name}`,hint:t.category,icon:'send',keywords:`${t.id} ${t.category||''}`,run:()=>native.deploy(t.id)});
+  out.push({group:'Workspace',label:'Refresh',icon:'refresh',keywords:'reload update',run:()=>refresh()});
+  for(const [t,[ic,label]] of Object.entries(THEMES))out.push({group:'Workspace',label:`Theme: ${label}`,icon:ic,keywords:'appearance colour color mode dark light',run:()=>applyTheme(t)});
+  if(manage)out.push({group:'Workspace',label:'Getting started',icon:'check',keywords:'setup checklist first run',run:()=>{firstRun.reopen();location.hash='#overview';render();}});
+  if(!readOnly)out.push({group:'Workspace',label:'Change password',icon:'lock',run:()=>native.changePassword()});
+  out.push({group:'Workspace',label:'Sign out',icon:'logout',keywords:'log out logout',run:()=>$('#signout').click()});
+  return out;
+}
+const palette=createCommandPalette({getCommands:paletteCommands});
+$('#palette-open').onclick=()=>palette.open();
+if(/Mac|iPhone|iPad/.test(navigator.platform||navigator.userAgent))$('#palette-key').textContent='⌘K';
+document.addEventListener('keydown',e=>{if((e.ctrlKey||e.metaKey)&&!e.altKey&&e.key.toLowerCase()==='k'&&!$('#shell').hidden){e.preventDefault();palette.toggle();}});
 window.dispatchEvent(new Event('anvilonix-workspace-started'));
 try { await enter(await api('/api/auth/me')); } catch(error) { signin(error.timeout?error.message:''); }
