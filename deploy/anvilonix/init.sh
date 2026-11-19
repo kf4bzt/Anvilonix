@@ -108,4 +108,5 @@ Next:
   2. Start:  docker compose up -d
   3. Open the Dashboard on port $(get DASHBOARD_PORT | sed 's/^$/8083/') and create the first administrator with the
      one-time setup token in data/control/setup-token (also in: docker compose logs incus-control | grep '\[setup\]').
+     Its Set up Anvilonix page then walks you through connecting Incus.
 EOF

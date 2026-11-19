@@ -10,7 +10,7 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { createApp } from '../../app.js';
 
-export async function startLogDashboard({ stopped = false, snapshotPolicy = false, snapshotExpiry = false, imageCleanup = false, resources = false, insights = false, releases = false, diagnostics = false, topology = false, declarations = false, maintenanceRuns = false, failure = false, drills = false, forwards = false, loadBalancers = false, assistant = false, gitops = false, hosts = false } = {}) {
+export async function startLogDashboard({ stopped = false, snapshotPolicy = false, snapshotExpiry = false, imageCleanup = false, resources = false, insights = false, releases = false, diagnostics = false, topology = false, declarations = false, maintenanceRuns = false, failure = false, drills = false, forwards = false, loadBalancers = false, assistant = false, gitops = false, hosts = false, fresh = false } = {}) {
     const runMemory=maintenanceMemory();
     const serviceMemory=declarationMemory();
     const releasePalette=createHash('sha256').update(readFileSync(new URL('../../public/anvilonix-palette.css',import.meta.url))).digest('hex');
@@ -46,6 +46,8 @@ export async function startLogDashboard({ stopped = false, snapshotPolicy = fals
     }
 
     const gitopsRepo=gitopsMemory(),hostsRunner=hostsMemory();
+    // fresh: a new install with no Incus connection until one is registered.
+    let registered=null;
     // Jarvis: a streamed reply that ends with one pending proposal.
     const assistantCalls=[];
     const control = {
@@ -74,6 +76,10 @@ export async function startLogDashboard({ stopped = false, snapshotPolicy = fals
             if(assistant&&path==='/api/assistant/status')return {enabled:true};
             if(assistant&&path.startsWith('/api/assistant/actions/')){assistantCalls.push({path,body:JSON.parse(options.body||'{}')});return {ok:true,message:'Instance web started.'};}
             if (path === '/api/me') return { username: 'alice', role: 'admin' };
+            if(fresh&&path==='/api/client-certificate')return {pem:'-----BEGIN CERTIFICATE-----\nMIIBsynthetic\n-----END CERTIFICATE-----\n',fingerprint:'c'.repeat(64),subject:'CN=anvilonix-control',validTo:'2036-11-17T00:00:00.000Z'};
+            if(fresh&&path==='/api/servers'&&options.method==='POST'){registered=JSON.parse(options.body);return {id:'lab',...registered};}
+            if(fresh&&path==='/api/servers'&&!registered)return [];
+            if(fresh&&path==='/api/servers/lab/connection-diagnostics')return {schemaVersion:1,startedAt:'2026-11-18T00:00:00Z',completedAt:'2026-11-18T00:00:01Z',stages:[{id:'incus-api',label:'Dashboard → Incus API',status:'passed',summary:'The Incus API responded.'}]};
             if (path === '/api/servers') return [{ id: 'lab', name: 'Synthetic lab', apiUrl: 'https://control.invalid:8443', fingerprint: 'a'.repeat(64) },...(insights==='switch'||insights==='delayed'||topology==='switch'?[{id:'other',name:'Other lab',apiUrl:'https://other.invalid:8443',fingerprint:'b'.repeat(64)}]:[])];
             if (path === '/api/servers/lab/instances') return [instance];
             if (path === '/api/servers/lab/instances/web') {

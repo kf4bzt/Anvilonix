@@ -134,6 +134,11 @@ properties carry over unchanged if the Dashboard is only a UI and proxy.
 
 ## Phase F — Guided first run
 
+**Status (2026-11-18):** built. Control serves its public client certificate at
+`GET /api/client-certificate` (admin); the Dashboard shows the steps below on the overview
+while no connection exists, then a dismissible checklist. See
+`anvilonix-dashboard/docs/first-run.md`.
+
 When the Dashboard detects **no Incus connection registered**, an administrator
 sees a first-run flow instead of an empty overview:
 

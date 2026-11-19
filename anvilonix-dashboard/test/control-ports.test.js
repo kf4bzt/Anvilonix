@@ -7,7 +7,7 @@ import {join} from 'node:path';
 import {createApp} from '../app.js';
 
 const base={sessionSecret:'n'.repeat(48),controlUrl:'https://control.test',apps:{}};
-async function setup(t,{clustered=false,ceph}={}){
+async function setup(t,{clustered=false,ceph,cert}={}){
  const dataDir=await mkdtemp(join(tmpdir(),'ports-test-'));t.after(()=>rm(dataDir,{recursive:true,force:true}));
  let role='admin';const calls=[];
  const control={login:async()=>({username:'alice',role}),request:async(path,opts={})=>{
@@ -20,6 +20,7 @@ async function setup(t,{clustered=false,ceph}={}){
   if(path==='/api/servers/lab/cluster')return {enabled:clustered,members:clustered?[{name:'a',status:'Online'}]:[]};
   if(path==='/api/servers/lab/cluster/enable')return {ok:true,updated:{fingerprint:'b'.repeat(64)},fingerprintError:null};
   if(path==='/api/servers/lab/connection-diagnostics')return {schemaVersion:1,startedAt:'2026-11-17T00:00:00Z',completedAt:'2026-11-17T00:00:02Z',stages:[{id:'incus-api',label:'Dashboard → Incus API',status:'passed',summary:'ok',durationMs:12,secret:'PRIVATE'},{id:'guest',label:'Guest execution',status:'failed',summary:'probe failed',code:'guest_execution_failed',nextAction:'Try serial'},{id:'x',label:'odd',status:'exploded',summary:''}],body:opts.body};
+  if(path==='/api/client-certificate')return cert;
   if(path==='/api/alerts')return {active:[]};return [];
  }};
  const app=createApp({...base,dataDir},{clientFactory:()=>control}),agent=request.agent(app);await app.locals.native.ready;
@@ -68,4 +69,14 @@ integration('Connection Doctor forwards an optional instance and bounds the stag
  assert.deepEqual(r.stages.map(s=>s.status),['passed','failed','warning']);assert.equal(r.stages[1].nextAction,'Try serial');assert.ok(!JSON.stringify(r).includes('PRIVATE'));
  assert.ok(x.calls.includes('POST /api/servers/lab/connection-diagnostics'));
  x.role('viewer');await x.agent.post('/api/workspace/servers/lab/connection-doctor').send({}).expect(403);
+});
+
+const PEM='-----BEGIN CERTIFICATE-----\nMIIB\n-----END CERTIFICATE-----\n';
+integration('the first-run trust step reads Control\'s client certificate, administrators only',async t=>{
+ const x=await setup(t,{cert:{pem:PEM,fingerprint:'c'.repeat(64),subject:'CN=anvilonix-control',validTo:'2036-11-17T00:00:00.000Z',key:'PRIVATE'}});
+ const r=(await x.agent.get('/api/workspace/client-certificate').expect(200)).body;
+ assert.deepEqual(r,{pem:PEM,fingerprint:'c'.repeat(64),subject:'CN=anvilonix-control',validTo:'2036-11-17T00:00:00.000Z'});
+ x.role('viewer');await x.agent.get('/api/workspace/client-certificate').expect(403);
+ const bad=await setup(t,{cert:{pem:'-----BEGIN PRIVATE KEY-----\nx\n-----END PRIVATE KEY-----',fingerprint:'c'.repeat(64)}});
+ await bad.agent.get('/api/workspace/client-certificate').expect(502);
 });

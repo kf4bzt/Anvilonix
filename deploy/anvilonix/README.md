@@ -41,12 +41,12 @@ docker compose up -d
 - creates the shared `anvilonix-net` Docker network.
 
 Then:
-1. **Trust Control on each Incus server.** Copy `data/control/tls/client.crt` there and
-   run `incus config trust add-certificate client.crt`.
-2. **Create the first administrator.** Open the Dashboard on port 8083. Its sign-in page
+1. **Create the first administrator.** Open the Dashboard on port 8083. Its sign-in page
    offers first-run setup with the one-time token in `data/control/setup-token`. Or set
    `INITIAL_ADMIN_USERNAME` and `INITIAL_ADMIN_PASSWORD` in `.env` before the first start.
-3. **Connect Incus** in the Dashboard (Infrastructure → Connect Incus).
+2. **Follow Set up Anvilonix.** With no Incus connection yet, the Dashboard's overview
+   walks you through trusting Control's certificate on Incus (copyable commands),
+   connecting the server with its verified fingerprint, and Connection Doctor.
 
 Set `DASHBOARD_URL` to the address people use. Control's own page links to it. Behind
 HTTPS, also set `DASHBOARD_COOKIE_SECURE=true`, and set `DASHBOARD_TRUST_PROXY=true` behind
