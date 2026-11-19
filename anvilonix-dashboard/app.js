@@ -6,6 +6,7 @@ import {createAssistantRouter} from './lib/assistant.js';
 import {createGitopsRouter} from './lib/gitops.js';
 import {createHostsRouter,hostUpdatesView} from './lib/hosts.js';
 import {createWorkspaceSettings} from './lib/workspaceSettings.js';
+import {createDisplayKeys} from './lib/displayKeys.js';
 import express from 'express';
 import {readFileSync} from 'node:fs';
 import { createIdentityRouter } from './lib/identity.js';
@@ -45,8 +46,39 @@ export function createApp(config, {clientFactory=createClient,clock=Date.now}={}
   const READ_ONLY_ROLES=['viewer','operator'];
   // authAny admits every Control role. Everything not explicitly allowed for it uses
   // `auth`, which still requires an administrator, so new routes are admin-only by default.
+  // Wall displays (lib/displayKeys.js). A display session holds only a key id in its signed
+  // cookie, so it survives restarts; every request rechecks the key. It reads the wall data
+  // through one non-administrator Control account and can do nothing else.
+  const displayKeys=config.dataDir?createDisplayKeys(config.dataDir,{clock}):null;
+  const displayConfigured=!!(displayKeys&&config.displayUsername&&config.displayPassword);
+  const DISPLAY_MAX_AGE=30*86400000,DISPLAY_PATHS=new Set(['/api/auth/me','/api/dashboard']);
+  let displaySession=null,displayLogin=null;
+  function getDisplaySession(){
+    if(displaySession)return Promise.resolve(displaySession);
+    displayLogin??=(async()=>{
+      const control=clientFactory(config.controlUrl),user=await control.login(config.displayUsername,config.displayPassword);
+      if(user.role==='admin')throw Object.assign(new Error('The wall display account must not be an administrator. Use a viewer account.'),{displayAccount:true});
+      displaySession={user:{username:user.username,role:'viewer'},control,expires:Infinity,cache:null,pending:null,display:true};
+      return displaySession;
+    })().finally(()=>{displayLogin=null;});
+    return displayLogin;
+  }
+  async function displayAuth(req,res,next){
+    if(!displayConfigured)return res.status(503).json({error:'Wall displays are not set up on this Dashboard.'});
+    const record=await displayKeys.get(req.session.display);
+    if(!record){req.session=null;return res.status(401).json({error:'This wall display link was revoked. Ask an administrator for a new one.'});}
+    if(req.method!=='GET'||!DISPLAY_PATHS.has(req.path))return res.status(403).json({error:'A wall display can only show the wall display.'});
+    try{
+      let s=await getDisplaySession();
+      try{await s.control.request('/api/me');}catch{displaySession=null;s=await getDisplaySession();}
+      req.dashboard=s;req.dashboardRole='viewer';req.displayKey=record;
+      req.session.seen=Math.floor(clock()/3600000);req.sessionOptions.maxAge=DISPLAY_MAX_AGE;
+      displayKeys.touch(record.id).catch(()=>{});next();
+    }catch(e){res.status(e.displayAccount?503:502).json({error:e.displayAccount?e.message:'The wall display cannot reach Incus Control right now.'});}
+  }
   async function authAny(req,res,next){
-    clean(); const session=sessions.get(req.session?.id);
+    clean(); if(req.session?.display)return displayAuth(req,res,next);
+    const session=sessions.get(req.session?.id);
     if(!session)return res.status(401).json({error:'Sign in required'});
     try {
       const identity=await session.control.request('/api/me');
@@ -95,6 +127,21 @@ export function createApp(config, {clientFactory=createClient,clock=Date.now}={}
       res.status(502).json({error:error.status===404?'Update Incus Control to use first-run setup, or run bin/init.js.':'Cannot reach Incus Control. Check the Dashboard connection.'});
     }
   });
+  app.post('/api/display/session',async(req,res,next)=>{
+    try{
+      clean();const key=req.ip;
+      if(failures.get(key)?.count>=8)return res.status(429).json({error:'Too many attempts. Try again in 15 minutes.'});
+      if(!displayConfigured)return res.status(503).json({error:'Wall displays are not set up on this Dashboard.'});
+      const record=await displayKeys.verify(req.body?.key);
+      if(!record){const f=failures.get(key)||{count:0,until:clock()+900000};f.count++;if(failures.size<10000)failures.set(key,f);return res.status(401).json({error:'This wall display link is not valid. It may have been revoked.'});}
+      if(req.session?.id){const old=sessions.get(req.session.id);if(old)old.revoked=true;sessions.delete(req.session.id);}
+      req.session={display:record.id};req.sessionOptions.maxAge=DISPLAY_MAX_AGE;
+      res.json({name:record.name});
+    }catch(e){next(e);}
+  });
+  app.get('/api/workspace/display-keys',auth,async(req,res)=>res.set('Cache-Control','no-store').json({configured:displayConfigured,dataDir:!!displayKeys,keys:displayKeys?await displayKeys.list():[]}));
+  app.post('/api/workspace/display-keys',auth,async(req,res,next)=>{try{if(!displayKeys)return res.status(501).json({error:'Display keys need a data directory'});res.status(201).set('Cache-Control','no-store').json(await displayKeys.create(req.body?.name,req.dashboard.user.username));}catch(e){if(e.statusCode===400)return res.status(400).json({error:e.message});next(e);}});
+  app.delete('/api/workspace/display-keys/:id',auth,async(req,res,next)=>{try{if(!displayKeys||!(await displayKeys.revoke(req.params.id)))return res.status(404).json({error:'Display not found'});res.json({ok:true});}catch(e){next(e);}});
   app.post('/api/auth/logout',(req,res)=>{const old=sessions.get(req.session?.id);if(old)old.revoked=true;sessions.delete(req.session?.id);req.session=null;res.json({ok:true});});
   // Any signed-in role may change its own Control password (the only write a read-only role gets).
   app.put('/api/auth/password',authAny,async(req,res,next)=>{
@@ -110,7 +157,7 @@ export function createApp(config, {clientFactory=createClient,clock=Date.now}={}
       res.json({ok:true});
     }catch(e){next(e);}
   });
-  app.get('/api/auth/me',authAny,(req,res)=>res.json({...req.dashboard.user,role:req.dashboardRole}));
+  app.get('/api/auth/me',authAny,(req,res)=>res.json({...req.dashboard.user,role:req.dashboardRole,...(req.displayKey?{display:{name:req.displayKey.name}}:{})}));
   const integrations={};
   if(config.deployUrl&&config.deployUsername&&config.deployPassword){
     const client=clientFactory(config.deployUrl,{loginPath:'/api/auth/login'});let pending;
@@ -150,7 +197,7 @@ export function createApp(config, {clientFactory=createClient,clock=Date.now}={}
   app.get('/api/dashboard',authAny,async(req,res,next)=>{
     try{const s=req.dashboard;
       if(req.dashboardRole!=='admin'){
-        if(!s.roCache||clock()-s.roCachedAt>=15000){s.roCache=await collect({control:s.control,now:clock});s.roCachedAt=clock();}
+        if(!s.roCache||clock()-s.roCachedAt>=15000){s.roCache=await collect({control:s.control,...(s.display?{backups:integrations.backups,monitoring:integrations.monitoring}:{}),now:clock});s.roCachedAt=clock();}
         return res.json({...s.roCache,readOnly:true,role:req.dashboardRole,capabilities:{native:false},operations:[],apps:[],version:packageVersion,workspace:await workspaceInfo()});
       }
       if(native&&!s.reconciled){s.reconciled=true;native.reconcile(s).catch(()=>{});}

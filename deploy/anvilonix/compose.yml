@@ -68,6 +68,9 @@ services:
       DEPLOY_PASSWORD: ${DEPLOY_PASSWORD:-}
       HOSTS_URL: ${DASHBOARD_HOSTS_URL:-}
       HOSTS_TOKEN: ${HOSTS_TOKEN:-}
+      # Wall displays: a read-only (viewer) Control account; see README, Wall displays.
+      DISPLAY_USERNAME: ${DISPLAY_USERNAME:-}
+      DISPLAY_PASSWORD: ${DISPLAY_PASSWORD:-}
     volumes:
       - ./data/dashboard:/data
     read_only: true
