@@ -1,6 +1,7 @@
 // Readable dates. Any raw ISO timestamp shown in the page ("2026-11-19T18:40:21.582Z") is
-// replaced by a relative time ("5 min ago"), with the full local date on hover. Code, logs
-// and form fields are left alone. Relative times refresh every minute.
+// replaced by a relative time ("5 min ago"), with the full local date on hover. Code, logs,
+// form fields and review dialogs (#workflow-dialog, where exact values are confirmed) are
+// left alone. Relative times refresh every minute.
 const ISO = /\b\d{4}-\d{2}-\d{2}T\d{2}:\d{2}(?::\d{2}(?:\.\d{1,6})?)?(?:Z|[+-]\d{2}:\d{2})\b/g;
 const HAS_ISO = new RegExp(ISO.source);
 const SKIP = new Set(['CODE', 'PRE', 'TEXTAREA', 'INPUT', 'SCRIPT', 'STYLE', 'TIME', 'KBD', 'OPTION', 'SELECT']);
@@ -20,7 +21,7 @@ export const fullDate = (iso) => new Date(Date.parse(iso)).toLocaleString();
 
 function skipped(node) {
   for (let el = node.parentElement; el; el = el.parentElement) {
-    if (SKIP.has(el.tagName) || el.isContentEditable || el.classList?.contains('log-output') || el.closest?.('[data-raw-time]')) return true;
+    if (SKIP.has(el.tagName) || el.isContentEditable || el.classList?.contains('log-output') || el.closest?.('[data-raw-time],#workflow-dialog')) return true;
   }
   return false;
 }
