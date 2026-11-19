@@ -21,11 +21,10 @@ new Control routes being missed; it does not prove complete coverage.
 | Declared by Control | 168 |
 | Dashboard evidence | 113 |
 | Port planned: GitOps (Phase C) | 11 |
-| Superseded by a newer route the Dashboard uses | 10 |
+| Superseded by a newer route the Dashboard uses | 11 |
 | Control UI feed or form schema (retired with Control's UI) | 9 |
 | Called through a computed path (checked by hand) | 7 |
 | Machine endpoint (`/metrics`, `/readyz`, monitoring integration) | 3 |
-| Decision pending: template from an existing instance | 1 |
 | Not ported on purpose: refresh fingerprint | 1 |
 
 **Phase B (Jarvis) is ported (2026-11-17):** see [Jarvis](jarvis.md). Approve and reject are called through a computed path.
@@ -44,8 +43,9 @@ Not ported:
   which the Dashboard does not use.
 - **Control's guided maintenance review**: the Dashboard's maintenance preview
   hands off to its own reviewed migration and evacuation flows instead.
-- **Template from an existing instance** waits on a decision: Control pins the
-  image fingerprint, while Dashboard templates are portable.
+- **Template from an existing instance** is replaced by [golden images](golden-images.md)
+  (2026-11-19). Control's version copied only settings, so copies started from the plain
+  base image; Create image publishes the instance's disk, with its packages and files.
 
 Run the script for the current list.
 

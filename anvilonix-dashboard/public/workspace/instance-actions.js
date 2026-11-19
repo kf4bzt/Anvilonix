@@ -11,6 +11,7 @@ export function renderInstanceActions(instance,{native=false,launch='',advanced=
   html+=group('settings','Settings','Resources, disks, interfaces and startup',buttons([button('Edit resources','data-native-resources'),button('Startup settings','data-native-startup'),button('Expand root disk','data-native-root-disk'),button('Resource profiles','data-native-resource-profiles'),button('Network interfaces','data-native-network-interfaces'),...(canManagePorts?[button('Proxy ports…','data-native-ports')]:[])]));
   html+=group('diagnostics','Diagnostics','Live details, boot logs and guest inspection',buttons([button('Live details','data-native-details'),button('Boot output / live logs','data-native-boot'),...(running?[button('Guest network','data-native-guest-network')]:[]),...(running&&vm?[button('Guest storage','data-native-guest-storage')]:[])]));
   html+=group('recovery','Recovery','Snapshots and backups',buttons([button('Snapshots','data-native-snapshots'),button('Create backup','data-native-backup')]));
+  html+=group('image','Reuse this system','Build more instances that start like this one',`<p class="muted">Saves this instance's packages, files and settings as an image. The instance keeps running.</p>${button('Create image…','data-native-publish')}`);
   if(canMove){
     html+=group('maintenance','Maintenance','Instance mobility and cluster operations',buttons([button('Move to another member…','data-native-move')]));
   }

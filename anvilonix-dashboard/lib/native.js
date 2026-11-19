@@ -31,7 +31,7 @@ const fail = (message,status=400) => { throw Object.assign(new Error(message),{s
 // What a failed job tells the operator. A service that answered with an error gets
 // its own words; no answer at all (timeout, connection lost) really is unknown.
 const jobFailure = error => error.expose?error.message:typeof error.upstreamMessage==='string'&&error.upstreamMessage?`The operation failed: ${error.upstreamMessage.replace(/\.$/,'')}. Inspect the target before retrying.`:'Completion could not be confirmed. Inspect the target before retrying.';
-const viewTemplate = (t,origin='built-in') => ({origin,id:t.id,name:t.name,description:t.description,category:t.category,icon:t.icon,cpu:t.spec.cpu??1,memory:t.spec.memory??'1GiB',disk:t.spec.disk??'10GiB',image:t.spec.image,type:t.spec.type,hasWeb:!!t.access,ports:t.ports||[],inputs:t.inputs||[],notes:t.notes||''});
+const viewTemplate = (t,origin='built-in') => ({origin,id:t.id,name:t.name,description:t.description,category:t.category,icon:t.icon,cpu:t.spec.cpu??1,memory:t.spec.memory??'1GiB',disk:t.spec.disk??'10GiB',image:t.spec.image,imageSource:t.spec.imageSource||'remote',sourceServerId:t.origin?.serverId||null,sourceInstance:t.origin?.instance||null,type:t.spec.type,hasWeb:!!t.access,ports:t.ports||[],inputs:t.inputs||[],notes:t.notes||''});
 const publicRecord = r => ({id:r.id,origin:'native',instanceName:r.instanceName,templateName:r.templateName,serverId:r.serverId,status:r.status,serviceStatus:r.serviceStatus,verification:r.verification,deployedAt:r.deployedAt,username:r.username,appUrl:r.appUrl||null,instanceStatus:r.instanceStatus});
 
 // One process owns these atomic file stores. Credentials and rendered cloud-init never enter them.
@@ -39,7 +39,7 @@ const publicRecord = r => ({id:r.id,origin:'native',instanceName:r.instanceName,
 export function createNativeModule({dataDir,controlUrl,clock=Date.now,loadBalancerPollMs=10000}) {
   const {jobs,deployments,customTemplates}=createStores(dataDir), templateReviews=new Map();
   const findTemplate=async id=>builtinTemplates.find(t=>t.id===id)||await customTemplates.get(id);
-  const active=new Set(), sessions=new Map(), checking=new Set(), profileReviews=new Map(), bridgeReviews=new Map(), poolReviews=new Map(), networkReviews=new Map(), settingsReviews=new Map(), checkpointReviews=new Map(), nicReviews=new Map(), resourceReviews=new Map(), diskReviews=new Map(), startupReviews=new Map(), snapshotPolicyReviews=new Map(), snapshotExpiryReviews=new Map(), imageCleanupReviews=new Map();
+  const active=new Set(), sessions=new Map(), checking=new Set(), profileReviews=new Map(), bridgeReviews=new Map(), poolReviews=new Map(), networkReviews=new Map(), settingsReviews=new Map(), checkpointReviews=new Map(), nicReviews=new Map(), resourceReviews=new Map(), diskReviews=new Map(), startupReviews=new Map(), snapshotPolicyReviews=new Map(), snapshotExpiryReviews=new Map(), imageCleanupReviews=new Map(), publishReviews=new Map();
   let count=0, gate=Promise.resolve();
   const initialized=(async()=>{for(const j of await jobs.list())if(['queued','running'].includes(j.status))await jobs.update(j.id,{status:'needs-attention',finishedAt:new Date(clock()).toISOString(),message:'Application restarted. Check the target before retrying; work was not replayed.'});for(const d of await deployments.list())if(['submitting','deleting'].includes(d.status))await deployments.update(d.id,{status:d.status==='deleting'?'delete-uncertain':'needs-attention'});})();
   const path=(s,n='')=>`/api/servers/${enc(s)}${n?`/instances/${enc(n)}`:''}`;
@@ -330,6 +330,66 @@ export function createNativeModule({dataDir,controlUrl,clock=Date.now,loadBalanc
       const result=await reviewedRequest(s,imageCleanupPath(serverId),{method:'POST',body:JSON.stringify(body),timeoutMs:300000});
       return {message:`Image cleanup confirmed: ${result.removed} cached image(s) removed. Instances and snapshots were retained; image sizes do not guarantee reclaimed space.`};
     }));
+  }));
+  // Golden images: publish an instance's disk as a local image, optionally saved as a template.
+  const publishPath=(server,name)=>`${path(server,name)}/publish-image`;
+  const ALIAS=/^[a-z0-9][a-z0-9._-]{0,62}$/,SIZE=/^[1-9]\d*(?:MiB|GiB|TiB|MB|GB|TB)$/;
+  router.post('/servers/:serverId/instances/:name/publish-image/preview',wrap(async(req,res)=>{
+    for(const[id,r]of publishReviews)if(r.expires<=clock())publishReviews.delete(id);
+    if(publishReviews.size>=100||[...publishReviews.values()].filter(r=>r.session===req.dashboard).length>=10)fail('Too many pending image reviews',429);
+    const {serverId,name}=req.params,alias=req.body?.alias;if(typeof alias!=='string'||!ALIAS.test(alias))fail('Image name: lowercase letters, numbers, dots, dashes or underscores, starting with a letter or number (up to 63).');
+    const registry=await req.dashboard.control.request('/api/servers'),target=registry.find(s=>s.id===serverId);if(!target)fail('Connection not found',404);
+    const review=await reviewedRequest(req.dashboard,publishPath(serverId,name)+'/preview',{method:'POST',body:JSON.stringify({alias}),timeoutMs:30000});
+    if(review?.instance?.name!==name||typeof review.instance.uuid!=='string'||review.alias!==alias||typeof review.settings!=='object')fail('Image review unavailable',503);
+    const reviewId=randomUUID(),expires=clock()+300000;publishReviews.set(reviewId,{session:req.dashboard,serverId,name,review,expires,connection:{apiUrl:target.apiUrl,fingerprint:target.fingerprint}});
+    const t=(v,n=100)=>typeof v==='string'?v.slice(0,n):null;
+    res.set('Cache-Control','no-store').json({reviewId,expiresAt:new Date(expires).toISOString(),connectionName:target.name,alias,aliasTaken:review.aliasTaken===true,windows:review.windows===true,rootSize:t(review.rootSize,20),
+      instance:{name,type:t(review.instance.type,20),status:t(review.instance.status,20),location:t(review.instance.location),os:t(review.instance.os),release:t(review.instance.release)},settings:review.settings,
+      templateId:(await checkTemplateFree(alias))?alias:null});
+  }));
+  async function checkTemplateFree(id){return /^[a-z][a-z0-9-]{0,63}$/.test(id)&&!builtinTemplates.some(t=>t.id===id)&&!await customTemplates.get(id);}
+  router.post('/servers/:serverId/instances/:name/publish-image',wrap(async(req,res)=>{
+    const {serverId,name}=req.params,ticket=publishReviews.get(req.body?.reviewId);
+    if(!ticket||ticket.session!==req.dashboard||ticket.serverId!==serverId||ticket.name!==name||ticket.expires<=clock())fail('Image review expired or does not match; review again',409);
+    if(req.body.confirmName!==name)fail('Type the instance name to confirm');if(ticket.requestId&&ticket.requestId!==req.body.requestId)fail('Review already submitted',409);
+    if(ticket.review.aliasTaken)fail(`An image named ${ticket.review.alias} already exists. Choose another name.`,409);
+    const description=req.body.description??'';if(typeof description!=='string'||description.length>500)fail('Description: up to 500 characters');
+    const prepare=req.body.prepare!==false;if(prepare&&ticket.review.windows)fail('Preparation supports Linux guests only. Publish without preparation.');
+    let template=null;
+    if(req.body.template){
+      const tt=req.body.template,id=tt.id,tname=typeof tt.name==='string'?tt.name.trim():'';
+      if(typeof id!=='string'||!/^[a-z][a-z0-9-]{0,63}$/.test(id))fail('Template id: a lowercase slug starting with a letter');
+      if(!tname||tname.length>200)fail('Template name is required');
+      await checkTemplateId(id);
+      const st=ticket.review.settings,spec={image:ticket.review.alias,imageSource:'local',type:st.type==='virtual-machine'?'virtual-machine':'container',profiles:Array.isArray(st.profiles)&&st.profiles.length?st.profiles:['default']};
+      if(Number.isInteger(st.cpu))spec.cpu=st.cpu;if(typeof st.memory==='string'&&SIZE.test(st.memory))spec.memory=st.memory;if(typeof ticket.review.rootSize==='string'&&SIZE.test(ticket.review.rootSize))spec.disk=ticket.review.rootSize;if(typeof st.network==='string'&&st.network)spec.network=st.network;
+      template={id,name:tname,description:description||`Copies of ${name}, from the image ${ticket.review.alias}.`,category:'Golden images',icon:'◆',difficulty:'beginner',spec,...(spec.type==='container'&&Array.isArray(st.ports)&&st.ports.length?{ports:st.ports}:{}),origin:{serverId,instance:name}};
+      validateTemplate(template);
+    }
+    const body={alias:ticket.review.alias,uuid:ticket.review.instance.uuid,description,prepare};ticket.requestId=req.body.requestId;
+    res.status(202).json(await enqueue(req,{kind:'publish-image',serverId,instanceName:name,body:{...body,template},intent:{alias:body.alias}},async s=>{
+      if(ticket.expires<=clock())fail('Image review expired before execution',409);
+      const r=await reviewedRequest(s,publishPath(serverId,name),{method:'POST',body:JSON.stringify(body),timeoutMs:3600000});
+      const lines=Array.isArray(r?.report)?r.report.filter(l=>typeof l==='string').slice(0,30).map(l=>l.slice(0,300)):[];
+      let saved='';
+      if(template){try{const final={...template,origin:{...template.origin,...(typeof r.fingerprint==='string'&&/^[a-f0-9]{64}$/.test(r.fingerprint)?{fingerprint:r.fingerprint}:{}),publishedAt:new Date(clock()).toISOString()}};validateTemplate(final);await checkTemplateId(final.id);await customTemplates.add(final);saved=` Saved the template ${final.name}.`;}catch(e){saved=` The template was not saved: ${e.expose?e.message:'unexpected error'}. Create it from the image later.`;}}
+      const left=Array.isArray(r?.leftovers)&&r.leftovers.length?` Remove by hand: ${r.leftovers.slice(0,5).join(', ')}.`:'';
+      return {message:`Published image ${body.alias}.${saved}${left} ${lines.join(' ')}`.trim().slice(0,4000)};
+    }));
+  }));
+  router.get('/servers/:serverId/images/published',wrap(async(req,res)=>{
+    const rows=await reviewedRequest(req.dashboard,`${path(req.params.serverId)}/images/published`,{timeoutMs:30000});if(!Array.isArray(rows))fail('Published images unavailable',502);
+    const custom=await customTemplates.list(),t=(v,n=200)=>typeof v==='string'?v.slice(0,n):'';
+    res.set('Cache-Control','no-store').json(rows.slice(0,500).filter(i=>/^[a-f0-9]{64}$/.test(i?.fingerprint||'')).map(i=>({alias:t(i.alias,63),fingerprint:i.fingerprint,type:t(i.type,20),description:t(i.description,500),source:t(i.source,63),publishedBy:t(i.publishedBy,100),prepared:i.prepared===true,size:Number.isFinite(i.size)?i.size:0,uploadedAt:t(i.uploadedAt,40),
+      templates:custom.filter(c=>c.spec?.imageSource==='local'&&c.origin?.serverId===req.params.serverId&&c.spec.image===i.alias).map(c=>({id:c.id,name:c.name}))})));
+  }));
+  router.delete('/servers/:serverId/images/published/:fingerprint',wrap(async(req,res)=>{
+    const {serverId,fingerprint}=req.params;if(!/^[a-f0-9]{64}$/.test(fingerprint))fail('Invalid image fingerprint');
+    const rows=await reviewedRequest(req.dashboard,`${path(serverId)}/images/published`,{timeoutMs:30000}),image=Array.isArray(rows)&&rows.find(i=>i.fingerprint===fingerprint);
+    if(!image)fail('Published image not found',404);if(req.body?.confirmName!==(image.alias||fingerprint.slice(0,12)))fail('Type the image name to delete it');
+    await reviewedRequest(req.dashboard,`${path(serverId)}/images/${fingerprint}`,{method:'DELETE',timeoutMs:120000});req.dashboard.cache=null;
+    {const at=new Date(clock()).toISOString();await jobs.add({id:randomUUID(),kind:'delete-image',serverId,instanceName:`image:${image.alias||fingerprint.slice(0,12)}`,username:req.dashboard.user.username,status:'succeeded',deployedAt:at,finishedAt:at,message:`Deleted the published image ${image.alias||fingerprint.slice(0,12)}. Instances built from it are not affected.`}).catch(()=>{});}
+    res.json({ok:true});
   }));
   const nicPath=(server,name)=>`${path(server,name)}/network-interfaces`;
   router.get('/servers/:serverId/instances/:name/network-interfaces/options',wrap(async(req,res)=>res.json(await reviewedRequest(req.dashboard,nicPath(req.params.serverId,req.params.name)+'/options',{timeoutMs:30000}))));
@@ -846,7 +906,9 @@ export function createNativeModule({dataDir,controlUrl,clock=Date.now,loadBalanc
   }));
   router.get('/servers/:serverId/instances/:name/backup-destinations',wrap(async(req,res)=>{res.json(await req.dashboard.control.request(`${path(req.params.serverId,req.params.name)}/anvilonix-backup`));}));
   router.post('/servers/:serverId/instances/:name/backup',wrap(async(req,res)=>{const {serverId,name}=req.params,destination=req.body?.destination;if(!destination||!['policy','local','target'].includes(destination.mode)||(destination.mode==='target'&&(!segment(destination.targetId))))fail('Choose a valid backup destination');if(req.body.confirmName!==name)fail('Confirm the exact instance name');res.status(202).json(await enqueue(req,{kind:'backup-request',serverId,instanceName:name,body:{destination}},async s=>{await s.control.request(`${path(serverId,name)}/anvilonix-backup`,{method:'POST',body:JSON.stringify({destination}),timeoutMs:45000});return {message:'Backup request accepted by the protection engine. Check backup status for its final result.'};}));}));
-  router.post('/deploy/preview',wrap(async(req,res)=>{const t=await findTemplate(req.body?.templateId);if(!t)fail('Template not found',404);const spec=buildDeploySpec(t,req.body.instanceName,req.body.overrides,req.body.parameters);res.json({spec,notes:t.notes||''});}));
+  // A template built from a published image can only deploy where that image lives.
+  function localImageServer(t,serverId){if(t.spec?.imageSource==='local'&&serverId!==undefined&&t.origin?.serverId!==serverId)fail(`This template uses the image ${t.spec.image}, which exists only on the connection it was published on. Deploy it there.`,409);}
+  router.post('/deploy/preview',wrap(async(req,res)=>{const t=await findTemplate(req.body?.templateId);if(!t)fail('Template not found',404);localImageServer(t,req.body?.serverId);const spec=buildDeploySpec(t,req.body.instanceName,req.body.overrides,req.body.parameters);res.json({spec,notes:t.notes||''});}));
 
 // Cluster member evacuate/restore (Tier 2: host maintenance)
 const memberReview=new Map();
@@ -1045,7 +1107,7 @@ router.post('/servers/:serverId/instances/:name/move',wrap(async(req,res)=>{
 }));
   router.post('/deploy',wrap(async(req,res)=>{
     const {serverId,templateId,instanceName,parameters,overrides}=req.body||{};if(!segment(serverId))fail('Select a registered server');
-    const t=await findTemplate(templateId);if(!t)fail('Template not found',404);const spec=buildDeploySpec(t,instanceName,overrides,parameters);
+    const t=await findTemplate(templateId);if(!t)fail('Template not found',404);localImageServer(t,serverId);const spec=buildDeploySpec(t,instanceName,overrides,parameters);
     if(req.body.confirmName!==instanceName)fail('Confirm the instance name before deploying');
     const result=await enqueue(req,{kind:'deploy',serverId,instanceName,body:{templateId,spec}},async(s,j)=>{
       const instances=await s.control.request(`${path(serverId)}/instances`);if(instances.some(i=>i.name===instanceName))fail('Instance name already exists',409);

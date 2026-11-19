@@ -25,7 +25,7 @@ export function validatePorts(ports) {
   }
 }
 export function validateTemplate(input) {
-  keys(input, ['schemaVersion', 'id', 'name', 'description', 'category', 'icon', 'tags', 'difficulty', 'spec', 'ports', 'notes', 'access', 'inputs', 'readiness'], 'template');
+  keys(input, ['schemaVersion', 'id', 'name', 'description', 'category', 'icon', 'tags', 'difficulty', 'spec', 'ports', 'notes', 'access', 'inputs', 'readiness', 'origin'], 'template');
   check(input.schemaVersion === undefined || input.schemaVersion === 1, 'Unsupported schemaVersion; expected 1');
   check(typeof input.id === 'string' && /^[a-z][a-z0-9-]{0,63}$/.test(input.id), 'id must be a lowercase slug starting with a letter');
   for (const field of ['name', 'category']) check(text(input[field]), `${field} is required (maximum 200 characters)`);
@@ -45,9 +45,19 @@ export function validateTemplate(input) {
     }
   }
   const s = input.spec;
-  keys(s, ['image', 'type', 'profiles', 'cpu', 'memory', 'disk', 'start', 'target', 'cloudInit', 'network', 'pool'], 'spec');
+  keys(s, ['image', 'imageSource', 'type', 'profiles', 'cpu', 'memory', 'disk', 'start', 'target', 'cloudInit', 'network', 'pool'], 'spec');
   check(typeof s.image === 'string' && /^(?:images:)?[a-zA-Z0-9][a-zA-Z0-9/_.-]{0,199}$/.test(s.image), 'Invalid Linux image alias');
   check(s.type === undefined || ['container', 'virtual-machine'].includes(s.type), 'Invalid instance type');
+  // A golden image published on one connection: spec.image is its local alias there.
+  check(s.imageSource === undefined || s.imageSource === 'local', 'imageSource must be local when set');
+  if (s.imageSource === 'local') {
+    check(/^[a-z0-9][a-z0-9._-]{0,62}$/.test(s.image), 'Invalid local image name');
+    keys(input.origin, ['serverId', 'instance', 'fingerprint', 'publishedAt'], 'origin');
+    check(typeof input.origin.serverId === 'string' && /^[A-Za-z0-9][A-Za-z0-9_.-]{0,127}$/.test(input.origin.serverId), 'origin.serverId is required for a local image');
+    check(text(input.origin.instance, 63), 'origin.instance is required for a local image');
+    check(input.origin.fingerprint === undefined || /^[a-f0-9]{64}$/.test(input.origin.fingerprint), 'Invalid origin.fingerprint');
+    check(input.origin.publishedAt === undefined || (typeof input.origin.publishedAt === 'string' && Number.isFinite(Date.parse(input.origin.publishedAt))), 'Invalid origin.publishedAt');
+  } else check(input.origin === undefined, 'origin is only used with a local image');
   if (s.type === 'virtual-machine') check(!(input.ports?.length), 'VM templates cannot use container proxy ports; use the guest IP instead');
   check(s.profiles === undefined || (Array.isArray(s.profiles) && s.profiles.length > 0 && s.profiles.every(p => text(p, 100))), 'profiles must be a nonempty array of names');
   for (const field of ['network', 'pool']) if (s[field] !== undefined) check(text(s[field], 100), `Invalid ${field}`);
@@ -94,7 +104,7 @@ export function buildDeploySpec(template, name, overrides = {}, parameters = {})
     check(valid, `Enter a valid ${field.type} for ${field.label}`);
     values[field.name] = value;
   }
-  const spec = { name, image: s.image, type: s.type || 'container', profiles: s.profiles || ['default'], start: s.start !== false };
+  const spec = { name, image: s.image, ...(s.imageSource ? { imageSource: s.imageSource } : {}), type: s.type || 'container', profiles: s.profiles || ['default'], start: s.start !== false };
   for (const field of ['cpu', 'memory', 'disk', 'target', 'network', 'pool']) if (s[field] !== undefined) spec[field] = s[field];
   for (const [key, field] of Object.entries({ 'user-data': 'cloudInitUserData', 'vendor-data': 'cloudInitVendorData', 'network-config': 'cloudInitNetworkConfig' })) if (s.cloudInit?.[key]) spec[field] = s.cloudInit[key];
   if (template.inputs?.length) {

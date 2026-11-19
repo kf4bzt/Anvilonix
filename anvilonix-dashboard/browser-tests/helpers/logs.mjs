@@ -10,7 +10,7 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { createApp } from '../../app.js';
 
-export async function startLogDashboard({ stopped = false, snapshotPolicy = false, snapshotExpiry = false, imageCleanup = false, resources = false, insights = false, releases = false, diagnostics = false, topology = false, declarations = false, maintenanceRuns = false, failure = false, drills = false, forwards = false, loadBalancers = false, assistant = false, gitops = false, hosts = false, fresh = false } = {}) {
+export async function startLogDashboard({ stopped = false, snapshotPolicy = false, snapshotExpiry = false, imageCleanup = false, resources = false, insights = false, releases = false, diagnostics = false, topology = false, declarations = false, maintenanceRuns = false, failure = false, drills = false, forwards = false, loadBalancers = false, assistant = false, gitops = false, hosts = false, fresh = false, golden = false } = {}) {
     const runMemory=maintenanceMemory();
     const serviceMemory=declarationMemory();
     const releasePalette=createHash('sha256').update(readFileSync(new URL('../../public/anvilonix-palette.css',import.meta.url))).digest('hex');
@@ -48,6 +48,8 @@ export async function startLogDashboard({ stopped = false, snapshotPolicy = fals
     const gitopsRepo=gitopsMemory(),hostsRunner=hostsMemory();
     // fresh: a new install with no Incus connection until one is registered.
     let registered=null;
+    // golden: publishing an image from the web instance.
+    const published=[],publishCalls=[];
     // Jarvis: a streamed reply that ends with one pending proposal.
     const assistantCalls=[];
     const control = {
@@ -93,6 +95,11 @@ export async function startLogDashboard({ stopped = false, snapshotPolicy = fals
             if(snapshotExpiry && path.endsWith('/snapshot-expiry/options'))return {instance:{name:'web',uuid:'synthetic-web'},snapshotName:'snap0',snapshot:{name:'snap0',createdAt:'2029-01-01T00:00:00Z',expiresAt:'2030-02-01T00:00:00Z'},warnings:[]};
             if(snapshotExpiry && path.endsWith('/snapshot-expiry/preview')){const intent=JSON.parse(options.body);return {instance:{name:'web',uuid:'synthetic-web'},snapshotName:'snap0',snapshot:{name:'snap0',expiresAt:'2030-02-01T00:00:00Z'},revision:'synthetic-expiry',expiresAt:intent.expiresAt,shortensRetention:intent.expiresAt!==null&&Date.parse(intent.expiresAt)<Date.parse('2030-02-01T00:00:00Z'),warnings:['Only this snapshot expiry changes.']};}
             if(snapshotExpiry && path.endsWith('/snapshot-expiry') && options.method==='POST'){expiryWrites.push(JSON.parse(options.body));return {ok:true};}
+            if(golden&&path==='/api/servers/lab/instances/web/publish-image/preview'){const alias=JSON.parse(options.body).alias;return {instance:{name:'web',uuid:'synthetic-web-uuid',type:'container',status:'Running',location:'member-a',os:'Debian',release:'bookworm'},alias,aliasTaken:alias==='taken-image',rootSize:'20GiB',windows:false,settings:{type:'container',profiles:['default'],cpu:2,memory:'2GiB',network:'incusbr0',ports:[]}};}
+            if(golden&&path==='/api/servers/lab/instances/web/publish-image'){const b=JSON.parse(options.body);publishCalls.push(b);published.push({alias:b.alias,fingerprint:'e'.repeat(64),type:'container',description:b.description,source:'web',sourceUuid:b.uuid,publishedBy:'alice',prepared:b.prepare,size:2*1024**3,uploadedAt:'2026-11-19T10:00:00Z'});return {alias:b.alias,fingerprint:'e'.repeat(64),prepared:b.prepare,report:['Took snapshot anvilonix-publish-1 of web.','Cleared the machine ID; each copy creates its own on first boot.'],leftovers:[]};}
+            if(golden&&path==='/api/servers/lab/images/published')return published;
+            if(golden&&path===`/api/servers/lab/images/${'e'.repeat(64)}`&&options.method==='DELETE'){published.length=0;return {ok:true};}
+            if(golden&&path.endsWith('/image-cleanup/options'))return {revision:'r',images:[],candidates:[],estimatedBytes:0,blockers:[],warnings:[]};
             if(imageCleanup && (path.endsWith('/image-cleanup/options')||path.endsWith('/image-cleanup/preview'))){
                 const eligible={fingerprint:'a'.repeat(64),alias:'cached-linux',description:'Cached Linux',type:'container',size:1024**3,cached:true,eligible:true,reasons:[]};
                 const protectedImage={...eligible,fingerprint:'b'.repeat(64),alias:'keep-me',description:'Aliased Linux',eligible:false,reasons:['Has aliases']};
@@ -158,7 +165,7 @@ export async function startLogDashboard({ stopped = false, snapshotPolicy = fals
     const server = http.createServer(app); app.locals.attachConsoles(server);
     await new Promise(resolve => server.listen(0, '127.0.0.1', resolve));
     return {
-        url: `http://127.0.0.1:${server.address().port}`, serviceMemory, runMemory, counts, calls, expiryWrites, imageWrites, assistantCalls, gitopsCalls: gitopsRepo.calls, hostsCalls: hostsRunner.calls, hostsRunner, recommendationWrites,
+        url: `http://127.0.0.1:${server.address().port}`, serviceMemory, runMemory, counts, calls, expiryWrites, imageWrites, assistantCalls, gitopsCalls: gitopsRepo.calls, hostsCalls: hostsRunner.calls, publishCalls, hostsRunner, recommendationWrites,
         releaseInsights(){releaseInsights?.();},
         send(data) { for (const socket of peers.clients) if (socket.readyState === WebSocket.OPEN) socket.send(data); },
         disconnect() { for (const socket of peers.clients) socket.close(); },
