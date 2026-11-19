@@ -142,6 +142,12 @@ token path (`maintenance-action-review`) stays: it is an API safety check, not U
 - **Bundle or per-app layout, never both on one host.** They share container names. docker-host keeps its per-app layout for now.
 - **Validated:** the real images were started locally with the backups and hosts profiles. All four services were healthy, first-run setup worked through the Dashboard, and the Dashboard reported Backups and Hosts connected. Control published no port but answered on `anvilonix-net`, and the ports overlay published `/metrics` on `127.0.0.1`.
 
+**Moving docker-host (2026-11-19):** `deploy/anvilonix/migrate.py` moves a per-app host
+into the bundle in place: a generated `compose.override.yml` keeps the existing data,
+volumes, ports and settings, `.env` takes the secrets from the running containers, and
+`apply` rolls back on its own if the bundle is not healthy. The GitOps poller also
+watches `deploy/anvilonix`, so releases deploy from the bundle pins.
+
 ## Phase F — Guided first run
 
 **Status (2026-11-18):** built. Control serves its public client certificate at

@@ -21,6 +21,9 @@
 # If one isn't yet, the app waits (retried every run, not reported as a
 # failure); only after GITOPS_IMAGE_WAIT_SECONDS (default 30 minutes) of
 # waiting does the run fail. Waits are timed in .git/gitops-poll-pending.
+#
+# To pause automatic deploys of one app (or the bundle), create a file named
+# .gitops-hold in its directory; remove it to resume.
 set -euo pipefail
 
 APPS=(
@@ -33,6 +36,9 @@ APPS=(
   anvilonix-site
   homepage-bookmarks
   ansible-incus
+  # The one-install bundle (deploy/anvilonix). Its compose.yml pins every app's version,
+  # so a release commit redeploys it once CI has pushed the images.
+  deploy/anvilonix
 )
 
 REPO_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")/../.." && pwd)"
@@ -96,12 +102,18 @@ redeploy() {
   # Every step ends in `|| return 1`: bash ignores `set -e` inside a function
   # whose result is tested with `||`, as the loop below does.
   cd "$REPO_DIR/$app" || return 1
+  if [ -e .gitops-hold ]; then
+    echo "==> $app changed but is on hold (.gitops-hold); skipping"
+    return 0
+  fi
+  local compose_file=docker-compose.yml
+  [ -f compose.yml ] && compose_file=compose.yml
   if [ -z "$(docker compose ps -a -q 2>/dev/null)" ]; then
     echo "==> $app changed but is not deployed on this host; skipping"
     return 0
   fi
   old_images=$(docker compose images -q 2>/dev/null | sort -u)
-  if grep -qE '^\s+build:' docker-compose.yml; then
+  if grep -qE '^\s+build:' "$compose_file"; then
     echo "==> $app changed; rebuilding from source and redeploying"
     docker compose build || return 1
   else

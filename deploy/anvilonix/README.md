@@ -52,6 +52,53 @@ Set `DASHBOARD_URL` to the address people use. Control's own page links to it. B
 HTTPS, also set `DASHBOARD_COOKIE_SECURE=true`, and set `DASHBOARD_TRUST_PROXY=true` behind
 a trusted reverse proxy.
 
+## Moving an existing install
+
+A host that runs each app as its own Compose project (the layout in
+[deploy/docker](../docker/README.md)) moves to the bundle with `migrate.py`, without
+copying data. Run it as root in this folder of the host's checkout:
+
+```bash
+sudo ./migrate.py plan       # reads the running apps; writes files here; changes nothing else
+sudo ./migrate.py apply      # pulls, stops the per-app containers, starts the bundle
+sudo ./migrate.py rollback   # back to the per-app projects, any time
+sudo ./migrate.py status
+```
+
+`plan` reads each running app with `docker inspect` and writes:
+- **`.env`:** the bundle's settings, taken from the apps' current values. Secrets are kept
+  exactly, because some encrypt stored data. Values two apps share (the Backups status
+  token, the Hosts token, Monitoring's credentials) must already agree, or the plan stops.
+- **`compose.override.yml`:** keeps each app on its existing data folders and Docker
+  volumes (the Dashboard's `workspace-data`, the Gateway's config folders), on the same
+  published ports, and on any fixed value that differs from the bundle's.
+- **`migrated/<app>.env`:** every other setting each app has today (sign-in sharing,
+  Gateway, site URL, ...).
+- **`.migration.json`:** how to start the per-app projects again on rollback.
+
+It prints setting names, never values, and writes these files with mode 0600. Running
+apps decide the profiles: an app that is not running stays off.
+
+`apply` refuses if the running containers changed since `plan`. It pulls the bundle's
+images while the apps keep running, then stops and removes the per-app containers (their
+data is untouched) and starts the bundle. If the bundle is not healthy within four
+minutes, it starts the per-app projects again on its own. Downtime is about a minute.
+`apply` and `rollback` hold the same lock as the GitOps poller.
+
+**After the move:**
+- The GitOps poller (`deploy/docker/gitops-poll.sh`) redeploys the bundle when
+  `deploy/anvilonix/` changes on `main`. A release commit bumps the pins here, so releases
+  deploy on their own once CI has pushed the images. Per-app `IMAGE_TAG` pins no longer
+  apply. To pause automatic deploys, create `deploy/anvilonix/.gitops-hold`.
+- The per-app folders keep their data, `.env` and config; the bundle uses them in place.
+  Don't start a per-app project again: Docker refuses, because the bundle uses the same
+  container names.
+- Apps the bundle does not include (the Gateway, the site, homepage bookmarks,
+  ansible-incus) stay per-app projects.
+
+The move was rehearsed end to end against the released images: plan, apply, a forced
+start failure that rolled back on its own, and rollback.
+
 ## Optional apps
 
 - **Backups:** nothing more to set. Control and the Dashboard use its status and trigger

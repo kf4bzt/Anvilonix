@@ -158,9 +158,10 @@ test:anvilonix-bundle:
   stage: test
   image: docker:27
   before_script:
-    - apk add --no-cache nodejs bash openssl coreutils >/dev/null
+    - apk add --no-cache nodejs bash openssl coreutils python3 >/dev/null
   script:
     - node deploy/ci/check-bundle.mjs
+    - python3 -m unittest discover -s deploy/anvilonix/tests -v
     - node --test deploy/ci/test/check-bundle.test.mjs
     - bash deploy/anvilonix/tests/init.test.sh
     - cp -r deploy/anvilonix /tmp/bundle && cd /tmp/bundle

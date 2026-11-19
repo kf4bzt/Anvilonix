@@ -16,7 +16,8 @@ release helper that tie them together.
 
 > **New install?** [deploy/anvilonix](../anvilonix/README.md) runs the whole suite as one
 > Compose project, with generated secrets and pinned versions. This page describes the
-> per-app layout docker-host uses today; don't run both on one host.
+> per-app layout; don't run both on one host. `deploy/anvilonix/migrate.py` moves a host
+> from this layout to the bundle without copying data (see its README).
 
 ## Host requirements
 
@@ -107,6 +108,10 @@ without `--user`.)
 On `docker-host` the timer is installed **system-wide** (as root), so check it
 with `systemctl list-timers | grep gitops` and
 `journalctl -u homelab-gitops-poll` — not the `--user` variants.
+
+It also redeploys the one-install bundle (`deploy/anvilonix`) when that folder changes
+and the bundle runs on this host. A file named `.gitops-hold` in an app's folder (or the
+bundle's) pauses its automatic deploys.
 
 Runs every 2 minutes by default (`homelab-gitops-poll.timer`). It only
 reacts to git commits — it won't revert

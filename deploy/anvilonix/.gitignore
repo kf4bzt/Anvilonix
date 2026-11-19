@@ -3,3 +3,8 @@
 .env.*
 !.env.example
 data/
+# Written by migrate.py on a host moved from the per-app layout: host paths and secrets.
+compose.override.yml
+migrated/
+.migration.json
+.gitops-hold

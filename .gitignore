@@ -35,3 +35,6 @@ anvilonix-dashboard/test-results/
 
 # Image-build output; generated from the commit and public palette.
 **/public/build-info.json
+
+# Pauses the GitOps poller for that directory (deploy/docker/gitops-poll.sh).
+.gitops-hold
