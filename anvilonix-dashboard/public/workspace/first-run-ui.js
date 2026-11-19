@@ -1,3 +1,4 @@
+import {icon} from './icons.js';
 // Guided first run. While an administrator's workspace has no Incus connection, the
 // overview becomes this setup page: trust Control's client certificate, register the
 // server with an independently verified fingerprint, check the connection, see the optional
@@ -56,7 +57,7 @@ incus config set core.https_address :8443</pre></li>
 <div class="workflow-actions"><button class="primary" data-connect>＋ Connect Incus</button></div>`;
 function doctorBody(servers){
  if(!servers.length)return '<p class="muted">Connection Doctor checks each step from Incus Control to the server: address, certificate pin, client trust and the Incus API.</p>';
- return `<p>Connection Doctor checks each step from Incus Control to the server: address, certificate pin, client trust and the Incus API.</p>${servers.map(s=>`<div class="mini-row"><span class="instance-icon">▦</span><div>${esc(s.name)}<small>${s.reachable?`${s.total} instance${s.total===1?'':'s'} visible`:'Not answering yet'}</small></div><button class="secondary push" data-connection-doctor="${esc(s.id)}">Run Connection Doctor</button></div>`).join('')}`;
+ return `<p>Connection Doctor checks each step from Incus Control to the server: address, certificate pin, client trust and the Incus API.</p>${servers.map(s=>`<div class="mini-row"><span class="instance-icon">${icon('server')}</span><div>${esc(s.name)}<small>${s.reachable?`${s.total} instance${s.total===1?'':'s'} visible`:'Not answering yet'}</small></div><button class="secondary push" data-connection-doctor="${esc(s.id)}">Run Connection Doctor</button></div>`).join('')}`;
 }
 
 // The full first-run page: no connection yet.
