@@ -2,6 +2,7 @@
 
 ## Completed
 
+- Instance start time (v0.2.0-alpha.64): the instance list reports `startedAt` for running instances (Incus's `last_used_at`), used by the Dashboard for uptime.
 - Web UI deleted (v0.2.0-alpha.63): Control is the Anvilonix backend only. `/` shows a page pointing at the Dashboard; `CONTROL_UI` is ignored (`enabled` logs a warning). The routes only the old UI used are removed, as is `ANVILONIX_PUBLIC_URL`. Upgrade note: deployments that still set `CONTROL_UI` or `ANVILONIX_PUBLIC_URL` keep working; both can be removed from `.env`.
 - Golden image fix (v0.2.0-alpha.62): the temporary preparation copy keeps only its root disk, so a source with port forwards (proxy devices) no longer fails with "address already in use".
 - Golden images (v0.2.0-alpha.61): `POST /api/servers/:id/instances/:name/publish-image` publishes an instance's disk as a local image. By default it prepares a network-less temporary copy of a snapshot (clears the machine ID and SSH host keys, resets cloud-init); the snapshot and copy are always removed. `GET .../images/published` lists them, and create accepts `imageSource: "local"`. Replaces the settings-only template-spec for the Dashboard.
