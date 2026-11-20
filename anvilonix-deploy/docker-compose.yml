@@ -4,7 +4,7 @@
 
 services:
   anvilonix-deploy:
-    image: ${IMAGE_REGISTRY:-registry.timsseclab.com/kf4bzt/homelab}/anvilonix-deploy:${IMAGE_TAG:-0.5.3}
+    image: ${IMAGE_REGISTRY:-registry.timsseclab.com/kf4bzt/homelab}/anvilonix-deploy:${IMAGE_TAG:-0.5.4}
     container_name: anvilonix-deploy
     restart: unless-stopped
     env_file: .env

@@ -23,3 +23,12 @@ integration('SSO client refuses a scoped workspace-action code as a browser sign
 integration('service links respect deployment state and mapped ports, without leaking template inputs',async()=>{const control=client(),deploy={request:async path=>path==='/api/servers'?[{id:'lab',apiUrl:'https://192.168.1.214:8443'}]:[{id:'1',serverId:'lab',instanceName:'web',status:'created',appAccess:{scheme:'http',hostPort:8085},parameters:{password:'private'}}]};const d=await collect({control,deploy});assert.equal(d.deployments.data[0].appUrl,'http://192.168.1.214:8085/');assert.equal(JSON.stringify(d).includes('private'),false);});
 
 integration('backup adapter minimizes integration payloads',async()=>{const d=await collect({control:client(),backups:{request:async()=>({resources:[{instance:'db',lastRun:{status:'failed',privateValue:'secret'},schedule:{privateValue:'secret'}}],storage:{backupCount:1},schedules:[{privateValue:'secret'}]})}});assert.equal(d.backups.data.scheduleCount,1);assert.equal(d.backups.data.resources[0].lastRun.status,'failed');assert.equal(JSON.stringify(d).includes('secret'),false);});
+integration('when Deploy cannot reach Control, its deployments still show with the reason',async()=>{
+  const control={request:async path=>path==='/api/servers'?[{id:'lab',name:'Lab'}]:path.includes('/instances')?[]:path==='/api/alerts'?{active:[]}:[]};
+  const deploy=reason=>({request:async path=>{if(path==='/api/servers')throw Object.assign(new Error('Upstream HTTP 502'),{status:502,upstreamMessage:'Failed to reach Incus Control',upstreamReason:reason});return [{id:'1',serverId:'lab',serverName:'Lab',instanceName:'web',status:'created'}];}});
+  const a=await collect({control,deploy:deploy('control-two-factor')});
+  assert.equal(a.deployments.status,'connected');assert.equal(a.deployments.issue,'control-two-factor');assert.equal(a.deployments.data[0].instanceName,'web');
+  assert.equal((await collect({control,deploy:deploy(undefined)})).deployments.issue,'control-unreachable');
+  const fine={request:async path=>path==='/api/servers'?[{id:'lab',name:'Lab'}]:[]};
+  assert.equal((await collect({control,deploy:fine})).deployments.issue,undefined);
+});

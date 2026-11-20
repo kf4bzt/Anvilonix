@@ -62,7 +62,10 @@ export async function createConnectionSettings({ path, secret, defaults = {}, cl
       const servers = await candidateClient.listServers();
       if (!Array.isArray(servers)) throw new Error('response');
       return { ok: true, serverCount: servers.length };
-    } catch { throw Object.assign(new Error('Connection failed. Check the Control app URL, TLS certificate and operator/admin credentials.'), { statusCode: 502 }); }
+    } catch (error) {
+      if (error?.twoFactor) throw Object.assign(new Error(error.message), { statusCode: 502 });
+      throw Object.assign(new Error('Connection failed. Check the Control app URL, TLS certificate and operator/admin credentials.'), { statusCode: 502 });
+    }
   }
   return {
     describe() { return { configured: !!current, url: current?.url || '', username: current?.username || '', hasPassword: !!current?.password, source }; },

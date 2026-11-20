@@ -1,5 +1,12 @@
 [
   {
+    "version": "0.37.1",
+    "date": "2026-11-20",
+    "items": [
+      "When Deploy cannot reach Incus Control, its deployments still show and the Deploy page and Administration say why, for example when Deploy's Control account has two-factor sign-in turned on. This replaces the vague \"Partial data\"."
+    ]
+  },
+  {
     "version": "0.37.0",
     "date": "2026-11-20",
     "items": [

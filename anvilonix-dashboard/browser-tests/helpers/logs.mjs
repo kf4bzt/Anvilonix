@@ -10,7 +10,7 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { createApp } from '../../app.js';
 
-export async function startLogDashboard({ stopped = false, snapshotPolicy = false, snapshotExpiry = false, imageCleanup = false, resources = false, insights = false, releases = false, diagnostics = false, topology = false, declarations = false, maintenanceRuns = false, failure = false, drills = false, forwards = false, loadBalancers = false, assistant = false, gitops = false, hosts = false, fresh = false, golden = false, live = false, display = false, alerts = false, history = false, twoFactor = false } = {}) {
+export async function startLogDashboard({ stopped = false, snapshotPolicy = false, snapshotExpiry = false, imageCleanup = false, resources = false, insights = false, releases = false, diagnostics = false, topology = false, declarations = false, maintenanceRuns = false, failure = false, drills = false, forwards = false, loadBalancers = false, assistant = false, gitops = false, hosts = false, fresh = false, golden = false, live = false, display = false, alerts = false, history = false, twoFactor = false, deployIssue = false } = {}) {
   const alertState={webhook:null},alertWrites=[];
   const tfa={enabled:twoFactor==='on',recoveryUsed:false,calls:[]};
   // history: a Monitoring with one node and the 'web' workload, and generated history
@@ -201,7 +201,9 @@ export async function startLogDashboard({ stopped = false, snapshotPolicy = fals
         },
     };
     const peerApps=releases?Object.fromEntries(['backups','deploy','monitoring'].map(id=>[id,{name:id,publicUrl:`https://${id}.invalid`}])):{};
-    const app = createApp({ dataDir, ...(history?{monitoringUrl:'https://monitor.invalid',monitorUsername:'m',monitorPassword:'p'}:{}), ...(display?{displayUsername:'wall',displayPassword:'pw'}:{}), sessionSecret: 'test-log-session-'.repeat(4), controlUrl: 'https://control.invalid', siteUrl:releases?'https://site.invalid':undefined, apps: peerApps, ...(hosts?{hostsUrl:'http://hosts.invalid',hostsToken:'h'.repeat(40)}:{}) }, { clientFactory: origin => {
+    const app = createApp({ dataDir, ...(deployIssue?{deployUrl:'https://deploy.invalid',deployUsername:'d',deployPassword:'p'}:{}), ...(history?{monitoringUrl:'https://monitor.invalid',monitorUsername:'m',monitorPassword:'p'}:{}), ...(display?{displayUsername:'wall',displayPassword:'pw'}:{}), sessionSecret: 'test-log-session-'.repeat(4), controlUrl: 'https://control.invalid', siteUrl:releases?'https://site.invalid':undefined, apps: peerApps, ...(hosts?{hostsUrl:'http://hosts.invalid',hostsToken:'h'.repeat(40)}:{}) }, { clientFactory: origin => {
+        // deployIssue: Deploy lists deployments but its Control account has two-factor on.
+        if(deployIssue&&origin==='https://deploy.invalid')return {login:async()=>({}),request:async p=>{if(p==='/api/servers')throw Object.assign(new Error('Upstream HTTP 502'),{status:502,upstreamMessage:'Failed to reach Incus Control',upstreamReason:'control-two-factor'});return [{id:'d1',serverId:'lab',serverName:'Synthetic lab',instanceName:'web',templateName:'Nginx',status:'created',deployedAt:'2026-11-19T10:00:00Z'}];}};
         if(history&&origin==='https://monitor.invalid')return monitoringFake;
         if(hosts&&origin==='http://hosts.invalid')return hostsRunner;
         if(!releases||origin==='https://control.invalid')return control;

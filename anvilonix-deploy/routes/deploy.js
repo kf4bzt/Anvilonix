@@ -17,7 +17,7 @@ export function deployRoutes({ getDeployClient, getDeploymentStore, getTemplateS
       const servers = await client.listServers();
       res.json(servers);
     } catch (e) {
-      res.status(502).json({ error: 'Failed to reach Incus Control', detail: e.message });
+      res.status(502).json({ error: 'Failed to reach Incus Control', detail: e.message, ...(e.twoFactor ? { reason: 'control-two-factor' } : {}) });
     }
   });
 

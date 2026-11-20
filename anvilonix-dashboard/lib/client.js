@@ -12,7 +12,7 @@ export function createClient(baseUrl, { loginPath = '/login', authorization } = 
       const pair = h.split(';')[0], i = pair.indexOf('=');
       if (i > 0) cookies.set(pair.slice(0,i),pair.slice(i+1));
     }
-    if (!response.ok) {let upstreamMessage;try{const d=await response.json();if(typeof d.error==='string'&&d.error.length<=512)upstreamMessage=d.error;}catch{}throw Object.assign(new Error(`Upstream HTTP ${response.status}`), {status: response.status,upstreamMessage});}
+    if (!response.ok) {let upstreamMessage,upstreamReason;try{const d=await response.json();if(typeof d.error==='string'&&d.error.length<=512)upstreamMessage=d.error;if(typeof d.reason==='string'&&/^[a-z-]{1,64}$/.test(d.reason))upstreamReason=d.reason;}catch{}throw Object.assign(new Error(`Upstream HTTP ${response.status}`), {status: response.status,upstreamMessage,upstreamReason});}
     const text = await response.text();
     if (text.length > 8 * 1024 * 1024) throw new Error('Upstream response exceeds limit');
     return JSON.parse(text);

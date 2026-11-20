@@ -1,4 +1,5 @@
 // Incus Control's authenticated session API. Keep both signed session cookies.
+export const TWO_FACTOR_MESSAGE = 'The Incus Control account Deploy signs in with has two-factor sign-in turned on, which Deploy cannot answer. Give Deploy its own Control account (operator role) without two-factor.';
 export function createDeployClient({ baseUrl, username, password }) {
   baseUrl = baseUrl.replace(/\/+$/, '');
   const cookies = new Map();
@@ -18,12 +19,18 @@ export function createDeployClient({ baseUrl, username, password }) {
     let body;
     try { body = JSON.parse(text); }
     catch { throw Object.assign(new Error(`Incus Control returned a non-JSON response (HTTP ${res.status})`), { statusCode: res.status }); }
-    if (!res.ok) throw Object.assign(new Error(body.error || `HTTP ${res.status}`), { statusCode: res.status });
+    if (!res.ok) throw Object.assign(new Error(body.error || `HTTP ${res.status}`), { statusCode: res.status, twoFactor: body.twoFactorRequired === true });
     return body;
   }
   async function login(user = username, pass = password) {
     if (!user || !pass) throw new Error('Incus Control username and password are not configured');
-    const identity = await fetchJson('/login', { method: 'POST', body: JSON.stringify({ username: user, password: pass }) });
+    let identity;
+    try { identity = await fetchJson('/login', { method: 'POST', body: JSON.stringify({ username: user, password: pass }) }); }
+    catch (error) {
+      // A service has no one to type a code, so an account with two-factor sign-in cannot be used.
+      if (error.twoFactor) throw Object.assign(new Error(TWO_FACTOR_MESSAGE), { statusCode: 401, twoFactor: true });
+      throw error;
+    }
     if (!cookies.size) throw new Error('Incus Control login returned no session cookie');
     loggedIn = true;
     return identity;
@@ -37,7 +44,7 @@ export function createDeployClient({ baseUrl, username, password }) {
     await ensureAuth();
     try { return await fetchJson(path, opts); }
     catch (error) {
-      if (error.statusCode !== 401) throw error;
+      if (error.statusCode !== 401 || error.twoFactor) throw error;
       loggedIn = false;
       cookies.clear();
       await ensureAuth();

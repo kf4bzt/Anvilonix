@@ -43,7 +43,7 @@ services:
     networks: [anvilonix-net]
 
   anvilonix-dashboard:
-    image: ${ANVILONIX_REGISTRY:-registry.timsseclab.com/kf4bzt/homelab}/anvilonix-dashboard:0.37.0
+    image: ${ANVILONIX_REGISTRY:-registry.timsseclab.com/kf4bzt/homelab}/anvilonix-dashboard:0.37.1
     container_name: anvilonix-dashboard
     restart: unless-stopped
     ports:
@@ -135,7 +135,7 @@ services:
 
   anvilonix-deploy:
     profiles: [deploy]
-    image: ${ANVILONIX_REGISTRY:-registry.timsseclab.com/kf4bzt/homelab}/anvilonix-deploy:0.5.3
+    image: ${ANVILONIX_REGISTRY:-registry.timsseclab.com/kf4bzt/homelab}/anvilonix-deploy:0.5.4
     container_name: anvilonix-deploy
     restart: unless-stopped
     environment:
