@@ -1,0 +1,28 @@
+/* The shared status page. Dark by default (the Anvilonix palette), light when the viewer's system is light. */
+:root{--canvas:var(--anvilonix-canvas);--surface:var(--anvilonix-surface);--line:var(--anvilonix-border);--text:var(--anvilonix-text);--muted:var(--anvilonix-muted);--good:var(--anvilonix-success);--warn:var(--anvilonix-warning);--bad:var(--anvilonix-danger)}
+@media (prefers-color-scheme:light){:root{color-scheme:light;--canvas:#f3f6fb;--surface:#fff;--line:#d3dcea;--text:#0f1b2d;--muted:#55657c;--good:#0a8a4a;--warn:#a86400;--bad:#c4112f}}
+*{box-sizing:border-box}
+body{margin:0;background:var(--canvas);color:var(--text);font:15px/1.5 system-ui,-apple-system,"Segoe UI",sans-serif}
+main{max-width:760px;margin:0 auto;padding:40px 16px 32px}
+.eyebrow{font-size:12px;letter-spacing:.12em;color:var(--muted);margin:0 0 4px;font-weight:600}
+h1{margin:0 0 20px;font-size:28px}
+h2{font-size:16px;margin:28px 0 10px}
+.muted{color:var(--muted)}
+.banner{display:flex;align-items:center;gap:10px;padding:14px 16px;border-radius:8px;border:1px solid var(--line);background:var(--surface);font-weight:600;font-size:17px}
+.dot{width:12px;height:12px;border-radius:50%;flex:none;background:var(--muted)}
+.dot.up,.banner.operational .dot{background:var(--good)}
+.dot.failing,.banner.degraded .dot{background:var(--warn)}
+.dot.down,.banner.partial .dot,.banner.major .dot{background:var(--bad)}
+.services{list-style:none;margin:0;padding:0;border:1px solid var(--line);border-radius:8px;background:var(--surface)}
+.services li{display:grid;grid-template-columns:auto 1fr auto;gap:10px 12px;align-items:center;padding:12px 16px;border-top:1px solid var(--line)}
+.services li:first-child{border-top:0}
+.services .name{font-weight:600;overflow-wrap:anywhere}
+.services .state{font-size:13px;color:var(--muted)}
+.uptime{display:flex;gap:14px;font-size:13px;color:var(--muted);font-variant-numeric:tabular-nums}
+.uptime b{color:var(--text);font-weight:600}
+.incidents{list-style:none;margin:0;padding:0}
+.incidents li{padding:10px 0;border-top:1px solid var(--line)}
+.incidents li:first-child{border-top:0}
+.error{padding:14px 16px;border-radius:8px;border:1px solid var(--bad);background:var(--surface)}
+footer{margin-top:28px;font-size:13px}
+@media (max-width:560px){.services li{grid-template-columns:auto 1fr}.uptime{grid-column:2}}

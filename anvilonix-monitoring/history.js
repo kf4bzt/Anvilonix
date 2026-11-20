@@ -5,6 +5,8 @@
 //   workload:<id>:cpu  CPU cores consumed  workload:<id>:memory memory used, MiB
 //   workload:<id>:disk root disk used, % of its size (when the size is known)
 //   pool:<id>:used     storage used, % of capacity
+//   service:<name>:up  1 when a service check passed, 0 when it failed (the average is uptime)
+//   service:<name>:latency  response time of passing checks, ms
 // History is saved to a JSON file every few minutes and on shutdown, so a restart or
 // upgrade loses at most a few minutes. Gaps (Monitoring stopped, a workload stopped)
 // stay gaps; nothing is filled in.
@@ -13,8 +15,8 @@ import { dirname } from 'node:path';
 
 export const TIERS = { fine: { step: 60000, keep: 24 * 3600000 }, coarse: { step: 15 * 60000, keep: 30 * 86400000 } };
 export const RANGES = { '1h': { span: 3600000, tier: 'fine' }, '24h': { span: 24 * 3600000, tier: 'fine' }, '7d': { span: 7 * 86400000, tier: 'coarse' }, '30d': { span: 30 * 86400000, tier: 'coarse' } };
-export const UNITS = { cpu: { node: 'percent', workload: 'cores' }, memory: { node: 'percent', workload: 'MiB' }, disk: { workload: 'percent' }, used: { pool: 'percent' } };
-const KEY = /^(node|workload|pool):(.{1,500}):(cpu|memory|disk|used)$/s;
+export const UNITS = { cpu: { node: 'percent', workload: 'cores' }, memory: { node: 'percent', workload: 'MiB' }, disk: { workload: 'percent' }, used: { pool: 'percent' }, up: { service: 'ratio' }, latency: { service: 'ms' } };
+const KEY = /^(node|workload|pool|service):(.{1,500}):(cpu|memory|disk|used|up|latency)$/s;
 const round = (v) => Number(v.toPrecision(4));
 const finite = (v) => typeof v === 'number' && Number.isFinite(v) && v >= 0;
 const pct = (used, total) => (finite(used) && finite(total) && total > 0 ? Math.min(100, (used / total) * 100) : null);
@@ -85,6 +87,17 @@ export function createHistory({ file = null, clock = Date.now, maxSeries = 2000,
     return { unit: unitOf(key), step: TIERS[r.tier].step, points };
   }
 
+  // Mean of every sample in a range (sum over count, not an average of averages), with
+  // the number of samples; null when nothing was recorded.
+  function summary(key, range) {
+    const r = RANGES[range], s = series.get(key);
+    if (!r || !s) return null;
+    const from = clock() - r.span;
+    let sum = 0, count = 0;
+    for (const [start, b] of s[r.tier]) if (start + TIERS[r.tier].step > from) { sum += b[0]; count += b[1]; }
+    return count ? { mean: sum / count, samples: count } : null;
+  }
+
   async function load() {
     if (!file) return;
     let raw;
@@ -129,5 +142,5 @@ export function createHistory({ file = null, clock = Date.now, maxSeries = 2000,
     return saving;
   }
 
-  return { record, query, load, save, size: () => series.size, has: (key) => series.has(key) };
+  return { record, query, summary, load, save, size: () => series.size, has: (key) => series.has(key) };
 }

@@ -22,6 +22,10 @@ export async function startLogDashboard({ stopped = false, snapshotPolicy = fals
       nodes:[{id:'node-a',name:'member-a',serverId:'lab',serverName:'Synthetic lab',status:'Online',cpuTotal:8,cpuPercent:22,memoryUsed:6*1024**3,memoryTotal:16*1024**3,hostCollector:'connected',filesystems:[]}],
       workloads:[{id:'["lab","default","web"]',name:'web',project:'default',node:'member-a',nodeId:'node-a',kind:'container',status:'Running',cpuCoresUsed:0.4,cpuPercent:20,cpuAllocated:2,memoryUsed:700*1048576,memoryAllocated:2*1024**3}],
       storage:[{id:'pool-a',name:'default',serverName:'Synthetic lab',node:'member-a',nodeId:'node-a',driver:'zfs',status:'Created',used:40*1024**3,total:100*1024**3,volumes:[]}]}};
+    if(path==='/api/services/status')return {generatedAt:iso,services:[
+        {name:'RustFS',url:'http://10.0.0.5:9000/health',state:'up',checkedAt:iso,latencyMs:38,error:null,downSince:null,uptime:{'24h':99.31,'7d':99.9,'30d':99.97},avgLatencyMs24h:41},
+        {name:'Gitea',url:'https://git.lab.invalid/api/healthz',state:'down',checkedAt:iso,latencyMs:null,error:'HTTP 502',downSince:new Date(now-12*60000).toISOString(),uptime:{'24h':97.2,'7d':99.6,'30d':99.88},avgLatencyMs24h:120}],
+      incidents:[{name:'Gitea',start:new Date(now-12*60000).toISOString(),end:null,error:'HTTP 502'},{name:'RustFS',start:new Date(now-3*86400000).toISOString(),end:new Date(now-3*86400000+25*60000).toISOString(),error:'Timed out after 10s'}]};
     if(path==='/api/insights'){const web={id:'["lab","default","web"]',name:'web',project:'default',node:'member-a',serverId:'lab',serverName:'Synthetic lab'};
       return {generatedAt:iso,rulesSource:'control',
         forecasts:[{kind:'pool',id:'pool-a',name:'default',node:'member-a',serverName:'Synthetic lab',current:80,perDay:3,daysToFull:6.7,enoughHistory:true},{kind:'disk',...web,current:45,perDay:0.2,daysToFull:null,enoughHistory:true}],
@@ -31,9 +35,9 @@ export async function startLogDashboard({ stopped = false, snapshotPolicy = fals
       const q=new URL(path,'http://x').searchParams,range=q.get('range'),keys=q.getAll('series');historyCalls.push({range,keys});
       const step=range==='1h'||range==='24h'?60000:900000,span={'1h':3600000,'24h':86400000,'7d':7*86400000,'30d':30*86400000}[range];
       const series={};
-      for(const key of keys){const metric=key.split(':').pop(),unit=metric==='cpu'&&key.startsWith('workload:')?'cores':metric==='memory'&&key.startsWith('workload:')?'MiB':'percent';
-        const scale=unit==='cores'?0.5:unit==='MiB'?800:50,points=[];
-        for(let t=now-Math.min(span,3*3600000);t<=now;t+=step){const ago=now-t;if(ago>60*60000&&ago<90*60000)continue;const start=t-t%step,v=scale*(0.5+0.4*Math.sin(t/600000));points.push([start,Number(v.toFixed(3)),Number((v*1.3).toFixed(3))]);}
+      for(const key of keys){const metric=key.split(':').pop(),unit=metric==='up'?'ratio':metric==='latency'?'ms':metric==='cpu'&&key.startsWith('workload:')?'cores':metric==='memory'&&key.startsWith('workload:')?'MiB':'percent';
+        const scale=unit==='cores'?0.5:unit==='MiB'?800:unit==='ms'?80:50,points=[];
+        for(let t=now-Math.min(span,3*3600000);t<=now;t+=step){const ago=now-t;if(ago>60*60000&&ago<90*60000)continue;const start=t-t%step,v=unit==='ratio'?(Math.sin(t/900000)>0.97?0.8:1):scale*(0.5+0.4*Math.sin(t/600000));points.push([start,Number(v.toFixed(3)),Number((unit==='ratio'?1:v*1.3).toFixed(3))]);}
         series[key]={unit,step,points};}
       return {range,generatedAt:iso,series};
     }

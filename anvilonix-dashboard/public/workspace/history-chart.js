@@ -5,7 +5,7 @@
 // Responses are cached for a minute, so the page's own refresh does not refetch them.
 export const RANGES = {'1h': 3600000, '24h': 86400000, '7d': 7 * 86400000, '30d': 30 * 86400000};
 const RANGE_LABEL = {'1h': 'last hour', '24h': 'last 24 hours', '7d': 'last 7 days', '30d': 'last 30 days'};
-const METRIC_LABEL = {cpu: 'CPU', memory: 'Memory', used: 'Used space'};
+const METRIC_LABEL = {cpu: 'CPU', memory: 'Memory', used: 'Used space', up: 'Uptime', latency: 'Response time'};
 // The SVG holds only the plot and stretches to its box; axis labels are HTML text beside it,
 // so they stay readable at any width.
 const W = 600, H = 140, T = 4;
@@ -16,6 +16,8 @@ export function formatValue(v, unit) {
   if (unit === 'percent') return `${v === 0 ? 0 : v < 10 ? v.toFixed(1) : Math.round(v)}%`;
   if (unit === 'cores') return `${v < 0.01 && v > 0 ? '<0.01' : v.toFixed(v < 1 ? 2 : 1)} cores`;
   if (unit === 'MiB') return v >= 1024 ? `${(v / 1024).toFixed(1)} GiB` : `${Math.round(v)} MiB`;
+  if (unit === 'ratio') return `${v >= 1 ? 100 : v === 0 ? 0 : (v * 100).toFixed(v >= 0.99 ? 2 : 1)}%`;
+  if (unit === 'ms') return v >= 1000 ? `${(v / 1000).toFixed(1)} s` : `${Math.round(v)} ms`;
   return String(v);
 }
 
@@ -51,7 +53,7 @@ export function segments(points, step) {
 export function layout({unit, step, points}, range, now) {
   const span = RANGES[range], from = now - span;
   const peak = points.reduce((m, p) => Math.max(m, p[2]), 0);
-  const yMax = unit === 'percent' ? 100 : niceMax(peak * 1.1);
+  const yMax = unit === 'percent' ? 100 : unit === 'ratio' ? 1 : niceMax(peak * 1.1);
   const x = (t) => ((t + step / 2 - from) / span) * W;
   const y = (v) => T + (1 - Math.min(v, yMax) / yMax) * (H - T);
   return {from, span, yMax, x, y};
@@ -67,7 +69,7 @@ export function chartSvg(metric, data, range, now = Date.now()) {
   const xLabels = [0, 0.5, 1].map((f) => `<span>${esc(timeLabel(f, range, g.from, g.span))}</span>`).join('');
   const avg = points.length ? points.reduce((s, p) => s + p[1], 0) / points.length : null, peak = points.reduce((m, p) => Math.max(m, p[2]), 0);
   const label = `${METRIC_LABEL[metric] || metric}, ${RANGE_LABEL[range]}: average ${formatValue(avg, unit)}, peak ${formatValue(peak, unit)}`;
-  return `<div class="history-plot"><div class="history-y" aria-hidden="true">${yLabels}</div><svg class="history-svg" viewBox="0 0 ${W} ${H}" preserveAspectRatio="none" role="img" aria-label="${esc(label)}">${grid}<path class="history-area" d="${area}"/><path class="history-peak" d="${line(2)}"/><path class="history-line" d="${line(1)}"/><line class="history-cursor" x1="0" x2="0" y1="0" y2="${H}" visibility="hidden"/><rect class="history-hit" x="0" y="0" width="${W}" height="${H}"/></svg><span></span><div class="history-x" aria-hidden="true">${xLabels}</div></div>`;
+  return `<div class="history-plot"><div class="history-y" aria-hidden="true">${yLabels}</div><svg class="history-svg" viewBox="0 0 ${W} ${H}" preserveAspectRatio="none" role="img" aria-label="${esc(label)}">${grid}<path class="history-area" d="${area}"/>${unit === 'ratio' ? '' : `<path class="history-peak" d="${line(2)}"/>`}<path class="history-line" d="${line(1)}"/><line class="history-cursor" x1="0" x2="0" y1="0" y2="${H}" visibility="hidden"/><rect class="history-hit" x="0" y="0" width="${W}" height="${H}"/></svg><span></span><div class="history-x" aria-hidden="true">${xLabels}</div></div>`;
 }
 
 // The bucket nearest a fraction (0–1) across the plot area.
@@ -83,6 +85,8 @@ function summary(data) {
   const {unit, points} = data;
   if (!points.length) return '';
   const last = points[points.length - 1], peak = points.reduce((m, p) => Math.max(m, p[2]), 0);
+  // Uptime's peak is always 100%; its lowest point is what matters.
+  if (unit === 'ratio') return `Latest ${formatValue(last[1], unit)} · lowest ${formatValue(Math.min(...points.map((p) => p[1])), unit)}`;
   return `Latest ${formatValue(last[1], unit)} · peak ${formatValue(peak, unit)}`;
 }
 

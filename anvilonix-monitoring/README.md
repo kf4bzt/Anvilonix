@@ -209,6 +209,14 @@ To send service alerts somewhere else instead, set `NOTIFY_URL`:
 
 A failed alert is logged (`service-alert-failed`) and the check keeps running.
 
+Each check result is also recorded in the [history](#history) (`service:<name>:up`, 1 or
+0, and `service:<name>:latency` for passing checks), and each outage is recorded as an
+incident (start, end, first error) in `incidents.json` beside the history file, kept for
+90 days. `GET /api/services/status` (signed in) returns each service's state, uptime over
+24 hours, 7 days and 30 days (the share of checks that passed), its 24-hour average
+response time, and the incidents of the last 30 days. The Dashboard shows these on its
+Monitoring page and on its shareable status page.
+
 ## History
 
 Each new sample adds to the history: 1-minute points kept for 24 hours and 15-minute

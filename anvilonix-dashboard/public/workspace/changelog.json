@@ -1,5 +1,14 @@
 [
   {
+    "version": "0.37.0",
+    "date": "2026-11-20",
+    "items": [
+      "Services on the Monitoring page: each service check's uptime over 24 hours, 7 days and 30 days, response time, recent incidents, and uptime and response-time charts.",
+      "Status page: Administration → Status page creates a read-only link to share service status without signing in. It shows uptime and incidents, never addresses or errors, and can be replaced or turned off.",
+      "Needs Anvilonix Monitoring 0.5.0."
+    ]
+  },
+  {
     "version": "0.36.1",
     "date": "2026-11-20",
     "items": [

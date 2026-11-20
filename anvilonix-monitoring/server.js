@@ -9,10 +9,12 @@ import { parseServiceChecks, createServiceMonitor } from './serviceChecks.js';
 import { createNotifier, createControlNotifier, createControlResourceNotifier } from './notifier.js';
 import { DEFAULT_RULES, capacityForecasts, rightsizing, createSustainedTracker, createForecastAlerts } from './insights.js';
 import { createHistory, seriesValues, RANGES } from './history.js';
+import { createIncidents } from './incidents.js';
+import { dirname, join } from 'node:path';
 
 const packageVersion = JSON.parse(await readFile(new URL('./package.json',import.meta.url),'utf8')).version;
 
-export function createHandler({ getState, history = null, getInsights = null, username, password, demo = false, sso = null, getBuildInfo = async () => JSON.parse(await readFile(new URL('./public/build-info.json',import.meta.url),'utf8')) }) {
+export function createHandler({ getState, history = null, getInsights = null, getServiceStatus = null, username, password, demo = false, sso = null, getBuildInfo = async () => JSON.parse(await readFile(new URL('./public/build-info.json',import.meta.url),'utf8')) }) {
   const assets = new Map([['/',['index.html','text/html']],['/app.js',['app.js','text/javascript']],['/style.css',['style.css','text/css']],['/anvilonix-palette.css',['anvilonix-palette.css','text/css']]]);
   return async (req,res) => {
     res.setHeader('Cache-Control','no-store');
@@ -37,6 +39,10 @@ export function createHandler({ getState, history = null, getInsights = null, us
       }
     }
     if (path === '/api/snapshot') return json(200,getState());
+    if (path === '/api/services/status') {
+      if (!getServiceStatus) return json(404,{error:'Service status is not available'});
+      return json(200,getServiceStatus());
+    }
     if (path === '/api/insights') {
       if (!getInsights) return json(404,{error:'Insights are not available'});
       return json(200,getInsights());
@@ -81,10 +87,13 @@ export async function start(env = process.env) {
   // webhook configured in the Dashboard.
   const direct = demo ? null : createNotifier(env);
   const notifier = demo ? null : direct || createControlNotifier(panel, token);
-  const services = createServiceMonitor({checks, notify: notifier || undefined});
-  const sample = createSampler(), hostSample = createHostSampler(), previousHost=new Map();
-  // HISTORY_FILE= (empty) keeps history in memory only. Demo data is never saved.
+  // HISTORY_FILE= (empty) keeps history and incidents in memory only. Demo data is never saved.
   const historyFile = demo ? null : env.HISTORY_FILE ?? fileURLToPath(new URL('./data/history.json',import.meta.url));
+  const incidents = createIncidents({file: historyFile ? join(dirname(historyFile),'incidents.json') : null});
+  await incidents.load();
+  // Every down/recovered event is recorded as an incident, then sent to the alert destination.
+  const services = createServiceMonitor({checks, notify: async (alert) => { await incidents.observe(alert); if (notifier) await notifier(alert); }});
+  const sample = createSampler(), hostSample = createHostSampler(), previousHost=new Map();
   const history = createHistory({file: historyFile || null});
   await history.load();
   const historySaver = setInterval(() => { void history.save(); }, 5 * 60000);
@@ -105,6 +114,13 @@ export async function start(env = process.env) {
     if (!sendResource || rulesState.source !== 'control') return;
     for (const e of events) void sendResource(e).catch((error) => console.warn(JSON.stringify({ warning: 'resource-alert-failed', rule: e.rule, state: e.state, error: error.message })));
   };
+  function serviceStatus() {
+    const uptime = (name) => Object.fromEntries(['24h','7d','30d'].map((r) => { const s = history.summary(`service:${name}:up`, r); return [r, s ? Math.round(s.mean * 100000) / 1000 : null]; }));
+    return {generatedAt: new Date().toISOString(), services: state.services.map((s) => {
+      const latency = history.summary(`service:${s.name}:latency`, '24h');
+      return {name: s.name, url: s.url, state: s.state, checkedAt: s.checkedAt, latencyMs: s.latencyMs, error: s.error, downSince: s.downSince, uptime: uptime(s.name), avgLatencyMs24h: latency ? Math.round(latency.mean) : null};
+    }), incidents: incidents.recent(30).slice(0, 50)};
+  }
   function insights() {
     if (!insightsCache || Date.now() - insightsCache.at > 60000) {
       const snapshot = state.snapshot;
@@ -118,7 +134,13 @@ export async function start(env = process.env) {
   let stopped = false, timer, serviceTimer;
   // Independent of the panel poll, so a service is still checked while Incus Control is unreachable.
   async function checkServices() {
-    try { await services.tick(); state.services = services.list(); }
+    try {
+      await services.tick(); state.services = services.list();
+      // Each check: 1 or 0 for uptime, and the response time of a passing check.
+      const values = {};
+      for (const s of state.services) if (s.checkedAt) { values[`service:${s.name}:up`] = s.error === null ? 1 : 0; if (s.error === null && Number.isFinite(s.latencyMs)) values[`service:${s.name}:latency`] = s.latencyMs; }
+      history.record(values);
+    }
     finally { if (!stopped) serviceTimer = setTimeout(checkServices,interval); }
   }
   async function poll() {
@@ -156,7 +178,7 @@ export async function start(env = process.env) {
     } catch (error) { state.error = error.message.startsWith('Upstream returned HTTP') ? error.message : 'Cannot collect monitoring data. Check the panel connection and configuration.'; }
     finally { state.collecting = false; if (!stopped) timer = setTimeout(poll,interval); }
   }
-  const server = http.createServer(createHandler({getState:()=>state,history,getInsights:insights,username,password,demo,sso:createSsoClient({env})}));
+  const server = http.createServer(createHandler({getState:()=>state,history,getInsights:insights,getServiceStatus:serviceStatus,username,password,demo,sso:createSsoClient({env})}));
   const port = Number(env.PORT || 8090);
   // Demo never listens on the LAN, regardless of HOST.
   await new Promise((resolve,reject) => { server.once('error',reject); server.listen(port,demo ? '127.0.0.1' : env.HOST || '127.0.0.1',resolve); });

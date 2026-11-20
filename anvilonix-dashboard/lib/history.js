@@ -3,12 +3,12 @@
 // point is [bucketStart ms, average, peak]. Everything Monitoring returns is checked here.
 const bad=(message,statusCode=400)=>Object.assign(new Error(message),{statusCode,expose:true});
 export const HISTORY_RANGES=['1h','24h','7d','30d'];
-export const HISTORY_METRICS={node:['cpu','memory'],workload:['cpu','memory'],pool:['used']};
-const UNITS=['percent','cores','MiB'];
+export const HISTORY_METRICS={node:['cpu','memory'],workload:['cpu','memory'],pool:['used'],service:['up','latency']};
+const UNITS=['percent','cores','MiB','ratio','ms'];
 
 export function historyRequest(query){
   const kind=query?.kind,id=query?.id,range=query?.range||'24h';
-  if(!Object.hasOwn(HISTORY_METRICS,kind))throw bad('kind must be node, workload or pool');
+  if(!Object.hasOwn(HISTORY_METRICS,kind))throw bad('kind must be node, workload, pool or service');
   if(typeof id!=='string'||!id||id.length>500||[...id].some(c=>c.charCodeAt(0)<32||c.charCodeAt(0)===127))throw bad('Invalid resource id');
   if(!HISTORY_RANGES.includes(range))throw bad('range must be 1h, 24h, 7d or 30d');
   const keys=HISTORY_METRICS[kind].map(m=>`${kind}:${id}:${m}`);

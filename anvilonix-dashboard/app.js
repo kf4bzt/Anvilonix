@@ -10,6 +10,8 @@ import {createDisplayKeys} from './lib/displayKeys.js';
 import {historyRequest,historyView} from './lib/history.js';
 import {insightsView} from './lib/monitoringInsights.js';
 import {secondFactor,qrRows,statusView,codesView} from './lib/twoFactor.js';
+import {servicesView,publicStatusView} from './lib/serviceStatus.js';
+import {createStatusPage} from './lib/statusPage.js';
 import express from 'express';
 import {readFileSync} from 'node:fs';
 import { createIdentityRouter } from './lib/identity.js';
@@ -224,6 +226,35 @@ export function createApp(config, {clientFactory=createClient,clock=Date.now}={}
   const settings=config.dataDir?createWorkspaceSettings(config.dataDir):null;
   const workspaceInfo=async()=>settings?await settings.get():{labName:''};
   app.put('/api/workspace/settings',auth,async(req,res,next)=>{try{if(!settings)return res.status(501).json({error:'Workspace settings need a data directory'});res.json(await settings.update({labName:req.body?.labName??''}));}catch(e){if(e.statusCode===400)return res.status(400).json({error:e.message});next(e);}});
+  // Service checks from Monitoring: state, uptime and incidents (any signed-in role).
+  const serviceStatus=async()=>{
+    if(!integrations.monitoring)throw Object.assign(new Error('Add Anvilonix Monitoring for service checks.'),{statusCode:503,expose:true});
+    try{return servicesView(await integrations.monitoring.request('/api/services/status'));}
+    catch(e){if(e.expose)throw e;if(e.status===404)throw Object.assign(new Error('Update Anvilonix Monitoring to 0.5.0 or later for service uptime.'),{statusCode:409,expose:true});throw Object.assign(new Error('Monitoring service status is unavailable.'),{statusCode:502,expose:true});}
+  };
+  app.get('/api/monitoring/services',authAny,async(req,res,next)=>{try{res.set('Cache-Control','no-store').json(await serviceStatus());}catch(e){next(e);}});
+
+  // The shared status page (public/status/): one link, created and revoked by an administrator.
+  // The key travels in a header, never in a request URL, and wrong keys count toward the sign-in limit.
+  const statusPage=config.dataDir?createStatusPage(config.dataDir,{clock}):null;
+  let publicCache=null;
+  app.get('/api/workspace/status-page',auth,async(req,res,next)=>{try{res.set('Cache-Control','no-store').json({available:!!(statusPage&&integrations.monitoring),...(statusPage?await statusPage.get():{enabled:false})});}catch(e){next(e);}});
+  app.post('/api/workspace/status-page',auth,async(req,res,next)=>{try{
+    if(!statusPage||!integrations.monitoring)return res.status(503).json({error:'The status page needs Anvilonix Monitoring and a Dashboard data folder.'});
+    const key=await statusPage.create(req.dashboard.user.username);publicCache=null;res.status(201).set('Cache-Control','no-store').json({key,...await statusPage.get()});
+  }catch(e){next(e);}});
+  app.delete('/api/workspace/status-page',auth,async(req,res,next)=>{try{if(statusPage)await statusPage.revoke();publicCache=null;res.json({enabled:false});}catch(e){next(e);}});
+  app.get('/api/public/status',async(req,res,next)=>{
+    try{
+      res.set({'Cache-Control':'no-store','X-Robots-Tag':'noindex'});
+      clean();const ip=req.ip;
+      if(failures.get(ip)?.count>=8)return res.status(429).json({error:'Too many attempts. Try again in 15 minutes.'});
+      if(!statusPage||!(await statusPage.verify(req.get('x-status-key')))){const f=failures.get(ip)||{count:0,until:clock()+900000};f.count++;if(failures.size<10000)failures.set(ip,f);return res.status(401).json({error:'This status page link is not valid. It may have been replaced or turned off.'});}
+      if(!publicCache||clock()-publicCache.at>=30000){const title=settings?(await settings.get()).labName:'';publicCache={at:clock(),body:publicStatusView(await serviceStatus(),{title})};}
+      res.json(publicCache.body);
+    }catch(e){if(e.expose)return res.status(503).json({error:'Status is temporarily unavailable.'});next(e);}
+  });
+
   // Monitoring insights: forecasts, right-sizing and active resource alerts (any signed-in role).
   app.get('/api/monitoring/insights',authAny,async(req,res,next)=>{
     try{
