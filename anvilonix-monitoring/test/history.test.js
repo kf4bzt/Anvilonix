@@ -52,7 +52,7 @@ test('1-minute buckets keep average and peak; ranges pick the tier; old buckets 
 
 test('invalid keys and values are ignored; the series count is capped', () => {
   const h = createHistory({ clock: () => T0, maxSeries: 2 });
-  h.record({ 'nope': 1, 'node:a:cpu': -1, 'node:b:cpu': NaN, 'node:c:disk': 3 }, T0);
+  h.record({ 'nope': 1, 'node:a:cpu': -1, 'node:b:cpu': NaN, 'node:c:bogus': 3 }, T0);
   assert.equal(h.size(), 0);
   h.record({ 'node:a:cpu': 1, 'node:b:cpu': 2, 'node:c:cpu': 3 }, T0);
   assert.equal(h.size(), 2);

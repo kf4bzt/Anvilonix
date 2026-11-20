@@ -3,6 +3,7 @@ import { asyncHandler } from '../lib/asyncHandler.js';
 import { requireRole } from '../auth/auth.js';
 import { encryptSecret, decryptSecret } from '../lib/secretBox.js';
 import { FLAVORS, SEVERITIES } from '../lib/alertWebhook.js';
+import { DEFAULT_RULES } from '../lib/alertRules.js';
 
 export function alertRoutes({ getAlertStore, getBackupSecret, postWebhook, getDigestScheduler }) {
   const router = Router();
@@ -22,7 +23,8 @@ export function alertRoutes({ getAlertStore, getBackupSecret, postWebhook, getDi
     const cfg = await getAlertStore().getConfig();
     const webhook = cfg.webhook ? { url: cfg.webhook.url, flavor: cfg.webhook.flavor, authHeader: cfg.webhook.authHeader || '', minSeverity: cfg.webhook.minSeverity || 'info' } : null;
     const digestState = await getAlertStore().getDigestState();
-    res.json({ config: { rules: cfg.rules, webhook, digest: cfg.digest }, webhookConfigured: !!cfg.webhook, digestState });
+    // Rules added in later versions appear with their defaults until they are saved.
+    res.json({ config: { rules: { ...DEFAULT_RULES, ...cfg.rules }, webhook, digest: cfg.digest }, webhookConfigured: !!cfg.webhook, digestState });
   }));
 
   router.put('/api/alert-config', admin, asyncHandler(async (req, res) => {

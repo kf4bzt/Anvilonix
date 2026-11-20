@@ -19,6 +19,7 @@ import {createCommandPalette} from './command-palette.js';
 import {watchTimes} from './time.js';
 import {instanceMetrics,instanceHealth,HEALTH_LABEL,createHistory,sparkline,duration,workloadFor} from './instance-health.js';
 import {createHistoryCharts} from './history-chart.js';
+import {createMonitoringInsights} from './monitoring-insights-ui.js';
 const history=createHistory();
 
 // Copy buttons ([data-copy]) anywhere, including dialogs. The Clipboard API needs HTTPS;
@@ -62,6 +63,11 @@ const panel = (title,description,content,action='') => `<section class="panel"><
 function metric(label,value,detail,iconName) { return `<div class="metric"><div class="metric-label">${esc(label)}<span>${icon(iconName)}</span></div><div class="metric-value">${esc(value)}</div><small>${esc(detail)}</small></div>`; }
 const gateway=gatewayUI({api,getSnapshot:()=>snapshot,heading,panel,changed:()=>{if(snapshot&&page()==='gateway')render();},notice:message=>{notify(message);}});
 const charts=createHistoryCharts({api});
+const monitorInsights=createMonitoringInsights({api,panel,empty,source,isReadOnly:()=>readOnly,openResources:(serverId,name,suggest)=>{
+  const target=instancesOf(snapshot).find(i=>i.serverId===serverId&&i.name===name);
+  if(!target)return notify('That instance is not in the current inventory.');
+  native.resources(target,suggest);
+}});
 const monitor=monitoringUI({getSnapshot:()=>snapshot,heading,panel,metric,bytes,stamp,pill,esc,empty,source,appLink,alertList,charts});
 const alertRules = alertRulesUI({ api, heading, panel, empty, source, rerender: () => render(), notify: text => { notify(text); } });
 const assistant=assistantUI({api,user:()=>user,changed:()=>{if(snapshot&&!readOnly&&page()==='assistant')render();}});
@@ -268,7 +274,7 @@ function deployPage() {
   return heading(...pages.deploy,snapshot.capabilities?.native?'<span class="pill good">Native deployment</span>':appLink('deploy','Open deployment tools'))+panel('Deployment progress','Creation and application readiness are separate milestones.',history,source(snapshot.deployments))+(snapshot.capabilities?.native?native.operationsPanel():'')+`<div class="toolbar"><div><h2>Service library</h2><p class="muted">${templates.length} service templates · ${snapshot.capabilities?.native?'Ready to configure and deploy':'Catalog snapshot'}</p></div><label class="muted">Category <select id="category" aria-label="Template category">${['all',...categories].map(c=>`<option value="${esc(c)}" ${category===c?'selected':''}>${esc(c==='all'?'All categories':c)}</option>`).join('')}</select></label>${snapshot.capabilities?.native?'<button class="secondary" data-import-template>Import template</button>':''}</div><div class="template-grid">${items.map(t=>`<article class="template"><div class="template-top"><span class="template-icon">${icon(categoryIcon(t.category))}</span>${t.origin==='custom'?pill('Custom'):''}${pill(t.type==='virtual-machine'?'VM':'Container')}</div><h3>${esc(t.name)}</h3><p>${esc(t.description)}</p><div class="resources">${esc(t.cpu)} vCPU · ${esc(t.memory)} RAM · ${esc(t.disk)} disk</div><button class="secondary" data-template="${esc(t.id)}">Review template →</button>${snapshot.capabilities?.native?`<button class="secondary" data-export-template="${esc(t.id)}">Export</button>${t.origin==='custom'?`<button class="secondary" data-remove-template="${esc(t.id)}">Remove</button>`:''}`:''}</article>`).join('')}</div>`;
 }
 function protection() {return protectionUI({snapshot,heading,panel,metric,bytes,stamp,pill,esc,empty,source,appLink})+(!readOnly&&snapshot.capabilities?.native?drills.render(snapshot.fleet.data||[]):'');}
-function monitoring() {return monitor.render() + (readOnly ? '' : alertRules.render());}
+function monitoring() {return monitor.render() + monitorInsights.render() + (readOnly ? '' : alertRules.render());}
 function administration() {
   const status={control:snapshot.fleet,deploy:snapshot.deployments,monitoring:snapshot.monitoring,backups:snapshot.backups};
   const displaysPanel=readOnly?'':wallDisplaysPanel();
@@ -311,6 +317,7 @@ function bindContent() {
   document.querySelector('[data-updates-rescan]')?.addEventListener('click',async e=>{e.target.disabled=true;e.target.textContent='Rescanning…';try{await api('/api/workspace/updates/rescan',{method:'POST',body:'{}',timeoutMs:190000});await refresh();}catch(err){notify(err.message, 'error');e.target.disabled=false;e.target.textContent='Rescan';}});
   gateway.bind();
   monitor.bind();
+  monitorInsights.bind($('#content'));
   alertRules.bind();
   document.querySelectorAll('[data-schedule-source]').forEach(b=>b.onclick=()=>native.scheduleForm(b.dataset.scheduleSource,b.dataset.scheduleName,b.hasAttribute('data-schedule-repair')));
   document.querySelectorAll('[data-recovery-source]').forEach(b=>b.onclick=()=>native.recoveryPoints(b.dataset.recoverySource,b.dataset.recoveryName));
@@ -355,13 +362,14 @@ function renderInstance() {
    +`</div>${trend.length>1?'<p class="muted tiny-label">TRENDS SINCE THIS PAGE OPENED</p>':''}</section>`;
   const workload=workloadFor(snapshot,instance);
   const sections={
-    overview: summary+(workload?charts.block('workload',workload.id):'')+facts+`<div class="summary-actions"><button class="secondary" data-native-readings>Live resource readings</button><a class="secondary" href="#monitoring">Trends and alerts</a></div>`+`<p class="instance-overview-note">${d?`Deployed from ${esc(d.templateName)}.`:'Managed directly in Incus; no Deploy record is linked.'} Power and console controls are below. Expand a section for settings, diagnostics or recovery.</p>`,
+    overview: summary+(workload?monitorInsights.forInstance(workload.id)+charts.block('workload',workload.id):'')+facts+`<div class="summary-actions"><button class="secondary" data-native-readings>Live resource readings</button><a class="secondary" href="#monitoring">Trends and alerts</a></div>`+`<p class="instance-overview-note">${d?`Deployed from ${esc(d.templateName)}.`:'Managed directly in Incus; no Deploy record is linked.'} Power and console controls are below. Expand a section for settings, diagnostics or recovery.</p>`,
     deployment: d?panel(d.templateName,'Deployment evidence from Deploy.',`${evidence(d)}<dl class="fact-list"><div><dt>CREATION</dt><dd>${esc(d.status)}</dd></div><div><dt>DEPLOYED</dt><dd>${esc(stamp(d.deployedAt))}</dd></div><div><dt>READINESS CHECKED</dt><dd>${esc(stamp(d.verification?.checkedAt))}</dd></div><div><dt>DEPLOYED BY</dt><dd>${esc(d.username)}</dd></div></dl><p>${esc(d.verification?.message || 'Readiness has not been reported.')}</p>${deploymentRouteSuggestion(d,snapshot)?`<button class="secondary" id="publish-instance-deployment">Publish through Gateway</button>`:''}${d.origin==='native'&&['created','deployed'].includes(d.status)?`<button class="secondary" id="native-recheck">Recheck readiness</button>`:appLink('deploy','Recheck in Deploy')}`):empty('No deployment record linked','Instances created outside Deploy still appear in the unified inventory.'),
     protection: resources.length?panel('Stored backup copies','Matched to this Incus connection by endpoint and certificate fingerprint.',resources.map(r=>`<div class="mini-row"><div>${esc(r.instance)}<small>${esc(r.sourceName)}</small><small>Latest stored copy ${esc(stamp(r.latestBackup?.createdAt))}</small></div><div class="push">${esc(r.backupCount)} recorded copies</div>${snapshot.backups.data?.historyAvailable?`<button class="secondary" data-instance-recovery="${esc(r.sourceId)}">Recovery points</button>`:''}</div>`).join('')+`<div class="panel-foot">Restore verification is not reported. Review schedules and run outcomes under Protection.</div>`):empty('No stored copy confirmed','No recovery point is linked to this Incus connection. Review source mapping and schedules under Protection.'),
     activity: panel('Related activity','Events matched by instance name; events without a server ID require confirmation.',activityList(events,20)),
   };
   $('#instance-body').innerHTML=sections[detailTab];
   charts.bind($('#instance-body'));
+  monitorInsights.bind($('#instance-body'));
   const actionRoot=$('#instance-actions'),actionKey=JSON.stringify([instance.serverId,instance.name]),expanded=actionRoot.dataset.instanceKey===actionKey?[...actionRoot.querySelectorAll('details[open]')].map(d=>d.dataset.actionGroup):[];
   actionRoot.innerHTML=renderInstanceActions(instance,{native:!!snapshot.capabilities?.native,expanded,advanced:appLink('backups','Open Backups'),launch:d?.appUrl?link(d.appUrl,'Open app','primary'):'',canMove:canMoveInstance(instance,snapshot),canManagePorts:canManagePorts(instance,snapshot)});actionRoot.dataset.instanceKey=actionKey;
   $('[data-native-snapshots]')?.addEventListener('click',()=>native.snapshots(instance));
@@ -402,7 +410,7 @@ function signin(message='') { document.title=BASE_TITLE;const tl=$('#brand-tagli
 async function showSetupIfRequired() { try{const {required}=await api('/api/auth/setup');$('#setup-form').hidden=!required;$('#signin-form').hidden=required;}catch{$('#setup-form').hidden=true;$('#signin-form').hidden=false;} }
 async function refresh() {
   if(busy)return;busy=true;$('#refresh').disabled=true;
-  try { snapshot=await api('/api/dashboard');readOnly=!!snapshot.readOnly;whatsNew();history.record(snapshot,instancesOf(snapshot));if(snapshot.capabilities?.native){await alertRules.load();try{const catalog=await native.load();if(catalog)templates=catalog;}catch{snapshot.capabilities.native=false;notify('Native tools unavailable. Previously loaded data may be stale.');}}render();if(selected&&$('#instance-dialog').open)renderInstance();if(!readOnly)alertRules.load().catch(()=>{});monitor.refresh();if(snapshot.operations?.some(j=>['queued','running'].includes(j.status)))native.watch(); }
+  try { snapshot=await api('/api/dashboard');readOnly=!!snapshot.readOnly;whatsNew();if(snapshot.monitoring&&snapshot.monitoring.status!=='unconfigured')await monitorInsights.load();history.record(snapshot,instancesOf(snapshot));if(snapshot.capabilities?.native){await alertRules.load();try{const catalog=await native.load();if(catalog)templates=catalog;}catch{snapshot.capabilities.native=false;notify('Native tools unavailable. Previously loaded data may be stale.');}}render();if(selected&&$('#instance-dialog').open)renderInstance();if(!readOnly)alertRules.load().catch(()=>{});monitor.refresh();if(snapshot.operations?.some(j=>['queued','running'].includes(j.status)))native.watch(); }
   catch(error) { if(error.status===401||error.status===403)signin(error.message);else{notify(snapshot?'Refresh failed. Previously loaded values may be stale; check Dashboard connectivity.':'Live data could not be loaded. Check connectivity and retry.');if(!snapshot){$('#content').innerHTML='<section class="panel"><h2>Live data unavailable</h2><p class="muted">Dashboard could not finish reading its sources. Retry to load current data.</p><button class="primary" data-retry-live>Retry live data</button></section>';$('#content').querySelector('[data-retry-live]').onclick=refresh;$('#checked').textContent='Live data unavailable';}} }
   finally { busy=false;$('#refresh').disabled=false; }
 }

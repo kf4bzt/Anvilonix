@@ -233,6 +233,35 @@ minutes. Gaps (Monitoring stopped, a workload stopped) are kept as gaps. Set
 `history-save-failed` warning is logged once and history continues in memory. With about
 100 workloads the file is a few MB. Demo mode never saves history.
 
+## Insights
+
+`GET /api/insights` (signed in) returns what Monitoring works out from the history; the
+Dashboard shows it on the Monitoring page and in each instance's overview.
+
+- **Capacity forecasts:** for each storage pool and each running instance whose root disk
+  has a size, a straight-line fit over the last 7 days of 15-minute averages gives the
+  growth per day and the days until 100%. A forecast needs at least a day of history;
+  flat or shrinking use (under 0.05 points a day) has no date.
+- **Right-sizing:** after 7 days of history, a memory limit is suggested lower when the
+  30-day peak stayed under 40% of it (new limit: 1.5 × the peak, rounded up to 256 MiB,
+  only when it saves at least 512 MiB), and higher when the instance reached 95% of it in
+  three or more 15-minute periods (1.5 × the limit). A CPU limit of 2 or more is suggested
+  lower when the peak stayed at or under a quarter of it, and higher when the average was
+  over 90% of it in three or more periods. Nothing is changed automatically: the
+  Dashboard's **Review change** opens the instance resources form pre-filled.
+- **Sustained usage:** a running instance using at least the rule's share of its CPU or
+  memory limit for the rule's minutes raises a warning, resolved when it drops below.
+  Instances without a limit are not checked.
+
+Thresholds are Incus Control alert rules (Dashboard → Monitoring → Alert rules: *Instance
+CPU sustained*, default 90% for 15 minutes; *Instance memory sustained*, 95% for 10
+minutes; *Disk or pool forecast to fill*, 14 days). Monitoring reads them every 5 minutes
+and reports alerts to Control, which sends them to the Notifications destination with its
+minimum severity. A forecast within 3 days is critical; a forecast alert resolves once the
+forecast is beyond 1.25 times the rule's days. This needs Incus Control 0.2.0-alpha.66 or
+later; with an older Control the insights still show but no alerts are sent. After a
+Monitoring restart, an ongoing condition is reported again once it meets the rule.
+
 ## Measurement semantics
 
 - CPU consumption is the delta of Incus cumulative CPU nanoseconds divided by elapsed

@@ -2,7 +2,7 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import express from 'express';
 import request from 'supertest';
-import { monitoringAlertRoutes, serviceAlertEvent } from '../routes/monitoringAlerts.js';
+import { monitoringAlertRoutes, serviceAlertEvent, resourceAlertEvent } from '../routes/monitoringAlerts.js';
 
 const TOKEN = 'm'.repeat(40);
 function app({ webhook, sendAlert }) {
@@ -49,4 +49,32 @@ test('no webhook is not an error; a failed delivery is reported; no token config
   assert.match(fail.body.error, /webhook responded 403/);
   const a = express(); a.use(express.json()); a.use(monitoringAlertRoutes({ getAlertStore: () => ({}), sendAlert: async () => {}, token: '' }));
   assert.equal((await request(a).post(path).set('authorization', `Bearer ${TOKEN}`).send(down)).status, 503);
+});
+
+const resource = { key: 'cpu:["lab","default","web"]', rule: 'instance-cpu-sustained', subject: 'web', severity: 'warning', state: 'firing', title: 'web: CPU above 90% for 15 minutes', message: 'Average 96% of its 2-CPU limit.' };
+
+test('resource events are validated and keyed under monitoring:', () => {
+  assert.equal(resourceAlertEvent(resource).key, 'monitoring:cpu:["lab","default","web"]');
+  for (const bad of [{ ...resource, rule: 'other' }, { ...resource, severity: 'info' }, { ...resource, state: 'odd' }, { ...resource, title: '' }, { ...resource, message: 'x'.repeat(1001) }, { ...resource, key: 'a\u0001' }]) assert.equal(resourceAlertEvent(bad), null);
+});
+
+test('Monitoring reads its three rules with defaults; resource alerts honour the rule switch and the minimum severity', async () => {
+  const sent = [];
+  let config = { webhook: { url: 'https://ntfy.sh/lab', flavor: 'ntfy', minSeverity: 'warning' }, rules: { instanceCpuSustained: { enabled: true, thresholdPct: 80, thresholdMinutes: 5 }, storagePressure: { enabled: true, thresholdPct: 70 } } };
+  const a = express(); a.use(express.json());
+  a.use(monitoringAlertRoutes({ getAlertStore: () => ({ getConfig: async () => config }), sendAlert: async (w, e) => sent.push(e), token: TOKEN }));
+  const auth = { authorization: `Bearer ${TOKEN}` };
+  assert.equal((await request(a).get('/api/integrations/monitoring/v1/rules')).status, 401);
+  const rules = (await request(a).get('/api/integrations/monitoring/v1/rules').set(auth)).body.rules;
+  assert.deepEqual(rules, { instanceCpuSustained: { enabled: true, thresholdPct: 80, thresholdMinutes: 5 }, instanceMemorySustained: { enabled: true, thresholdPct: 95, thresholdMinutes: 10 }, capacityForecast: { enabled: true, thresholdDays: 14 } });
+  const rpath = '/api/integrations/monitoring/v1/resource-alerts';
+  assert.equal((await request(a).post(rpath).set(auth).send({ ...resource, rule: 'x' })).status, 400);
+  assert.deepEqual((await request(a).post(rpath).set(auth).send(resource)).body, { delivered: true });
+  assert.equal(sent[0].title, 'web: CPU above 90% for 15 minutes');
+  config = { ...config, rules: { instanceCpuSustained: { enabled: false } } };
+  assert.deepEqual((await request(a).post(rpath).set(auth).send(resource)).body, { delivered: false, reason: 'Rule is disabled' });
+  // A resolution still goes out after the rule is switched off, so nothing is left hanging.
+  assert.deepEqual((await request(a).post(rpath).set(auth).send({ ...resource, state: 'resolved' })).body, { delivered: true });
+  config = { ...config, webhook: { ...config.webhook, minSeverity: 'critical' } };
+  assert.deepEqual((await request(a).post(rpath).set(auth).send({ ...resource, rule: 'capacity-forecast' })).body, { delivered: false, reason: 'Below the webhook minimum severity' });
 });

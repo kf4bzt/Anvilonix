@@ -8,6 +8,7 @@ import {createHostsRouter,hostUpdatesView} from './lib/hosts.js';
 import {createWorkspaceSettings} from './lib/workspaceSettings.js';
 import {createDisplayKeys} from './lib/displayKeys.js';
 import {historyRequest,historyView} from './lib/history.js';
+import {insightsView} from './lib/monitoringInsights.js';
 import express from 'express';
 import {readFileSync} from 'node:fs';
 import { createIdentityRouter } from './lib/identity.js';
@@ -197,6 +198,16 @@ export function createApp(config, {clientFactory=createClient,clock=Date.now}={}
   const settings=config.dataDir?createWorkspaceSettings(config.dataDir):null;
   const workspaceInfo=async()=>settings?await settings.get():{labName:''};
   app.put('/api/workspace/settings',auth,async(req,res,next)=>{try{if(!settings)return res.status(501).json({error:'Workspace settings need a data directory'});res.json(await settings.update({labName:req.body?.labName??''}));}catch(e){if(e.statusCode===400)return res.status(400).json({error:e.message});next(e);}});
+  // Monitoring insights: forecasts, right-sizing and active resource alerts (any signed-in role).
+  app.get('/api/monitoring/insights',authAny,async(req,res,next)=>{
+    try{
+      if(!integrations.monitoring)return res.status(503).json({error:'Add Anvilonix Monitoring for insights.'});
+      let raw;
+      try{raw=await integrations.monitoring.request('/api/insights');}
+      catch(e){if(e.status===404)return res.status(409).json({error:'Update Anvilonix Monitoring to 0.4.0 or later for insights.'});return res.status(502).json({error:'Monitoring insights are unavailable.'});}
+      res.set('Cache-Control','no-store').json(insightsView(raw));
+    }catch(e){next(e);}
+  });
   // Monitoring history for one resource (any signed-in role; the Monitoring page is read-only).
   app.get('/api/monitoring/history',authAny,async(req,res,next)=>{
     try{

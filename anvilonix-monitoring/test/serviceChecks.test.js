@@ -2,7 +2,7 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import http from 'node:http';
 import { parseServiceChecks, checkService, createServiceMonitor } from '../serviceChecks.js';
-import { ntfyTarget, formatAlert, createNotifier, createControlNotifier } from '../notifier.js';
+import { ntfyTarget, formatAlert, createNotifier, createControlNotifier, createControlResourceNotifier } from '../notifier.js';
 
 const rustfs = { name: 'RustFS', url: 'http://192.168.1.165:30292/health', expectJson: { status: 'ok' } };
 const reply = (status, body) => async () => ({ status, ok: status >= 200 && status < 300, text: async () => (typeof body === 'string' ? body : JSON.stringify(body)) });
@@ -116,4 +116,16 @@ test('without NOTIFY_URL, alerts go to Control with the monitoring token', async
     await assert.rejects(notify({ event: 'recovered', name: 'RustFS', at: 'b' }), /webhook responded 403/);
     await assert.rejects(notify({ event: 'recovered', name: 'RustFS', at: 'b' }), /update it/);
   } finally { srv.close(); }
+});
+
+test('resource alerts go to Control with only the fields it accepts', async () => {
+  const got = [];
+  const srv = http.createServer((req, res) => { let b = ''; req.on('data', (c) => { b += c; }); req.on('end', () => { got.push({ path: req.url, body: JSON.parse(b) }); res.setHeader('content-type', 'application/json'); res.end('{"delivered":true}'); }); });
+  await new Promise((r) => srv.listen(0, '127.0.0.1', r));
+  try {
+    const send = createControlResourceNotifier(new URL(`http://127.0.0.1:${srv.address().port}`), 't'.repeat(40));
+    await send({ key: 'cpu:w', rule: 'instance-cpu-sustained', subject: 'web', severity: 'warning', state: 'firing', title: 'web: CPU high', message: 'm', ref: { secret: 'not sent' }, since: 'x' });
+  } finally { srv.close(); }
+  assert.equal(got[0].path, '/api/integrations/monitoring/v1/resource-alerts');
+  assert.deepEqual(got[0].body, { key: 'cpu:w', rule: 'instance-cpu-sustained', subject: 'web', severity: 'warning', state: 'firing', title: 'web: CPU high', message: 'm' });
 });

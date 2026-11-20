@@ -232,3 +232,14 @@ body.wall-mode aside,body.wall-mode .main-shell>header,body.wall-mode footer,bod
 .history-cursor{stroke:var(--muted);stroke-width:1;vector-effect:non-scaling-stroke}
 .history-hit{fill:transparent;cursor:crosshair}
 .history-note{margin:8px 0}
+/* Monitoring insights: needs attention, forecasts, right-sizing. */
+.insight-head{font-size:14px;margin:16px 0 6px}
+.insight-list{list-style:none;margin:0;padding:0;display:grid;gap:6px}
+.insight{display:flex;align-items:center;justify-content:space-between;gap:12px;padding:8px 10px;border:1px solid var(--line);border-left:3px solid var(--line);border-radius:6px;background:var(--raised)}
+.insight small{display:block;color:var(--muted);margin-top:2px}
+.insight-warning{border-left-color:var(--yellow)}
+.insight-critical{border-left-color:var(--red)}
+.insight-soon td:last-child{color:var(--yellow);font-weight:600}
+.instance-insights{margin:12px 0}
+@media (max-width:640px){.insight{flex-direction:column;align-items:stretch}}
+.insight-note{font-size:13px;margin:0 0 8px}

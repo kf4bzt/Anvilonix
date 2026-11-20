@@ -6,12 +6,13 @@ import { fileURLToPath } from 'node:url';
 import { equalSecret, fetchJson, createSampler, createHostSampler, validateSnapshot, validateUrl } from './lib.js';
 import { demoSnapshot } from './demo.js';
 import { parseServiceChecks, createServiceMonitor } from './serviceChecks.js';
-import { createNotifier, createControlNotifier } from './notifier.js';
+import { createNotifier, createControlNotifier, createControlResourceNotifier } from './notifier.js';
+import { DEFAULT_RULES, capacityForecasts, rightsizing, createSustainedTracker, createForecastAlerts } from './insights.js';
 import { createHistory, seriesValues, RANGES } from './history.js';
 
 const packageVersion = JSON.parse(await readFile(new URL('./package.json',import.meta.url),'utf8')).version;
 
-export function createHandler({ getState, history = null, username, password, demo = false, sso = null, getBuildInfo = async () => JSON.parse(await readFile(new URL('./public/build-info.json',import.meta.url),'utf8')) }) {
+export function createHandler({ getState, history = null, getInsights = null, username, password, demo = false, sso = null, getBuildInfo = async () => JSON.parse(await readFile(new URL('./public/build-info.json',import.meta.url),'utf8')) }) {
   const assets = new Map([['/',['index.html','text/html']],['/app.js',['app.js','text/javascript']],['/style.css',['style.css','text/css']],['/anvilonix-palette.css',['anvilonix-palette.css','text/css']]]);
   return async (req,res) => {
     res.setHeader('Cache-Control','no-store');
@@ -36,6 +37,10 @@ export function createHandler({ getState, history = null, username, password, de
       }
     }
     if (path === '/api/snapshot') return json(200,getState());
+    if (path === '/api/insights') {
+      if (!getInsights) return json(404,{error:'Insights are not available'});
+      return json(200,getInsights());
+    }
     // GET /api/history?series=<key>&series=<key>&range=1h|24h|7d|30d (at most 8 series).
     if (path === '/api/history') {
       if (!history) return json(404,{error:'History is not recorded'});
@@ -84,6 +89,31 @@ export async function start(env = process.env) {
   await history.load();
   const historySaver = setInterval(() => { void history.save(); }, 5 * 60000);
   historySaver.unref?.();
+  // Insights. Rules come from Control's alert rules (read every 5 minutes); with an older
+  // Control, or in demo mode, the defaults apply and no alerts are sent.
+  const rulesState = {rules: DEFAULT_RULES, source: 'defaults', readAt: 0};
+  const sendResource = demo ? null : createControlResourceNotifier(panel, token);
+  const sustained = createSustainedTracker(), forecastAlerts = createForecastAlerts();
+  let insightsCache = null, forecastAt = 0;
+  async function refreshRules() {
+    if (demo || Date.now() - rulesState.readAt < 5 * 60000) return;
+    rulesState.readAt = Date.now();
+    try { const r = await fetchJson(new URL('/api/integrations/monitoring/v1/rules',panel),token); if (r?.schemaVersion === 1 && r.rules) { rulesState.rules = {...DEFAULT_RULES, ...r.rules}; rulesState.source = 'control'; } }
+    catch { rulesState.source = rulesState.source === 'control' ? 'control' : 'unavailable'; }
+  }
+  const deliver = (events) => {
+    if (!sendResource || rulesState.source !== 'control') return;
+    for (const e of events) void sendResource(e).catch((error) => console.warn(JSON.stringify({ warning: 'resource-alert-failed', rule: e.rule, state: e.state, error: error.message })));
+  };
+  function insights() {
+    if (!insightsCache || Date.now() - insightsCache.at > 60000) {
+      const snapshot = state.snapshot;
+      insightsCache = {at: Date.now(), body: {generatedAt: new Date().toISOString(), rules: rulesState.rules, rulesSource: rulesState.source,
+        forecasts: snapshot ? capacityForecasts(history, snapshot) : [], rightsizing: snapshot ? rightsizing(history, snapshot) : [],
+        active: [...sustained.active(), ...forecastAlerts.active()].map(({key, rule, severity, title, message, since, ref}) => ({key, rule, severity, title, message, since: since || null, ref}))}};
+    }
+    return insightsCache.body;
+  }
   const state = {demo, snapshot:null, lastSuccess:null, error:null, collecting:false, pollSeconds:interval/1000, services:services.list(), alerts:demo ? false : direct ? 'direct' : 'control'};
   let stopped = false, timer, serviceTimer;
   // Independent of the panel poll, so a service is still checked while Incus Control is unreachable.
@@ -117,12 +147,16 @@ export async function start(env = process.env) {
         }));
         state.snapshot = fresh;
         history.record(seriesValues(fresh));
+        await refreshRules();
+        deliver(sustained.observe(fresh, rulesState.rules));
+        if (Date.now() - forecastAt >= 15 * 60000) { forecastAt = Date.now(); deliver(forecastAlerts.evaluate(capacityForecasts(history, fresh), rulesState.rules.capacityForecast)); }
+        insightsCache = null;
       }
       state.lastSuccess = new Date().toISOString(); state.error = null;
     } catch (error) { state.error = error.message.startsWith('Upstream returned HTTP') ? error.message : 'Cannot collect monitoring data. Check the panel connection and configuration.'; }
     finally { state.collecting = false; if (!stopped) timer = setTimeout(poll,interval); }
   }
-  const server = http.createServer(createHandler({getState:()=>state,history,username,password,demo,sso:createSsoClient({env})}));
+  const server = http.createServer(createHandler({getState:()=>state,history,getInsights:insights,username,password,demo,sso:createSsoClient({env})}));
   const port = Number(env.PORT || 8090);
   // Demo never listens on the LAN, regardless of HOST.
   await new Promise((resolve,reject) => { server.once('error',reject); server.listen(port,demo ? '127.0.0.1' : env.HOST || '127.0.0.1',resolve); });

@@ -1,5 +1,14 @@
 [
   {
+    "version": "0.35.0",
+    "date": "2026-11-20",
+    "items": [
+      "Insights on the Monitoring page and in each instance's overview: when a storage pool or root disk is forecast to fill, right-sizing suggestions for CPU and memory limits (Review change opens the resources form pre-filled), and instances running hot for a sustained time.",
+      "Three new alert rules, sent to your Notifications destination: instance CPU sustained, instance memory sustained, and disk or pool forecast to fill. Rules now show readable names.",
+      "Needs Anvilonix Monitoring 0.4.0 and Incus Control 0.2.0-alpha.66."
+    ]
+  },
+  {
     "version": "0.34.0",
     "date": "2026-11-20",
     "items": [

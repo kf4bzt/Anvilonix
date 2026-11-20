@@ -12,7 +12,13 @@ export const DEFAULT_RULES = {
   incusOutdated: { enabled: true },
   incusVersionMismatch: { enabled: true },
   gitopsStaleDrift: { enabled: true, thresholdHours: 24 },
+  // Evaluated by Anvilonix Monitoring from its measurements and history, which it reads
+  // through /api/integrations/monitoring/v1/rules; Control delivers what it reports.
+  instanceCpuSustained: { enabled: true, thresholdPct: 90, thresholdMinutes: 15 },
+  instanceMemorySustained: { enabled: true, thresholdPct: 95, thresholdMinutes: 10 },
+  capacityForecast: { enabled: true, thresholdDays: 14 },
 };
+export const MONITORING_RULES = ['instanceCpuSustained', 'instanceMemorySustained', 'capacityForecast'];
 
 const mk = (serverId, rule, subject, severity, title, message) => ({
   key: `${serverId}:${rule}:${subject}`, rule, serverId, subject, severity, title, message,

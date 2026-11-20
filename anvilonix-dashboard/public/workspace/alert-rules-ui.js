@@ -7,6 +7,15 @@ const HINTS = {
   discord: 'A Discord channel webhook URL (https://discord.com/api/webhooks/…).',
   generic: 'Any URL that accepts a JSON POST with event, severity, title, message and ts.',
 };
+const RULE_LABELS = {
+  serverUnreachable: 'Server unreachable', storagePressure: 'Storage pool usage', memberDown: 'Cluster member down', memberMemoryPressure: 'Member memory usage',
+  memberStoragePressure: 'Member storage usage', instanceDown: 'Instance stopped unexpectedly', instanceDiskPressure: 'Instance disk usage', backupFailed: 'Backup failed',
+  incusOutdated: 'Incus update available', incusVersionMismatch: 'Incus versions differ', gitopsStaleDrift: 'GitOps drift unresolved',
+  instanceCpuSustained: 'Instance CPU sustained (Monitoring)', instanceMemorySustained: 'Instance memory sustained (Monitoring)', capacityForecast: 'Disk or pool forecast to fill (Monitoring)',
+};
+// The rule's time threshold: field, unit shown, input maximum.
+const TIME_FIELDS = [['thresholdHours', 'h', 8760], ['thresholdMinutes', ' min', 1440], ['thresholdDays', ' days', 365]];
+const timeOf = rule => TIME_FIELDS.find(([f]) => rule[f] != null);
 const SEVERITY_LABELS = { info: 'Everything', warning: 'Warnings and critical', critical: 'Critical only' };
 
 export function alertRulesUI({ api, heading, panel, empty, source, rerender, notify }) {
@@ -20,10 +29,11 @@ export function alertRulesUI({ api, heading, panel, empty, source, rerender, not
 
   function ruleRow(name, rule) {
     const on = rule.enabled !== false;
-    const pct = rule.thresholdPct != null, hours = rule.thresholdHours != null;
-    if (!editing) return `<tr><td>${esc(name)}</td><td><span class="status-dot ${on ? 'ok' : 'muted'}"></span> ${on ? 'Enabled' : 'Disabled'}</td><td>${pct ? `${esc(rule.thresholdPct)}%` : 'N/A'}</td><td>${hours ? `${esc(rule.thresholdHours)}h` : 'N/A'}</td></tr>`;
+    const pct = rule.thresholdPct != null, time = timeOf(rule), label = `${esc(RULE_LABELS[name] || name)}`;
+    if (!editing) return `<tr><td>${label}</td><td><span class="status-dot ${on ? 'ok' : 'muted'}"></span> ${on ? 'Enabled' : 'Disabled'}</td><td>${pct ? `${esc(rule.thresholdPct)}%` : 'N/A'}</td><td>${time ? `${esc(rule[time[0]])}${time[1]}` : 'N/A'}</td></tr>`;
     const num = (key, value, max) => value == null ? 'N/A' : `<input type="number" data-alert-${key}="${esc(name)}" value="${esc(value)}" min="1" max="${max}" required aria-label="${esc(name)} ${key}">`;
-    return `<tr><td>${esc(name)}</td><td><label><input type="checkbox" data-alert-enabled="${esc(name)}" ${on ? 'checked' : ''}> Enabled</label></td><td>${num('pct', pct ? rule.thresholdPct : null, 100)}</td><td>${num('hours', hours ? rule.thresholdHours : null, 8760)}</td></tr>`;
+    const timeInput = time ? `<input type="number" data-alert-time="${esc(name)}" data-alert-field="${time[0]}" value="${esc(rule[time[0]])}" min="1" max="${time[2]}" required aria-label="${esc(name)} ${time[1].trim()}">${esc(time[1])}` : 'N/A';
+    return `<tr><td>${label}</td><td><label><input type="checkbox" data-alert-enabled="${esc(name)}" ${on ? 'checked' : ''}> Enabled</label></td><td>${num('pct', pct ? rule.thresholdPct : null, 100)}</td><td>${timeInput}</td></tr>`;
   }
 
   function render() {
@@ -63,8 +73,8 @@ export function alertRulesUI({ api, heading, panel, empty, source, rerender, not
     $('[data-alert-save]')?.addEventListener('click', async e => {
       const rules = {};
       for (const el of document.querySelectorAll('[data-alert-enabled]')) {
-        const name = el.dataset.alertEnabled, pct = $(`[data-alert-pct="${name}"]`), hours = $(`[data-alert-hours="${name}"]`);
-        rules[name] = { enabled: el.checked, ...(pct ? { thresholdPct: Number(pct.value) } : {}), ...(hours ? { thresholdHours: Number(hours.value) } : {}) };
+        const name = el.dataset.alertEnabled, pct = $(`[data-alert-pct="${name}"]`), time = $(`[data-alert-time="${name}"]`);
+        rules[name] = { enabled: el.checked, ...(pct ? { thresholdPct: Number(pct.value) } : {}), ...(time ? { [time.dataset.alertField]: Number(time.value) } : {}) };
       }
       const digest = { enabled: $('[data-alert-digest-enabled]').checked, intervalHours: Number($('[data-alert-digest-hours]').value) };
       e.target.disabled = true;

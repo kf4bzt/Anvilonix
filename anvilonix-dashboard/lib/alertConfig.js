@@ -2,7 +2,9 @@
 // value is checked here. Webhook settings are shown as host only (webhook URLs are often
 // secrets); the URL and auth value are write-only.
 const bad = message => Object.assign(new Error(message), {statusCode: 400, expose: true});
-export const RULES = {serverUnreachable: {}, storagePressure: {pct: 1}, memberDown: {}, memberMemoryPressure: {pct: 1}, memberStoragePressure: {pct: 1}, instanceDown: {}, instanceDiskPressure: {pct: 1}, backupFailed: {}, incusOutdated: {}, incusVersionMismatch: {}, gitopsStaleDrift: {hours: 1}};
+// Time thresholds: field, range and label. The last three rules are evaluated by Monitoring.
+export const TIME = {hours: ['thresholdHours', 1, 8760, 'hours'], minutes: ['thresholdMinutes', 1, 1440, 'minutes'], days: ['thresholdDays', 1, 365, 'days']};
+export const RULES = {serverUnreachable: {}, storagePressure: {pct: 1}, memberDown: {}, memberMemoryPressure: {pct: 1}, memberStoragePressure: {pct: 1}, instanceDown: {}, instanceDiskPressure: {pct: 1}, backupFailed: {}, incusOutdated: {}, incusVersionMismatch: {}, gitopsStaleDrift: {time: 'hours'}, instanceCpuSustained: {pct: 1, time: 'minutes'}, instanceMemorySustained: {pct: 1, time: 'minutes'}, capacityForecast: {time: 'days'}};
 const whole = (v, min, max, label) => { if (!Number.isInteger(v) || v < min || v > max) throw bad(`${label} must be a whole number from ${min} to ${max}`); return v; };
 
 export function alertView(data) {
@@ -10,7 +12,7 @@ export function alertView(data) {
   if (!cfg || typeof cfg !== 'object' || typeof cfg.rules !== 'object' || !cfg.rules) throw Object.assign(new Error('Alert configuration unavailable'), {statusCode: 503, expose: true});
   let host = '';
   try { host = cfg.webhook?.url ? new URL(cfg.webhook.url).host : ''; } catch { host = 'invalid URL'; }
-  return {rules: Object.fromEntries(Object.keys(RULES).map(k => [k, {enabled: cfg.rules[k]?.enabled !== false, thresholdPct: cfg.rules[k]?.thresholdPct ?? null, thresholdHours: cfg.rules[k]?.thresholdHours ?? null}])),
+  return {rules: Object.fromEntries(Object.keys(RULES).map(k => [k, {enabled: cfg.rules[k]?.enabled !== false, thresholdPct: cfg.rules[k]?.thresholdPct ?? null, ...Object.fromEntries(Object.values(TIME).map(([field]) => [field, cfg.rules[k]?.[field] ?? null]))}])),
     webhook: cfg.webhook ? {host, flavor: cfg.webhook.flavor || 'generic', authHeader: cfg.webhook.authHeader || '', minSeverity: SEVERITIES.includes(cfg.webhook.minSeverity) ? cfg.webhook.minSeverity : 'info'} : null,
     digest: {enabled: !!cfg.digest?.enabled, intervalHours: cfg.digest?.intervalHours || 24}, digestState: data.digestState || null};
 }
@@ -23,7 +25,7 @@ export function alertPatch(intent, currentRules) {
     if (!r || typeof r.enabled !== 'boolean') throw bad(`${name} needs an enabled setting`);
     const rule = {...currentRules?.[name], enabled: r.enabled}, kind = RULES[name];
     if (kind.pct) rule.thresholdPct = whole(r.thresholdPct, 1, 100, `${name} threshold`);
-    if (kind.hours) rule.thresholdHours = whole(r.thresholdHours, 1, 8760, `${name} hours`);
+    if (kind.time) { const [field, min, max, label] = TIME[kind.time]; rule[field] = whole(r[field], min, max, `${name} ${label}`); }
     rules[name] = rule;
   }
   if (Object.keys(rules).length) patch.rules = rules;

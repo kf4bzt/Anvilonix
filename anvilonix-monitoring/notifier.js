@@ -56,3 +56,19 @@ export function createControlNotifier(panelUrl, token, fetcher = fetch) {
     return body;
   };
 }
+
+// Resource alerts (sustained usage, capacity forecasts) also go through Control.
+export function createControlResourceNotifier(panelUrl, token, fetcher = fetch) {
+  const url = new URL('/api/integrations/monitoring/v1/resource-alerts', panelUrl);
+  return async (event) => {
+    const res = await fetcher(url, {
+      method: 'POST', redirect: 'error', signal: AbortSignal.timeout(15000),
+      headers: { 'content-type': 'application/json', authorization: `Bearer ${token}` },
+      body: JSON.stringify({ key: event.key, rule: event.rule, subject: event.subject, severity: event.severity, state: event.state, title: event.title.slice(0, 200), message: event.message.slice(0, 1000) }),
+    });
+    const body = await res.json().catch(() => ({}));
+    if (res.status === 404) throw new Error('Incus Control does not accept resource alerts yet; update it');
+    if (!res.ok) throw new Error(typeof body.error === 'string' ? body.error.slice(0, 200) : `Incus Control returned HTTP ${res.status}`);
+    return body;
+  };
+}

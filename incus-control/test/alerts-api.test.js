@@ -87,3 +87,11 @@ test('ntfy and a minimum severity are stored and returned; unknown values fall b
   assert.equal(w.flavor, 'generic');
   assert.equal(w.minSeverity, 'info');
 });
+
+test('rules added later appear with their defaults in the alert config', async () => {
+  const { app: a } = await app();
+  const admin = await loggedInAgent(a);
+  const rules = (await admin.get('/api/alert-config')).body.config.rules;
+  assert.deepEqual(rules.capacityForecast, { enabled: true, thresholdDays: 14 });
+  assert.deepEqual(rules.instanceCpuSustained, { enabled: true, thresholdPct: 90, thresholdMinutes: 15 });
+});

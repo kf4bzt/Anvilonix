@@ -3,6 +3,7 @@
 // samples that fell in it. Values are stored per series, keyed by resource and metric:
 //   node:<id>:cpu      host CPU %          node:<id>:memory     memory used, % of total
 //   workload:<id>:cpu  CPU cores consumed  workload:<id>:memory memory used, MiB
+//   workload:<id>:disk root disk used, % of its size (when the size is known)
 //   pool:<id>:used     storage used, % of capacity
 // History is saved to a JSON file every few minutes and on shutdown, so a restart or
 // upgrade loses at most a few minutes. Gaps (Monitoring stopped, a workload stopped)
@@ -12,8 +13,8 @@ import { dirname } from 'node:path';
 
 export const TIERS = { fine: { step: 60000, keep: 24 * 3600000 }, coarse: { step: 15 * 60000, keep: 30 * 86400000 } };
 export const RANGES = { '1h': { span: 3600000, tier: 'fine' }, '24h': { span: 24 * 3600000, tier: 'fine' }, '7d': { span: 7 * 86400000, tier: 'coarse' }, '30d': { span: 30 * 86400000, tier: 'coarse' } };
-export const UNITS = { cpu: { node: 'percent', workload: 'cores' }, memory: { node: 'percent', workload: 'MiB' }, used: { pool: 'percent' } };
-const KEY = /^(node|workload|pool):(.{1,500}):(cpu|memory|used)$/s;
+export const UNITS = { cpu: { node: 'percent', workload: 'cores' }, memory: { node: 'percent', workload: 'MiB' }, disk: { workload: 'percent' }, used: { pool: 'percent' } };
+const KEY = /^(node|workload|pool):(.{1,500}):(cpu|memory|disk|used)$/s;
 const round = (v) => Number(v.toPrecision(4));
 const finite = (v) => typeof v === 'number' && Number.isFinite(v) && v >= 0;
 const pct = (used, total) => (finite(used) && finite(total) && total > 0 ? Math.min(100, (used / total) * 100) : null);
@@ -35,6 +36,7 @@ export function seriesValues(snapshot) {
     if (w.status !== 'Running') continue;
     put(`workload:${w.id}:cpu`, w.cpuCoresUsed);
     if (finite(w.memoryUsed)) put(`workload:${w.id}:memory`, w.memoryUsed / 1048576);
+    put(`workload:${w.id}:disk`, pct(w.diskUsed, w.diskAllocated));
   }
   for (const p of snapshot?.storage || []) put(`pool:${p.id}:used`, pct(p.used, p.total));
   return out;
