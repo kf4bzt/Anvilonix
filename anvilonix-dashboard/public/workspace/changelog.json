@@ -1,5 +1,13 @@
 [
   {
+    "version": "0.40.0",
+    "date": "2026-11-20",
+    "items": [
+      "Weekly lab report: Administration → Weekly report sends a short summary of the week to your Notifications destination (uptime and outages, alerts, capacity, right-sizing, backups, scheduled updates), as a warning when something needs attention. Preview and Send now too.",
+      "Errors from the scheduled updates panel now show their message."
+    ]
+  },
+  {
     "version": "0.39.0",
     "date": "2026-11-20",
     "items": [

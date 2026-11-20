@@ -24,6 +24,7 @@ import {createServiceStatus} from './service-status-ui.js';
 import {createApiTokens} from './api-tokens-ui.js';
 import {createMaintenanceWindows} from './maintenance-windows-ui.js';
 import {createUpdateSchedules} from './update-schedules-ui.js';
+import {createWeeklyReportUI} from './weekly-report-ui.js';
 const history=createHistory();
 
 // Copy buttons ([data-copy]) anywhere, including dialogs. The Clipboard API needs HTTPS;
@@ -69,6 +70,7 @@ const gateway=gatewayUI({api,getSnapshot:()=>snapshot,heading,panel,changed:()=>
 const charts=createHistoryCharts({api});
 const serviceStatus=createServiceStatus({api,panel,source,charts,notify,rerender:()=>render()});
 const apiTokens=createApiTokens({api,panel,notify,rerender:()=>render()});
+const weeklyReport=createWeeklyReportUI({api,panel,notify,rerender:()=>{if(snapshot&&!readOnly&&page()==='administration')render();}});
 const maintenance=createMaintenanceWindows({api,panel,notify,rerender:()=>render(),getSnapshot:()=>snapshot,getServices:()=>serviceStatus.names(),isReadOnly:()=>readOnly});
 const monitorInsights=createMonitoringInsights({api,panel,empty,source,isReadOnly:()=>readOnly,openResources:(serverId,name,suggest)=>{
   const target=instancesOf(snapshot).find(i=>i.serverId===serverId&&i.name===name);
@@ -292,7 +294,7 @@ function deployIssue() {
 }
 function administration() {
   const status={control:snapshot.fleet,deploy:snapshot.deployments,monitoring:snapshot.monitoring,backups:snapshot.backups};
-  const displaysPanel=readOnly?'':wallDisplaysPanel()+serviceStatus.statusPagePanel()+apiTokens.render();
+  const displaysPanel=readOnly?'':wallDisplaysPanel()+serviceStatus.statusPagePanel()+weeklyReport.render()+apiTokens.render();
   const workspacePanel=readOnly?'':panel('Workspace','Shown in the sidebar, the browser tab and the wall display, for everyone who signs in.',`<form class="workspace-name-form" data-workspace-form><label>Lab name<input name="labName" maxlength="40" placeholder="For example: Home lab" value="${esc(labName())}" autocomplete="off"></label><button class="secondary">Save</button></form>`);
   return heading(...pages.administration,snapshot.capabilities?.native?'<button class="secondary" data-first-run-reopen>Getting started</button><button class="secondary" data-manage-users>Users</button><button class="secondary" data-connection-check>Connection check</button><button class="secondary" data-identity-audit>Identity audit</button>':'')+deployIssue()+workspacePanel+displaysPanel+(snapshot.capabilities?.native?releases.render()+native.connectionsPanel()+native.operationsPanel():'')+`<div class="integration-grid">${(snapshot.apps||[]).length?panel('Connected apps','The separate Anvilonix apps this workspace reads from, and how you sign in to each.',(snapshot.apps||[]).map(a=>{const st=status[a.id]?.status;const what=st==='connected'?'Answering':st==='partial'?'Partly answering':st==='unconfigured'?'Not set up in this Dashboard':'Not answering';return `<div class="mini-row app-row"><span class="instance-icon">${icon(a.id==='backups'?'archive':a.id==='monitoring'?'activity':a.id==='deploy'?'send':'grid')}</span><div class="app-copy"><strong>${esc(a.name.charAt(0).toUpperCase()+a.name.slice(1))}</strong><small>${esc(what)} · ${esc(a.url)}</small></div>${source(status[a.id])}${pill(a.sso?'Shared sign-in':'Separate login',a.sso?'good':'warn')}<span class="push">${appLink(a.id,'Open')}</span></div>`;}).join('')):''}</div>`+panel('Identity and permissions','Current behavior, with the target design made explicit.',`<dl class="fact-list"><div><dt>SIGNED IN AS</dt><dd>${esc(user.username)}</dd></div><div><dt>WORKSPACE ACCESS</dt><dd>Administrator only</dd></div><div><dt>AUTHENTICATION</dt><dd>Incus Control login</dd></div><div><dt>MANAGEMENT AUTHORIZATION</dt><dd>Control administrator identity for native actions</dd></div></dl><div class="panel-foot">Infrastructure and deployment actions use your Incus Control identity. Backups, Monitoring, Deploy and Hosts are separate apps that this workspace reads from and links to. Operations are recorded before they run; an interrupted one needs a check before you retry it.</div>`);
 }
@@ -313,7 +315,7 @@ function render() {
   tabStatus();
   syncMobileNav();
   document.body.classList.toggle('wall-mode',current==='wall'&&!query);
-  if(current!=='administration'){newDisplayLink=null;revokeArmed=null;serviceStatus.leave();apiTokens.leave();}
+  if(current!=='administration'){newDisplayLink=null;revokeArmed=null;serviceStatus.leave();apiTokens.leave();weeklyReport.leave();}
   if(current==='wall'&&!query)bindWall();else if(wakeLock){wakeLock.release().catch(()=>{});wakeLock=null;}
 }
 function bindContent() {
@@ -336,6 +338,7 @@ function bindContent() {
   serviceStatus.bind($('#content'));
   maintenance.bind($('#content'));
   apiTokens.bind($('#content'));
+  if(!readOnly&&page()==='administration')weeklyReport.bind($('#content'));
   charts.bind($('#content'));
   alertRules.bind();
   document.querySelectorAll('[data-schedule-source]').forEach(b=>b.onclick=()=>native.scheduleForm(b.dataset.scheduleSource,b.dataset.scheduleName,b.hasAttribute('data-schedule-repair')));

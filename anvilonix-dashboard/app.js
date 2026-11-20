@@ -14,6 +14,7 @@ import {servicesView,publicStatusView} from './lib/serviceStatus.js';
 import {createStatusPage} from './lib/statusPage.js';
 import {maintenanceRequest,windowView} from './lib/maintenance.js';
 import {createScheduleStore,createUpdateScheduler,scheduleInput} from './lib/updateSchedules.js';
+import {createWeeklyReport,reportSettingsInput} from './lib/weeklyReport.js';
 import express from 'express';
 import {readFileSync} from 'node:fs';
 import { createIdentityRouter } from './lib/identity.js';
@@ -334,7 +335,8 @@ export function createApp(config, {clientFactory=createClient,clock=Date.now}={}
   const workspaceHtml=readFileSync(fileURLToPath(new URL('./public/workspace/index.html',import.meta.url)),'utf8');
   app.get(['/workspace/','/workspace/index.html'],(req,res)=>res.type('html').send(workspaceHtml.replace('CSP_NONCE_PLACEHOLDER',res.locals.styleNonce)));
   app.use(express.static(fileURLToPath(new URL('./public',import.meta.url))));
-  app.use((err,req,res,next)=>res.status(err.expose?err.statusCode:([400,401,403,404,409].includes(err.status)?err.status:502)).json({error:err.expose?err.message:err.status===409?'The target reported a conflict. Refresh and inspect it.':'Request could not be completed. Check the connection and target state.'}));
+  const jsonErrors=(err,req,res,next)=>res.status(err.expose?err.statusCode:([400,401,403,404,409].includes(err.status)?err.status:502)).json({error:err.expose?err.message:err.status===409?'The target reported a conflict. Refresh and inspect it.':'Request could not be completed. Check the connection and target state.'});
+  app.use(jsonErrors);
   app.locals.native=native;
 
   // Scheduled OS updates (administrators). The scheduler acts in Control with a saved operator API
@@ -372,5 +374,33 @@ export function createApp(config, {clientFactory=createClient,clock=Date.now}={}
     if(!(await schedules.token()))return res.status(409).json({error:'Save an operator API token for scheduled updates first.'});
     scheduler.runNow(s).catch(()=>{});res.status(202).json({started:true});
   }catch(e){next(e);}});
+  // The weekly lab report (administrators): gathered from Control (through the scheduled-updates
+  // token), Monitoring, Backups and the update schedules; sent through Control's notifications.
+  const reportControl=async()=>{const t=schedules&&await schedules.token();if(!t)throw Object.assign(new Error('Save an operator API token under Host access → Scheduled updates first.'),{statusCode:409,expose:true});return clientFactory(config.controlUrl,{authorization:`Bearer ${t.token}`});};
+  const weeklyReport=config.dataDir?createWeeklyReport({dataDir:config.dataDir,clock,
+    gather:async()=>{
+      const control=await reportControl();
+      const [alerts,services,insights,snap]=await Promise.all([
+        control.request('/api/alerts').catch(()=>null),
+        integrations.monitoring?integrations.monitoring.request('/api/services/status').then(servicesView).catch(()=>null):Promise.resolve(undefined),
+        integrations.monitoring?integrations.monitoring.request('/api/insights').then(insightsView).catch(()=>null):Promise.resolve(undefined),
+        integrations.backups?collect({control,backups:integrations.backups,now:clock}).catch(()=>null):Promise.resolve(null),
+      ]);
+      return {labName:settings?(await settings.get()).labName:'',alerts,services:services===undefined?{services:[],incidents:[]}:services,insights:insights===undefined?null:insights,backups:snap?.backups?.data||null,schedules:schedules?await schedules.list():[]};
+    },
+    send:async report=>(await reportControl()).request('/api/notifications',{method:'POST',body:JSON.stringify(report)}),
+  }):null;
+  app.locals.weeklyReport=weeklyReport;
+  const needReport=res=>{if(!weeklyReport){res.status(503).json({error:'The weekly report needs a Dashboard data folder.'});return true;}return false;};
+  const reportView=async()=>{const s=await weeklyReport.load();return {enabled:!!s.enabled,day:s.day,time:s.time,timeZone:s.timeZone,nextRunAt:s.nextRunAt||null,lastSent:s.lastSent||null,tokenSet:!!(schedules&&await schedules.token())};};
+  app.get('/api/workspace/weekly-report',auth,async(req,res,next)=>{try{if(needReport(res))return;res.set('Cache-Control','no-store').json(await reportView());}catch(e){next(e);}});
+  app.put('/api/workspace/weekly-report',auth,async(req,res,next)=>{try{if(needReport(res))return;await weeklyReport.update(reportSettingsInput(req.body));res.json(await reportView());}catch(e){next(e);}});
+  app.post('/api/workspace/weekly-report/preview',auth,async(req,res,next)=>{try{if(needReport(res))return;res.set('Cache-Control','no-store').json(await weeklyReport.preview());}catch(e){next(e);}});
+  app.post('/api/workspace/weekly-report/send',auth,async(req,res,next)=>{try{if(needReport(res))return;
+    try{res.json(await weeklyReport.sendNow());}
+    catch(e){if(e.expose)throw e;if(e.status===404)return res.status(409).json({error:'Update Incus Control to 0.2.0-alpha.70 or later to send reports.'});throw e;}
+  }catch(e){next(e);}});
+  // The routes above are registered after the first error handler, so they need their own.
+  app.use(jsonErrors);
   return app;
 }

@@ -14,7 +14,7 @@ export async function startLogDashboard({ stopped = false, snapshotPolicy = fals
   const alertState={webhook:null},alertWrites=[];
   const tfa={enabled:twoFactor==='on',recoveryUsed:false,calls:[]};
   // ops: Control keeps API tokens and maintenance windows in memory.
-  const opsState={tokens:[],windows:[]};
+  const opsState={tokens:[],windows:[],notes:[]};
   // history: a Monitoring with one node and the 'web' workload, and generated history
   // (a gap 90–60 minutes ago) for any series it is asked for.
   const historyCalls=[];
@@ -108,6 +108,7 @@ export async function startLogDashboard({ stopped = false, snapshotPolicy = fals
         },
         async request(path, options = {}) {
             calls.push({ path, method: options.method || 'GET' });
+            if(ops&&path==='/api/notifications'){opsState.notes.push(JSON.parse(options.body));return {delivered:true};}
             if(ops&&path.startsWith('/api/tokens')){const b=options.body?JSON.parse(options.body):{};
               if(options.method==='POST'){const id=String(opsState.tokens.length+1).padStart(12,'0');const t={id,name:b.name,role:b.role,prefix:`anx_${id}`,createdAt:new Date().toISOString(),createdBy:'alice',expiresAt:b.expiresInDays?new Date(Date.now()+b.expiresInDays*86400000).toISOString():null,lastUsedAt:null};opsState.tokens.push(t);return {...t,token:`anx_${id}_${'k'.repeat(43)}`};}
               if(options.method==='DELETE'){opsState.tokens=opsState.tokens.filter(t=>!path.endsWith(t.id));return {ok:true};}

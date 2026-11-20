@@ -131,3 +131,11 @@ integration('routes: administrators save an operator token and manage schedules'
   assert.deepEqual([list.token.name, list.schedules.length, list.hostsConfigured], ['token:Scheduler', 1, true]);
   await agent.delete(`/api/workspace/update-schedules/${created.id}`).expect(200);
 });
+integration('schedule route errors are JSON with a message', async (t) => {
+  const d = await dir(t);
+  const app = createApp({sessionSecret: 's'.repeat(48), controlUrl: 'https://control', dataDir: d, apps: {}}, {clientFactory: () => ({login: async () => ({username: 'alice', role: 'admin'}), request: async (p) => (p === '/api/me' ? {username: 'alice', role: 'admin'} : [])})});
+  const agent = request.agent(app);
+  await agent.post('/api/auth/login').send({username: 'alice', password: 'pw'}).expect(200);
+  const r = await agent.post('/api/workspace/update-schedules').send({name: '', serverId: 'lab', days: [0], time: '03:00', timeZone: 'UTC'}).expect(400);
+  assert.match(r.body.error, /Name/);
+});
