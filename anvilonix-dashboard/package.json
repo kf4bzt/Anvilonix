@@ -1,6 +1,6 @@
 {
   "name": "anvilonix-dashboard",
-  "version": "0.36.0",
+  "version": "0.36.1",
   "private": true,
   "type": "module",
   "engines": {
@@ -22,8 +22,8 @@
     "supertest": "^7.0.0"
   },
   "overrides": {
-    "qs": "^6.16.0",
-    "body-parser": "^1.20.6",
+    "qs": "~6.16.2",
+    "body-parser": "~1.20.9",
     "proxy-addr": "^2.0.8"
   }
 }

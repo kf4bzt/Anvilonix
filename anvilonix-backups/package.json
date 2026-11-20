@@ -1,6 +1,6 @@
 {
   "name": "anvilonix-backups",
-  "version": "0.3.1",
+  "version": "0.3.2",
   "type": "module",
   "scripts": {
     "start": "node server.js",
@@ -20,8 +20,9 @@
     "supertest": "^7.0.0"
   },
   "overrides": {
-    "qs": "^6.16.0",
-    "body-parser": "^1.20.6",
-    "proxy-addr": "^2.0.8"
+    "qs": "~6.16.2",
+    "body-parser": "~1.20.9",
+    "proxy-addr": "^2.0.8",
+    "fast-xml-parser": "5.12.0"
   }
 }

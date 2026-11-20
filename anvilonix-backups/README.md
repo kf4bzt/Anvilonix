@@ -180,3 +180,20 @@ limit or the 6-hour deadline, it asks Incus whether the export has ended
 (waiting up to two minutes) before giving up the lock. If Incus confirms
 nothing is running, the run is recorded as **failed** with the reason, and the
 queue stays open. Only when Incus can't confirm it does the lock stay.
+
+## Known dependency advisories
+
+As of 0.3.2, `npm audit --omit=dev` reports four advisories, all inside the `minio` S3
+client (8.0.7, its newest release), and they are accepted for now:
+
+- `decode-uri-component` (via `query-string` 7) and `stream-json`: denial of service from
+  crafted input. Both only process responses from the S3 server you configure, not
+  anything a browser or network client sends to Backups.
+- The fixed releases are not drop-in: `decode-uri-component` 0.5 is an ES module that
+  `query-string` 7 loads with `require`, and the fixed `stream-json` is two major versions
+  newer than what `minio` uses. Forcing them could break uploads, so they wait for a
+  `minio` release that moves to them.
+
+`body-parser`, `qs` and `fast-xml-parser` are pinned to fixed versions through
+`overrides` in `package.json`.
+

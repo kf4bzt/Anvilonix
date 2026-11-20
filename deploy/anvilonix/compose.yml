@@ -16,7 +16,7 @@
 
 services:
   incus-control:
-    image: ${ANVILONIX_REGISTRY:-registry.timsseclab.com/kf4bzt/homelab}/incus-control:0.2.0-alpha.67
+    image: ${ANVILONIX_REGISTRY:-registry.timsseclab.com/kf4bzt/homelab}/incus-control:0.2.0-alpha.68
     container_name: incus-control
     restart: unless-stopped
     environment:
@@ -43,7 +43,7 @@ services:
     networks: [anvilonix-net]
 
   anvilonix-dashboard:
-    image: ${ANVILONIX_REGISTRY:-registry.timsseclab.com/kf4bzt/homelab}/anvilonix-dashboard:0.36.0
+    image: ${ANVILONIX_REGISTRY:-registry.timsseclab.com/kf4bzt/homelab}/anvilonix-dashboard:0.36.1
     container_name: anvilonix-dashboard
     restart: unless-stopped
     ports:
@@ -89,7 +89,7 @@ services:
 
   anvilonix-backups:
     profiles: [backups]
-    image: ${ANVILONIX_REGISTRY:-registry.timsseclab.com/kf4bzt/homelab}/anvilonix-backups:0.3.1
+    image: ${ANVILONIX_REGISTRY:-registry.timsseclab.com/kf4bzt/homelab}/anvilonix-backups:0.3.2
     container_name: anvilonix-backups
     restart: unless-stopped
     environment:
@@ -135,7 +135,7 @@ services:
 
   anvilonix-deploy:
     profiles: [deploy]
-    image: ${ANVILONIX_REGISTRY:-registry.timsseclab.com/kf4bzt/homelab}/anvilonix-deploy:0.5.1
+    image: ${ANVILONIX_REGISTRY:-registry.timsseclab.com/kf4bzt/homelab}/anvilonix-deploy:0.5.2
     container_name: anvilonix-deploy
     restart: unless-stopped
     environment:

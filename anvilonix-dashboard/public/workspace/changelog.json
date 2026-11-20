@@ -1,5 +1,12 @@
 [
   {
+    "version": "0.36.1",
+    "date": "2026-11-20",
+    "items": [
+      "Security update: body-parser 1.20.9 and qs 6.16.2, fixing two denial-of-service advisories in request parsing (also in Incus Control, Deploy and Backups)."
+    ]
+  },
+  {
     "version": "0.36.0",
     "date": "2026-11-20",
     "items": [
