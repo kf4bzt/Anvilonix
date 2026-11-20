@@ -63,8 +63,9 @@ export async function createConnectionSettings({ path, secret, defaults = {}, cl
       if (!Array.isArray(servers)) throw new Error('response');
       return { ok: true, serverCount: servers.length };
     } catch (error) {
-      if (error?.twoFactor) throw Object.assign(new Error(error.message), { statusCode: 502 });
-      throw Object.assign(new Error('Connection failed. Check the Control app URL, TLS certificate and operator/admin credentials.'), { statusCode: 502 });
+      // 422, not 502: a reverse proxy in front of Deploy often replaces 5xx bodies, which hid this message.
+      if (error?.twoFactor) throw Object.assign(new Error(error.message), { statusCode: 422 });
+      throw Object.assign(new Error('Connection failed. Check the Incus Control URL (its API, for example http://incus-control:8080, not the Anvilonix Dashboard), its TLS certificate, and an operator or admin account.'), { statusCode: 422 });
     }
   }
   return {

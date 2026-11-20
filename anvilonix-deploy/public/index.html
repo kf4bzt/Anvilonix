@@ -109,7 +109,7 @@
         <fieldset id="connection-fields" disabled>
           <label for="control-url">Incus Control URL</label>
           <input id="control-url" type="url" required placeholder="https://control.example.com:8080" autocomplete="url">
-          <p class="muted">Use the Control dashboard address, including its port if needed. The Deploy server must be able to reach it.</p>
+          <p class="muted">Incus Control's address (its API, not the Anvilonix Dashboard), as the Deploy server reaches it. In the one-install bundle: <code>http://incus-control:8080</code>. Use a Control account with the operator role and without two-factor sign-in.</p>
           <label for="control-user">Control username</label>
           <input id="control-user" required maxlength="200" autocomplete="username">
           <label for="control-password">Control password</label>

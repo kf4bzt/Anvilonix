@@ -1,5 +1,5 @@
 import { Router } from 'express';
-const handle = fn => (req, res, next) => Promise.resolve(fn(req, res)).catch(error => [400, 502].includes(error.statusCode) ? res.status(error.statusCode).json({ error: error.message }) : next(error));
+const handle = fn => (req, res, next) => Promise.resolve(fn(req, res)).catch(error => [400, 422, 502].includes(error.statusCode) ? res.status(error.statusCode).json({ error: error.message }) : next(error));
 export function settingsRoutes({ settings, requireAuth, requireAdmin }) {
   const router = Router();
   router.use('/api/settings/incus-control', requireAuth, requireAdmin);

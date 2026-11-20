@@ -15,7 +15,8 @@ async function api(url, opts = {}) {
   const res = await fetch(url, { ...opts, headers: { 'Content-Type': 'application/json', ...opts.headers } });
   const body = await res.json().catch(() => ({}));
   if (res.status === 401) showLogin();
-  if (!res.ok) throw new Error([body.error || `HTTP ${res.status}`, body.detail].filter(Boolean).join(' '));
+  // Without a JSON body the reply came from something in between (a reverse proxy's error page).
+  if (!res.ok) throw new Error([body.error || `Deploy could not complete the request (HTTP ${res.status})${res.status >= 500 ? '. A reverse proxy in front of Deploy may have replaced the error details; check the Deploy logs' : ''}.`, body.detail].filter(Boolean).join(' '));
   return body;
 }
 function showLogin() {
