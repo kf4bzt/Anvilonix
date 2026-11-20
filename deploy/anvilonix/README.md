@@ -155,6 +155,42 @@ Dashboard's records, Hosts' SSH key and inventory, Deploy's records, and backup 
 Back up `./data` and `.env` together. Without `.env`, the stored secrets cannot be
 decrypted.
 
+### Settings backup
+
+`settings-backup.py` saves everything needed to rebuild this install in one encrypted
+file: each app's data (accounts, two-factor, API tokens, alert rules and destinations,
+maintenance windows, servers and client certificate, templates, display and status links,
+Deploy's connection, Hosts' SSH key, Monitoring's history) plus `.env`,
+`compose.override.yml` and `migrated/`. It follows `docker compose config`, so it finds data
+in migrated folders and Docker volumes too. Instance backup archives (`data/backups/storage`)
+are not included: they are your instances' backups and can be large.
+
+```bash
+sudo ANVILONIX_BACKUP_PASSPHRASE='…' ./settings-backup.py create --keep 14   # into settings-backups/
+sudo ./settings-backup.py inspect settings-backups/anvilonix-settings-….tar.enc
+sudo ./settings-backup.py restore FILE --stop --start
+```
+
+- The passphrase (12+ characters) is asked for, or read from `ANVILONIX_BACKUP_PASSPHRASE`.
+  Keep it outside the backup, for example in a password manager: without it the file
+  cannot be read. Encryption is AES-256 with a PBKDF2-derived key (`openssl enc`, 600,000
+  iterations).
+- `create` writes `settings-backups/anvilonix-settings-<time>.tar.enc` (mode 0600, ignored
+  by git); `--out DIR` writes elsewhere, `--keep N` keeps the newest N. Copy it off the host.
+- `restore` needs the apps stopped (`--stop` stops them), first saves the current state as
+  `pre-restore-<time>.tar.enc`, then replaces each app's data and the settings files, keeping
+  file owners. `--start` starts the apps afterwards. On a new host, run `./init.sh` with the
+  same profiles first, then restore: the backup's `.env` brings back the original secrets.
+- Run it as root from this folder. It holds the same lock as the GitOps poller while it restores.
+
+To make one every night (keeping two weeks), add a root cron entry:
+
+```
+15 3 * * * cd /root/git/homelab/deploy/anvilonix && ANVILONIX_BACKUP_PASSPHRASE="$(cat /root/.anvilonix-backup-pass)" ./settings-backup.py create --keep 14 >/var/log/anvilonix-settings-backup.log 2>&1
+```
+
+with the passphrase in `/root/.anvilonix-backup-pass` (`chmod 600`).
+
 ## Tests
 
 `tests/init.test.sh` checks `init.sh` in a scratch copy. CI also runs

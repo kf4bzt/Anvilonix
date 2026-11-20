@@ -8,3 +8,5 @@ compose.override.yml
 migrated/
 .migration.json
 .gitops-hold
+# Written by settings-backup.py: encrypted backups of settings and secrets.
+settings-backups/
