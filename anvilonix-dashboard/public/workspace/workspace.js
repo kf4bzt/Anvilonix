@@ -17,7 +17,8 @@ import {firstRunUI,needsFirstRun} from './first-run-ui.js';
 import {icon,fillIcons,categoryIcon} from './icons.js';
 import {createCommandPalette} from './command-palette.js';
 import {watchTimes} from './time.js';
-import {instanceMetrics,instanceHealth,HEALTH_LABEL,createHistory,sparkline,duration} from './instance-health.js';
+import {instanceMetrics,instanceHealth,HEALTH_LABEL,createHistory,sparkline,duration,workloadFor} from './instance-health.js';
+import {createHistoryCharts} from './history-chart.js';
 const history=createHistory();
 
 // Copy buttons ([data-copy]) anywhere, including dialogs. The Clipboard API needs HTTPS;
@@ -60,7 +61,8 @@ const heading = (name,description,actions='') => `<div class="page-heading"><div
 const panel = (title,description,content,action='') => `<section class="panel"><div class="panel-heading"><div><h2>${esc(title)}</h2>${description ? `<p>${esc(description)}</p>` : ''}</div>${action}</div>${content}</section>`;
 function metric(label,value,detail,iconName) { return `<div class="metric"><div class="metric-label">${esc(label)}<span>${icon(iconName)}</span></div><div class="metric-value">${esc(value)}</div><small>${esc(detail)}</small></div>`; }
 const gateway=gatewayUI({api,getSnapshot:()=>snapshot,heading,panel,changed:()=>{if(snapshot&&page()==='gateway')render();},notice:message=>{notify(message);}});
-const monitor=monitoringUI({getSnapshot:()=>snapshot,heading,panel,metric,bytes,stamp,pill,esc,empty,source,appLink,alertList});
+const charts=createHistoryCharts({api});
+const monitor=monitoringUI({getSnapshot:()=>snapshot,heading,panel,metric,bytes,stamp,pill,esc,empty,source,appLink,alertList,charts});
 const alertRules = alertRulesUI({ api, heading, panel, empty, source, rerender: () => render(), notify: text => { notify(text); } });
 const assistant=assistantUI({api,user:()=>user,changed:()=>{if(snapshot&&!readOnly&&page()==='assistant')render();}});
 const gitops=gitopsUI({api,servers:()=>snapshot?.fleet?.data||[],changed:()=>{if(snapshot&&!readOnly&&page()==='gitops')render();}});
@@ -351,13 +353,15 @@ function renderInstance() {
    +tile('Address',m.ipv4?`<code>${esc(m.ipv4)}</code>`:'—',m.startedAt?`up ${esc(duration(Date.now()-Date.parse(m.startedAt)))}`:'')
    +tile('Last backup',backup?.latestBackup?.createdAt?esc(ago(backup.latestBackup.createdAt)):'—',snapshot.backups?.status==='connected'?(backup?.latestBackup?`${esc(backup.backupCount)} stored`:'None stored'):'Backups not added')
    +`</div>${trend.length>1?'<p class="muted tiny-label">TRENDS SINCE THIS PAGE OPENED</p>':''}</section>`;
+  const workload=workloadFor(snapshot,instance);
   const sections={
-    overview: summary+facts+`<div class="summary-actions"><button class="secondary" data-native-readings>Live resource readings</button><a class="secondary" href="#monitoring">Trends and alerts</a></div>`+`<p class="instance-overview-note">${d?`Deployed from ${esc(d.templateName)}.`:'Managed directly in Incus; no Deploy record is linked.'} Power and console controls are below. Expand a section for settings, diagnostics or recovery.</p>`,
+    overview: summary+(workload?charts.block('workload',workload.id):'')+facts+`<div class="summary-actions"><button class="secondary" data-native-readings>Live resource readings</button><a class="secondary" href="#monitoring">Trends and alerts</a></div>`+`<p class="instance-overview-note">${d?`Deployed from ${esc(d.templateName)}.`:'Managed directly in Incus; no Deploy record is linked.'} Power and console controls are below. Expand a section for settings, diagnostics or recovery.</p>`,
     deployment: d?panel(d.templateName,'Deployment evidence from Deploy.',`${evidence(d)}<dl class="fact-list"><div><dt>CREATION</dt><dd>${esc(d.status)}</dd></div><div><dt>DEPLOYED</dt><dd>${esc(stamp(d.deployedAt))}</dd></div><div><dt>READINESS CHECKED</dt><dd>${esc(stamp(d.verification?.checkedAt))}</dd></div><div><dt>DEPLOYED BY</dt><dd>${esc(d.username)}</dd></div></dl><p>${esc(d.verification?.message || 'Readiness has not been reported.')}</p>${deploymentRouteSuggestion(d,snapshot)?`<button class="secondary" id="publish-instance-deployment">Publish through Gateway</button>`:''}${d.origin==='native'&&['created','deployed'].includes(d.status)?`<button class="secondary" id="native-recheck">Recheck readiness</button>`:appLink('deploy','Recheck in Deploy')}`):empty('No deployment record linked','Instances created outside Deploy still appear in the unified inventory.'),
     protection: resources.length?panel('Stored backup copies','Matched to this Incus connection by endpoint and certificate fingerprint.',resources.map(r=>`<div class="mini-row"><div>${esc(r.instance)}<small>${esc(r.sourceName)}</small><small>Latest stored copy ${esc(stamp(r.latestBackup?.createdAt))}</small></div><div class="push">${esc(r.backupCount)} recorded copies</div>${snapshot.backups.data?.historyAvailable?`<button class="secondary" data-instance-recovery="${esc(r.sourceId)}">Recovery points</button>`:''}</div>`).join('')+`<div class="panel-foot">Restore verification is not reported. Review schedules and run outcomes under Protection.</div>`):empty('No stored copy confirmed','No recovery point is linked to this Incus connection. Review source mapping and schedules under Protection.'),
     activity: panel('Related activity','Events matched by instance name; events without a server ID require confirmation.',activityList(events,20)),
   };
   $('#instance-body').innerHTML=sections[detailTab];
+  charts.bind($('#instance-body'));
   const actionRoot=$('#instance-actions'),actionKey=JSON.stringify([instance.serverId,instance.name]),expanded=actionRoot.dataset.instanceKey===actionKey?[...actionRoot.querySelectorAll('details[open]')].map(d=>d.dataset.actionGroup):[];
   actionRoot.innerHTML=renderInstanceActions(instance,{native:!!snapshot.capabilities?.native,expanded,advanced:appLink('backups','Open Backups'),launch:d?.appUrl?link(d.appUrl,'Open app','primary'):'',canMove:canMoveInstance(instance,snapshot),canManagePorts:canManagePorts(instance,snapshot)});actionRoot.dataset.instanceKey=actionKey;
   $('[data-native-snapshots]')?.addEventListener('click',()=>native.snapshots(instance));

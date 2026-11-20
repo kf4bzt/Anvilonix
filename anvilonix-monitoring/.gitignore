@@ -2,3 +2,4 @@
 host-agents.json
 __pycache__/
 *.pyc
+data/

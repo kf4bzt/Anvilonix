@@ -7,10 +7,11 @@ import { equalSecret, fetchJson, createSampler, createHostSampler, validateSnaps
 import { demoSnapshot } from './demo.js';
 import { parseServiceChecks, createServiceMonitor } from './serviceChecks.js';
 import { createNotifier, createControlNotifier } from './notifier.js';
+import { createHistory, seriesValues, RANGES } from './history.js';
 
 const packageVersion = JSON.parse(await readFile(new URL('./package.json',import.meta.url),'utf8')).version;
 
-export function createHandler({ getState, username, password, demo = false, sso = null, getBuildInfo = async () => JSON.parse(await readFile(new URL('./public/build-info.json',import.meta.url),'utf8')) }) {
+export function createHandler({ getState, history = null, username, password, demo = false, sso = null, getBuildInfo = async () => JSON.parse(await readFile(new URL('./public/build-info.json',import.meta.url),'utf8')) }) {
   const assets = new Map([['/',['index.html','text/html']],['/app.js',['app.js','text/javascript']],['/style.css',['style.css','text/css']],['/anvilonix-palette.css',['anvilonix-palette.css','text/css']]]);
   return async (req,res) => {
     res.setHeader('Cache-Control','no-store');
@@ -35,6 +36,14 @@ export function createHandler({ getState, username, password, demo = false, sso 
       }
     }
     if (path === '/api/snapshot') return json(200,getState());
+    // GET /api/history?series=<key>&series=<key>&range=1h|24h|7d|30d (at most 8 series).
+    if (path === '/api/history') {
+      if (!history) return json(404,{error:'History is not recorded'});
+      const q = new URL(req.url,'http://localhost').searchParams, keys = q.getAll('series'), range = q.get('range') || '24h';
+      if (!keys.length || keys.length > 8 || keys.some(k => k.length > 600)) return json(400,{error:'Ask for 1 to 8 series'});
+      if (!RANGES[range]) return json(400,{error:'range must be 1h, 24h, 7d or 30d'});
+      return json(200,{range,generatedAt:new Date().toISOString(),series:Object.fromEntries(keys.map(k => [k,history.query(k,range)]))});
+    }
     const asset = assets.get(path);
     if (!asset) return json(404,{error:'Not found'});
     try { res.writeHead(200,{'content-type':`${asset[1]}; charset=utf-8`}); res.end(await readFile(new URL(`public/${asset[0]}`,import.meta.url))); }
@@ -69,6 +78,12 @@ export async function start(env = process.env) {
   const notifier = demo ? null : direct || createControlNotifier(panel, token);
   const services = createServiceMonitor({checks, notify: notifier || undefined});
   const sample = createSampler(), hostSample = createHostSampler(), previousHost=new Map();
+  // HISTORY_FILE= (empty) keeps history in memory only. Demo data is never saved.
+  const historyFile = demo ? null : env.HISTORY_FILE ?? fileURLToPath(new URL('./data/history.json',import.meta.url));
+  const history = createHistory({file: historyFile || null});
+  await history.load();
+  const historySaver = setInterval(() => { void history.save(); }, 5 * 60000);
+  historySaver.unref?.();
   const state = {demo, snapshot:null, lastSuccess:null, error:null, collecting:false, pollSeconds:interval/1000, services:services.list(), alerts:demo ? false : direct ? 'direct' : 'control'};
   let stopped = false, timer, serviceTimer;
   // Independent of the panel poll, so a service is still checked while Incus Control is unreachable.
@@ -101,21 +116,22 @@ export async function start(env = process.env) {
           }
         }));
         state.snapshot = fresh;
+        history.record(seriesValues(fresh));
       }
       state.lastSuccess = new Date().toISOString(); state.error = null;
     } catch (error) { state.error = error.message.startsWith('Upstream returned HTTP') ? error.message : 'Cannot collect monitoring data. Check the panel connection and configuration.'; }
     finally { state.collecting = false; if (!stopped) timer = setTimeout(poll,interval); }
   }
-  const server = http.createServer(createHandler({getState:()=>state,username,password,demo,sso:createSsoClient({env})}));
+  const server = http.createServer(createHandler({getState:()=>state,history,username,password,demo,sso:createSsoClient({env})}));
   const port = Number(env.PORT || 8090);
   // Demo never listens on the LAN, regardless of HOST.
   await new Promise((resolve,reject) => { server.once('error',reject); server.listen(port,demo ? '127.0.0.1' : env.HOST || '127.0.0.1',resolve); });
   console.log(`Anvilonix Monitoring listening on port ${server.address().port}${demo ? ' (DEMO DATA, loopback only)' : ''}`);
   void poll();
   if (checks.length) void checkServices();
-  const stop = () => { stopped = true; clearTimeout(timer); clearTimeout(serviceTimer); server.close(); };
+  const stop = () => { stopped = true; clearTimeout(timer); clearTimeout(serviceTimer); clearInterval(historySaver); server.close(); return history.save(); };
   process.once('SIGTERM',stop); process.once('SIGINT',stop);
-  return {server,state,stop};
+  return {server,state,history,stop};
 }
 
 if (process.argv[1] && fileURLToPath(import.meta.url) === process.argv[1]) start().catch(error => { console.error(error.message);process.exitCode=1; });

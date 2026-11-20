@@ -54,7 +54,9 @@ This runs the published image `registry.timsseclab.com/kf4bzt/homelab/anvilonix-
 `docker compose pull && docker compose up -d`. It listens on port 8090 (`PUBLISH_PORT`), bound to `127.0.0.1` by default; set
 `PUBLISH_ADDRESS=0.0.0.0` when your reverse proxy runs on another host.
 
-It keeps no data.
+Its only data is the measurement history, in the `monitoring-data` volume (see
+[History](#history)). The container runs as uid 10001, like the other Anvilonix images;
+files you mount into it (host agents, service checks) must be readable by that user.
 
 To build from source instead:
 `docker compose -f docker-compose.yml -f docker-compose.build.yml up -d --build`.
@@ -206,6 +208,30 @@ To send service alerts somewhere else instead, set `NOTIFY_URL`:
 | `NOTIFY_TOKEN` | Optional; sent as `Authorization: Bearer <token>` (an ntfy access token is `tk_…`) |
 
 A failed alert is logged (`service-alert-failed`) and the check keeps running.
+
+## History
+
+Each new sample adds to the history: 1-minute points kept for 24 hours and 15-minute
+points kept for 30 days. Each point holds the **average** and the **peak** of the samples
+in it. Recorded per resource:
+
+| Series | Unit |
+|---|---|
+| `node:<id>:cpu`, `node:<id>:memory` | host CPU %, memory used % of total |
+| `workload:<id>:cpu`, `workload:<id>:memory` | CPU cores consumed, memory used in MiB (running workloads only) |
+| `pool:<id>:used` | storage used % of capacity |
+
+`GET /api/history?series=<key>&series=<key>&range=1h|24h|7d|30d` (signed in, at most 8
+series) returns `{range, series: {<key>: {unit, step, points: [[bucketStart, average, peak], …]}}}`.
+The Dashboard draws these as charts in the instance panel and in Monitoring's node,
+workload and pool details.
+
+History is saved to `HISTORY_FILE` (default `data/history.json`, `/app/data/history.json` in
+Docker) every 5 minutes and on shutdown, so an upgrade or restart loses at most a few
+minutes. Gaps (Monitoring stopped, a workload stopped) are kept as gaps. Set
+`HISTORY_FILE=` (empty) to keep history in memory only. If the file cannot be written, a
+`history-save-failed` warning is logged once and history continues in memory. With about
+100 workloads the file is a few MB. Demo mode never saves history.
 
 ## Measurement semantics
 

@@ -10,7 +10,7 @@ const worse = (a, b) => (LEVELS.indexOf(b) > LEVELS.indexOf(a) ? b : a);
 const num = (v) => (Number.isFinite(v) ? v : null);
 
 // Monitoring's workload for this instance: same name, on a node of the same connection.
-function workloadFor(snapshot, i) {
+export function workloadFor(snapshot, i) {
   const d = snapshot?.monitoring?.status === 'connected' || snapshot?.monitoring?.status === 'partial' ? snapshot.monitoring.data : null;
   if (!d) return null;
   const nodes = new Map((d.nodes || []).map((n) => [n.id, n]));

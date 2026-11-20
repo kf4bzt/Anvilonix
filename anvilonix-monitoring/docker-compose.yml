@@ -4,7 +4,7 @@
 
 services:
   anvilonix-monitoring:
-    image: ${IMAGE_REGISTRY:-registry.timsseclab.com/kf4bzt/homelab}/anvilonix-monitoring:${IMAGE_TAG:-0.2.0}
+    image: ${IMAGE_REGISTRY:-registry.timsseclab.com/kf4bzt/homelab}/anvilonix-monitoring:${IMAGE_TAG:-0.3.0}
     container_name: anvilonix-monitoring
     restart: unless-stopped
     env_file: .env
@@ -23,9 +23,14 @@ services:
       timeout: 5s
       retries: 3
     networks: [anvilonix-net]
-    # Enable for host collectors; set HOST_AGENTS_FILE=/app/host-agents.json in .env.
-    # volumes:
-    #   - ./host-agents.json:/app/host-agents.json:ro
+    volumes:
+      # Measurement history (30 days); kept across upgrades.
+      - monitoring-data:/app/data
+      # For host collectors, also mount the agents file and set HOST_AGENTS_FILE=/app/host-agents.json in .env:
+      # - ./host-agents.json:/app/host-agents.json:ro
+
+volumes:
+  monitoring-data:
 
 networks:
   anvilonix-net:

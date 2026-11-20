@@ -43,7 +43,7 @@ services:
     networks: [anvilonix-net]
 
   anvilonix-dashboard:
-    image: ${ANVILONIX_REGISTRY:-registry.timsseclab.com/kf4bzt/homelab}/anvilonix-dashboard:0.33.0
+    image: ${ANVILONIX_REGISTRY:-registry.timsseclab.com/kf4bzt/homelab}/anvilonix-dashboard:0.34.0
     container_name: anvilonix-dashboard
     restart: unless-stopped
     ports:
@@ -114,7 +114,7 @@ services:
 
   anvilonix-monitoring:
     profiles: [monitoring]
-    image: ${ANVILONIX_REGISTRY:-registry.timsseclab.com/kf4bzt/homelab}/anvilonix-monitoring:0.2.0
+    image: ${ANVILONIX_REGISTRY:-registry.timsseclab.com/kf4bzt/homelab}/anvilonix-monitoring:0.3.0
     container_name: anvilonix-monitoring
     restart: unless-stopped
     environment:
@@ -124,6 +124,10 @@ services:
       MONITORING_TOKEN: ${MONITORING_TOKEN:?Run ./init.sh first}
       MONITOR_USERNAME: ${MONITOR_USERNAME:-admin}
       MONITOR_PASSWORD: ${MONITOR_PASSWORD:?Run ./init.sh first}
+    volumes:
+      # Measurement history (30 days). A named volume, so it is created with the image's
+      # ownership and needs no folder setup; remove it with docker volume rm to clear history.
+      - monitoring-data:/app/data
     read_only: true
     cap_drop: [ALL]
     security_opt: ["no-new-privileges:true"]
@@ -172,6 +176,9 @@ services:
       retries: 3
       start_period: 15s
     networks: [anvilonix-net]
+
+volumes:
+  monitoring-data:
 
 # Created by ./init.sh and shared by name, so other Compose projects (for example the
 # Anvilonix Gateway) can join it.

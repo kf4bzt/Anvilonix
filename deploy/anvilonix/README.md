@@ -104,7 +104,8 @@ start failure that rolled back on its own, and rollback.
 - **Backups:** nothing more to set. Control and the Dashboard use its status and trigger
   tokens from `.env`. Archives grow in `data/backups/storage`.
 - **Monitoring:** nothing more to set. The Dashboard signs in as `MONITOR_USERNAME` with
-  the generated `MONITOR_PASSWORD`.
+  the generated `MONITOR_PASSWORD`. Its 30-day measurement history is in the
+  `monitoring-data` Docker volume (`docker volume rm anvilonix_monitoring-data` clears it).
 - **Deploy:** after the first sign-in, create a Control account for Deploy (Administration
   → Users), then set `DEPLOY_CONTROL_USERNAME` and `DEPLOY_CONTROL_PASSWORD`. For the
   Dashboard to list deployments, create a Deploy login and set `DEPLOY_USERNAME` and

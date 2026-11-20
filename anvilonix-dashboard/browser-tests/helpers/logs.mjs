@@ -10,8 +10,29 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { createApp } from '../../app.js';
 
-export async function startLogDashboard({ stopped = false, snapshotPolicy = false, snapshotExpiry = false, imageCleanup = false, resources = false, insights = false, releases = false, diagnostics = false, topology = false, declarations = false, maintenanceRuns = false, failure = false, drills = false, forwards = false, loadBalancers = false, assistant = false, gitops = false, hosts = false, fresh = false, golden = false, live = false, display = false, alerts = false } = {}) {
+export async function startLogDashboard({ stopped = false, snapshotPolicy = false, snapshotExpiry = false, imageCleanup = false, resources = false, insights = false, releases = false, diagnostics = false, topology = false, declarations = false, maintenanceRuns = false, failure = false, drills = false, forwards = false, loadBalancers = false, assistant = false, gitops = false, hosts = false, fresh = false, golden = false, live = false, display = false, alerts = false, history = false } = {}) {
   const alertState={webhook:null},alertWrites=[];
+  // history: a Monitoring with one node and the 'web' workload, and generated history
+  // (a gap 90–60 minutes ago) for any series it is asked for.
+  const historyCalls=[];
+  const monitoringFake={request:async path=>{
+    const now=Date.now(),iso=new Date(now).toISOString();
+    if(path==='/api/snapshot')return {pollSeconds:15,lastSuccess:iso,snapshot:{generatedAt:iso,servers:[{id:'lab',name:'Synthetic lab',errors:[]}],
+      nodes:[{id:'node-a',name:'member-a',serverId:'lab',serverName:'Synthetic lab',status:'Online',cpuTotal:8,cpuPercent:22,memoryUsed:6*1024**3,memoryTotal:16*1024**3,hostCollector:'connected',filesystems:[]}],
+      workloads:[{id:'["lab","default","web"]',name:'web',project:'default',node:'member-a',nodeId:'node-a',kind:'container',status:'Running',cpuCoresUsed:0.4,cpuPercent:20,cpuAllocated:2,memoryUsed:700*1048576,memoryAllocated:2*1024**3}],
+      storage:[{id:'pool-a',name:'default',serverName:'Synthetic lab',node:'member-a',nodeId:'node-a',driver:'zfs',status:'Created',used:40*1024**3,total:100*1024**3,volumes:[]}]}};
+    if(path.startsWith('/api/history?')){
+      const q=new URL(path,'http://x').searchParams,range=q.get('range'),keys=q.getAll('series');historyCalls.push({range,keys});
+      const step=range==='1h'||range==='24h'?60000:900000,span={'1h':3600000,'24h':86400000,'7d':7*86400000,'30d':30*86400000}[range];
+      const series={};
+      for(const key of keys){const metric=key.split(':').pop(),unit=metric==='cpu'&&key.startsWith('workload:')?'cores':metric==='memory'&&key.startsWith('workload:')?'MiB':'percent';
+        const scale=unit==='cores'?0.5:unit==='MiB'?800:50,points=[];
+        for(let t=now-Math.min(span,3*3600000);t<=now;t+=step){const ago=now-t;if(ago>60*60000&&ago<90*60000)continue;const start=t-t%step,v=scale*(0.5+0.4*Math.sin(t/600000));points.push([start,Number(v.toFixed(3)),Number((v*1.3).toFixed(3))]);}
+        series[key]={unit,step,points};}
+      return {range,generatedAt:iso,series};
+    }
+    throw Object.assign(new Error('Not found'),{status:404});
+  }};
     const runMemory=maintenanceMemory();
     const serviceMemory=declarationMemory();
     const releasePalette=createHash('sha256').update(readFileSync(new URL('../../public/anvilonix-palette.css',import.meta.url))).digest('hex');
@@ -154,7 +175,8 @@ export async function startLogDashboard({ stopped = false, snapshotPolicy = fals
         },
     };
     const peerApps=releases?Object.fromEntries(['backups','deploy','monitoring'].map(id=>[id,{name:id,publicUrl:`https://${id}.invalid`}])):{};
-    const app = createApp({ dataDir, ...(display?{displayUsername:'wall',displayPassword:'pw'}:{}), sessionSecret: 'test-log-session-'.repeat(4), controlUrl: 'https://control.invalid', siteUrl:releases?'https://site.invalid':undefined, apps: peerApps, ...(hosts?{hostsUrl:'http://hosts.invalid',hostsToken:'h'.repeat(40)}:{}) }, { clientFactory: origin => {
+    const app = createApp({ dataDir, ...(history?{monitoringUrl:'https://monitor.invalid',monitorUsername:'m',monitorPassword:'p'}:{}), ...(display?{displayUsername:'wall',displayPassword:'pw'}:{}), sessionSecret: 'test-log-session-'.repeat(4), controlUrl: 'https://control.invalid', siteUrl:releases?'https://site.invalid':undefined, apps: peerApps, ...(hosts?{hostsUrl:'http://hosts.invalid',hostsToken:'h'.repeat(40)}:{}) }, { clientFactory: origin => {
+        if(history&&origin==='https://monitor.invalid')return monitoringFake;
         if(hosts&&origin==='http://hosts.invalid')return hostsRunner;
         if(!releases||origin==='https://control.invalid')return control;
         const id=new URL(origin).hostname.split('.')[0],app='anvilonix-'+id;
@@ -172,7 +194,7 @@ export async function startLogDashboard({ stopped = false, snapshotPolicy = fals
     const server = http.createServer(app); app.locals.attachConsoles(server);
     await new Promise(resolve => server.listen(0, '127.0.0.1', resolve));
     return {
-        url: `http://127.0.0.1:${server.address().port}`, serviceMemory, runMemory, alertWrites, counts, calls, expiryWrites, imageWrites, assistantCalls, gitopsCalls: gitopsRepo.calls, hostsCalls: hostsRunner.calls, publishCalls, hostsRunner, recommendationWrites,
+        url: `http://127.0.0.1:${server.address().port}`, serviceMemory, runMemory, alertWrites, historyCalls, counts, calls, expiryWrites, imageWrites, assistantCalls, gitopsCalls: gitopsRepo.calls, hostsCalls: hostsRunner.calls, publishCalls, hostsRunner, recommendationWrites,
         releaseInsights(){releaseInsights?.();},
         send(data) { for (const socket of peers.clients) if (socket.readyState === WebSocket.OPEN) socket.send(data); },
         disconnect() { for (const socket of peers.clients) socket.close(); },
