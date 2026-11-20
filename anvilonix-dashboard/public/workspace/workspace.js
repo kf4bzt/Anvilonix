@@ -23,6 +23,7 @@ import {createMonitoringInsights} from './monitoring-insights-ui.js';
 import {createServiceStatus} from './service-status-ui.js';
 import {createApiTokens} from './api-tokens-ui.js';
 import {createMaintenanceWindows} from './maintenance-windows-ui.js';
+import {createUpdateSchedules} from './update-schedules-ui.js';
 const history=createHistory();
 
 // Copy buttons ([data-copy]) anywhere, including dialogs. The Clipboard API needs HTTPS;
@@ -79,6 +80,7 @@ const alertRules = alertRulesUI({ api, heading, panel, empty, source, rerender: 
 const assistant=assistantUI({api,user:()=>user,changed:()=>{if(snapshot&&!readOnly&&page()==='assistant')render();}});
 const gitops=gitopsUI({api,servers:()=>snapshot?.fleet?.data||[],changed:()=>{if(snapshot&&!readOnly&&page()==='gitops')render();}});
 const hosts=hostsUI({api,changed:()=>{if(snapshot&&!readOnly&&page()==='hosts')render();},scanned:()=>refresh()});
+const schedulesUI=createUpdateSchedules({api,panel,notify,rerender:()=>{if(snapshot&&!readOnly&&page()==='hosts')render();},getSnapshot:()=>snapshot});
 const drills=drillsUI({api,changed:()=>{if(snapshot&&!readOnly&&page()==='protection')render();}});
 const insights=insightsUI({api,changed:()=>{if(snapshot&&!readOnly&&page()==='overview')render();}});
 const topology=topologyUI({api,healthOf:(serverId,name)=>{const i=snapshot&&instancesOf(snapshot).find(x=>x.serverId===serverId&&x.name===name);return i?instanceHealth(snapshot,i):null;},watchOperations:()=>native.watch(),reviewMove:(s,n)=>native.instanceMove(s,n),reviewEvacuate:(s,n)=>native.memberEvacuate(s,n),changed:()=>{if(snapshot&&!readOnly&&page()==='topology')render();}});
@@ -304,7 +306,7 @@ function render() {
   $('#breadcrumb').textContent=query?'SEARCH':current.toUpperCase();
   document.querySelectorAll('nav a[data-page]').forEach(a=>{a.hidden=readOnly&&!READ_ONLY_PAGES.includes(a.dataset.page);a.classList.toggle('active',a.dataset.page===current&&!query);if(a.dataset.page===current&&!query)a.setAttribute('aria-current','page');else a.removeAttribute('aria-current');});
   $('#instance-count').textContent=snapshot.fleet.status==='connected'?instancesOf(snapshot).length:'—';
-  $('#content').innerHTML=(current==='wall'?'':maintenance.banner())+(readOnly?'<div class="callout">Read-only view: your Control role cannot use Dashboard\'s management tools. You can see the fleet, alerts and monitoring that your Control account may read. Ask an administrator for changes.</div>':'')+(query?searchView(query):({assistant:()=>heading('Jarvis','Ask about your infrastructure. Jarvis reads live state; any change is a proposal you approve.')+assistant.render(),gitops:()=>heading(...pages.gitops)+gitops.render(),hosts:()=>heading(...pages.hosts)+hosts.render(),topology:()=>heading('Infrastructure topology','Read-only configuration evidence. Arrows point from prerequisite to consumer.')+topology.render(snapshot.fleet.data||[]),overview,infrastructure,deploy:deployPage,protection,monitoring,administration,gateway:()=>gateway.render(),wall:wallView}[current])());
+  $('#content').innerHTML=(current==='wall'?'':maintenance.banner())+(readOnly?'<div class="callout">Read-only view: your Control role cannot use Dashboard\'s management tools. You can see the fleet, alerts and monitoring that your Control account may read. Ask an administrator for changes.</div>':'')+(query?searchView(query):({assistant:()=>heading('Jarvis','Ask about your infrastructure. Jarvis reads live state; any change is a proposal you approve.')+assistant.render(),gitops:()=>heading(...pages.gitops)+gitops.render(),hosts:()=>heading(...pages.hosts)+hosts.render()+schedulesUI.render(),topology:()=>heading('Infrastructure topology','Read-only configuration evidence. Arrows point from prerequisite to consumer.')+topology.render(snapshot.fleet.data||[]),overview,infrastructure,deploy:deployPage,protection,monitoring,administration,gateway:()=>gateway.render(),wall:wallView}[current])());
   if(readOnly)document.querySelectorAll('#content a[href^="#"]').forEach(a=>{if(!READ_ONLY_PAGES.includes(a.getAttribute('href').slice(1)))a.hidden=true;});
   $('#checked').textContent=`LIVE SOURCES / LAST REFRESH ${stamp(snapshot.generatedAt)}`;
   bindContent();
@@ -322,7 +324,7 @@ function bindContent() {
   if(!readOnly&&page()==='protection')drills.bind();
   if(!readOnly&&page()==='assistant')assistant.bind();
   if(!readOnly&&page()==='gitops')gitops.bind();
-  if(!readOnly&&page()==='hosts')hosts.bind();
+  if(!readOnly&&page()==='hosts'){hosts.bind();schedulesUI.bind($('#content'));}
   if(!readOnly&&page()==='administration'){bindWorkspaceForm();releases.bind();document.querySelector('[data-first-run-reopen]')?.addEventListener('click',()=>{firstRun.reopen();if(page()==='overview')render();else location.hash='#overview';});}
   document.querySelectorAll('[data-native-move]').forEach(b=>b.onclick=()=>native.instanceMove(selected.serverId,selected.name));
   document.querySelectorAll('[data-alert-ack]').forEach(b=>b.onclick=async()=>{b.disabled=true;try{await api('/api/workspace/alerts/ack',{method:'POST',body:JSON.stringify({key:b.dataset.alertAck})});notify('Alert cleared. Control raises it again on its next check if the condition continues.');await refresh();}catch(e){notify(e.message, 'error');b.disabled=false;}});

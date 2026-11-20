@@ -2,6 +2,7 @@
 
 ## Completed
 
+- One-off notifications (v0.2.0-alpha.70): `POST /api/notifications` (operator; severity, title, message) sends through the alert webhook with its minimum severity. Used by the Dashboard's scheduled update reports.
 - API tokens and maintenance windows (v0.2.0-alpha.69): `anx_` bearer tokens with a role and optional expiry (`/api/tokens`, administrators; SHA-256 stored; never manage users, tokens, passwords or two-factor; no session cookie). Maintenance windows (`/api/maintenance`; whole lab, server, instance or service) suppress webhook delivery for covered alerts (Control's own and Monitoring's), mark them in `/api/alerts`, and are served to Monitoring at `GET /api/integrations/monitoring/v1/maintenance`. Resource alerts accept `serverId` so windows can match them.
 - Dependency security update (v0.2.0-alpha.68): `body-parser` 1.20.9 and `qs` 6.16.2 through `overrides`, fixing GHSA-27r3-jxmh-p828 (denial of service via trailing bytes after a compressed body) and GHSA-6pq8-jhm2-2vcw. `npm audit --omit=dev` is clean.
 - Two-factor sign-in (v0.2.0-alpha.67): per-user TOTP (RFC 6238; secret encrypted with `BACKUP_SECRET`, one step of drift, no code reuse) with ten one-time recovery codes stored as SHA-256 hashes. `POST /login` answers `twoFactorRequired` until `code` or `recoveryCode` is sent; wrong codes count toward the login rate limit. `/api/me/2fa` (status, setup, enable, disable, recovery-codes) for your own account; `DELETE /api/users/:id/2fa` lets an administrator reset someone else's. `/api/me` and `/api/users` report `twoFactor`.

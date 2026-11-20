@@ -1,5 +1,13 @@
 [
   {
+    "version": "0.39.0",
+    "date": "2026-11-20",
+    "items": [
+      "Scheduled updates: Host access → Scheduled updates runs the rolling OS update on chosen days and times. Each run scans, reviews with the usual checks, skips when nothing is pending, works inside a maintenance window and reports to your Notifications destination. Run now tries a schedule immediately.",
+      "Needs an operator API token (Administration → API tokens) and Incus Control 0.2.0-alpha.70."
+    ]
+  },
+  {
     "version": "0.38.0",
     "date": "2026-11-20",
     "items": [

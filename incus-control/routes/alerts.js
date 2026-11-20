@@ -2,7 +2,7 @@ import { Router } from 'express';
 import { asyncHandler } from '../lib/asyncHandler.js';
 import { requireRole } from '../auth/auth.js';
 import { encryptSecret, decryptSecret } from '../lib/secretBox.js';
-import { FLAVORS, SEVERITIES } from '../lib/alertWebhook.js';
+import { FLAVORS, SEVERITIES, meetsMinimum } from '../lib/alertWebhook.js';
 import { DEFAULT_RULES } from '../lib/alertRules.js';
 import { covers } from '../lib/maintenance.js';
 
@@ -64,6 +64,22 @@ export function alertRoutes({ getAlertStore, getBackupSecret, postWebhook, getDi
     const authValue = cfg.webhook.secretEnc && getBackupSecret() ? decryptSecret(cfg.webhook.secretEnc, getBackupSecret()).token : undefined;
     await postWebhook({ url: cfg.webhook.url, flavor: cfg.webhook.flavor, authHeader: cfg.webhook.authHeader, authValue }, { severity: 'info', title: 'Test alert', message: 'This is a test from Anvilonix.', serverId: '', state: 'firing' });
     res.json({ ok: true });
+  }));
+
+  // A one-off notification through the alert destination (for example the Dashboard's
+  // scheduled update reports). Operators and operator API tokens; the minimum severity applies.
+  router.post('/api/notifications', operator, asyncHandler(async (req, res) => {
+    const clean = (v, max) => (typeof v === 'string' && v.trim() && v.length <= max && ![...v].some((c) => c.charCodeAt(0) < 32 && c !== '\n') ? v.trim() : null);
+    const severity = req.body?.severity, title = clean(req.body?.title, 200), message = clean(req.body?.message ?? '-', 1000);
+    if (!SEVERITIES.includes(severity) || !title || !message) return res.status(400).json({ error: 'severity (info, warning or critical), title and message required' });
+    const cfg = await getAlertStore().getConfig();
+    if (!cfg.webhook) return res.json({ delivered: false, reason: 'No alert webhook is configured' });
+    const event = { severity, title, message: message === '-' ? '' : message, serverId: '', state: 'firing' };
+    if (!meetsMinimum(cfg.webhook, event)) return res.json({ delivered: false, reason: 'Below the webhook minimum severity' });
+    const authValue = cfg.webhook.secretEnc && getBackupSecret() ? decryptSecret(cfg.webhook.secretEnc, getBackupSecret()).token : undefined;
+    try { await postWebhook({ url: cfg.webhook.url, flavor: cfg.webhook.flavor, authHeader: cfg.webhook.authHeader, authValue }, event); }
+    catch (e) { return res.status(502).json({ error: `Delivery failed: ${e.expose ? e.message : 'the destination did not accept the message'}` }); }
+    res.json({ delivered: true });
   }));
 
   router.post('/api/alert-config/digest/send-now', admin, asyncHandler(async (_req, res) => {

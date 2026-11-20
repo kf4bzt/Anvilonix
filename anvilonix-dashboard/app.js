@@ -13,6 +13,7 @@ import {secondFactor,qrRows,statusView,codesView} from './lib/twoFactor.js';
 import {servicesView,publicStatusView} from './lib/serviceStatus.js';
 import {createStatusPage} from './lib/statusPage.js';
 import {maintenanceRequest,windowView} from './lib/maintenance.js';
+import {createScheduleStore,createUpdateScheduler,scheduleInput} from './lib/updateSchedules.js';
 import express from 'express';
 import {readFileSync} from 'node:fs';
 import { createIdentityRouter } from './lib/identity.js';
@@ -335,5 +336,41 @@ export function createApp(config, {clientFactory=createClient,clock=Date.now}={}
   app.use(express.static(fileURLToPath(new URL('./public',import.meta.url))));
   app.use((err,req,res,next)=>res.status(err.expose?err.statusCode:([400,401,403,404,409].includes(err.status)?err.status:502)).json({error:err.expose?err.message:err.status===409?'The target reported a conflict. Refresh and inspect it.':'Request could not be completed. Check the connection and target state.'}));
   app.locals.native=native;
+
+  // Scheduled OS updates (administrators). The scheduler acts in Control with a saved operator API
+  // token; server.js starts its timer.
+  const schedules=config.dataDir?createScheduleStore(config.dataDir,{secret:config.sessionSecret,clock}):null;
+  const scheduler=schedules?createUpdateScheduler({store:schedules,controlUrl:config.controlUrl,clientFactory,getHostsClient:()=>hostsClient,clock}):null;
+  app.locals.updateScheduler=scheduler;
+  const scheduleView=s=>({id:s.id,name:s.name,serverId:s.serverId,serverName:s.serverName||s.serverId,days:s.days,time:s.time,timeZone:s.timeZone,enabled:s.enabled,nextRunAt:s.nextRunAt||null,createdBy:s.createdBy,lastRun:s.lastRun||null});
+  const needSchedules=res=>{if(!schedules){res.status(503).json({error:'Scheduled updates need a Dashboard data folder.'});return true;}return false;};
+  app.get('/api/workspace/update-schedules',auth,async(req,res,next)=>{try{if(needSchedules(res))return;const t=await schedules.token();
+    res.set('Cache-Control','no-store').json({hostsConfigured:!!hostsClient,token:t?{set:true,name:t.name,role:t.role,savedAt:t.savedAt,savedBy:t.savedBy}:{set:false},running:scheduler.running(),schedules:(await schedules.list()).map(scheduleView)});}catch(e){next(e);}});
+  app.put('/api/workspace/update-schedules/token',auth,async(req,res,next)=>{try{if(needSchedules(res))return;
+    const token=typeof req.body?.token==='string'?req.body.token.trim():'';
+    if(!/^anx_[a-f0-9]{12}_[A-Za-z0-9_-]{43}$/.test(token))return res.status(400).json({error:'Paste an Incus Control API token (anx_…) with the operator role'});
+    let me;try{me=await clientFactory(config.controlUrl,{authorization:`Bearer ${token}`}).request('/api/me');}catch(e){return res.status(400).json({error:e.status===401?'Incus Control rejected that token (revoked, expired or mistyped).':'Incus Control could not be reached to check the token.'});}
+    if(!['operator','admin'].includes(me?.role))return res.status(400).json({error:'That token has the viewer role. Scheduled updates need an operator token.'});
+    await schedules.setToken({token,name:String(me.username||''),role:me.role,savedAt:new Date(clock()).toISOString(),savedBy:req.dashboard.user.username});
+    res.json({set:true,name:me.username,role:me.role});
+  }catch(e){next(e);}});
+  app.delete('/api/workspace/update-schedules/token',auth,async(req,res,next)=>{try{if(needSchedules(res))return;await schedules.setToken(null);res.json({set:false});}catch(e){next(e);}});
+  app.post('/api/workspace/update-schedules',auth,async(req,res,next)=>{try{if(needSchedules(res))return;
+    const input=scheduleInput(req.body);
+    const server=((await req.dashboard.control.request('/api/servers'))||[]).find(s=>s?.id===input.serverId);
+    if(!server)return res.status(400).json({error:'That connection is not registered in Incus Control'});
+    res.status(201).json(scheduleView(await schedules.create({...input,serverName:String(server.name||server.id).slice(0,128)},req.dashboard.user.username)));
+  }catch(e){next(e);}});
+  app.put('/api/workspace/update-schedules/:id',auth,async(req,res,next)=>{try{if(needSchedules(res))return;
+    const current=await schedules.get(req.params.id);if(!current)return res.status(404).json({error:'Schedule not found'});
+    const {name,days,time,timeZone,enabled}=scheduleInput({...req.body,serverId:current.serverId},current);
+    res.json(scheduleView(await schedules.update(current.id,{name,days,time,timeZone,enabled})));
+  }catch(e){next(e);}});
+  app.delete('/api/workspace/update-schedules/:id',auth,async(req,res,next)=>{try{if(needSchedules(res))return;res.status((await schedules.remove(req.params.id))?200:404).json({ok:true});}catch(e){next(e);}});
+  app.post('/api/workspace/update-schedules/:id/run',auth,async(req,res,next)=>{try{if(needSchedules(res))return;
+    const s=await schedules.get(req.params.id);if(!s)return res.status(404).json({error:'Schedule not found'});
+    if(!(await schedules.token()))return res.status(409).json({error:'Save an operator API token for scheduled updates first.'});
+    scheduler.runNow(s).catch(()=>{});res.status(202).json({started:true});
+  }catch(e){next(e);}});
   return app;
 }

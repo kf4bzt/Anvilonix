@@ -7,6 +7,7 @@ const app=createApp({siteUrl:e.SITE_URL,gatewayAdminUrl:e.GATEWAY_ADMIN_URL,gate
 // await app.locals.native.ready; // skipped for preview
 // await app.locals.gateway?.ready; // skipped for preview
 const checks=setInterval(()=>app.locals.native.tick().catch(()=>{}),30000);checks.unref();
+app.locals.updateScheduler?.start();
 const server=app.listen(Number(e.PORT||8083),e.HOST||'0.0.0.0',()=>console.log('Anvilonix Dashboard listening'));
 
 app.locals.attachConsoles?.(server);

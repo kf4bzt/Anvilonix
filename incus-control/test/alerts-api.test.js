@@ -95,3 +95,19 @@ test('rules added later appear with their defaults in the alert config', async (
   assert.deepEqual(rules.capacityForecast, { enabled: true, thresholdDays: 14 });
   assert.deepEqual(rules.instanceCpuSustained, { enabled: true, thresholdPct: 90, thresholdMinutes: 15 });
 });
+
+test('one-off notifications: operators, validated, through the webhook with its minimum severity', async () => {
+  const posts = [];
+  const { app: a } = await app(posts);
+  const admin = await loggedInAgent(a), op = await loggedInAgent(a, 'pw', 'op'), view = await loggedInAgent(a, 'pw', 'view');
+  const note = { severity: 'info', title: 'Scheduled updates: Sunday', message: '3 hosts updated.' };
+  assert.deepEqual((await op.post('/api/notifications').send(note)).body, { delivered: false, reason: 'No alert webhook is configured' });
+  await admin.put('/api/alert-config').send({ webhook: { url: 'http://x', flavor: 'ntfy', minSeverity: 'warning' } }).expect(200);
+  assert.equal((await view.post('/api/notifications').send(note)).status, 403);
+  assert.equal((await op.post('/api/notifications').send({ ...note, severity: 'loud' })).status, 400);
+  assert.equal((await op.post('/api/notifications').send({ ...note, title: '' })).status, 400);
+  assert.deepEqual((await op.post('/api/notifications').send(note)).body, { delivered: false, reason: 'Below the webhook minimum severity' });
+  assert.deepEqual((await op.post('/api/notifications').send({ ...note, severity: 'warning', message: 'Skipped:\nCeph not healthy' })).body, { delivered: true });
+  assert.equal(posts.at(-1).e.title, 'Scheduled updates: Sunday');
+  assert.equal(posts.at(-1).e.message, 'Skipped:\nCeph not healthy');
+});
