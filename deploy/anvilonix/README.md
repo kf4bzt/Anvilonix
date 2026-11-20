@@ -110,6 +110,9 @@ start failure that rolled back on its own, and rollback.
   → Users), then set `DEPLOY_CONTROL_USERNAME` and `DEPLOY_CONTROL_PASSWORD`. For the
   Dashboard to list deployments, create a Deploy login and set `DEPLOY_USERNAME` and
   `DEPLOY_PASSWORD`. Then run `docker compose up -d` again.
+- **Two-factor sign-in:** nothing to set (it uses `CONTROL_BACKUP_SECRET`, which `init.sh`
+  generates; keep it unchanged). Leave it off for the display and Deploy service accounts
+  ([guide](../../anvilonix-dashboard/docs/two-factor.md)).
 - **Wall displays:** create a Control **viewer** account, set `DISPLAY_USERNAME` and
   `DISPLAY_PASSWORD`, then create links under Administration → Wall displays
   ([guide](../../anvilonix-dashboard/docs/wall-displays.md)).

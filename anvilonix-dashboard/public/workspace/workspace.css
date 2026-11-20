@@ -243,3 +243,12 @@ body.wall-mode aside,body.wall-mode .main-shell>header,body.wall-mode footer,bod
 .instance-insights{margin:12px 0}
 @media (max-width:640px){.insight{flex-direction:column;align-items:stretch}}
 .insight-note{font-size:13px;margin:0 0 8px}
+/* Two-factor sign-in: setup QR (always dark on light so phones can read it), recovery codes, sign-in step. */
+.qr-setup{display:grid;grid-template-columns:180px 1fr;gap:16px;align-items:start;margin-bottom:12px}
+.qr-code{width:180px;height:180px;border-radius:6px}
+.qr-bg{fill:#fff}
+.qr-fg{fill:#000}
+.totp-secret{font-size:15px;letter-spacing:.04em;word-break:normal;overflow-wrap:normal}
+.recovery-codes{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:6px 24px;margin:12px 0;padding-left:24px;font-size:15px}
+.tiny-link{display:inline-block;font-size:13px;color:var(--mint);margin:2px 0 6px}
+@media (max-width:640px){.qr-setup{grid-template-columns:1fr}.recovery-codes{grid-template-columns:1fr}}

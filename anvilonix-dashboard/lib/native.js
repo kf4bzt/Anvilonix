@@ -782,6 +782,15 @@ export function createNativeModule({dataDir,controlUrl,clock=Date.now,loadBalanc
     const patch=userChange(req.body,userView(target),req.dashboard.user.username);
     res.json(userView(await reviewedRequest(req.dashboard,`/api/users/${enc(req.params.id)}`,{method:'PUT',body:JSON.stringify(patch)})));
   }));
+  // Reset another user's two-factor sign-in (lost phone and recovery codes). The username is typed to confirm.
+  router.delete('/users/:id/2fa',wrap(async(req,res)=>{
+    if(!validUserId(req.params.id))fail('Invalid user id');
+    const target=(await controlUsers(req.dashboard)).find(u=>String(u.id)===req.params.id);if(!target)fail('User not found',404);
+    if(target.username===req.dashboard.user.username)fail('Turn off your own two-factor sign-in from Two-factor sign-in in your account menu');
+    if(req.body?.confirmName!==target.username)fail('Type the exact username to confirm');
+    try{res.json(userView(await reviewedRequest(req.dashboard,`/api/users/${enc(req.params.id)}/2fa`,{method:'DELETE'})));}
+    catch(e){if(e.status===404)fail('Update Incus Control to 0.2.0-alpha.67 or later for two-factor sign-in.',409);throw e;}
+  }));
   router.delete('/users/:id',wrap(async(req,res)=>{
     if(!validUserId(req.params.id))fail('Invalid user id');
     const target=(await controlUsers(req.dashboard)).find(u=>String(u.id)===req.params.id);if(!target)fail('User not found',404);

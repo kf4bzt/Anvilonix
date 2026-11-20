@@ -9,6 +9,7 @@ import {createWorkspaceSettings} from './lib/workspaceSettings.js';
 import {createDisplayKeys} from './lib/displayKeys.js';
 import {historyRequest,historyView} from './lib/history.js';
 import {insightsView} from './lib/monitoringInsights.js';
+import {secondFactor,qrRows,statusView,codesView} from './lib/twoFactor.js';
 import express from 'express';
 import {readFileSync} from 'node:fs';
 import { createIdentityRouter } from './lib/identity.js';
@@ -60,7 +61,9 @@ export function createApp(config, {clientFactory=createClient,clock=Date.now}={}
   function getDisplaySession(){
     if(displaySession)return Promise.resolve(displaySession);
     displayLogin??=(async()=>{
-      const control=clientFactory(config.controlUrl),user=await control.login(config.displayUsername,config.displayPassword);
+      const control=clientFactory(config.controlUrl);
+      // A display has no one to type a code, so its account must not use two-factor sign-in.
+      const user=await control.login(config.displayUsername,config.displayPassword).catch(e=>{if(/two-factor/.test(e.upstreamMessage||''))throw Object.assign(new Error('The wall display account uses two-factor sign-in, which a screen cannot answer. Use a viewer account without it.'),{displayAccount:true});throw e;});
       if(user.role==='admin')throw Object.assign(new Error('The wall display account must not be an administrator. Use a viewer account.'),{displayAccount:true});
       displaySession={user:{username:user.username,role:'viewer'},control,expires:Infinity,cache:null,pending:null,display:true};
       return displaySession;
@@ -101,14 +104,19 @@ export function createApp(config, {clientFactory=createClient,clock=Date.now}={}
     if(failures.get(key)?.count>=8)return res.status(429).json({error:'Too many sign-in attempts. Try again in 15 minutes.'});
     const {username,password}=req.body||{};
     if(typeof username!=='string'||typeof password!=='string'||!username||!password||username.length>128||password.length>1024)return res.status(400).json({error:'Username and password required'});
+    let second;try{second=secondFactor(req.body);}catch(e){return res.status(400).json({error:e.message,twoFactorRequired:true});}
     try {
-      const control=clientFactory(config.controlUrl),user=await control.login(username,password);
+      const control=clientFactory(config.controlUrl),user=await control.login(username,password,second);
       if(user.role!=='admin'&&!READ_ONLY_ROLES.includes(user.role))return res.status(403).json({error:'This Incus Control role cannot use Dashboard'});
       if(sessions.size>=1000)return res.status(503).json({error:'Sign-in capacity reached'});
       if(req.session?.id){const old=sessions.get(req.session.id);if(old)old.revoked=true;sessions.delete(req.session.id);}
       const id=randomToken();sessions.set(id,{user:{username:user.username,role:user.role},control,expires:clock()+8*3600000,cache:null,pending:null});req.session={id};failures.delete(key);
-      res.json({username:user.username,role:user.role});
-    }catch(error){if(error.status===401||error.status===429){const f=failures.get(key)||{count:0,until:clock()+900000};f.count++;if(failures.size<10000)failures.set(key,f);return res.status(error.status).json({error:'Sign-in failed. Check your Incus Control credentials.'});}res.status(502).json({error:'Cannot reach Incus Control. Check the Dashboard connection.'});}
+      res.json({username:user.username,role:user.role,...(Number.isInteger(user.recoveryCodesLeft)?{recoveryCodesLeft:user.recoveryCodesLeft}:{})});
+    }catch(error){
+      // The password was right and Control wants the code: not a failed attempt.
+      if(error.status===401&&error.upstreamMessage==='two-factor code required')return res.status(401).json({error:'Enter the code from your authenticator app.',twoFactorRequired:true});
+      if(error.status===401&&error.upstreamMessage==='invalid two-factor code'){const f=failures.get(key)||{count:0,until:clock()+900000};f.count++;if(failures.size<10000)failures.set(key,f);return res.status(401).json({error:'That code did not work. Use the current code from your app, or a recovery code.',twoFactorRequired:true});}
+      if(error.status===401||error.status===429){const f=failures.get(key)||{count:0,until:clock()+900000};f.count++;if(failures.size<10000)failures.set(key,f);return res.status(error.status).json({error:'Sign-in failed. Check your Incus Control credentials.'});}res.status(502).json({error:'Cannot reach Incus Control. Check the Dashboard connection.'});}
   });
   // First-run setup: Control creates the first administrator only while it has no users
   // and only with the one-time token it printed at startup.
@@ -147,6 +155,24 @@ export function createApp(config, {clientFactory=createClient,clock=Date.now}={}
   app.post('/api/workspace/display-keys',auth,async(req,res,next)=>{try{if(!displayKeys)return res.status(501).json({error:'Display keys need a data directory'});res.status(201).set('Cache-Control','no-store').json(await displayKeys.create(req.body?.name,req.dashboard.user.username));}catch(e){if(e.statusCode===400)return res.status(400).json({error:e.message});next(e);}});
   app.delete('/api/workspace/display-keys/:id',auth,async(req,res,next)=>{try{if(!displayKeys||!(await displayKeys.revoke(req.params.id)))return res.status(404).json({error:'Display not found'});res.json({ok:true});}catch(e){next(e);}});
   app.post('/api/auth/logout',(req,res)=>{const old=sessions.get(req.session?.id);if(old)old.revoked=true;sessions.delete(req.session?.id);req.session=null;res.json({ok:true});});
+  // Two-factor sign-in for your own account (any signed-in role, like the password).
+  const twoFactorCall=async(req,res,path,body)=>{
+    try{return await req.dashboard.control.request(path,body===undefined?{}:{method:'POST',body:JSON.stringify(body)});}
+    catch(e){
+      if(e.status===404)return res.status(409).json({error:'Update Incus Control to 0.2.0-alpha.67 or later for two-factor sign-in.'});
+      if(e.status===501)return res.status(501).json({error:'Two-factor sign-in needs BACKUP_SECRET set for Incus Control.'});
+      if([400,409,429].includes(e.status)){const m=e.upstreamMessage||'Request refused';return res.status(e.status).json({error:m.charAt(0).toUpperCase()+m.slice(1)+'.'});}
+      throw e;
+    }
+  };
+  const credentials=b=>({currentPassword:typeof b?.currentPassword==='string'?b.currentPassword.slice(0,1024):'',...secondFactor(b)});
+  app.get('/api/auth/2fa',authAny,async(req,res,next)=>{try{const r=await twoFactorCall(req,res,'/api/me/2fa');if(!res.headersSent)res.set('Cache-Control','no-store').json(statusView(r));}catch(e){next(e);}});
+  app.post('/api/auth/2fa/setup',authAny,async(req,res,next)=>{try{const r=await twoFactorCall(req,res,'/api/me/2fa/setup',{currentPassword:credentials(req.body).currentPassword});if(res.headersSent)return;
+    if(typeof r?.secret!=='string'||!/^[A-Z2-7]{16,64}$/.test(r.secret))return res.status(502).json({error:'Incus Control returned an invalid setup.'});
+    res.set('Cache-Control','no-store').json({secret:r.secret,qr:qrRows(r.uri)});}catch(e){next(e);}});
+  app.post('/api/auth/2fa/enable',authAny,async(req,res,next)=>{try{const {code}=secondFactor(req.body);if(!code)return res.status(400).json({error:'Enter the 6-digit code from your authenticator app'});const r=await twoFactorCall(req,res,'/api/me/2fa/enable',{code});if(!res.headersSent)res.set('Cache-Control','no-store').json({recoveryCodes:codesView(r?.recoveryCodes)});}catch(e){next(e);}});
+  app.post('/api/auth/2fa/recovery-codes',authAny,async(req,res,next)=>{try{const r=await twoFactorCall(req,res,'/api/me/2fa/recovery-codes',credentials(req.body));if(!res.headersSent)res.set('Cache-Control','no-store').json({recoveryCodes:codesView(r?.recoveryCodes)});}catch(e){next(e);}});
+  app.post('/api/auth/2fa/disable',authAny,async(req,res,next)=>{try{await twoFactorCall(req,res,'/api/me/2fa/disable',credentials(req.body));if(!res.headersSent)res.json({ok:true});}catch(e){next(e);}});
   // Any signed-in role may change its own Control password (the only write a read-only role gets).
   app.put('/api/auth/password',authAny,async(req,res,next)=>{
     try{

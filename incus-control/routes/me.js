@@ -6,7 +6,8 @@ export function meRoutes({ getUserStore, appVersion }) {
   const router = Router();
 
   router.get('/api/me', asyncHandler(async (req, res) => {
-    res.json({ username: req.session.username, role: req.session.role, version: appVersion });
+    const user = await getUserStore().get(req.session.userId);
+    res.json({ username: req.session.username, role: req.session.role, version: appVersion, twoFactor: !!user?.totp?.enabled });
   }));
 
   router.put('/api/me/password', asyncHandler(async (req, res) => {

@@ -39,6 +39,8 @@ export function createUserStore(path) {
       if (!u) return undefined;
       if ('role' in patch) u.role = patch.role;
       if ('passwordHash' in patch) u.passwordHash = patch.passwordHash;
+      // Two-factor state; null removes it.
+      for (const k of ['totp', 'totpPending']) if (k in patch) { if (patch[k] === null) delete u[k]; else u[k] = patch[k]; }
       await write(list);
       return u;
     },

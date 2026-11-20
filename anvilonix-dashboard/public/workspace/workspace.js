@@ -415,11 +415,22 @@ async function refresh() {
   finally { busy=false;$('#refresh').disabled=false; }
 }
 async function enter(identity) { const q=new URLSearchParams(location.search);if(q.has('app')&&q.has('state')){location.assign('/sso/authorize?'+q);return;} user=identity;displayMode=!!identity.display;document.body.classList.toggle('display-mode',displayMode);if(displayMode&&location.hash!=='#wall')window.history.replaceState(null,'',location.pathname+location.search+'#wall');$('#shell').hidden=false;$('#signin').hidden=true;$('#identity').innerHTML=`${esc(identity.username)}<small title="Signed in with Incus Control">${esc(identity.role)}</small>`;await refresh();clearInterval(timer);timer=setInterval(()=>{if(!document.hidden)refresh();},30000); }
-$('#signin-form').onsubmit=async e=>{e.preventDefault();const button=e.currentTarget.querySelector('button');button.disabled=true;const form=new FormData(e.currentTarget);try{const identity=await api('/api/auth/login',{method:'POST',body:JSON.stringify({username:form.get('username'),password:form.get('password')})});e.target.reset();await enter(identity);}catch(error){$('#login-error').textContent=error.message;}finally{button.disabled=false;}};
+// Two-factor: when Control asks for a code, the form shows the code field (or a recovery
+// code field) and sends username, password and code together.
+let useRecovery=false;
+function showSecondFactor(on){$('#signin-2fa').hidden=!on;$('#signin-code').hidden=useRecovery;$('#signin-recovery').hidden=!useRecovery;$('#signin-use-recovery').textContent=useRecovery?'Use a code from your app instead':'Use a recovery code instead';}
+$('#signin-use-recovery').onclick=e=>{e.preventDefault();useRecovery=!useRecovery;showSecondFactor(true);$(useRecovery?'#signin-recovery input':'#signin-code input').focus();};
+$('#signin-form').onsubmit=async e=>{e.preventDefault();const formEl=e.currentTarget,button=formEl.querySelector('button.primary');button.disabled=true;const form=new FormData(formEl),asking=!$('#signin-2fa').hidden;
+  const body={username:form.get('username'),password:form.get('password'),...(asking&&!useRecovery&&form.get('code')?{code:String(form.get('code')).replace(/\s/g,'')}:{}),...(asking&&useRecovery&&form.get('recoveryCode')?{recoveryCode:String(form.get('recoveryCode')).trim()}:{})};
+  try{const identity=await api('/api/auth/login',{method:'POST',body:JSON.stringify(body)});formEl.reset();useRecovery=false;showSecondFactor(false);$('#login-error').textContent='';await enter(identity);
+    if(Number.isInteger(identity.recoveryCodesLeft))notify(identity.recoveryCodesLeft<=3?`Recovery code used. ${identity.recoveryCodesLeft} left: create new ones under Two-factor sign-in.`:`Recovery code used. ${identity.recoveryCodesLeft} left.`,identity.recoveryCodesLeft<=3?'warn':undefined);}
+  catch(error){if(error.twoFactorRequired){const first=$('#signin-2fa').hidden;showSecondFactor(true);formEl.querySelector('[name="code"]').value='';formEl.querySelector('[name="recoveryCode"]').value='';$(useRecovery?'#signin-recovery input':'#signin-code input').focus();$('#login-error').textContent=first?'':error.message;}else $('#login-error').textContent=error.message;}
+  finally{button.disabled=false;}};
 $('#setup-form').onsubmit=async e=>{e.preventDefault();const formEl=e.currentTarget,button=formEl.querySelector('button'),form=new FormData(formEl);if(form.get('password')!==form.get('confirm')){$('#setup-error').textContent='Passwords do not match.';return;}button.disabled=true;$('#setup-error').textContent='';try{const credentials={username:form.get('username'),password:form.get('password')};await api('/api/auth/setup',{method:'POST',body:JSON.stringify({token:String(form.get('token')).trim(),...credentials})});formEl.reset();formEl.hidden=true;$('#signin-form').hidden=false;await enter(await api('/api/auth/login',{method:'POST',body:JSON.stringify(credentials)}));}catch(error){$('#setup-error').textContent=error.message;}finally{button.disabled=false;}};
 $('#signout').onclick=async()=>{topology.reset();releases.reset();insights.reset();drills.reset();assistant.reset();gitops.reset();hosts.reset();native.close();try{await api('/api/auth/logout',{method:'POST'});$('#instance-dialog').close();signin();}catch{notify('Sign-out failed. Try again.');}};
 $('#header-signout').onclick=$('#signout').onclick;
 $('#change-password').onclick=()=>native.changePassword();
+$('#two-factor').onclick=()=>native.twoFactor();
 $('#refresh').onclick=()=>{$('#notice').hidden=true;refresh();};
 $('#search').oninput=render;
 window.addEventListener('hashchange',()=>{$('#search').value='';render();window.scrollTo(0,0);});
@@ -463,6 +474,7 @@ function paletteCommands(){
   for(const [t,[ic,label]] of Object.entries(THEMES))out.push({group:'Workspace',label:`Theme: ${label}`,icon:ic,keywords:'appearance colour color mode dark light',run:()=>applyTheme(t)});
   if(manage)out.push({group:'Workspace',label:'Getting started',icon:'check',keywords:'setup checklist first run',run:()=>{firstRun.reopen();location.hash='#overview';render();}});
   if(!readOnly)out.push({group:'Workspace',label:'Change password',icon:'lock',run:()=>native.changePassword()});
+  out.push({group:'Workspace',label:'Two-factor sign-in',icon:'shield',keywords:'2fa totp authenticator mfa security',run:()=>native.twoFactor()});
   out.push({group:'Workspace',label:'Sign out',icon:'logout',keywords:'log out logout',run:()=>$('#signout').click()});
   return out;
 }

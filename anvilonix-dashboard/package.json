@@ -1,6 +1,6 @@
 {
   "name": "anvilonix-dashboard",
-  "version": "0.35.0",
+  "version": "0.36.0",
   "private": true,
   "type": "module",
   "engines": {
@@ -14,6 +14,7 @@
   "dependencies": {
     "cookie-session": "^2.1.0",
     "express": "^4.21.2",
+    "qrcode-generator": "2.0.4",
     "ws": "^8.22.0"
   },
   "devDependencies": {

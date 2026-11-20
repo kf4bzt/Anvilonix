@@ -10,7 +10,7 @@ export function passwordOk(password) {
   if (typeof password !== 'string' || password.length < 12 || password.length > 128 || /[\0\r\n]/.test(password)) throw bad('Password must be 12 to 128 characters with no line breaks');
   return password;
 }
-export const userView = u => ({id: String(u.id), username: String(u.username), role: String(u.role), createdAt: u.createdAt ? String(u.createdAt) : null});
+export const userView = u => ({id: String(u.id), username: String(u.username), role: String(u.role), createdAt: u.createdAt ? String(u.createdAt) : null, twoFactor: u.twoFactor === true});
 
 export function newUser(body) {
   if (typeof body?.username !== 'string' || !USERNAME.test(body.username)) throw bad('Username: 1–64 letters, digits, dot, dash or underscore');

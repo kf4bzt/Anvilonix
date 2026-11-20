@@ -10,8 +10,9 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { createApp } from '../../app.js';
 
-export async function startLogDashboard({ stopped = false, snapshotPolicy = false, snapshotExpiry = false, imageCleanup = false, resources = false, insights = false, releases = false, diagnostics = false, topology = false, declarations = false, maintenanceRuns = false, failure = false, drills = false, forwards = false, loadBalancers = false, assistant = false, gitops = false, hosts = false, fresh = false, golden = false, live = false, display = false, alerts = false, history = false } = {}) {
+export async function startLogDashboard({ stopped = false, snapshotPolicy = false, snapshotExpiry = false, imageCleanup = false, resources = false, insights = false, releases = false, diagnostics = false, topology = false, declarations = false, maintenanceRuns = false, failure = false, drills = false, forwards = false, loadBalancers = false, assistant = false, gitops = false, hosts = false, fresh = false, golden = false, live = false, display = false, alerts = false, history = false, twoFactor = false } = {}) {
   const alertState={webhook:null},alertWrites=[];
+  const tfa={enabled:twoFactor==='on',recoveryUsed:false,calls:[]};
   // history: a Monitoring with one node and the 'web' workload, and generated history
   // (a gap 90–60 minutes ago) for any series it is asked for.
   const historyCalls=[];
@@ -88,9 +89,25 @@ export async function startLogDashboard({ stopped = false, snapshotPolicy = fals
             return new Response(new ReadableStream({start(c){const e=new TextEncoder();for(const f of frames)c.enqueue(e.encode(`data: ${JSON.stringify(f)}\n\n`));c.close();}}),{status:200,headers:{'content-type':'text/event-stream'}});
         },
         // display: the wall display account signs in as a viewer.
-        login: async (username) => display && username === 'wall' ? { username: 'wall', role: 'viewer' } : { username: 'alice', role: 'admin' },
+        // twoFactor: alice needs a code (123456) or the recovery code ABCDE-FGHIJ (usable once).
+        login: async (username, _password, second = {}) => {
+            if (display && username === 'wall') return { username: 'wall', role: 'viewer' };
+            if (twoFactor && tfa.enabled) {
+                if (!second.code && !second.recoveryCode) throw Object.assign(new Error('Upstream HTTP 401'), { status: 401, upstreamMessage: 'two-factor code required' });
+                if (second.recoveryCode && second.recoveryCode.toUpperCase() === 'ABCDE-FGHIJ' && !tfa.recoveryUsed) { tfa.recoveryUsed = true; return { username: 'alice', role: 'admin', recoveryCodesLeft: 2 }; }
+                if (second.code !== '123456') throw Object.assign(new Error('Upstream HTTP 401'), { status: 401, upstreamMessage: 'invalid two-factor code' });
+            }
+            return { username: 'alice', role: 'admin' };
+        },
         async request(path, options = {}) {
             calls.push({ path, method: options.method || 'GET' });
+            if(twoFactor&&path.startsWith('/api/me/2fa')){
+              const body=options.body?JSON.parse(options.body):{};tfa.calls.push({path,body});
+              if(path==='/api/me/2fa')return {available:true,enabled:tfa.enabled,enabledAt:tfa.enabled?'2026-11-20T10:00:00Z':null,recoveryCodesLeft:tfa.enabled?10:null};
+              if(path==='/api/me/2fa/setup'){if(body.currentPassword!=='pw')throw Object.assign(new Error('x'),{status:400,upstreamMessage:'current password incorrect'});return {secret:'JBSWY3DPEHPK3PXPJBSWY3DPEHPK3PXP',uri:'otpauth://totp/Anvilonix%3Aalice?secret=JBSWY3DPEHPK3PXPJBSWY3DPEHPK3PXP&issuer=Anvilonix&algorithm=SHA1&digits=6&period=30'};}
+              if(path==='/api/me/2fa/enable'){if(body.code!=='123456')throw Object.assign(new Error('x'),{status:400,upstreamMessage:'that code does not match; check the time on your phone and try the next code'});tfa.enabled=true;return {ok:true,recoveryCodes:Array.from({length:10},(_,i)=>`AAAA${'BCDEFGHIJK'[i]}-BBBBB`)};}
+              if(path==='/api/me/2fa/disable'){tfa.enabled=false;return {ok:true};}
+            }
             // alerts: Control's alert config, with webhook writes and test sends recorded.
             if(alerts&&path==='/api/alert-config'){if(options.method==='PUT'){const b=JSON.parse(options.body);if(b.webhook!==undefined)alertState.webhook=b.webhook&&{url:b.webhook.url,flavor:b.webhook.flavor,authHeader:b.webhook.authHeader,minSeverity:b.webhook.minSeverity};alertWrites.push(b);return {ok:true};}return {config:{rules:{serverUnreachable:{enabled:true},storagePressure:{enabled:true,thresholdPct:85},memberDown:{enabled:true},memberMemoryPressure:{enabled:true,thresholdPct:85},memberStoragePressure:{enabled:true,thresholdPct:85},instanceDown:{enabled:true},instanceDiskPressure:{enabled:true,thresholdPct:85},backupFailed:{enabled:true},incusOutdated:{enabled:true},incusVersionMismatch:{enabled:true},gitopsStaleDrift:{enabled:true,thresholdHours:24},instanceCpuSustained:{enabled:true,thresholdPct:90,thresholdMinutes:15},instanceMemorySustained:{enabled:true,thresholdPct:95,thresholdMinutes:10},capacityForecast:{enabled:true,thresholdDays:14}},webhook:alertState.webhook,digest:{enabled:false,intervalHours:24}},digestState:null};}
             if(alerts&&path==='/api/alert-config/test'){alertWrites.push('test');return {ok:true};}
@@ -199,7 +216,7 @@ export async function startLogDashboard({ stopped = false, snapshotPolicy = fals
     const server = http.createServer(app); app.locals.attachConsoles(server);
     await new Promise(resolve => server.listen(0, '127.0.0.1', resolve));
     return {
-        url: `http://127.0.0.1:${server.address().port}`, serviceMemory, runMemory, alertWrites, historyCalls, counts, calls, expiryWrites, imageWrites, assistantCalls, gitopsCalls: gitopsRepo.calls, hostsCalls: hostsRunner.calls, publishCalls, hostsRunner, recommendationWrites,
+        url: `http://127.0.0.1:${server.address().port}`, serviceMemory, runMemory, alertWrites, historyCalls, tfa, counts, calls, expiryWrites, imageWrites, assistantCalls, gitopsCalls: gitopsRepo.calls, hostsCalls: hostsRunner.calls, publishCalls, hostsRunner, recommendationWrites,
         releaseInsights(){releaseInsights?.();},
         send(data) { for (const socket of peers.clients) if (socket.readyState === WebSocket.OPEN) socket.send(data); },
         disconnect() { for (const socket of peers.clients) socket.close(); },

@@ -3,7 +3,7 @@ import { asyncHandler } from '../lib/asyncHandler.js';
 import { requireRole, ROLE_RANK, hashPassword } from '../auth/auth.js';
 import { USERNAME_RE } from '../lib/userStore.js';
 
-const strip = (u) => ({ id: u.id, username: u.username, role: u.role, createdAt: u.createdAt });
+const strip = (u) => ({ id: u.id, username: u.username, role: u.role, createdAt: u.createdAt, twoFactor: !!u.totp?.enabled });
 
 export function userRoutes({ getUserStore }) {
   const router = Router();
@@ -44,6 +44,17 @@ export function userRoutes({ getUserStore }) {
     if (req.body?.password) patch.passwordHash = await hashPassword(req.body.password);
     const u = await store.update(req.params.id, patch);
     if (!u) return res.status(404).json({ error: 'not found' });
+    res.json(strip(u));
+  }));
+
+  // For a user who lost their authenticator and recovery codes. Not for your own account:
+  // turning your own off needs your password and a code.
+  router.delete('/api/users/:id/2fa', admin, asyncHandler(async (req, res) => {
+    const store = getUserStore();
+    const target = await store.get(req.params.id);
+    if (!target) return res.status(404).json({ error: 'not found' });
+    if (target.id === req.session.userId) return res.status(400).json({ error: 'turn off your own two-factor sign-in from your account settings' });
+    const u = await store.update(target.id, { totp: null, totpPending: null });
     res.json(strip(u));
   }));
 

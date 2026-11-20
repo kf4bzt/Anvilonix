@@ -1,5 +1,14 @@
 [
   {
+    "version": "0.36.0",
+    "date": "2026-11-20",
+    "items": [
+      "Two-factor sign-in: turn on an authenticator-app code for your account from the shield button next to your name. Sign-in then asks for the code after your password; ten recovery codes cover a lost phone.",
+      "Administrators can see who uses two-factor and reset it for someone who lost their phone (Administration → Users).",
+      "Needs Incus Control 0.2.0-alpha.67."
+    ]
+  },
+  {
     "version": "0.35.0",
     "date": "2026-11-20",
     "items": [

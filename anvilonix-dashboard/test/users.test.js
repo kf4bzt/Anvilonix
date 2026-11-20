@@ -28,7 +28,7 @@ integration('creating a user validates name, role and password length before cal
   for(const bad of [{username:'a b',role:'viewer',password:'long-enough-pw1'},{username:'x'.repeat(65),role:'viewer',password:'long-enough-pw1'},{username:'ok',role:'root',password:'long-enough-pw1'},{username:'ok',role:'viewer',password:'short'},{username:'ok',role:'viewer',password:'x'.repeat(129)},{username:'ok',role:'viewer',password:'line\nbreak-password'},{username:'ok',role:'viewer'}])await x.agent.post(url).send(bad).expect(400);
   assert.equal(x.writes.length,0);
   const r=await x.agent.post(url).send({username:'carol',role:'operator',password:'correct-horse-battery'}).expect(201);
-  assert.deepEqual(r.body,{id:'u3',username:'carol',role:'operator',createdAt:null});assert.deepEqual(x.writes,[{m:'POST',b:{username:'carol',password:'correct-horse-battery',role:'operator'}}]);
+  assert.deepEqual(r.body,{id:'u3',username:'carol',role:'operator',createdAt:null,twoFactor:false});assert.deepEqual(x.writes,[{m:'POST',b:{username:'carol',password:'correct-horse-battery',role:'operator'}}]);
 });
 integration('role and password changes need the exact username and block self role changes',async t=>{
   const x=await setup(t);
@@ -47,4 +47,12 @@ integration('deleting needs the exact username and never targets your own accoun
 integration('passwords are never written to Dashboard storage',async t=>{
   const x=await setup(t);await x.agent.post(url).send({username:'dave',role:'viewer',password:'never-persist-this-1'}).expect(201);
   const stored=(await Promise.all((await readdir(x.dataDir)).map(f=>readFile(join(x.dataDir,f),'latin1')))).join('');assert.ok(!stored.includes('never-persist-this-1'));
+});
+integration('resetting two-factor: someone else only, with the typed username',async t=>{
+  const x=await setup(t);
+  assert.equal((await x.agent.get(url).expect(200)).body[1].twoFactor,false);
+  assert.match((await x.agent.delete(url+'/u1/2fa').send({confirmName:'alice'}).expect(400)).body.error,/your own/);
+  await x.agent.delete(url+'/u2/2fa').send({confirmName:'bobby'}).expect(400);
+  await x.agent.delete(url+'/u2/2fa').send({confirmName:'bob'}).expect(200);
+  assert.deepEqual(x.writes.at(-1),{m:'DELETE',p:'/api/users/u2/2fa',b:undefined});
 });

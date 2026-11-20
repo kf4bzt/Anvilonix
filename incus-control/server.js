@@ -19,6 +19,7 @@ import { reviewedResourceRoutes } from './routes/reviewedResources.js';
 import { createSpiceGateway } from './lib/spiceGateway.js';
 import { createInitialSetup } from './lib/initialSetup.js';
 import { meRoutes } from './routes/me.js';
+import { twoFactorRoutes } from './routes/twoFactor.js';
 import { userRoutes } from './routes/users.js';
 import { serverRoutes } from './routes/servers.js';
 import { clientCertificateRoutes } from './routes/clientCertificate.js';
@@ -337,7 +338,7 @@ export function createApp({ configPath, usersPath, setupTokenPath, setupEnv = pr
     next();
   });
 
-  app.use(authRoutes({ getUserStore }));
+  app.use(authRoutes({ getUserStore, getBackupSecret: () => backupSecret }));
   app.use(setupRoutes({ initialSetup }));
   // Only these routes accept the dedicated integration token: the read-only snapshot, and
   // service alerts from Monitoring, which can only be delivered to the configured webhook.
@@ -345,6 +346,7 @@ export function createApp({ configPath, usersPath, setupTokenPath, setupEnv = pr
   app.use(monitoringAlertRoutes({ getAlertStore: () => alertStore, sendAlert: alertPost }));
   app.use('/api', requireAuth({ getUserStore }));
   app.use(meRoutes({ getUserStore, appVersion }));
+  app.use(twoFactorRoutes({ getUserStore, getBackupSecret: () => backupSecret }));
   app.use(userRoutes({ getUserStore }));
   app.use(serverRoutes({ getServerStore }));
   app.use(clientCertificateRoutes({ getConfig }));

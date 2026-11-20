@@ -47,5 +47,5 @@ export function createClient(baseUrl, { loginPath = '/login', authorization } = 
       headers: { 'Content-Type': 'application/json', accept: 'text/event-stream', ...(authorization ? { authorization } : {}), ...(cookies.size ? {cookie: [...cookies].map(([k,v]) => `${k}=${v}`).join('; ')} : {}) },
     });
   }
-  return { request, stream, consoleSocket, graphicalSocket, logFollowSocket, login: (username,password) => request(loginPath, {method:'POST',body:JSON.stringify({username,password})}) };
+  return { request, stream, consoleSocket, graphicalSocket, logFollowSocket, login: (username,password,second={}) => request(loginPath, {method:'POST',body:JSON.stringify({username,password,...second})}) };
 }

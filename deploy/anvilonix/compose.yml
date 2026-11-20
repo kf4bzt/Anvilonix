@@ -16,7 +16,7 @@
 
 services:
   incus-control:
-    image: ${ANVILONIX_REGISTRY:-registry.timsseclab.com/kf4bzt/homelab}/incus-control:0.2.0-alpha.66
+    image: ${ANVILONIX_REGISTRY:-registry.timsseclab.com/kf4bzt/homelab}/incus-control:0.2.0-alpha.67
     container_name: incus-control
     restart: unless-stopped
     environment:
@@ -43,7 +43,7 @@ services:
     networks: [anvilonix-net]
 
   anvilonix-dashboard:
-    image: ${ANVILONIX_REGISTRY:-registry.timsseclab.com/kf4bzt/homelab}/anvilonix-dashboard:0.35.0
+    image: ${ANVILONIX_REGISTRY:-registry.timsseclab.com/kf4bzt/homelab}/anvilonix-dashboard:0.36.0
     container_name: anvilonix-dashboard
     restart: unless-stopped
     ports:
