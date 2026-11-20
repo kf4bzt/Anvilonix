@@ -1,3 +1,4 @@
+import { readFileSync } from 'node:fs';
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { spawn } from 'node:child_process';
@@ -29,6 +30,7 @@ test('the server starts on empty data and answers /healthz', async (t) => {
     await new Promise((r) => setTimeout(r, 100));
     body = await fetch(`http://127.0.0.1:${port}/healthz`).then((r) => r.json()).catch(() => undefined);
   }
-  assert.deepEqual(body, { ok: true, app: 'anvilonix-deploy' }, output);
+  const { version } = JSON.parse(readFileSync(new URL('../package.json', import.meta.url), 'utf8'));
+  assert.deepEqual(body, { ok: true, app: 'anvilonix-deploy', version }, output);
   assert.equal((await fetch(`http://127.0.0.1:${port}/api/deployments`)).status, 401);
 });

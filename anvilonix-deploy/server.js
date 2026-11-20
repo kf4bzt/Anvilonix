@@ -6,6 +6,7 @@ import express from 'express';
 import cookieSession from 'cookie-session';
 import { join, dirname } from 'node:path';
 import { fileURLToPath } from 'node:url';
+import { readFileSync } from 'node:fs';
 
 import { loadConfig } from './lib/config.js';
 import { createUserStore } from './lib/userStore.js';
@@ -79,7 +80,9 @@ async function main() {
 
   // Health
   app.get('/build-info.json', (_req, res) => res.set('Cache-Control', 'no-store').sendFile(join(ROOT, 'public/build-info.json')));
-  app.get('/healthz', (req, res) => res.json({ ok: true, app: 'anvilonix-deploy' }));
+  // The version, like the other Anvilonix apps, so a deploy can be checked without signing in.
+  const version = JSON.parse(readFileSync(join(ROOT, 'package.json'), 'utf8')).version;
+  app.get('/healthz', (req, res) => res.json({ ok: true, app: 'anvilonix-deploy', version }));
 
   // API routes
   app.use(authRoutes({ getUserStore: userStore }));

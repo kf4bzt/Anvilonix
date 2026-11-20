@@ -70,6 +70,25 @@ test:anvilonix-palette:
         - incus-control/public/anvilonix-palette.css
         - anvilonix-*/public/anvilonix-palette.css
 
+# Warns (never fails) when an app has changes shipped in its image that have waited more
+# than 7 days for a release, so docker-host is not left running older code. Needs the full
+# history and the release tags.
+test:unreleased-changes:
+  stage: test
+  image: node:22-bookworm-slim
+  variables:
+    GIT_DEPTH: 0
+  before_script:
+    - apt-get update -qq >/dev/null && apt-get install -y -qq git >/dev/null
+    - git config --global --add safe.directory "$CI_PROJECT_DIR"
+    - git fetch --tags --quiet origin || true
+  script:
+    - node --test deploy/ci/test/unreleased-changes.test.mjs
+    - node deploy/ci/unreleased-changes.mjs --check --max-age-days 7
+  allow_failure: true
+  rules:
+    - if: $CI_COMMIT_BRANCH == $CI_DEFAULT_BRANCH
+
 # Build metadata must stay identical across independently built frontend images.
 test:anvilonix-build-info:
   stage: test

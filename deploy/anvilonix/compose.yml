@@ -135,7 +135,7 @@ services:
 
   anvilonix-deploy:
     profiles: [deploy]
-    image: ${ANVILONIX_REGISTRY:-registry.timsseclab.com/kf4bzt/homelab}/anvilonix-deploy:0.5.2
+    image: ${ANVILONIX_REGISTRY:-registry.timsseclab.com/kf4bzt/homelab}/anvilonix-deploy:0.5.3
     container_name: anvilonix-deploy
     restart: unless-stopped
     environment:
