@@ -76,3 +76,14 @@ test('send-now returns an error and does not update digestState when no webhook 
   const cfg = await admin.get('/api/alert-config');
   assert.equal(cfg.body.digestState.lastRunAt, null);
 });
+
+test('ntfy and a minimum severity are stored and returned; unknown values fall back', async () => {
+  const { app: a } = await app();
+  const admin = await loggedInAgent(a);
+  await admin.put('/api/alert-config').send({ webhook: { url: 'https://ntfy.sh/lab', flavor: 'ntfy', minSeverity: 'warning' } });
+  assert.deepEqual((await admin.get('/api/alert-config')).body.config.webhook, { url: 'https://ntfy.sh/lab', flavor: 'ntfy', authHeader: '', minSeverity: 'warning' });
+  await admin.put('/api/alert-config').send({ webhook: { url: 'https://x/hook', flavor: 'teams', minSeverity: 'loud' } });
+  const w = (await admin.get('/api/alert-config')).body.config.webhook;
+  assert.equal(w.flavor, 'generic');
+  assert.equal(w.minSeverity, 'info');
+});

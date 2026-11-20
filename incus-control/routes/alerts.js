@@ -2,6 +2,7 @@ import { Router } from 'express';
 import { asyncHandler } from '../lib/asyncHandler.js';
 import { requireRole } from '../auth/auth.js';
 import { encryptSecret, decryptSecret } from '../lib/secretBox.js';
+import { FLAVORS, SEVERITIES } from '../lib/alertWebhook.js';
 
 export function alertRoutes({ getAlertStore, getBackupSecret, postWebhook, getDigestScheduler }) {
   const router = Router();
@@ -19,7 +20,7 @@ export function alertRoutes({ getAlertStore, getBackupSecret, postWebhook, getDi
 
   router.get('/api/alert-config', admin, asyncHandler(async (_req, res) => {
     const cfg = await getAlertStore().getConfig();
-    const webhook = cfg.webhook ? { url: cfg.webhook.url, flavor: cfg.webhook.flavor, authHeader: cfg.webhook.authHeader || '' } : null;
+    const webhook = cfg.webhook ? { url: cfg.webhook.url, flavor: cfg.webhook.flavor, authHeader: cfg.webhook.authHeader || '', minSeverity: cfg.webhook.minSeverity || 'info' } : null;
     const digestState = await getAlertStore().getDigestState();
     res.json({ config: { rules: cfg.rules, webhook, digest: cfg.digest }, webhookConfigured: !!cfg.webhook, digestState });
   }));
@@ -32,7 +33,7 @@ export function alertRoutes({ getAlertStore, getBackupSecret, postWebhook, getDi
       if (!w) patch.webhook = null;
       else {
         const existing = (await getAlertStore().getConfig()).webhook || {};
-        const webhook = { url: String(w.url || ''), flavor: ['generic', 'slack', 'discord'].includes(w.flavor) ? w.flavor : 'generic', authHeader: String(w.authHeader || ''), secretEnc: existing.secretEnc || null };
+        const webhook = { url: String(w.url || ''), flavor: FLAVORS.includes(w.flavor) ? w.flavor : 'generic', minSeverity: SEVERITIES.includes(w.minSeverity) ? w.minSeverity : 'info', authHeader: String(w.authHeader || ''), secretEnc: existing.secretEnc || null };
         if (w.secret && Object.keys(w.secret).length) {
           if (!getBackupSecret()) return res.status(501).json({ error: 'webhook secret requires BACKUP_SECRET' });
           webhook.secretEnc = encryptSecret(w.secret, getBackupSecret());

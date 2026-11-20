@@ -64,7 +64,7 @@ function render(data) {
 function renderServices(services,alerts){
   $('services').hidden=$('services-link').hidden=!services.length;if(!services.length)return;
   $('service-count').textContent=services.length;
-  $('service-note').textContent=`HTTP health checks for services the fleet depends on. ${alerts?'Alerts are sent when a service goes down and when it recovers.':'No alert destination is set (NOTIFY_URL).'}`;
+  $('service-note').textContent=`HTTP health checks for services the fleet depends on. ${alerts==='direct'?'Alerts go to NOTIFY_URL when a service goes down and when it recovers.':alerts?'Alerts go to the destination set in the Dashboard (Monitoring → Alert rules → Notifications) when a service goes down and when it recovers.':'Alerts are off in demo mode.'}`;
   const label={up:'Up',down:'Down',failing:'Failing',pending:'Checking'};
   $('service-rows').innerHTML=services.map(v=>`<tr><td>${esc(v.name)}<small>${esc(v.url)}</small></td><td><span class="badge ${v.state==='up'?'':'warn'}">${esc(label[v.state]||v.state)}</span></td><td>${v.checkedAt?esc(new Date(v.checkedAt).toLocaleTimeString()):'—'}<small>${v.latencyMs==null?'':esc(fmt(v.latencyMs))+' ms'}</small></td><td>${v.error?esc(v.error):v.status?'HTTP '+esc(v.status):'—'}${v.downSince?`<small>Down since ${esc(new Date(v.downSince).toLocaleString())}</small>`:''}</td></tr>`).join('');
 }

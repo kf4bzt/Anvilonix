@@ -2,6 +2,7 @@
 
 ## Completed
 
+- Notifications (v0.2.0-alpha.65): the alert webhook gains an `ntfy` format (topic URL; JSON published to the server root with title, priority and tags) and a `minSeverity` (`info`, `warning`, `critical`; resolutions follow their alert). New `POST /api/integrations/monitoring/v1/service-alerts` (bearer `MONITORING_TOKEN`) lets Anvilonix Monitoring deliver service-down and recovery events through the same webhook, as critical alerts.
 - Instance start time (v0.2.0-alpha.64): the instance list reports `startedAt` for running instances (Incus's `last_used_at`), used by the Dashboard for uptime.
 - Web UI deleted (v0.2.0-alpha.63): Control is the Anvilonix backend only. `/` shows a page pointing at the Dashboard; `CONTROL_UI` is ignored (`enabled` logs a warning). The routes only the old UI used are removed, as is `ANVILONIX_PUBLIC_URL`. Upgrade note: deployments that still set `CONTROL_UI` or `ANVILONIX_PUBLIC_URL` keep working; both can be removed from `.env`.
 - Golden image fix (v0.2.0-alpha.62): the temporary preparation copy keeps only its root disk, so a source with port forwards (proxy devices) no longer fails with "address already in use".

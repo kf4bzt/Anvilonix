@@ -168,3 +168,18 @@ test('a webhook post is issued for a firing stale-drift alert', async () => {
   await ev.tick();
   assert.deepEqual(posts, [{ rule: 'gitops-stale-drift', state: 'firing' }]);
 });
+
+test('a webhook minimum severity filters what is posted', async () => {
+  const { alertStore } = await stores();
+  await alertStore.updateConfig({ webhook: { url: 'http://x', flavor: 'generic', minSeverity: 'critical' } });
+  const posts = [];
+  const ev = createAlertEvaluator({ listServers: async () => [{ id: 's', name: 'h' }], gather: async () => ({ serverId: 's', serverName: 'h', reachable: false }), alertStore, clock: () => 1, post: async (_w, e) => posts.push(e.severity) });
+  await ev.tick();
+  assert.deepEqual(posts, ['critical']);
+  const { alertStore: quiet } = await stores();
+  await quiet.updateConfig({ webhook: { url: 'http://x', flavor: 'generic', minSeverity: 'critical' } });
+  const none = [];
+  const ev2 = createAlertEvaluator({ listServers: async () => [], gather: async () => ({}), alertStore: quiet, gitopsStore: fakeGitopsStore([{ id: 'd1', serverId: 's', kind: 'update_instance_config', resourceName: 'web', status: 'pending', detectedAt: new Date(Date.now() - 36 * 3600e3).toISOString() }]), clock: () => Date.now(), post: async (_w, e) => none.push(e.severity) });
+  await ev2.tick();
+  assert.deepEqual(none, []);
+});

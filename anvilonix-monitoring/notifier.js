@@ -38,3 +38,21 @@ export function createNotifier(env, fetcher = fetch) {
     if (!res.ok) throw new Error(`Notification returned HTTP ${res.status}`);
   };
 }
+
+// Without NOTIFY_URL, service alerts go to Incus Control, which delivers them through the
+// alert webhook set in the Dashboard (Monitoring → Alert rules → Notifications). Control
+// answers {delivered:false} when no webhook is set or the alert is below its minimum.
+export function createControlNotifier(panelUrl, token, fetcher = fetch) {
+  const url = new URL('/api/integrations/monitoring/v1/service-alerts', panelUrl);
+  return async (alert) => {
+    const res = await fetcher(url, {
+      method: 'POST', redirect: 'error', signal: AbortSignal.timeout(15000),
+      headers: { 'content-type': 'application/json', authorization: `Bearer ${token}` },
+      body: JSON.stringify({ event: alert.event, name: alert.name, url: alert.url || '', error: alert.error || '', since: alert.since || '', at: alert.at }),
+    });
+    const body = await res.json().catch(() => ({}));
+    if (res.status === 404) throw new Error('Incus Control does not accept service alerts yet; update it');
+    if (!res.ok) throw new Error(typeof body.error === 'string' ? body.error.slice(0, 200) : `Incus Control returned HTTP ${res.status}`);
+    return body;
+  };
+}

@@ -1,4 +1,5 @@
 import { evaluateServer, diffAlerts, staleDriftAlerts } from './alertRules.js';
+import { meetsMinimum } from './alertWebhook.js';
 
 export function createAlertEvaluator({ listServers, gather, alertStore, fetchAnvilonixStatus, getAnvilonixUrl, getAnvilonixStatusToken, gitopsStore, post, clock = () => Date.now(), intervalMs = 60000 }) {
   let timer = null;
@@ -73,9 +74,10 @@ export function createAlertEvaluator({ listServers, gather, alertStore, fetchAnv
       }
 
       if (config.webhook && post) {
-        for (const a of toFire) await post(config.webhook, { ...a, state: 'firing' }).catch(() => {});
-        for (const a of toResolve) await post(config.webhook, { ...a, state: 'resolved' }).catch(() => {});
-        for (const a of backupEvents) await post(config.webhook, { ...a, state: 'firing' }).catch(() => {});
+        const send = (a, state) => (meetsMinimum(config.webhook, a) ? post(config.webhook, { ...a, state }).catch(() => {}) : null);
+        for (const a of toFire) await send(a, 'firing');
+        for (const a of toResolve) await send(a, 'resolved');
+        for (const a of backupEvents) await send(a, 'firing');
       }
 
       const historyAppend = [...toFire.map((a) => ({ ...a })), ...toResolve, ...backupEvents];

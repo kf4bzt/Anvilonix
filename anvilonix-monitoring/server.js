@@ -6,7 +6,7 @@ import { fileURLToPath } from 'node:url';
 import { equalSecret, fetchJson, createSampler, createHostSampler, validateSnapshot, validateUrl } from './lib.js';
 import { demoSnapshot } from './demo.js';
 import { parseServiceChecks, createServiceMonitor } from './serviceChecks.js';
-import { createNotifier } from './notifier.js';
+import { createNotifier, createControlNotifier } from './notifier.js';
 
 const packageVersion = JSON.parse(await readFile(new URL('./package.json',import.meta.url),'utf8')).version;
 
@@ -63,10 +63,13 @@ export async function start(env = process.env) {
     }
   }
   const checks = demo ? [] : parseServiceChecks(env.SERVICE_CHECKS_JSON || (env.SERVICE_CHECKS_FILE ? await readFile(env.SERVICE_CHECKS_FILE,'utf8') : ''));
-  const notifier = demo ? null : createNotifier(env);
+  // NOTIFY_URL sends straight to that destination; otherwise Control delivers through the
+  // webhook configured in the Dashboard.
+  const direct = demo ? null : createNotifier(env);
+  const notifier = demo ? null : direct || createControlNotifier(panel, token);
   const services = createServiceMonitor({checks, notify: notifier || undefined});
   const sample = createSampler(), hostSample = createHostSampler(), previousHost=new Map();
-  const state = {demo, snapshot:null, lastSuccess:null, error:null, collecting:false, pollSeconds:interval/1000, services:services.list(), alerts:!!notifier};
+  const state = {demo, snapshot:null, lastSuccess:null, error:null, collecting:false, pollSeconds:interval/1000, services:services.list(), alerts:demo ? false : direct ? 'direct' : 'control'};
   let stopped = false, timer, serviceTimer;
   // Independent of the panel poll, so a service is still checked while Incus Control is unreachable.
   async function checkServices() {

@@ -17,7 +17,7 @@ const url='/api/workspace/alert-config';
 integration('alert view fills every known rule and never exposes the webhook URL path or token',async t=>{
   const {agent}=await setup(t,mock()),r=await agent.get(url).expect(200),text=JSON.stringify(r.body);
   assert.equal(Object.keys(r.body.rules).length,11);assert.equal(r.body.rules.storagePressure.thresholdPct,85);assert.equal(r.body.rules.instanceDown.enabled,true);
-  assert.deepEqual(r.body.webhook,{host:'hooks.slack.test',flavor:'slack',authHeader:'X-Token'});assert.ok(!text.includes('SECRETTOKEN')&&!text.includes('services/T000'));
+  assert.deepEqual(r.body.webhook,{host:'hooks.slack.test',flavor:'slack',authHeader:'X-Token',minSeverity:'info'});assert.ok(!text.includes('SECRETTOKEN')&&!text.includes('services/T000'));
 });
 integration('alert save validates values, sends only the submitted rules and digest, and ignores webhook fields',async t=>{
   const writes=[],{agent}=await setup(t,mock({writes}));
@@ -33,7 +33,7 @@ test('alert rules view escapes values, shows the webhook host only and offers ed
   const ui=alertRulesUI({api:async()=>({}),heading:(a,b,c)=>`<h>${c}</h>`,panel:(a,b,c)=>c,empty:()=>'EMPTY',source:()=>'',rerender(){},notify(){}});
   assert.match(ui.render(),/EMPTY/);
   return (async()=>{const ui2=alertRulesUI({api:async()=>({rules:{'<b>x':{enabled:false,thresholdPct:50,thresholdHours:null}},webhook:{host:'hooks.test',flavor:'slack',authHeader:'X-Token'},digest:{enabled:true,intervalHours:6}}),heading:(a,b,c)=>`<h>${c}</h>`,panel:(a,b,c)=>c,empty:()=>'EMPTY',source:()=>'',rerender(){},notify(){}});await ui2.load();const html=ui2.render();
-    assert.match(html,/&lt;b&gt;x/);assert.doesNotMatch(html,/<b>x/);assert.match(html,/hooks\.test \(slack, auth header X-Token\)/);assert.match(html,/Every 6 hours/);assert.match(html,/data-alert-edit/);})();
+    assert.match(html,/&lt;b&gt;x/);assert.doesNotMatch(html,/<b>x/);assert.match(html,/hooks\.test \(Slack, everything, auth header X-Token\)/);assert.match(html,/Every 6 hours/);assert.match(html,/data-alert-edit/);})();
 });
 
 function hookMock({webhook=stored.config.webhook,writes=[],testFails=false}={}){return async(p,o)=>{
@@ -42,13 +42,13 @@ function hookMock({webhook=stored.config.webhook,writes=[],testFails=false}={}){
 };}
 integration('webhook changes need the typed host, safe values and never send an old secret to a new host',async t=>{
   const writes=[],{agent}=await setup(t,hookMock({writes})),put=b=>agent.put(url+'/webhook').send(b);
-  for(const bad of [{url:'ftp://x.test/h',confirmHost:'x.test'},{url:'https://u:p@x.test/h',confirmHost:'x.test'},{url:'https://x.test/h#f',confirmHost:'x.test'},{url:'nope',confirmHost:'nope'},{flavor:'teams',confirmHost:'hooks.slack.test'},{authHeader:'Host',confirmHost:'hooks.slack.test'},{authHeader:'X Bad',confirmHost:'hooks.slack.test'},{secret:'a\nb',authHeader:'X-Token',confirmHost:'hooks.slack.test'},{secret:'ok',authHeader:'',confirmHost:'hooks.slack.test'},{confirmHost:'wrong.test'}])await put(bad).expect(400);
+  for(const bad of [{url:'ftp://x.test/h',confirmHost:'x.test'},{url:'https://u:p@x.test/h',confirmHost:'x.test'},{url:'https://x.test/h#f',confirmHost:'x.test'},{url:'nope',confirmHost:'nope'},{flavor:'teams',confirmHost:'hooks.slack.test'},{authHeader:'Host',confirmHost:'hooks.slack.test'},{authHeader:'X Bad',confirmHost:'hooks.slack.test'},{minSeverity:'loud',confirmHost:'hooks.slack.test'},{url:'https://ntfy.test/',flavor:'ntfy',confirmHost:'ntfy.test'},{secret:'a\nb',authHeader:'X-Token',confirmHost:'hooks.slack.test'},{secret:'ok',authHeader:'',confirmHost:'hooks.slack.test'},{confirmHost:'wrong.test'}])await put(bad).expect(400);
   assert.equal(writes.length,0);
-  await put({flavor:'slack',confirmHost:'hooks.slack.test'}).expect(200);assert.deepEqual(writes,[{webhook:{url:'https://hooks.slack.test/services/T000/B000/SECRETTOKEN',flavor:'slack',authHeader:'X-Token'}}]);
+  await put({flavor:'slack',confirmHost:'hooks.slack.test'}).expect(200);assert.deepEqual(writes,[{webhook:{url:'https://hooks.slack.test/services/T000/B000/SECRETTOKEN',flavor:'slack',minSeverity:'info',authHeader:'X-Token'}}]);
   writes.length=0;let r=await put({url:'http://other.test/h',flavor:'generic',authHeader:'X-Token',confirmHost:'other.test'}).expect(200);
-  assert.deepEqual(writes,[{webhook:null},{webhook:{url:'http://other.test/h',flavor:'generic',authHeader:'X-Token'}}]);assert.equal(r.body.warnings.length,2);
+  assert.deepEqual(writes,[{webhook:null},{webhook:{url:'http://other.test/h',flavor:'generic',minSeverity:'info',authHeader:'X-Token'}}]);assert.equal(r.body.warnings.length,2);
   writes.length=0;await put({url:'https://other.test/h',authHeader:'X-Token',secret:'new-token',confirmHost:'other.test'}).expect(200);
-  assert.deepEqual(writes,[{webhook:{url:'https://other.test/h',flavor:'slack',authHeader:'X-Token',secret:{token:'new-token'}}}]);
+  assert.deepEqual(writes,[{webhook:{url:'https://other.test/h',flavor:'slack',minSeverity:'info',authHeader:'X-Token',secret:{token:'new-token'}}}]);
 });
 integration('a first webhook needs a URL, and removal needs the exact host',async t=>{
   const writes=[],a=await setup(t,hookMock({webhook:null,writes}));
@@ -60,4 +60,15 @@ integration('webhook test reports delivery and curated failures',async t=>{
   const writes=[],ok=await setup(t,hookMock({writes}));await ok.agent.post(url+'/webhook/test').send({}).expect(200);assert.deepEqual(writes,['test']);
   const bad=await setup(t,hookMock({testFails:true})),r=await bad.agent.post(url+'/webhook/test').send({}).expect(502);assert.match(r.body.error,/webhook responded 404/);
   bad.role('viewer');await bad.agent.post(url+'/webhook/test').send({}).expect(403);
+});
+
+integration('ntfy with a topic and a minimum severity is saved and shown',async t=>{
+  const writes=[],{agent}=await setup(t,hookMock({webhook:null,writes}));
+  await agent.put(url+'/webhook').send({url:'https://ntfy.test/lab-alerts',flavor:'ntfy',minSeverity:'warning',authHeader:'Authorization',secret:'Bearer tk_abc',confirmHost:'ntfy.test'}).expect(200);
+  assert.deepEqual(writes,[{webhook:{url:'https://ntfy.test/lab-alerts',flavor:'ntfy',minSeverity:'warning',authHeader:'Authorization',secret:{token:'Bearer tk_abc'}}}]);
+});
+test('the notifications panel offers ntfy and the minimum severity, and summarises both',async()=>{
+  const ui=alertRulesUI({api:async()=>({rules:{},webhook:{host:'ntfy.sh',flavor:'ntfy',authHeader:'',minSeverity:'critical'},digest:{enabled:false,intervalHours:24}}),heading:(a,b,c)=>c,panel:(a,b,c)=>`${b}|${c}`,empty:()=>'',source:()=>'',rerender(){},notify(){}});
+  await ui.load();const html=ui.render();
+  assert.match(html,/ntfy\.sh \(ntfy, critical only\)/);assert.match(html,/Monitoring's service checks/);
 });

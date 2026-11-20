@@ -10,7 +10,8 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { createApp } from '../../app.js';
 
-export async function startLogDashboard({ stopped = false, snapshotPolicy = false, snapshotExpiry = false, imageCleanup = false, resources = false, insights = false, releases = false, diagnostics = false, topology = false, declarations = false, maintenanceRuns = false, failure = false, drills = false, forwards = false, loadBalancers = false, assistant = false, gitops = false, hosts = false, fresh = false, golden = false, live = false, display = false } = {}) {
+export async function startLogDashboard({ stopped = false, snapshotPolicy = false, snapshotExpiry = false, imageCleanup = false, resources = false, insights = false, releases = false, diagnostics = false, topology = false, declarations = false, maintenanceRuns = false, failure = false, drills = false, forwards = false, loadBalancers = false, assistant = false, gitops = false, hosts = false, fresh = false, golden = false, live = false, display = false, alerts = false } = {}) {
+  const alertState={webhook:null},alertWrites=[];
     const runMemory=maintenanceMemory();
     const serviceMemory=declarationMemory();
     const releasePalette=createHash('sha256').update(readFileSync(new URL('../../public/anvilonix-palette.css',import.meta.url))).digest('hex');
@@ -64,6 +65,9 @@ export async function startLogDashboard({ stopped = false, snapshotPolicy = fals
         login: async (username) => display && username === 'wall' ? { username: 'wall', role: 'viewer' } : { username: 'alice', role: 'admin' },
         async request(path, options = {}) {
             calls.push({ path, method: options.method || 'GET' });
+            // alerts: Control's alert config, with webhook writes and test sends recorded.
+            if(alerts&&path==='/api/alert-config'){if(options.method==='PUT'){const b=JSON.parse(options.body);if(b.webhook!==undefined)alertState.webhook=b.webhook&&{url:b.webhook.url,flavor:b.webhook.flavor,authHeader:b.webhook.authHeader,minSeverity:b.webhook.minSeverity};alertWrites.push(b);return {ok:true};}return {config:{rules:{serverUnreachable:{enabled:true},storagePressure:{enabled:true,thresholdPct:85}},webhook:alertState.webhook,digest:{enabled:false,intervalHours:24}},digestState:null};}
+            if(alerts&&path==='/api/alert-config/test'){alertWrites.push('test');return {ok:true};}
             if(maintenanceRuns&&path.includes('/topology/maintenance-runs'))return runMemory.request(path,options);
             if(declarations&&path.includes('/topology/services')){if(declarations==='legacy')throw Object.assign(Error('missing'),{status:404});const result=await serviceMemory.request(path,options);if(declarations==='uncertain'&&options.method)throw Error('Synthetic lost response');return result;}
             if(failure&&path.includes('/topology/failure-simulation')){const member=new URL(path,'http://x').searchParams.get('member');if(failure==='error')throw Object.assign(Error('down'),{status:500});return failureFixture(member,new URL(path,'http://x').searchParams.get('reservePercent'));}
@@ -168,7 +172,7 @@ export async function startLogDashboard({ stopped = false, snapshotPolicy = fals
     const server = http.createServer(app); app.locals.attachConsoles(server);
     await new Promise(resolve => server.listen(0, '127.0.0.1', resolve));
     return {
-        url: `http://127.0.0.1:${server.address().port}`, serviceMemory, runMemory, counts, calls, expiryWrites, imageWrites, assistantCalls, gitopsCalls: gitopsRepo.calls, hostsCalls: hostsRunner.calls, publishCalls, hostsRunner, recommendationWrites,
+        url: `http://127.0.0.1:${server.address().port}`, serviceMemory, runMemory, alertWrites, counts, calls, expiryWrites, imageWrites, assistantCalls, gitopsCalls: gitopsRepo.calls, hostsCalls: hostsRunner.calls, publishCalls, hostsRunner, recommendationWrites,
         releaseInsights(){releaseInsights?.();},
         send(data) { for (const socket of peers.clients) if (socket.readyState === WebSocket.OPEN) socket.send(data); },
         disconnect() { for (const socket of peers.clients) socket.close(); },

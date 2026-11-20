@@ -52,6 +52,7 @@ import { createGitopsStore } from './lib/gitopsStore.js';
 import { createGitopsReconciler } from './lib/gitopsReconciler.js';
 import { decryptSecret } from './lib/secretBox.js';
 import { alertRoutes } from './routes/alerts.js';
+import { monitoringAlertRoutes } from './routes/monitoringAlerts.js';
 import { monitoringRoutes } from './routes/monitoring.js';
 import { createAlertStore } from './lib/alertStore.js';
 import { createAlertEvaluator } from './lib/alertEvaluator.js';
@@ -338,8 +339,10 @@ export function createApp({ configPath, usersPath, setupTokenPath, setupEnv = pr
 
   app.use(authRoutes({ getUserStore }));
   app.use(setupRoutes({ initialSetup }));
-  // Only this read-only route accepts the dedicated integration token.
+  // Only these routes accept the dedicated integration token: the read-only snapshot, and
+  // service alerts from Monitoring, which can only be delivered to the configured webhook.
   app.use(liveMonitoringRoutes({ getServerStore, clientFactory: resolvedClientFactory }));
+  app.use(monitoringAlertRoutes({ getAlertStore: () => alertStore, sendAlert: alertPost }));
   app.use('/api', requireAuth({ getUserStore }));
   app.use(meRoutes({ getUserStore, appVersion }));
   app.use(userRoutes({ getUserStore }));

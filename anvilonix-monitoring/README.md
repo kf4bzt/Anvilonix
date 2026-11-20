@@ -188,8 +188,16 @@ HTTP 2xx; redirects count as failures. Use `SERVICE_CHECKS_FILE` to point at a
 file instead, up to 50 entries.
 
 A service is **down** after two failed checks in a row, so a single blip
-alerts nobody. With `NOTIFY_URL` set, one alert goes out when it goes down and
-one when it recovers:
+alerts nobody. One alert goes out when it goes down and one when it recovers.
+
+By default the alert goes to Incus Control, which delivers it through the alert
+destination set in the Dashboard (**Monitoring → Alert rules → Notifications**:
+ntfy, Slack, Discord or a generic webhook), so service alerts and Control's own
+alerts arrive in the same place. Service-down alerts are critical. Nothing is
+sent while no destination is configured. This needs Incus Control 0.2.0-alpha.65
+or later and uses the same `MONITORING_TOKEN`.
+
+To send service alerts somewhere else instead, set `NOTIFY_URL`:
 
 | Setting | |
 |---|---|
@@ -197,8 +205,7 @@ one when it recovers:
 | `NOTIFY_FLAVOR` | `ntfy` (default) or `generic` (a JSON body with `event`, `service`, `url`, `error`, `since`, `ts`) |
 | `NOTIFY_TOKEN` | Optional; sent as `Authorization: Bearer <token>` (an ntfy access token is `tk_…`) |
 
-Without `NOTIFY_URL` the checks still run and show on the page. A failed alert
-is logged (`service-alert-failed`) and the check keeps running.
+A failed alert is logged (`service-alert-failed`) and the check keeps running.
 
 ## Measurement semantics
 

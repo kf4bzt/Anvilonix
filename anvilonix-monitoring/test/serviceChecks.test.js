@@ -2,7 +2,7 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import http from 'node:http';
 import { parseServiceChecks, checkService, createServiceMonitor } from '../serviceChecks.js';
-import { ntfyTarget, formatAlert, createNotifier } from '../notifier.js';
+import { ntfyTarget, formatAlert, createNotifier, createControlNotifier } from '../notifier.js';
 
 const rustfs = { name: 'RustFS', url: 'http://192.168.1.165:30292/health', expectJson: { status: 'ok' } };
 const reply = (status, body) => async () => ({ status, ok: status >= 200 && status < 300, text: async () => (typeof body === 'string' ? body : JSON.stringify(body)) });
@@ -101,4 +101,19 @@ test('the notifier is off without NOTIFY_URL and posts with the bearer token whe
   assert.equal(got[0].path, '/');
   assert.equal(got[0].auth, 'Bearer tk_x');
   assert.equal(got[0].body.topic, 'alerts');
+});
+
+test('without NOTIFY_URL, alerts go to Control with the monitoring token', async () => {
+  const got = [];
+  const srv = http.createServer((req, res) => { let b = ''; req.on('data', (c) => { b += c; }); req.on('end', () => { got.push({ path: req.url, auth: req.headers.authorization, body: JSON.parse(b) }); res.setHeader('content-type', 'application/json'); if (got.length === 2) { res.statusCode = 502; return res.end('{"error":"Delivery failed: webhook responded 403"}'); } if (got.length === 3) { res.statusCode = 404; return res.end('{}'); } res.end('{"delivered":true}'); }); });
+  await new Promise((r) => srv.listen(0, '127.0.0.1', r));
+  try {
+    const notify = createControlNotifier(new URL(`http://127.0.0.1:${srv.address().port}`), 't'.repeat(40));
+    assert.deepEqual(await notify({ event: 'down', name: 'RustFS', url: rustfs.url, error: null, since: 's', at: 'a' }), { delivered: true });
+    assert.equal(got[0].path, '/api/integrations/monitoring/v1/service-alerts');
+    assert.equal(got[0].auth, `Bearer ${'t'.repeat(40)}`);
+    assert.deepEqual(got[0].body, { event: 'down', name: 'RustFS', url: rustfs.url, error: '', since: 's', at: 'a' });
+    await assert.rejects(notify({ event: 'recovered', name: 'RustFS', at: 'b' }), /webhook responded 403/);
+    await assert.rejects(notify({ event: 'recovered', name: 'RustFS', at: 'b' }), /update it/);
+  } finally { srv.close(); }
 });
