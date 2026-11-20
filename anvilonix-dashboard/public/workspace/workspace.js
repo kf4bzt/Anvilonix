@@ -443,7 +443,7 @@ let useRecovery=false;
 function showSecondFactor(on){$('#signin-2fa').hidden=!on;$('#signin-code').hidden=useRecovery;$('#signin-recovery').hidden=!useRecovery;$('#signin-use-recovery').textContent=useRecovery?'Use a code from your app instead':'Use a recovery code instead';}
 $('#signin-use-recovery').onclick=e=>{e.preventDefault();useRecovery=!useRecovery;showSecondFactor(true);$(useRecovery?'#signin-recovery input':'#signin-code input').focus();};
 $('#signin-form').onsubmit=async e=>{e.preventDefault();const formEl=e.currentTarget,button=formEl.querySelector('button.primary');button.disabled=true;const form=new FormData(formEl),asking=!$('#signin-2fa').hidden;
-  const body={username:form.get('username'),password:form.get('password'),...(asking&&!useRecovery&&form.get('code')?{code:String(form.get('code')).replace(/\s/g,'')}:{}),...(asking&&useRecovery&&form.get('recoveryCode')?{recoveryCode:String(form.get('recoveryCode')).trim()}:{})};
+  const body={username:form.get('username'),password:form.get('password'),remember:form.get('remember')==='on',...(asking&&!useRecovery&&form.get('code')?{code:String(form.get('code')).replace(/\s/g,'')}:{}),...(asking&&useRecovery&&form.get('recoveryCode')?{recoveryCode:String(form.get('recoveryCode')).trim()}:{})};
   try{const identity=await api('/api/auth/login',{method:'POST',body:JSON.stringify(body)});formEl.reset();useRecovery=false;showSecondFactor(false);$('#login-error').textContent='';await enter(identity);
     if(Number.isInteger(identity.recoveryCodesLeft))notify(identity.recoveryCodesLeft<=3?`Recovery code used. ${identity.recoveryCodesLeft} left: create new ones under Two-factor sign-in.`:`Recovery code used. ${identity.recoveryCodesLeft} left.`,identity.recoveryCodesLeft<=3?'warn':undefined);}
   catch(error){if(error.twoFactorRequired){const first=$('#signin-2fa').hidden;showSecondFactor(true);formEl.querySelector('[name="code"]').value='';formEl.querySelector('[name="recoveryCode"]').value='';$(useRecovery?'#signin-recovery input':'#signin-code input').focus();$('#login-error').textContent=first?'':error.message;}else $('#login-error').textContent=error.message;}
@@ -453,6 +453,14 @@ $('#signout').onclick=async()=>{topology.reset();releases.reset();insights.reset
 $('#header-signout').onclick=$('#signout').onclick;
 $('#change-password').onclick=()=>native.changePassword();
 $('#two-factor').onclick=()=>native.twoFactor();
+// Installable app: the service worker (offline page only, nothing else cached) on secure
+// connections, and an Install button when the browser offers installation (Chrome, Edge,
+// Android). On iPhone and iPad it is Share → Add to Home Screen.
+let installPrompt=null;
+if('serviceWorker' in navigator&&window.isSecureContext)navigator.serviceWorker.register('/workspace/sw.js',{scope:'/workspace/'}).catch(()=>{});
+window.addEventListener('beforeinstallprompt',e=>{e.preventDefault();installPrompt=e;$('#install-app').hidden=false;});
+window.addEventListener('appinstalled',()=>{installPrompt=null;$('#install-app').hidden=true;notify('Anvilonix is installed. Open it from your home screen or app list.');});
+$('#install-app').onclick=async()=>{if(!installPrompt)return;installPrompt.prompt();await installPrompt.userChoice.catch(()=>{});installPrompt=null;$('#install-app').hidden=true;};
 $('#refresh').onclick=()=>{$('#notice').hidden=true;refresh();};
 $('#search').oninput=render;
 window.addEventListener('hashchange',()=>{$('#search').value='';render();window.scrollTo(0,0);});

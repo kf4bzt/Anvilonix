@@ -1,8 +1,9 @@
 import { WebSocket } from 'ws';
-export function createClient(baseUrl, { loginPath = '/login', authorization } = {}) {
+// cookies: a saved [[name, value], ...] to continue a Control session (remembered sign-ins).
+export function createClient(baseUrl, { loginPath = '/login', authorization, cookies: saved = [] } = {}) {
   const url = new URL(baseUrl);
   if (!['http:', 'https:'].includes(url.protocol) || url.username || url.password || url.pathname !== '/' || url.search || url.hash) throw new Error('Use an HTTP(S) origin without embedded credentials');
-  const cookies = new Map();
+  const cookies = new Map(Array.isArray(saved) ? saved.filter(c => Array.isArray(c) && c.length === 2 && c.every(v => typeof v === 'string')) : []);
   async function request(path, options = {}) {
     const response = await fetch(new URL(path, url), {
       ...options, redirect: 'error', signal: AbortSignal.timeout(options.timeoutMs || 12000),
@@ -47,5 +48,5 @@ export function createClient(baseUrl, { loginPath = '/login', authorization } = 
       headers: { 'Content-Type': 'application/json', accept: 'text/event-stream', ...(authorization ? { authorization } : {}), ...(cookies.size ? {cookie: [...cookies].map(([k,v]) => `${k}=${v}`).join('; ')} : {}) },
     });
   }
-  return { request, stream, consoleSocket, graphicalSocket, logFollowSocket, login: (username,password,second={}) => request(loginPath, {method:'POST',body:JSON.stringify({username,password,...second})}) };
+  return { cookies: () => [...cookies], request, stream, consoleSocket, graphicalSocket, logFollowSocket, login: (username,password,second={}) => request(loginPath, {method:'POST',body:JSON.stringify({username,password,...second})}) };
 }

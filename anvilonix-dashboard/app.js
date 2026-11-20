@@ -15,6 +15,7 @@ import {createStatusPage} from './lib/statusPage.js';
 import {maintenanceRequest,windowView} from './lib/maintenance.js';
 import {createScheduleStore,createUpdateScheduler,scheduleInput} from './lib/updateSchedules.js';
 import {createWeeklyReport,reportSettingsInput} from './lib/weeklyReport.js';
+import {createRememberedSessions,REMEMBER_MS} from './lib/rememberedSessions.js';
 import express from 'express';
 import {readFileSync} from 'node:fs';
 import { createIdentityRouter } from './lib/identity.js';
@@ -50,6 +51,10 @@ export function createApp(config, {clientFactory=createClient,clock=Date.now}={}
       if (req.get('sec-fetch-site')==='cross-site' || (origin && origin!==`${req.protocol}://${req.get('host')}`)) return res.status(403).json({error:'Same-origin request required'});
     } next();
   });
+  // Remembered sign-ins ("Keep me signed in on this device") come back after a restart.
+  const remembered=config.dataDir?createRememberedSessions(config.dataDir,{secret:config.sessionSecret,clock}):null;
+  const persistRemembered=()=>remembered?.save([...sessions].filter(([,s])=>s.remember&&!s.revoked).map(([id,s])=>({id,user:s.user,cookies:s.control.cookies?.()||[],expires:s.expires})));
+  const rememberedReady=remembered?remembered.load().then(list=>{for(const r of list)if(!sessions.has(r.id))sessions.set(r.id,{user:r.user,control:clientFactory(config.controlUrl,{cookies:r.cookies}),expires:r.expires,cache:null,pending:null,remember:true});}).catch(()=>{}):Promise.resolve();
   const clean=()=>{for(const [id,s]of sessions)if(s.expires<=clock())sessions.delete(id);for(const[k,f]of failures)if(f.until<=clock())failures.delete(k);};
   const READ_ONLY_ROLES=['viewer','operator'];
   // authAny admits every Control role. Everything not explicitly allowed for it uses
@@ -97,7 +102,7 @@ export function createApp(config, {clientFactory=createClient,clock=Date.now}={}
     }catch(e){res.status(e.displayAccount?503:502).json({error:e.displayAccount?e.message:'The wall display cannot reach Incus Control right now.'});}
   }
   async function authAny(req,res,next){
-    clean(); if(req.session?.display)return displayAuth(req,res,next);
+    await rememberedReady;clean(); if(req.session?.display)return displayAuth(req,res,next);
     const session=sessions.get(req.session?.id);
     if(!session)return res.status(401).json({error:'Sign in required'});
     try {
@@ -122,8 +127,12 @@ export function createApp(config, {clientFactory=createClient,clock=Date.now}={}
       const control=clientFactory(config.controlUrl),user=await control.login(username,password,second);
       if(user.role!=='admin'&&!READ_ONLY_ROLES.includes(user.role))return res.status(403).json({error:'This Incus Control role cannot use Dashboard'});
       if(sessions.size>=1000)return res.status(503).json({error:'Sign-in capacity reached'});
-      if(req.session?.id){const old=sessions.get(req.session.id);if(old)old.revoked=true;sessions.delete(req.session.id);}
-      const id=randomToken();sessions.set(id,{user:{username:user.username,role:user.role},control,expires:clock()+8*3600000,cache:null,pending:null});req.session={id};failures.delete(key);
+      let replacedRemembered=false;
+      if(req.session?.id){const old=sessions.get(req.session.id);if(old){old.revoked=true;replacedRemembered=!!old.remember;}sessions.delete(req.session.id);}
+      const remember=req.body?.remember===true;
+      const id=randomToken();sessions.set(id,{user:{username:user.username,role:user.role},control,expires:clock()+(remember?REMEMBER_MS:8*3600000),cache:null,pending:null,remember});req.session={id};failures.delete(key);
+      if(remember)req.sessionOptions.maxAge=REMEMBER_MS;
+      if(remember||replacedRemembered)await persistRemembered();
       res.json({username:user.username,role:user.role,...(Number.isInteger(user.recoveryCodesLeft)?{recoveryCodesLeft:user.recoveryCodesLeft}:{})});
     }catch(error){
       // The password was right and Control wants the code: not a failed attempt.
@@ -167,7 +176,7 @@ export function createApp(config, {clientFactory=createClient,clock=Date.now}={}
   app.get('/api/workspace/display-keys',auth,async(req,res)=>res.set('Cache-Control','no-store').json({configured:displayConfigured,dataDir:!!displayKeys,keys:displayKeys?await displayKeys.list():[]}));
   app.post('/api/workspace/display-keys',auth,async(req,res,next)=>{try{if(!displayKeys)return res.status(501).json({error:'Display keys need a data directory'});res.status(201).set('Cache-Control','no-store').json(await displayKeys.create(req.body?.name,req.dashboard.user.username));}catch(e){if(e.statusCode===400)return res.status(400).json({error:e.message});next(e);}});
   app.delete('/api/workspace/display-keys/:id',auth,async(req,res,next)=>{try{if(!displayKeys||!(await displayKeys.revoke(req.params.id)))return res.status(404).json({error:'Display not found'});res.json({ok:true});}catch(e){next(e);}});
-  app.post('/api/auth/logout',(req,res)=>{const old=sessions.get(req.session?.id);if(old)old.revoked=true;sessions.delete(req.session?.id);req.session=null;res.json({ok:true});});
+  app.post('/api/auth/logout',async(req,res)=>{const old=sessions.get(req.session?.id);if(old)old.revoked=true;sessions.delete(req.session?.id);req.session=null;if(old?.remember)await persistRemembered();res.json({ok:true});});
   // Two-factor sign-in for your own account (any signed-in role, like the password).
   const twoFactorCall=async(req,res,path,body)=>{
     try{return await req.dashboard.control.request(path,body===undefined?{}:{method:'POST',body:JSON.stringify(body)});}

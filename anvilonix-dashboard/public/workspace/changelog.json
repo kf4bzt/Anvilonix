@@ -1,5 +1,13 @@
 [
   {
+    "version": "0.41.0",
+    "date": "2026-11-20",
+    "items": [
+      "Install the Dashboard as an app on your phone, tablet or computer: it opens full-screen from the home screen. Use the browser's Install option, the + button next to your name, or Share → Add to Home Screen on iPhone.",
+      "Keep me signed in on this device: a sign-in that lasts 7 days and survives Dashboard updates. Without a connection the app shows an offline page."
+    ]
+  },
+  {
     "version": "0.40.0",
     "date": "2026-11-20",
     "items": [
