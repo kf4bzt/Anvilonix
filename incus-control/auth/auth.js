@@ -1,4 +1,5 @@
 import bcrypt from 'bcryptjs';
+import { TOKEN_FORBIDDEN } from '../lib/apiTokens.js';
 
 export function hashPassword(pw) {
   return bcrypt.hash(pw, 10);
@@ -9,9 +10,20 @@ export function verifyPassword(pw, hash) {
   return bcrypt.compare(pw, hash);
 }
 
-export function requireAuth({ getUserStore }) {
+export function requireAuth({ getUserStore, getTokenStore }) {
   return async (req, res, next) => {
     try {
+      // An API token (Authorization: Bearer anx_...) when there is no signed-in session.
+      const authorization = req.get('authorization') || '';
+      if (!req.session?.userId && getTokenStore && authorization.startsWith('Bearer anx_')) {
+        const token = await getTokenStore().verify(authorization.slice(7).trim());
+        if (!token) return res.status(401).json({ error: 'invalid or expired API token' });
+        const path = (req.originalUrl || req.url).split('?')[0];
+        if (TOKEN_FORBIDDEN.some((re) => re.test(path))) return res.status(403).json({ error: 'API tokens cannot manage users, tokens, passwords or two-factor sign-in' });
+        // A plain object in place of the cookie session, so the response never sets a session cookie.
+        Object.defineProperty(req, 'session', { value: { userId: null, tokenId: token.id, username: `token:${token.name}`, role: token.role }, writable: true, configurable: true, enumerable: true });
+        return next();
+      }
       if (!req.session?.userId) return res.status(401).json({ error: 'authentication required' });
 
       const user = await getUserStore().get(req.session.userId);

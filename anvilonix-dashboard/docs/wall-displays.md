@@ -5,11 +5,11 @@ screen or TV, read-only, and keeps it signed in.
 
 ## Set up once
 
-1. In the Dashboard, **Administration → Users**: create a Control account with the
-   **viewer** role, for example `wall`. Display links read the wall data through it. An
-   administrator account is refused.
-2. Set `DISPLAY_USERNAME` and `DISPLAY_PASSWORD` for the Dashboard (the bundle:
-   `deploy/anvilonix/.env`) and restart it: `docker compose up -d`.
+1. In the Dashboard, **Administration → API tokens**: create a token with the **viewer**
+   role, for example `Wall display`. (Or create a viewer account under Users, without
+   two-factor sign-in.) An administrator token or account is refused.
+2. Set `DISPLAY_TOKEN` (or `DISPLAY_USERNAME` and `DISPLAY_PASSWORD`) for the Dashboard
+   (the bundle: `deploy/anvilonix/.env`) and restart it: `docker compose up -d`.
 
 ## Add a screen
 

@@ -93,3 +93,13 @@ npm run init    # create the first admin user
 npm start       # http://localhost:8082
 npm test
 ```
+
+## Signing in to Incus Control with an API token
+
+Deploy can use an Incus Control API token (`anx_…`, operator role) instead of a username
+and password: create it in the Anvilonix Dashboard under Administration → API tokens, then
+either set `INCUS_CONTROL_TOKEN` (the bundle: `DEPLOY_CONTROL_TOKEN`) or paste it into the
+Incus Control Connection page. A token keeps working when someone changes a password or
+turns on two-factor sign-in; revoking it in the Dashboard stops Deploy immediately, and
+Deploy then says the token was rejected. Settings saved in the page win over environment
+variables.

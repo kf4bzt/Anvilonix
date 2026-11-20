@@ -112,6 +112,10 @@ start failure that rolled back on its own, and rollback.
   `DEPLOY_PASSWORD`. Then run `docker compose up -d` again.
 - **Status page:** with service checks in Monitoring, create a shareable read-only link under
   Administration → Status page ([guide](../../anvilonix-dashboard/docs/status-page.md)).
+- **API tokens:** give Deploy (`DEPLOY_CONTROL_TOKEN`, operator) and the wall display
+  (`DISPLAY_TOKEN`, viewer) tokens from Administration → API tokens instead of accounts
+  ([guide](../../anvilonix-dashboard/docs/api-tokens.md)). Maintenance windows:
+  [guide](../../anvilonix-dashboard/docs/maintenance-windows.md).
 - **Two-factor sign-in:** nothing to set (it uses `CONTROL_BACKUP_SECRET`, which `init.sh`
   generates; keep it unchanged). Leave it off for the display and Deploy service accounts
   ([guide](../../anvilonix-dashboard/docs/two-factor.md)).

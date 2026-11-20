@@ -9,7 +9,12 @@ export function validateConnection(input) {
   let url;
   try { url = new URL(input.url); } catch { throw invalid('Enter a complete Incus Control URL, including http:// or https://'); }
   if (!['http:', 'https:'].includes(url.protocol) || url.username || url.password || url.search || url.hash) throw invalid('Use an HTTP(S) URL without embedded credentials, query or fragment');
-  if (typeof input.username !== 'string' || !input.username.trim() || input.username.length > 200) throw invalid('Control username required (maximum 200 characters)');
+  // An API token (anx_...) instead of a username and password.
+  if (typeof input.token === 'string' && input.token) {
+    if (!/^anx_[a-f0-9]{12}_[A-Za-z0-9_-]{43}$/.test(input.token.trim())) throw invalid('That is not an Incus Control API token (they start with anx_)');
+    return { url: url.href.replace(/\/+$/, ''), token: input.token.trim() };
+  }
+  if (typeof input.username !== 'string' || !input.username.trim() || input.username.length > 200) throw invalid('Control username and password, or an API token, required');
   if (typeof input.password !== 'string' || !input.password || input.password.length > 4096) throw invalid('Control password required (maximum 4096 characters)');
   return { url: url.href.replace(/\/+$/, ''), username: input.username.trim(), password: input.password };
 }
@@ -17,7 +22,7 @@ export function validateConnection(input) {
 export async function createConnectionSettings({ path, secret, defaults = {}, clientFactory = createDeployClient }) {
   // The runtime session secret remains outside the data volume (Kubernetes Secret).
   const key = scryptSync(secret, 'anvilonix-deploy-connection-v1', 32);
-  let current = defaults.url && defaults.username && defaults.password ? { ...defaults } : null;
+  let current = defaults.url && defaults.token ? { url: defaults.url, token: defaults.token } : defaults.url && defaults.username && defaults.password ? { url: defaults.url, username: defaults.username, password: defaults.password } : null;
   let source = current ? 'environment' : 'disconnected';
   let client;
   let queue = Promise.resolve();
@@ -32,7 +37,7 @@ export async function createConnectionSettings({ path, secret, defaults = {}, cl
       source = 'saved';
     }
   } catch (error) { if (error.code !== 'ENOENT') throw new Error('Cannot decrypt saved Control settings. Restore the original SESSION_SECRET and data file before restarting.'); }
-  function makeClient(connection) { return clientFactory({ baseUrl: connection.url, username: connection.username, password: connection.password }); }
+  function makeClient(connection) { return clientFactory({ baseUrl: connection.url, username: connection.username, password: connection.password, token: connection.token }); }
   async function persist(connection) {
     let record = { version: 1, disabled: true };
     if (connection) {
@@ -51,7 +56,12 @@ export async function createConnectionSettings({ path, secret, defaults = {}, cl
     const username = typeof input?.username === 'string' ? input.username.trim() : '';
     // Never forward a retained password to a different host or account.
     if (input?.password !== undefined && typeof input.password !== 'string') throw invalid('Control password must be text');
-    const password = input?.password || (current && url === current.url.replace(/\/+$/, '') && username === current.username ? current.password : '');
+    const sameUrl = current && url === current.url.replace(/\/+$/, '');
+    if (input?.token !== undefined && typeof input.token !== 'string') throw invalid('API token must be text');
+    // A saved token is kept when the URL is unchanged and no account is entered instead.
+    const token = input?.token || (!username && sameUrl && current.token ? current.token : '');
+    if (token) return validateConnection({ url, token });
+    const password = input?.password || (sameUrl && username === current.username ? current.password : '');
     return validateConnection({ url, username, password });
   }
   async function verify(connection) {
@@ -64,17 +74,17 @@ export async function createConnectionSettings({ path, secret, defaults = {}, cl
       return { ok: true, serverCount: servers.length };
     } catch (error) {
       // 422, not 502: a reverse proxy in front of Deploy often replaces 5xx bodies, which hid this message.
-      if (error?.twoFactor) throw Object.assign(new Error(error.message), { statusCode: 422 });
+      if (error?.twoFactor || error?.tokenRejected) throw Object.assign(new Error(error.message), { statusCode: 422 });
       throw Object.assign(new Error('Connection failed. Check the Incus Control URL (its API, for example http://incus-control:8080, not the Anvilonix Dashboard), its TLS certificate, and an operator or admin account.'), { statusCode: 422 });
     }
   }
   return {
-    describe() { return { configured: !!current, url: current?.url || '', username: current?.username || '', hasPassword: !!current?.password, source }; },
+    describe() { return { configured: !!current, url: current?.url || '', username: current?.username || '', hasPassword: !!current?.password, auth: current?.token ? 'token' : current ? 'account' : null, tokenPrefix: current?.token ? current.token.slice(0, 16) : '', source }; },
     getClient() {
       if (!current) throw Object.assign(new Error('Connect to Incus Control in Settings first'), { statusCode: 503 });
       return client ||= makeClient(current);
     },
-    test(input) { return verify(candidate(input)); },
+    async test(input) { return verify(candidate(input)); },
     save(input) { return mutate(async () => { const next = candidate(input); await verify(next); await persist(next); return this.describe(); }); },
     disconnect() { return mutate(async () => { await persist(null); return this.describe(); }); },
   };

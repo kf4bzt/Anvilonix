@@ -35,10 +35,12 @@ test('Status page: an administrator creates a link; anyone with it sees status w
   await viewer.goto(link);
   await expect(viewer.locator('.banner')).toHaveText('Partial outage');
   await expect(viewer.locator('.services li').filter({hasText:'RustFS'})).toContainText('99.97%');
-  await expect(viewer.locator('.incidents')).toContainText('Gitea is down');
-  await expect(viewer.locator('.incidents')).toContainText('RustFS was down for 25 min');
+  await expect(viewer.locator('.services li').filter({hasText:'RustFS'})).toContainText('Maintenance until');
+  await expect(viewer.locator('body')).toContainText('RustFS under maintenance');
+  await expect(viewer.locator('.incident-list')).toContainText('Gitea is down');
+  await expect(viewer.locator('.incident-list')).toContainText('RustFS was down for 25 min');
   const text=await viewer.locator('body').textContent();
-  for(const hidden of ['10.0.0.5','git.lab','HTTP 502','Timed out'])expect(text).not.toContain(hidden);
+  for(const hidden of ['10.0.0.5','git.lab','HTTP 502','Timed out','rack 2'])expect(text).not.toContain(hidden);
   await panel.getByRole('button',{name:'Turn off'}).click();
   await panel.getByRole('button',{name:'Confirm turn off'}).click();
   await expect(panel).toContainText('No link exists');

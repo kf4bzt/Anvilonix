@@ -40,7 +40,8 @@ Administrators cannot reset their own; turn it off from your own dialog instead.
 Accounts that services sign in with have no one to type a code. If one has two-factor on,
 that service stops working: Deploy, for example, cannot create instances, and the Dashboard's
 Deploy page and Administration say that Deploy's Control account has two-factor turned on.
-Give each service its own account (Deploy needs the operator role). Leave two-factor off for:
+Better still, give each service an API token instead of an account ([API tokens](api-tokens.md)).
+Otherwise give each service its own account (Deploy needs the operator role). Leave two-factor off for:
 the wall display account (`DISPLAY_USERNAME`), Deploy's Control account
 (`DEPLOY_CONTROL_USERNAME`), and any account a script uses.
 

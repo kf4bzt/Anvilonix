@@ -16,7 +16,7 @@
 
 services:
   incus-control:
-    image: ${ANVILONIX_REGISTRY:-registry.timsseclab.com/kf4bzt/homelab}/incus-control:0.2.0-alpha.68
+    image: ${ANVILONIX_REGISTRY:-registry.timsseclab.com/kf4bzt/homelab}/incus-control:0.2.0-alpha.69
     container_name: incus-control
     restart: unless-stopped
     environment:
@@ -43,7 +43,7 @@ services:
     networks: [anvilonix-net]
 
   anvilonix-dashboard:
-    image: ${ANVILONIX_REGISTRY:-registry.timsseclab.com/kf4bzt/homelab}/anvilonix-dashboard:0.37.1
+    image: ${ANVILONIX_REGISTRY:-registry.timsseclab.com/kf4bzt/homelab}/anvilonix-dashboard:0.38.0
     container_name: anvilonix-dashboard
     restart: unless-stopped
     ports:
@@ -69,6 +69,7 @@ services:
       HOSTS_URL: ${DASHBOARD_HOSTS_URL:-}
       HOSTS_TOKEN: ${HOSTS_TOKEN:-}
       # Wall displays: a read-only (viewer) Control account; see README, Wall displays.
+      DISPLAY_TOKEN: ${DISPLAY_TOKEN:-}
       DISPLAY_USERNAME: ${DISPLAY_USERNAME:-}
       DISPLAY_PASSWORD: ${DISPLAY_PASSWORD:-}
     volumes:
@@ -114,7 +115,7 @@ services:
 
   anvilonix-monitoring:
     profiles: [monitoring]
-    image: ${ANVILONIX_REGISTRY:-registry.timsseclab.com/kf4bzt/homelab}/anvilonix-monitoring:0.5.0
+    image: ${ANVILONIX_REGISTRY:-registry.timsseclab.com/kf4bzt/homelab}/anvilonix-monitoring:0.6.0
     container_name: anvilonix-monitoring
     restart: unless-stopped
     environment:
@@ -135,7 +136,7 @@ services:
 
   anvilonix-deploy:
     profiles: [deploy]
-    image: ${ANVILONIX_REGISTRY:-registry.timsseclab.com/kf4bzt/homelab}/anvilonix-deploy:0.5.5
+    image: ${ANVILONIX_REGISTRY:-registry.timsseclab.com/kf4bzt/homelab}/anvilonix-deploy:0.6.0
     container_name: anvilonix-deploy
     restart: unless-stopped
     environment:
@@ -145,6 +146,8 @@ services:
       SESSION_SECRET: ${DEPLOY_SESSION_SECRET:?Run ./init.sh first}
       INCUS_CONTROL_URL: http://incus-control:8080
       # A Control account for Deploy; create it after the first sign-in (see README).
+      # An API token (Dashboard: Administration -> API tokens, operator role) instead of an account.
+      INCUS_CONTROL_TOKEN: ${DEPLOY_CONTROL_TOKEN:-}
       INCUS_CONTROL_USERNAME: ${DEPLOY_CONTROL_USERNAME:-}
       INCUS_CONTROL_PASSWORD: ${DEPLOY_CONTROL_PASSWORD:-}
     volumes:

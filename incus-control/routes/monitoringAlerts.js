@@ -29,10 +29,11 @@ export function resourceAlertEvent(body) {
   const rule = body?.rule, key = text(body?.key, 600), title = text(body?.title, 200), message = text(body?.message ?? '', 1000), subject = text(body?.subject ?? '', 300);
   if (!Object.hasOwn(RESOURCE_RULES, rule) || !key || !title || message === null || subject === null) return null;
   if (!['warning', 'critical'].includes(body?.severity) || !['firing', 'resolved'].includes(body?.state)) return null;
-  return { key: `monitoring:${key}`, rule, serverId: '', subject, severity: body.severity, state: body.state, title, message };
+  const serverId = text(body?.serverId ?? '', 200);
+  return { key: `monitoring:${key}`, rule, serverId: serverId || '', subject, severity: body.severity, state: body.state, title, message };
 }
 
-export function monitoringAlertRoutes({ getAlertStore, sendAlert, token = process.env.MONITORING_TOKEN || '' }) {
+export function monitoringAlertRoutes({ getAlertStore, sendAlert, getMaintenance = null, token = process.env.MONITORING_TOKEN || '' }) {
   const router = Router();
   router.post('/api/integrations/monitoring/v1/service-alerts', monitoringAuth(token), asyncHandler(async (req, res) => {
     const event = serviceAlertEvent(req.body);
@@ -40,10 +41,16 @@ export function monitoringAlertRoutes({ getAlertStore, sendAlert, token = proces
     const { webhook } = await getAlertStore().getConfig();
     if (!webhook) return res.json({ delivered: false, reason: 'No alert webhook is configured' });
     if (!meetsMinimum(webhook, event)) return res.json({ delivered: false, reason: 'Below the webhook minimum severity' });
+    if (getMaintenance && await getMaintenance().covering(event)) return res.json({ delivered: false, reason: 'Covered by a maintenance window' });
     try { await sendAlert(webhook, event); }
     catch (e) { return res.status(502).json({ error: `Delivery failed: ${e.expose ? e.message : 'the destination did not accept the message'}` }); }
     res.json({ delivered: true });
   }));
+  // Active and upcoming (7 days) maintenance windows, for uptime and the status page.
+  router.get('/api/integrations/monitoring/v1/maintenance', monitoringAuth(token), asyncHandler(async (_req, res) => {
+    res.json({ schemaVersion: 1, windows: getMaintenance ? (await getMaintenance().current()).map(({ id, scope, reason, startsAt, endsAt, endedAt }) => ({ id, scope, reason, startsAt, endsAt: endedAt || endsAt })) : [] });
+  }));
+
   router.get('/api/integrations/monitoring/v1/rules', monitoringAuth(token), asyncHandler(async (_req, res) => {
     const { rules = {} } = await getAlertStore().getConfig();
     res.json({ schemaVersion: 1, rules: Object.fromEntries(MONITORING_RULES.map((name) => [name, { ...DEFAULT_RULES[name], ...rules[name] }])) });
@@ -57,6 +64,7 @@ export function monitoringAlertRoutes({ getAlertStore, sendAlert, token = proces
     if (event.state === 'firing' && rules[RESOURCE_RULES[event.rule]]?.enabled === false) return res.json({ delivered: false, reason: 'Rule is disabled' });
     if (!webhook) return res.json({ delivered: false, reason: 'No alert webhook is configured' });
     if (!meetsMinimum(webhook, event)) return res.json({ delivered: false, reason: 'Below the webhook minimum severity' });
+    if (getMaintenance && await getMaintenance().covering(event)) return res.json({ delivered: false, reason: 'Covered by a maintenance window' });
     try { await sendAlert(webhook, event); }
     catch (e) { return res.status(502).json({ error: `Delivery failed: ${e.expose ? e.message : 'the destination did not accept the message'}` }); }
     res.json({ delivered: true });

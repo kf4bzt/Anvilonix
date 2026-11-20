@@ -12,6 +12,7 @@ import {insightsView} from './lib/monitoringInsights.js';
 import {secondFactor,qrRows,statusView,codesView} from './lib/twoFactor.js';
 import {servicesView,publicStatusView} from './lib/serviceStatus.js';
 import {createStatusPage} from './lib/statusPage.js';
+import {maintenanceRequest,windowView} from './lib/maintenance.js';
 import express from 'express';
 import {readFileSync} from 'node:fs';
 import { createIdentityRouter } from './lib/identity.js';
@@ -55,7 +56,8 @@ export function createApp(config, {clientFactory=createClient,clock=Date.now}={}
   // cookie, so it survives restarts; every request rechecks the key. It reads the wall data
   // through one non-administrator Control account and can do nothing else.
   const displayKeys=config.dataDir?createDisplayKeys(config.dataDir,{clock}):null;
-  const displayConfigured=!!(displayKeys&&config.displayUsername&&config.displayPassword);
+  // DISPLAY_TOKEN (a viewer API token) or DISPLAY_USERNAME and DISPLAY_PASSWORD.
+  const displayConfigured=!!(displayKeys&&(config.displayToken||(config.displayUsername&&config.displayPassword)));
   const DISPLAY_MAX_AGE=30*86400000;
   // The only routes a wall display session may use mark themselves with this, ahead of authAny.
   const displayAllowed=(req,res,next)=>{req.displayAllowed=true;next();};
@@ -63,6 +65,13 @@ export function createApp(config, {clientFactory=createClient,clock=Date.now}={}
   function getDisplaySession(){
     if(displaySession)return Promise.resolve(displaySession);
     displayLogin??=(async()=>{
+      if(config.displayToken){
+        const control=clientFactory(config.controlUrl,{authorization:`Bearer ${config.displayToken}`});
+        const user=await control.request('/api/me').catch(e=>{if(e.status===401)throw Object.assign(new Error('Incus Control rejected the wall display token (DISPLAY_TOKEN): it was revoked or has expired. Create a new viewer token.'),{displayAccount:true});throw e;});
+        if(user.role==='admin')throw Object.assign(new Error('The wall display token must not have the administrator role. Use a viewer token.'),{displayAccount:true});
+        displaySession={user:{username:user.username,role:'viewer'},control,expires:Infinity,cache:null,pending:null,display:true};
+        return displaySession;
+      }
       const control=clientFactory(config.controlUrl);
       // A display has no one to type a code, so its account must not use two-factor sign-in.
       const user=await control.login(config.displayUsername,config.displayPassword).catch(e=>{if(/two-factor/.test(e.upstreamMessage||''))throw Object.assign(new Error('The wall display account uses two-factor sign-in, which a screen cannot answer. Use a viewer account without it.'),{displayAccount:true});throw e;});
@@ -254,6 +263,26 @@ export function createApp(config, {clientFactory=createClient,clock=Date.now}={}
       res.json(publicCache.body);
     }catch(e){if(e.expose)return res.status(503).json({error:'Status is temporarily unavailable.'});next(e);}
   });
+
+  // Older Control versions do not have these routes.
+  const controlFeature=(e,what)=>{if(e.status===404)throw Object.assign(new Error(`Update Incus Control to 0.2.0-alpha.69 or later for ${what}.`),{statusCode:409,expose:true});if(e.status===400&&e.upstreamMessage)throw Object.assign(new Error(e.upstreamMessage.charAt(0).toUpperCase()+e.upstreamMessage.slice(1)+'.'),{statusCode:400,expose:true});throw e;};
+  // API tokens (administrators): for services and scripts instead of a person's account.
+  const tokenView=t=>({id:String(t.id),name:String(t.name),role:String(t.role),prefix:String(t.prefix),createdAt:t.createdAt||null,createdBy:t.createdBy||'',expiresAt:t.expiresAt||null,lastUsedAt:t.lastUsedAt||null});
+  app.get('/api/workspace/api-tokens',auth,async(req,res,next)=>{try{const r=await req.dashboard.control.request('/api/tokens').catch(e=>controlFeature(e,'API tokens'));res.set('Cache-Control','no-store').json((Array.isArray(r)?r:[]).map(tokenView));}catch(e){next(e);}});
+  app.post('/api/workspace/api-tokens',auth,async(req,res,next)=>{try{
+    const {name,role,expiresInDays}=req.body||{};
+    if(!['viewer','operator','admin'].includes(role))return res.status(400).json({error:'Choose a role'});
+    if(role==='admin'&&req.body?.confirmAdmin!==true)return res.status(400).json({error:'Confirm that this token may do anything an administrator can, except manage accounts and tokens'});
+    const r=await req.dashboard.control.request('/api/tokens',{method:'POST',body:JSON.stringify({name,role,expiresInDays:expiresInDays||null})}).catch(e=>controlFeature(e,'API tokens'));
+    if(typeof r?.token!=='string'||!/^anx_[a-f0-9]{12}_[A-Za-z0-9_-]{43}$/.test(r.token))return res.status(502).json({error:'Incus Control returned an invalid token'});
+    res.status(201).set('Cache-Control','no-store').json({...tokenView(r),token:r.token});
+  }catch(e){next(e);}});
+  app.delete('/api/workspace/api-tokens/:id',auth,async(req,res,next)=>{try{if(!/^[a-f0-9]{12}$/.test(req.params.id))return res.status(400).json({error:'Invalid token'});await req.dashboard.control.request(`/api/tokens/${req.params.id}`,{method:'DELETE'}).catch(e=>controlFeature(e,'API tokens'));res.json({ok:true});}catch(e){next(e);}});
+
+  // Maintenance windows: anyone signed in sees them; administrators schedule and end them.
+  app.get('/api/workspace/maintenance',authAny,async(req,res,next)=>{try{const r=await req.dashboard.control.request('/api/maintenance').catch(e=>controlFeature(e,'maintenance windows'));res.set('Cache-Control','no-store').json((Array.isArray(r)?r:[]).slice(0,200).map(windowView));}catch(e){next(e);}});
+  app.post('/api/workspace/maintenance',auth,async(req,res,next)=>{try{const body=maintenanceRequest(req.body);const r=await req.dashboard.control.request('/api/maintenance',{method:'POST',body:JSON.stringify(body)}).catch(e=>controlFeature(e,'maintenance windows'));req.dashboard.cache=null;res.status(201).json(windowView({...r,state:Date.parse(r.startsAt)>clock()?'upcoming':'active'}));}catch(e){next(e);}});
+  app.post('/api/workspace/maintenance/:id/end',auth,async(req,res,next)=>{try{if(!/^[A-Za-z0-9-]{1,64}$/.test(req.params.id))return res.status(400).json({error:'Invalid window'});const r=await req.dashboard.control.request(`/api/maintenance/${req.params.id}/end`,{method:'POST',body:'{}'}).catch(e=>controlFeature(e,'maintenance windows'));req.dashboard.cache=null;res.json(windowView(r));}catch(e){next(e);}});
 
   // Monitoring insights: forecasts, right-sizing and active resource alerts (any signed-in role).
   app.get('/api/monitoring/insights',authAny,async(req,res,next)=>{

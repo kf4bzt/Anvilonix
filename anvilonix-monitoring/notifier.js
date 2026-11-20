@@ -64,7 +64,7 @@ export function createControlResourceNotifier(panelUrl, token, fetcher = fetch) 
     const res = await fetcher(url, {
       method: 'POST', redirect: 'error', signal: AbortSignal.timeout(15000),
       headers: { 'content-type': 'application/json', authorization: `Bearer ${token}` },
-      body: JSON.stringify({ key: event.key, rule: event.rule, subject: event.subject, severity: event.severity, state: event.state, title: event.title.slice(0, 200), message: event.message.slice(0, 1000) }),
+      body: JSON.stringify({ key: event.key, rule: event.rule, subject: event.subject, ...(event.ref?.serverId ? { serverId: event.ref.serverId } : {}), severity: event.severity, state: event.state, title: event.title.slice(0, 200), message: event.message.slice(0, 1000) }),
     });
     const body = await res.json().catch(() => ({}));
     if (res.status === 404) throw new Error('Incus Control does not accept resource alerts yet; update it');

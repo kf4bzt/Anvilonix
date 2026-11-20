@@ -91,8 +91,20 @@ export async function start(env = process.env) {
   const historyFile = demo ? null : env.HISTORY_FILE ?? fileURLToPath(new URL('./data/history.json',import.meta.url));
   const incidents = createIncidents({file: historyFile ? join(dirname(historyFile),'incidents.json') : null});
   await incidents.load();
-  // Every down/recovered event is recorded as an incident, then sent to the alert destination.
-  const services = createServiceMonitor({checks, notify: async (alert) => { await incidents.observe(alert); if (notifier) await notifier(alert); }});
+  // Maintenance windows from Control (read every minute). While a service is under
+  // maintenance its checks do not count toward uptime, and an outage is marked as planned.
+  const maint = {windows: [], readAt: 0};
+  async function refreshMaintenance() {
+    if (demo || Date.now() - maint.readAt < 60000) return;
+    maint.readAt = Date.now();
+    try { const r = await fetchJson(new URL('/api/integrations/monitoring/v1/maintenance',panel),token); if (r?.schemaVersion === 1 && Array.isArray(r.windows)) maint.windows = r.windows.slice(0,200); }
+    catch { /* an older Control has no maintenance; keep the last list */ }
+  }
+  const activeWindow = (w, now) => Date.parse(w.startsAt) <= now && now < Date.parse(w.endsAt);
+  const serviceMaintenance = (name, now = Date.now()) => maint.windows.find((w) => activeWindow(w, now) && (w.scope?.kind === 'all' || (w.scope?.kind === 'service' && w.scope.name === name))) || null;
+  // Every down/recovered event is recorded as an incident, then sent to the alert destination
+  // (Control holds alerts a maintenance window covers).
+  const services = createServiceMonitor({checks, notify: async (alert) => { await incidents.observe({...alert, maintenance: !!serviceMaintenance(alert.name)}); if (notifier) await notifier(alert); }});
   const sample = createSampler(), hostSample = createHostSampler(), previousHost=new Map();
   const history = createHistory({file: historyFile || null});
   await history.load();
@@ -116,9 +128,11 @@ export async function start(env = process.env) {
   };
   function serviceStatus() {
     const uptime = (name) => Object.fromEntries(['24h','7d','30d'].map((r) => { const s = history.summary(`service:${name}:up`, r); return [r, s ? Math.round(s.mean * 100000) / 1000 : null]; }));
-    return {generatedAt: new Date().toISOString(), services: state.services.map((s) => {
+    const now = Date.now();
+    return {generatedAt: new Date(now).toISOString(), maintenance: maint.windows.filter((w) => Date.parse(w.endsAt) > now && ['all','service'].includes(w.scope?.kind)).map(({scope, reason, startsAt, endsAt}) => ({scope: {kind: scope.kind, ...(scope.name ? {name: scope.name} : {})}, reason, startsAt, endsAt})), services: state.services.map((s) => {
+      const m = serviceMaintenance(s.name, now);
       const latency = history.summary(`service:${s.name}:latency`, '24h');
-      return {name: s.name, url: s.url, state: s.state, checkedAt: s.checkedAt, latencyMs: s.latencyMs, error: s.error, downSince: s.downSince, uptime: uptime(s.name), avgLatencyMs24h: latency ? Math.round(latency.mean) : null};
+      return {name: s.name, url: s.url, state: s.state, checkedAt: s.checkedAt, latencyMs: s.latencyMs, error: s.error, downSince: s.downSince, uptime: uptime(s.name), avgLatencyMs24h: latency ? Math.round(latency.mean) : null, maintenance: m ? {until: m.endsAt, reason: m.reason} : null};
     }), incidents: incidents.recent(30).slice(0, 50)};
   }
   function insights() {
@@ -135,10 +149,11 @@ export async function start(env = process.env) {
   // Independent of the panel poll, so a service is still checked while Incus Control is unreachable.
   async function checkServices() {
     try {
+      await refreshMaintenance();
       await services.tick(); state.services = services.list();
       // Each check: 1 or 0 for uptime, and the response time of a passing check.
       const values = {};
-      for (const s of state.services) if (s.checkedAt) { values[`service:${s.name}:up`] = s.error === null ? 1 : 0; if (s.error === null && Number.isFinite(s.latencyMs)) values[`service:${s.name}:latency`] = s.latencyMs; }
+      for (const s of state.services) if (s.checkedAt && !serviceMaintenance(s.name)) { values[`service:${s.name}:up`] = s.error === null ? 1 : 0; if (s.error === null && Number.isFinite(s.latencyMs)) values[`service:${s.name}:latency`] = s.latencyMs; }
       history.record(values);
     }
     finally { if (!stopped) serviceTimer = setTimeout(checkServices,interval); }

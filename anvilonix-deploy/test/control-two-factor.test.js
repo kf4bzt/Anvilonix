@@ -61,3 +61,38 @@ test('a failed connection test answers 422 with its message, so a reverse proxy 
   assert.equal(res.status, 422);
   assert.match((await res.json()).error, /its API, for example http:\/\/incus-control:8080, not the Anvilonix Dashboard/);
 });
+
+test('an API token replaces the account: sent on every request, never a sign-in; a revoked token is explained', async (t) => {
+  const TOKEN = `anx_${'a'.repeat(12)}_${'b'.repeat(43)}`;
+  let revoked = false;
+  const seen = [];
+  const server = http.createServer((req, res) => {
+    res.setHeader('content-type', 'application/json');
+    seen.push([req.url, req.headers.authorization || '', req.headers.cookie || '']);
+    if (req.headers.authorization !== `Bearer ${TOKEN}` || revoked) { res.statusCode = 401; return res.end('{"error":"invalid or expired API token"}'); }
+    if (req.url === '/api/me') return res.end('{"username":"token:Deploy","role":"operator"}');
+    if (req.url === '/api/servers') return res.end('[{"id":"lab"}]');
+    res.statusCode = 404; res.end('{}');
+  });
+  await new Promise((r) => server.listen(0, '127.0.0.1', r));
+  t.after(() => new Promise((r) => server.close(r)));
+  const url = `http://127.0.0.1:${server.address().port}`;
+  const dir = await mkdtemp(join(tmpdir(), 'deploy-token-'));
+  t.after(() => rm(dir, { recursive: true, force: true }));
+  const settings = await createConnectionSettings({ path: join(dir, 'connection-settings.json'), secret: 's'.repeat(32) });
+  await assert.rejects(settings.test({ url, token: 'not-a-token' }), /not an Incus Control API token/);
+  assert.deepEqual(await settings.test({ url, token: TOKEN }), { ok: true, serverCount: 1 });
+  const saved = await settings.save({ url, token: TOKEN });
+  assert.deepEqual([saved.auth, saved.tokenPrefix, saved.username], ['token', TOKEN.slice(0, 16), '']);
+  // Saving again without retyping keeps the token.
+  assert.equal((await settings.save({ url })).auth, 'token');
+  assert.ok(seen.every(([path, auth]) => path !== '/login' && auth === `Bearer ${TOKEN}`));
+  assert.deepEqual(await settings.getClient().listServers(), [{ id: 'lab' }]);
+  revoked = true;
+  await assert.rejects(settings.getClient().listServers(), (e) => e.tokenRejected === true && /revoked, has expired/.test(e.message));
+  // A token from the environment is used when nothing is saved.
+  const envDir = await mkdtemp(join(tmpdir(), 'deploy-token-env-'));
+  t.after(() => rm(envDir, { recursive: true, force: true }));
+  const fromEnv = await createConnectionSettings({ path: join(envDir, 'c.json'), secret: 's'.repeat(32), defaults: { url, token: TOKEN, username: '', password: '' } });
+  assert.deepEqual([fromEnv.describe().auth, fromEnv.describe().source], ['token', 'environment']);
+});

@@ -10,9 +10,11 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { createApp } from '../../app.js';
 
-export async function startLogDashboard({ stopped = false, snapshotPolicy = false, snapshotExpiry = false, imageCleanup = false, resources = false, insights = false, releases = false, diagnostics = false, topology = false, declarations = false, maintenanceRuns = false, failure = false, drills = false, forwards = false, loadBalancers = false, assistant = false, gitops = false, hosts = false, fresh = false, golden = false, live = false, display = false, alerts = false, history = false, twoFactor = false, deployIssue = false } = {}) {
+export async function startLogDashboard({ stopped = false, snapshotPolicy = false, snapshotExpiry = false, imageCleanup = false, resources = false, insights = false, releases = false, diagnostics = false, topology = false, declarations = false, maintenanceRuns = false, failure = false, drills = false, forwards = false, loadBalancers = false, assistant = false, gitops = false, hosts = false, fresh = false, golden = false, live = false, display = false, alerts = false, history = false, twoFactor = false, deployIssue = false, ops = false } = {}) {
   const alertState={webhook:null},alertWrites=[];
   const tfa={enabled:twoFactor==='on',recoveryUsed:false,calls:[]};
+  // ops: Control keeps API tokens and maintenance windows in memory.
+  const opsState={tokens:[],windows:[]};
   // history: a Monitoring with one node and the 'web' workload, and generated history
   // (a gap 90–60 minutes ago) for any series it is asked for.
   const historyCalls=[];
@@ -23,8 +25,9 @@ export async function startLogDashboard({ stopped = false, snapshotPolicy = fals
       workloads:[{id:'["lab","default","web"]',name:'web',project:'default',node:'member-a',nodeId:'node-a',kind:'container',status:'Running',cpuCoresUsed:0.4,cpuPercent:20,cpuAllocated:2,memoryUsed:700*1048576,memoryAllocated:2*1024**3}],
       storage:[{id:'pool-a',name:'default',serverName:'Synthetic lab',node:'member-a',nodeId:'node-a',driver:'zfs',status:'Created',used:40*1024**3,total:100*1024**3,volumes:[]}]}};
     if(path==='/api/services/status')return {generatedAt:iso,services:[
-        {name:'RustFS',url:'http://10.0.0.5:9000/health',state:'up',checkedAt:iso,latencyMs:38,error:null,downSince:null,uptime:{'24h':99.31,'7d':99.9,'30d':99.97},avgLatencyMs24h:41},
+        {name:'RustFS',url:'http://10.0.0.5:9000/health',state:'up',checkedAt:iso,latencyMs:38,error:null,downSince:null,uptime:{'24h':99.31,'7d':99.9,'30d':99.97},avgLatencyMs24h:41,maintenance:{until:new Date(now+3600000).toISOString(),reason:'Disk swap in rack 2'}},
         {name:'Gitea',url:'https://git.lab.invalid/api/healthz',state:'down',checkedAt:iso,latencyMs:null,error:'HTTP 502',downSince:new Date(now-12*60000).toISOString(),uptime:{'24h':97.2,'7d':99.6,'30d':99.88},avgLatencyMs24h:120}],
+      maintenance:[{scope:{kind:'service',name:'RustFS'},reason:'Disk swap in rack 2',startsAt:new Date(now-60000).toISOString(),endsAt:new Date(now+3600000).toISOString()}],
       incidents:[{name:'Gitea',start:new Date(now-12*60000).toISOString(),end:null,error:'HTTP 502'},{name:'RustFS',start:new Date(now-3*86400000).toISOString(),end:new Date(now-3*86400000+25*60000).toISOString(),error:'Timed out after 10s'}]};
     if(path==='/api/insights'){const web={id:'["lab","default","web"]',name:'web',project:'default',node:'member-a',serverId:'lab',serverName:'Synthetic lab'};
       return {generatedAt:iso,rulesSource:'control',
@@ -105,6 +108,14 @@ export async function startLogDashboard({ stopped = false, snapshotPolicy = fals
         },
         async request(path, options = {}) {
             calls.push({ path, method: options.method || 'GET' });
+            if(ops&&path.startsWith('/api/tokens')){const b=options.body?JSON.parse(options.body):{};
+              if(options.method==='POST'){const id=String(opsState.tokens.length+1).padStart(12,'0');const t={id,name:b.name,role:b.role,prefix:`anx_${id}`,createdAt:new Date().toISOString(),createdBy:'alice',expiresAt:b.expiresInDays?new Date(Date.now()+b.expiresInDays*86400000).toISOString():null,lastUsedAt:null};opsState.tokens.push(t);return {...t,token:`anx_${id}_${'k'.repeat(43)}`};}
+              if(options.method==='DELETE'){opsState.tokens=opsState.tokens.filter(t=>!path.endsWith(t.id));return {ok:true};}
+              return opsState.tokens;}
+            if(ops&&path.startsWith('/api/maintenance')){const b=options.body?JSON.parse(options.body):{},now=Date.now();
+              if(path==='/api/maintenance'&&options.method==='POST'){const start=b.startsAt?Date.parse(b.startsAt):now;const w={id:`w${opsState.windows.length+1}`,scope:b.scope,reason:b.reason||'',startsAt:new Date(start).toISOString(),endsAt:b.endsAt||new Date(start+b.durationMinutes*60000).toISOString(),createdBy:'alice'};opsState.windows.push(w);return w;}
+              if(path.endsWith('/end')){const w=opsState.windows.find(x=>path.includes(`/${x.id}/`));if(Date.parse(w.startsAt)>now){opsState.windows=opsState.windows.filter(x=>x!==w);return {...w,state:'deleted'};}w.endedAt=new Date(now).toISOString();w.endedBy='alice';return {...w,state:'ended'};}
+              return opsState.windows.map(w=>({...w,state:w.endedAt||Date.parse(w.endsAt)<=now?'ended':Date.parse(w.startsAt)>now?'upcoming':'active'}));}
             if(twoFactor&&path.startsWith('/api/me/2fa')){
               const body=options.body?JSON.parse(options.body):{};tfa.calls.push({path,body});
               if(path==='/api/me/2fa')return {available:true,enabled:tfa.enabled,enabledAt:tfa.enabled?'2026-11-20T10:00:00Z':null,recoveryCodesLeft:tfa.enabled?10:null};
@@ -222,7 +233,7 @@ export async function startLogDashboard({ stopped = false, snapshotPolicy = fals
     const server = http.createServer(app); app.locals.attachConsoles(server);
     await new Promise(resolve => server.listen(0, '127.0.0.1', resolve));
     return {
-        url: `http://127.0.0.1:${server.address().port}`, serviceMemory, runMemory, alertWrites, historyCalls, tfa, counts, calls, expiryWrites, imageWrites, assistantCalls, gitopsCalls: gitopsRepo.calls, hostsCalls: hostsRunner.calls, publishCalls, hostsRunner, recommendationWrites,
+        url: `http://127.0.0.1:${server.address().port}`, serviceMemory, runMemory, alertWrites, historyCalls, tfa, opsState, counts, calls, expiryWrites, imageWrites, assistantCalls, gitopsCalls: gitopsRepo.calls, hostsCalls: hostsRunner.calls, publishCalls, hostsRunner, recommendationWrites,
         releaseInsights(){releaseInsights?.();},
         send(data) { for (const socket of peers.clients) if (socket.readyState === WebSocket.OPEN) socket.send(data); },
         disconnect() { for (const socket of peers.clients) socket.close(); },

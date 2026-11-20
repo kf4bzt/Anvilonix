@@ -1,5 +1,14 @@
 [
   {
+    "version": "0.38.0",
+    "date": "2026-11-20",
+    "items": [
+      "API tokens: Administration → API tokens creates tokens for services and scripts (Deploy, the wall display, automation), so they no longer depend on a person's password or two-factor setting. Tokens have a role and an optional expiry, show when they were last used, and can be revoked.",
+      "Maintenance windows: Monitoring → Maintenance schedules planned work for the whole lab, a server, an instance or a service. Its alerts are paused, failed checks do not count against uptime, the status page shows the maintenance, and a banner says what is under maintenance.",
+      "Needs Incus Control 0.2.0-alpha.69 and Anvilonix Monitoring 0.6.0; Deploy 0.6.0 can sign in with a token."
+    ]
+  },
+  {
     "version": "0.37.1",
     "date": "2026-11-20",
     "items": [

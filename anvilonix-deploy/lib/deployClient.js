@@ -1,6 +1,7 @@
 // Incus Control's authenticated session API. Keep both signed session cookies.
 export const TWO_FACTOR_MESSAGE = 'The Incus Control account Deploy signs in with has two-factor sign-in turned on, which Deploy cannot answer. Give Deploy its own Control account (operator role) without two-factor.';
-export function createDeployClient({ baseUrl, username, password }) {
+// With an API token (anx_...), every request carries it and there is no sign-in.
+export function createDeployClient({ baseUrl, username, password, token }) {
   baseUrl = baseUrl.replace(/\/+$/, '');
   const cookies = new Map();
   let loggedIn = false;
@@ -8,7 +9,7 @@ export function createDeployClient({ baseUrl, username, password }) {
   async function fetchJson(path, opts = {}) {
     const res = await fetch(`${baseUrl}${path}`, {
       ...opts, redirect: 'error', signal: AbortSignal.timeout((opts.method === 'POST' && path.endsWith('/instances')) || (opts.method === 'DELETE' && /\/instances\/[^/]+$/.test(path)) ? 300000 : path.endsWith('/readiness') ? 45000 : 15000),
-      headers: { 'Content-Type': 'application/json', ...(cookies.size ? { Cookie: [...cookies].map(([k, v]) => `${k}=${v}`).join('; ') } : {}) },
+      headers: { 'Content-Type': 'application/json', ...(token ? { Authorization: `Bearer ${token}` } : cookies.size ? { Cookie: [...cookies].map(([k, v]) => `${k}=${v}`).join('; ') } : {}) },
     });
     for (const header of res.headers.getSetCookie()) {
       const pair = header.split(';')[0];
@@ -23,6 +24,10 @@ export function createDeployClient({ baseUrl, username, password }) {
     return body;
   }
   async function login(user = username, pass = password) {
+    if (token) {
+      try { return await fetchJson('/api/me'); }
+      catch (error) { if (error.statusCode === 401) throw Object.assign(new Error('Incus Control rejected Deploy\'s API token: it was revoked, has expired or was mistyped. Create a new token for Deploy.'), { statusCode: 401, tokenRejected: true }); throw error; }
+    }
     if (!user || !pass) throw new Error('Incus Control username and password are not configured');
     let identity;
     try { identity = await fetchJson('/login', { method: 'POST', body: JSON.stringify({ username: user, password: pass }) }); }
@@ -36,7 +41,7 @@ export function createDeployClient({ baseUrl, username, password }) {
     return identity;
   }
   async function ensureAuth() {
-    if (loggedIn) return;
+    if (loggedIn || token) return;
     if (!loginPromise) loginPromise = login().finally(() => { loginPromise = undefined; });
     await loginPromise;
   }
@@ -44,6 +49,7 @@ export function createDeployClient({ baseUrl, username, password }) {
     await ensureAuth();
     try { return await fetchJson(path, opts); }
     catch (error) {
+      if (error.statusCode === 401 && token) throw Object.assign(new Error('Incus Control rejected Deploy\'s API token: it was revoked, has expired or was mistyped. Create a new token for Deploy.'), { statusCode: 401, tokenRejected: true });
       if (error.statusCode !== 401 || error.twoFactor) throw error;
       loggedIn = false;
       cookies.clear();

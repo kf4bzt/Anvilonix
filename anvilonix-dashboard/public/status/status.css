@@ -1,5 +1,5 @@
 /* The shared status page. Dark by default (the Anvilonix palette), light when the viewer's system is light. */
-:root{--canvas:var(--anvilonix-canvas);--surface:var(--anvilonix-surface);--line:var(--anvilonix-border);--text:var(--anvilonix-text);--muted:var(--anvilonix-muted);--good:var(--anvilonix-success);--warn:var(--anvilonix-warning);--bad:var(--anvilonix-danger)}
+:root{--info:var(--anvilonix-infrastructure);--canvas:var(--anvilonix-canvas);--surface:var(--anvilonix-surface);--line:var(--anvilonix-border);--text:var(--anvilonix-text);--muted:var(--anvilonix-muted);--good:var(--anvilonix-success);--warn:var(--anvilonix-warning);--bad:var(--anvilonix-danger)}
 @media (prefers-color-scheme:light){:root{color-scheme:light;--canvas:#f3f6fb;--surface:#fff;--line:#d3dcea;--text:#0f1b2d;--muted:#55657c;--good:#0a8a4a;--warn:#a86400;--bad:#c4112f}}
 *{box-sizing:border-box}
 body{margin:0;background:var(--canvas);color:var(--text);font:15px/1.5 system-ui,-apple-system,"Segoe UI",sans-serif}
@@ -26,3 +26,4 @@ h2{font-size:16px;margin:28px 0 10px}
 .error{padding:14px 16px;border-radius:8px;border:1px solid var(--bad);background:var(--surface)}
 footer{margin-top:28px;font-size:13px}
 @media (max-width:560px){.services li{grid-template-columns:auto 1fr}.uptime{grid-column:2}}
+.dot.maintenance,.banner.maintenance .dot{background:var(--info)}

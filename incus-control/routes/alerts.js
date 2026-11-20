@@ -4,14 +4,21 @@ import { requireRole } from '../auth/auth.js';
 import { encryptSecret, decryptSecret } from '../lib/secretBox.js';
 import { FLAVORS, SEVERITIES } from '../lib/alertWebhook.js';
 import { DEFAULT_RULES } from '../lib/alertRules.js';
+import { covers } from '../lib/maintenance.js';
 
-export function alertRoutes({ getAlertStore, getBackupSecret, postWebhook, getDigestScheduler }) {
+export function alertRoutes({ getAlertStore, getBackupSecret, postWebhook, getDigestScheduler, getMaintenance }) {
   const router = Router();
   const admin = requireRole('admin');
   const operator = requireRole('operator');
 
   router.get('/api/alerts', asyncHandler(async (_req, res) => {
-    res.json(await getAlertStore().snapshot());
+    const snap = await getAlertStore().snapshot();
+    // Mark active alerts covered by a maintenance window (they are not sent).
+    if (getMaintenance && Array.isArray(snap.active)) {
+      const windows = await getMaintenance().active();
+      if (windows.length) snap.active = snap.active.map((a) => (windows.some((w) => covers(w, a)) ? { ...a, maintenance: true } : a));
+    }
+    res.json(snap);
   }));
 
   router.post('/api/alerts/:key/ack', operator, asyncHandler(async (req, res) => {

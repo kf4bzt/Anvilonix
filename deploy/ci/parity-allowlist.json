@@ -2,6 +2,7 @@
  "//": "Control routes with no Dashboard path evidence, each with a reviewed reason. Remove an entry when the Dashboard starts calling the route; parity-audit --check fails on stale entries.",
  "routes": {
   "GET /api/integrations/monitoring/v1/snapshot": "Machine endpoint: health, metrics or integration, not a UI feature",
+  "GET /api/integrations/monitoring/v1/maintenance": "Machine endpoint: health, metrics or integration, not a UI feature",
   "GET /api/integrations/monitoring/v1/rules": "Machine endpoint: health, metrics or integration, not a UI feature",
   "POST /api/integrations/monitoring/v1/resource-alerts": "Machine endpoint: health, metrics or integration, not a UI feature",
   "POST /api/integrations/monitoring/v1/service-alerts": "Machine endpoint: health, metrics or integration, not a UI feature",

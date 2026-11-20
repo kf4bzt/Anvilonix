@@ -78,3 +78,17 @@ test('Monitoring reads its three rules with defaults; resource alerts honour the
   config = { ...config, webhook: { ...config.webhook, minSeverity: 'critical' } };
   assert.deepEqual((await request(a).post(rpath).set(auth).send({ ...resource, rule: 'capacity-forecast' })).body, { delivered: false, reason: 'Below the webhook minimum severity' });
 });
+
+test('maintenance: Monitoring reads windows; covered service and resource alerts are held', async () => {
+  const sent = [];
+  const window = { id: 'w1', scope: { kind: 'service', name: 'Nextcloud' }, reason: 'Upgrade', startsAt: '2026-11-20T12:00:00Z', endsAt: '2026-11-20T13:00:00Z', createdBy: 'alice' };
+  const maint = { current: async () => [window], covering: async (e) => (e.rule === 'service-down' && e.subject === 'Nextcloud' ? window : null) };
+  const a = express(); a.use(express.json());
+  a.use(monitoringAlertRoutes({ getAlertStore: () => ({ getConfig: async () => ({ webhook: { url: 'https://x/t' }, rules: {} }) }), sendAlert: async (_w, e) => sent.push(e), getMaintenance: () => maint, token: TOKEN }));
+  const auth = { authorization: `Bearer ${TOKEN}` };
+  assert.equal((await request(a).get('/api/integrations/monitoring/v1/maintenance')).status, 401);
+  assert.deepEqual((await request(a).get('/api/integrations/monitoring/v1/maintenance').set(auth)).body.windows, [{ id: 'w1', scope: { kind: 'service', name: 'Nextcloud' }, reason: 'Upgrade', startsAt: '2026-11-20T12:00:00Z', endsAt: '2026-11-20T13:00:00Z' }]);
+  assert.deepEqual((await request(a).post(path).set(auth).send(down)).body, { delivered: false, reason: 'Covered by a maintenance window' });
+  assert.deepEqual((await request(a).post(path).set(auth).send({ ...down, name: 'Gitea' })).body, { delivered: true });
+  assert.equal(resourceAlertEvent({ ...resource, serverId: 'lab' }).serverId, 'lab');
+});

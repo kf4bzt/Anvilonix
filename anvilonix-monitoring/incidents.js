@@ -31,7 +31,7 @@ export function createIncidents({ file = null, clock = Date.now, log = console.w
   // A service-monitor alert: {event: 'down' | 'recovered', name, since, at, error}.
   function observe(alert) {
     if (alert.event === 'down') {
-      if (!list.some((i) => i.name === alert.name && i.end === null)) list.push({ name: alert.name, start: alert.since || alert.at, end: null, error: String(alert.error || '').slice(0, 200) });
+      if (!list.some((i) => i.name === alert.name && i.end === null)) list.push({ name: alert.name, start: alert.since || alert.at, end: null, error: String(alert.error || '').slice(0, 200), ...(alert.maintenance ? { maintenance: true } : {}) });
     } else if (alert.event === 'recovered') {
       const open = [...list].reverse().find((i) => i.name === alert.name && i.end === null);
       if (open) open.end = alert.at;

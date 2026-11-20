@@ -75,5 +75,6 @@ export function createServiceStatus({api, panel, source, charts, notify, rerende
   // Leaving Administration forgets the one-time link and any armed confirmation.
   const leave = () => { newLink = null; offArmed = false; };
 
-  return {load, render, statusPagePanel, bind, leave};
+  const names = () => (data?.services || []).map((s) => s.name);
+  return {load, render, statusPagePanel, bind, leave, names};
 }

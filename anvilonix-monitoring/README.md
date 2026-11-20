@@ -270,6 +270,14 @@ forecast is beyond 1.25 times the rule's days. This needs Incus Control 0.2.0-al
 later; with an older Control the insights still show but no alerts are sent. After a
 Monitoring restart, an ongoing condition is reported again once it meets the rule.
 
+## Maintenance windows
+
+Monitoring reads maintenance windows from Incus Control every minute (needs
+0.2.0-alpha.69). While a window covers a service (or the whole lab), its failed checks do
+not count toward uptime, an outage that starts is recorded as planned
+(`maintenance: true`), and Control does not send its alerts. `/api/services/status`
+includes each service's `maintenance` and the active and upcoming windows.
+
 ## Measurement semantics
 
 - CPU consumption is the delta of Incus cumulative CPU nanoseconds divided by elapsed

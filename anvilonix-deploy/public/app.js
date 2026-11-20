@@ -22,6 +22,7 @@ async function api(url, opts = {}) {
 function showLogin() {
   currentUser = null;
   $('control-password').value = '';
+  $('control-token').value = '';
   $('connection-form').classList.add('hidden');
   $('login-overlay').classList.remove('hidden');
   closeModal(); closeImport(); closeDelete();
@@ -88,6 +89,10 @@ async function loadConnectionSettings() {
     $('control-url').value = connectionState.url;
     $('control-user').value = connectionState.username;
     $('control-password').value = '';
+    $('control-token').value = '';
+    $('connection-token-hint').textContent = connectionState.auth === 'token'
+      ? `Using API token ${connectionState.tokenPrefix}… Leave blank to keep it, paste a new one to replace it, or enter a username and password instead.`
+      : 'Create one in the Anvilonix Dashboard: Administration → API tokens, operator role. Leave blank to use an account instead.';
     $('connection-password-hint').textContent = connectionState.hasPassword
       ? 'Leave the password blank to keep it for this URL and username. Credentials are encrypted when saved.'
       : 'Enter an operator or administrator account from Incus Control.';
@@ -100,7 +105,8 @@ async function updateConnection(action) {
   $('connection-fields').disabled = true;
   $('connection-result').textContent = action === 'test' ? 'Testing connection…' : 'Updating connection…';
   try {
-    const payload = { url: $('control-url').value, username: $('control-user').value, password: $('control-password').value };
+    const token = $('control-token').value.trim();
+    const payload = token ? { url: $('control-url').value, token } : { url: $('control-url').value, username: $('control-user').value, password: $('control-password').value };
     const result = await api(`/api/settings/incus-control${action === 'test' ? '/test' : ''}`, {
       method: action === 'test' ? 'POST' : action === 'save' ? 'PUT' : 'DELETE',
       ...(action === 'disconnect' ? {} : { body: JSON.stringify(payload) }),
