@@ -406,8 +406,7 @@ export function createApp(config, {clientFactory=createClient,clock=Date.now}={}
   app.put('/api/workspace/weekly-report',auth,async(req,res,next)=>{try{if(needReport(res))return;await weeklyReport.update(reportSettingsInput(req.body));res.json(await reportView());}catch(e){next(e);}});
   app.post('/api/workspace/weekly-report/preview',auth,async(req,res,next)=>{try{if(needReport(res))return;res.set('Cache-Control','no-store').json(await weeklyReport.preview());}catch(e){next(e);}});
   app.post('/api/workspace/weekly-report/send',auth,async(req,res,next)=>{try{if(needReport(res))return;
-    try{res.json(await weeklyReport.sendNow());}
-    catch(e){if(e.expose)throw e;if(e.status===404)return res.status(409).json({error:'Update Incus Control to 0.2.0-alpha.70 or later to send reports.'});throw e;}
+    res.json(await weeklyReport.sendNow());
   }catch(e){next(e);}});
   // The routes above are registered after the first error handler, so they need their own.
   app.use(jsonErrors);

@@ -1,5 +1,12 @@
 [
   {
+    "version": "0.41.1",
+    "date": "2026-11-21",
+    "items": [
+      "Weekly report: a send that Incus Control cannot deliver is now recorded and shown in the panel with the reason, instead of a brief generic message and \"Not sent yet\". Preview and Send now say Gathering… and Sending… while they work."
+    ]
+  },
+  {
     "version": "0.41.0",
     "date": "2026-11-20",
     "items": [

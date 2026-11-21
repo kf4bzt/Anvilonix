@@ -5,7 +5,7 @@ import {mkdtemp, rm} from 'node:fs/promises';
 import {tmpdir} from 'node:os';
 import {join} from 'node:path';
 import {integration} from './_integration.js';
-import {buildReport, reportSettingsInput, createWeeklyReport} from '../lib/weeklyReport.js';
+import {buildReport, reportSettingsInput, createWeeklyReport, failureReason} from '../lib/weeklyReport.js';
 import {createApp} from '../app.js';
 
 const NOW = Date.UTC(2026, 10, 23, 8), H = 3600000, D = 24 * H, iso = (t) => new Date(t).toISOString();
@@ -61,11 +61,24 @@ test('settings are validated; the report is sent when due and a late one waits a
   assert.equal((await w.load()).nextRunAt, '2026-12-14T08:00:00.000Z');
 });
 
+test('a failed delivery is recorded with the reason, never left as "not sent yet"', async (t) => {
+  const dataDir = await mkdtemp(join(tmpdir(), 'report-fail-')); t.after(() => rm(dataDir, {recursive: true, force: true}));
+  let failure = Object.assign(new Error('Upstream HTTP 502'), {status: 502, upstreamMessage: 'Delivery failed: the destination did not accept the message'});
+  const w = createWeeklyReport({dataDir, clock: () => NOW, log: () => {}, gather: async () => ({alerts: {history: [], active: []}}), send: async () => { throw failure; }});
+  const r = await w.sendNow();
+  assert.deepEqual([r.delivered, r.reason], [false, 'Incus Control: Delivery failed: the destination did not accept the message']);
+  assert.deepEqual([(await w.load()).lastSent.delivered, (await w.load()).lastSent.reason], [false, r.reason]);
+  assert.match(failureReason({status: 401}), /refused the saved API token/);
+  assert.match(failureReason({status: 404}), /Update Incus Control/);
+  assert.match(failureReason(new Error('fetch failed')), /not reachable \(fetch failed\)/);
+});
+
 integration('routes: preview and send need the saved token; settings round-trip', async (t) => {
   const dataDir = await mkdtemp(join(tmpdir(), 'report-routes-')); t.after(() => rm(dataDir, {recursive: true, force: true}));
   const TOKEN = `anx_${'a'.repeat(12)}_${'b'.repeat(43)}`, notes = [];
+  let failNotes = false;
   const factory = (url, o = {}) => ({login: async () => ({username: 'alice', role: 'admin'}), request: async (p, opts = {}) => {
-    if (o.authorization) { if (p === '/api/me') return {username: 'token:Auto', role: 'operator'}; if (p === '/api/alerts') return {history: [], active: []}; if (p === '/api/notifications') { notes.push(JSON.parse(opts.body)); return {delivered: true}; } return []; }
+    if (o.authorization) { if (p === '/api/me') return {username: 'token:Auto', role: 'operator'}; if (p === '/api/alerts') return {history: [], active: []}; if (p === '/api/notifications') { if (failNotes) throw Object.assign(new Error('Upstream HTTP 502'), {status: 502, upstreamMessage: 'Delivery failed: ntfy said no'}); notes.push(JSON.parse(opts.body)); return {delivered: true}; } return []; }
     if (p === '/api/me') return {username: 'alice', role: 'admin'};
     return [];
   }});
@@ -83,4 +96,9 @@ integration('routes: preview and send need the saved token; settings round-trip'
   const saved = (await agent.put('/api/workspace/weekly-report').send({day: 1, time: '08:00', timeZone: 'UTC', enabled: true}).expect(200)).body;
   assert.equal(saved.enabled, true); assert.ok(saved.nextRunAt);
   assert.equal(saved.lastSent.delivered, true);
+  // Control failing to deliver: still 200, with the reason, and recorded.
+  failNotes = true;
+  const failed = (await agent.post('/api/workspace/weekly-report/send').expect(200)).body;
+  assert.deepEqual([failed.delivered, failed.reason], [false, 'Incus Control: Delivery failed: ntfy said no']);
+  assert.equal((await agent.get('/api/workspace/weekly-report').expect(200)).body.lastSent.reason, failed.reason);
 });

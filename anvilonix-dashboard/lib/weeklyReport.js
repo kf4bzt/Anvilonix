@@ -85,6 +85,15 @@ export function buildReport({labName = '', now = Date.now(), services = null, in
   return {title, message: message || 'Nothing to report.', severity: concern ? 'warning' : 'info'};
 }
 
+// Why Incus Control did not pass the report on, in words for the panel.
+export function failureReason(e) {
+  if (e?.status === 401 || e?.status === 403) return 'Incus Control refused the saved API token (revoked, expired or not operator). Save a new one under Host access → Scheduled updates';
+  if (e?.status === 404) return 'Update Incus Control to 0.2.0-alpha.70 or later to send reports';
+  if (e?.upstreamMessage) return `Incus Control: ${e.upstreamMessage}`;
+  if (e?.status) return `Incus Control answered HTTP ${e.status}`;
+  return `Incus Control was not reachable (${String(e?.message || 'no detail').slice(0, 200)})`;
+}
+
 export function reportSettingsInput(body) {
   const day = body?.day, time = body?.time, timeZone = body?.timeZone, enabled = body?.enabled;
   if (!Number.isInteger(day) || day < 0 || day > 6) throw bad('Choose a day');
@@ -111,9 +120,11 @@ export function createWeeklyReport({dataDir, gather, send, clock = Date.now, log
   }
   const next = (s, after) => (s.enabled ? new Date(nextOccurrence({days: [s.day], time: s.time, timeZone: s.timeZone}, after)).toISOString() : null);
 
+  // Every attempt is recorded, a failed delivery included, with the reason shown in the panel.
   async function sendNow() {
     const report = buildReport({...await gather(), now: clock()});
-    const result = await send(report);
+    let result;
+    try { result = await send(report); } catch (e) { result = {delivered: false, reason: failureReason(e)}; }
     const s = await load();
     await save({...s, lastSent: {at: new Date(clock()).toISOString(), delivered: result?.delivered === true, reason: result?.reason || null, severity: report.severity}});
     return {...report, delivered: result?.delivered === true, reason: result?.reason || null};

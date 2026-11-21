@@ -24,6 +24,12 @@ test('Weekly report: needs the token, previews, sends, and is scheduled',async({
   await expect(page.locator('#notice')).toContainText('Weekly report sent');
   expect(f.opsState.notes.at(-1).title).toBe('Weekly lab report');
   await expect(panel).toContainText('Last sent');
+  // A delivery Control fails is said in the panel, with the reason, and stays there.
+  const push=f.opsState.notes.push;f.opsState.notes.push=()=>{throw Object.assign(new Error('Delivery failed: the destination did not accept the message'),{status:502});};
+  await panel.getByRole('button',{name:'Send now'}).click();
+  await expect(page.locator('#notice')).toContainText('Report not delivered: Incus Control');
+  await expect(panel.locator('[data-report-failed]')).toContainText('was not delivered: Incus Control');
+  f.opsState.notes.push=push;
   await panel.locator('[name="enabled"]').check();await panel.locator('[name="day"]').selectOption('1');await panel.locator('[name="time"]').fill('08:15');
   await panel.getByRole('button',{name:'Save'}).click();
   await expect(page.locator('#notice')).toContainText('Weekly report on: next Mon');
