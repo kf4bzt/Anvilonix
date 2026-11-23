@@ -17,8 +17,10 @@ export const DEFAULT_RULES = {
   instanceCpuSustained: { enabled: true, thresholdPct: 90, thresholdMinutes: 15 },
   instanceMemorySustained: { enabled: true, thresholdPct: 95, thresholdMinutes: 10 },
   capacityForecast: { enabled: true, thresholdDays: 14 },
+  // A TLS certificate within thresholdDays of expiry (warning; critical within 3 days).
+  certificateExpiry: { enabled: true, thresholdDays: 14 },
 };
-export const MONITORING_RULES = ['instanceCpuSustained', 'instanceMemorySustained', 'capacityForecast'];
+export const MONITORING_RULES = ['instanceCpuSustained', 'instanceMemorySustained', 'capacityForecast', 'certificateExpiry'];
 
 const mk = (serverId, rule, subject, severity, title, message) => ({
   key: `${serverId}:${rule}:${subject}`, rule, serverId, subject, severity, title, message,

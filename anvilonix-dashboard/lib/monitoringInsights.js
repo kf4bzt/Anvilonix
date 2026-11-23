@@ -16,6 +16,6 @@ export function insightsView(raw){
       const ok=v=>r.resource==='cpu'?/^\d{1,3}$/.test(v):SIZE.test(v);
       return {...ref(r),resource:r.resource,direction:r.direction,current:ok(r.current)?r.current:null,suggested:ok(r.suggested)?r.suggested:null,peak:num(r.peak),unit:text(r.unit,10),days:num(r.days),reason:text(r.reason,300)};
     }).filter(r=>r.suggested),
-    active:list(raw.active).filter(a=>['instance-cpu-sustained','instance-memory-sustained','capacity-forecast'].includes(a.rule)).map(a=>({key:text(a.key,600),rule:a.rule,severity:a.severity==='critical'?'critical':'warning',title:text(a.title,200),message:text(a.message,1000),since:text(a.since,40),ref:ref(a.ref),kind:['pool','disk'].includes(a.ref?.kind)?a.ref.kind:'workload'})),
+    active:list(raw.active).filter(a=>['instance-cpu-sustained','instance-memory-sustained','capacity-forecast','certificate-expiry'].includes(a.rule)).map(a=>({key:text(a.key,600),rule:a.rule,severity:a.severity==='critical'?'critical':'warning',title:text(a.title,200),message:text(a.message,1000),since:text(a.since,40),ref:ref(a.ref),kind:a.rule==='certificate-expiry'?'certificate':['pool','disk'].includes(a.ref?.kind)?a.ref.kind:'workload'})),
   };
 }

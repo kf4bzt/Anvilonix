@@ -73,6 +73,17 @@ test('a failed delivery is recorded with the reason, never left as "not sent yet
   assert.match(failureReason(new Error('fetch failed')), /not reachable \(fetch failed\)/);
 });
 
+test('certificates: those near expiry first and a concern; otherwise the next one due', () => {
+  const svc = (certificates) => ({services: [{name: 'A', uptime: {'7d': 100}}], incidents: [], certificates});
+  const near = buildReport({now: NOW, alerts: {history: [], active: []}, services: svc([{name: 'Wiki', level: 'ok', daysLeft: 70}, {name: 'Gitea', level: 'warning', daysLeft: 9.6}, {name: 'Old', level: 'critical', daysLeft: -2}, {name: 'NAS', level: 'error', daysLeft: null}])});
+  assert.equal(near.message.split('\n')[1], 'Certificates: Old expired, Gitea expires in 9 days; 1 could not be read.');
+  assert.equal(near.severity, 'warning');
+  const fine = buildReport({now: NOW, alerts: {history: [], active: []}, services: svc([{name: 'Wiki', level: 'ok', daysLeft: 70.2}, {name: 'Gitea', level: 'ok', daysLeft: 45}])});
+  assert.equal(fine.message.split('\n')[1], 'Certificates: all 2 valid; next Gitea in 45 days.');
+  assert.equal(fine.severity, 'info');
+  assert.equal(buildReport({now: NOW, alerts: {history: [], active: []}, services: svc([])}).message.includes('Certificates'), false);
+});
+
 integration('routes: preview and send need the saved token; settings round-trip', async (t) => {
   const dataDir = await mkdtemp(join(tmpdir(), 'report-routes-')); t.after(() => rm(dataDir, {recursive: true, force: true}));
   const TOKEN = `anx_${'a'.repeat(12)}_${'b'.repeat(43)}`, notes = [];

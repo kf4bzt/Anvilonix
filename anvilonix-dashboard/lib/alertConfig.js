@@ -2,9 +2,9 @@
 // value is checked here. Webhook settings are shown as host only (webhook URLs are often
 // secrets); the URL and auth value are write-only.
 const bad = message => Object.assign(new Error(message), {statusCode: 400, expose: true});
-// Time thresholds: field, range and label. The last three rules are evaluated by Monitoring.
+// Time thresholds: field, range and label. The last four rules are evaluated by Monitoring.
 export const TIME = {hours: ['thresholdHours', 1, 8760, 'hours'], minutes: ['thresholdMinutes', 1, 1440, 'minutes'], days: ['thresholdDays', 1, 365, 'days']};
-export const RULES = {serverUnreachable: {}, storagePressure: {pct: 1}, memberDown: {}, memberMemoryPressure: {pct: 1}, memberStoragePressure: {pct: 1}, instanceDown: {}, instanceDiskPressure: {pct: 1}, backupFailed: {}, incusOutdated: {}, incusVersionMismatch: {}, gitopsStaleDrift: {time: 'hours'}, instanceCpuSustained: {pct: 1, time: 'minutes'}, instanceMemorySustained: {pct: 1, time: 'minutes'}, capacityForecast: {time: 'days'}};
+export const RULES = {serverUnreachable: {}, storagePressure: {pct: 1}, memberDown: {}, memberMemoryPressure: {pct: 1}, memberStoragePressure: {pct: 1}, instanceDown: {}, instanceDiskPressure: {pct: 1}, backupFailed: {}, incusOutdated: {}, incusVersionMismatch: {}, gitopsStaleDrift: {time: 'hours'}, instanceCpuSustained: {pct: 1, time: 'minutes'}, instanceMemorySustained: {pct: 1, time: 'minutes'}, capacityForecast: {time: 'days'}, certificateExpiry: {time: 'days'}};
 const whole = (v, min, max, label) => { if (!Number.isInteger(v) || v < min || v > max) throw bad(`${label} must be a whole number from ${min} to ${max}`); return v; };
 
 export function alertView(data) {

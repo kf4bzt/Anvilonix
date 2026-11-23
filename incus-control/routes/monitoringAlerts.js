@@ -23,8 +23,9 @@ export function serviceAlertEvent(body) {
 }
 
 // Resource alerts Monitoring raises from its measurements: sustained CPU or memory use
-// against a workload's limit, and a pool or disk forecast to fill up.
-const RESOURCE_RULES = { 'instance-cpu-sustained': 'instanceCpuSustained', 'instance-memory-sustained': 'instanceMemorySustained', 'capacity-forecast': 'capacityForecast' };
+// against a workload's limit, a pool or disk forecast to fill up, and a certificate close
+// to expiry.
+const RESOURCE_RULES = { 'instance-cpu-sustained': 'instanceCpuSustained', 'instance-memory-sustained': 'instanceMemorySustained', 'capacity-forecast': 'capacityForecast', 'certificate-expiry': 'certificateExpiry' };
 export function resourceAlertEvent(body) {
   const rule = body?.rule, key = text(body?.key, 600), title = text(body?.title, 200), message = text(body?.message ?? '', 1000), subject = text(body?.subject ?? '', 300);
   if (!Object.hasOwn(RESOURCE_RULES, rule) || !key || !title || message === null || subject === null) return null;

@@ -1,5 +1,13 @@
 [
   {
+    "version": "0.42.0",
+    "date": "2026-11-23",
+    "items": [
+      "Certificates on the Monitoring page: every HTTPS service check, and hosts you list in Monitoring's CERTIFICATE_CHECKS_JSON (such as gateway routes), with expiry date, days left, issuer and trust. Checked every 6 hours by Monitoring 0.7.0.",
+      "New alert rule, Certificate expiring (Monitoring): a warning within 14 days (adjustable), critical within 3 days or once expired, and a message when renewed. Needs Incus Control 0.2.0-alpha.71. The weekly report lists certificates close to expiry."
+    ]
+  },
+  {
     "version": "0.41.2",
     "date": "2026-11-23",
     "items": [

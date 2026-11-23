@@ -16,7 +16,16 @@ export function servicesView(raw){
     services:list(raw.services,50).map(s=>({name:text(s.name,100),url:text(s.url,2048),state:STATES.includes(s.state)?s.state:'pending',checkedAt:when(s.checkedAt),latencyMs:num(s.latencyMs),error:text(s.error,200),downSince:when(s.downSince),uptime:uptime(s.uptime),avgLatencyMs24h:num(s.avgLatencyMs24h),maintenance:s.maintenance&&when(s.maintenance.until)?{until:s.maintenance.until,reason:text(s.maintenance.reason,200)||''}:null})),
     // Active and upcoming windows covering the whole lab or a service.
     maintenance:(Array.isArray(raw.maintenance)?raw.maintenance:[]).slice(0,50).filter(w=>w&&['all','service'].includes(w.scope?.kind)&&when(w.startsAt)&&when(w.endsAt)).map(w=>({scope:{kind:w.scope.kind,...(w.scope.kind==='service'?{name:text(w.scope.name,100)}:{})},reason:text(w.reason,200)||'',startsAt:w.startsAt,endsAt:w.endsAt})),
-    incidents:list(raw.incidents,50).map(incident).filter(i=>i.start)};
+    incidents:list(raw.incidents,50).map(incident).filter(i=>i.start),
+    // Certificates Monitoring checks (0.7.0 and later): soonest expiry first. Never on the public page.
+    certificates:list(raw.certificates,100).map(certificate).filter(c=>c.host)};
+}
+const LEVELS=['ok','warning','critical','error','pending'];
+const signed=v=>typeof v==='number'&&Number.isFinite(v)?v:null;
+function certificate(c){
+  return {name:text(c.name,100),host:text(c.host,253),port:Number.isInteger(c.port)&&c.port>0&&c.port<65536?c.port:443,source:c.source==='service'?'service':'extra',
+    validTo:when(c.validTo),daysLeft:signed(c.daysLeft),level:LEVELS.includes(c.level)?c.level:'pending',issuer:text(c.issuer,120),
+    trusted:typeof c.trusted==='boolean'?c.trusted:null,nameMatches:typeof c.nameMatches==='boolean'?c.nameMatches:null,error:text(c.error,200),checkedAt:when(c.checkedAt),alerting:['warning','critical'].includes(c.alerting)?c.alerting:null};
 }
 
 // Overall: every check up, some failing or down, or all down.

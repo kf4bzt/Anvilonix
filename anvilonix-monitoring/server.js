@@ -10,11 +10,12 @@ import { createNotifier, createControlNotifier, createControlResourceNotifier } 
 import { DEFAULT_RULES, capacityForecasts, rightsizing, createSustainedTracker, createForecastAlerts } from './insights.js';
 import { createHistory, seriesValues, RANGES } from './history.js';
 import { createIncidents } from './incidents.js';
+import { parseCertificateChecks, certificateTargets, createCertificateMonitor, CHECK_EVERY_MS } from './certificates.js';
 import { dirname, join } from 'node:path';
 
 const packageVersion = JSON.parse(await readFile(new URL('./package.json',import.meta.url),'utf8')).version;
 
-export function createHandler({ getState, history = null, getInsights = null, getServiceStatus = null, username, password, demo = false, sso = null, getBuildInfo = async () => JSON.parse(await readFile(new URL('./public/build-info.json',import.meta.url),'utf8')) }) {
+export function createHandler({ getState, history = null, getInsights = null, getServiceStatus = null, getCertificates = null, username, password, demo = false, sso = null, getBuildInfo = async () => JSON.parse(await readFile(new URL('./public/build-info.json',import.meta.url),'utf8')) }) {
   const assets = new Map([['/',['index.html','text/html']],['/app.js',['app.js','text/javascript']],['/style.css',['style.css','text/css']],['/anvilonix-palette.css',['anvilonix-palette.css','text/css']]]);
   return async (req,res) => {
     res.setHeader('Cache-Control','no-store');
@@ -42,6 +43,10 @@ export function createHandler({ getState, history = null, getInsights = null, ge
     if (path === '/api/services/status') {
       if (!getServiceStatus) return json(404,{error:'Service status is not available'});
       return json(200,getServiceStatus());
+    }
+    if (path === '/api/certificates') {
+      if (!getCertificates) return json(404,{error:'Certificate checks are not available'});
+      return json(200,getCertificates());
     }
     if (path === '/api/insights') {
       if (!getInsights) return json(404,{error:'Insights are not available'});
@@ -83,6 +88,9 @@ export async function start(env = process.env) {
     }
   }
   const checks = demo ? [] : parseServiceChecks(env.SERVICE_CHECKS_JSON || (env.SERVICE_CHECKS_FILE ? await readFile(env.SERVICE_CHECKS_FILE,'utf8') : ''));
+  // Certificates: every HTTPS service check, plus CERTIFICATE_CHECKS (hosts such as gateway routes).
+  const certExtra = demo ? [] : parseCertificateChecks(env.CERTIFICATE_CHECKS_JSON || (env.CERTIFICATE_CHECKS_FILE ? await readFile(env.CERTIFICATE_CHECKS_FILE,'utf8') : ''));
+  const certTargets = certificateTargets(checks, certExtra);
   // NOTIFY_URL sends straight to that destination; otherwise Control delivers through the
   // webhook configured in the Dashboard.
   const direct = demo ? null : createNotifier(env);
@@ -90,6 +98,7 @@ export async function start(env = process.env) {
   // HISTORY_FILE= (empty) keeps history and incidents in memory only. Demo data is never saved.
   const historyFile = demo ? null : env.HISTORY_FILE ?? fileURLToPath(new URL('./data/history.json',import.meta.url));
   const incidents = createIncidents({file: historyFile ? join(dirname(historyFile),'incidents.json') : null});
+  const certificates = createCertificateMonitor({targets: certTargets, file: historyFile ? join(dirname(historyFile),'certificates.json') : null});
   await incidents.load();
   // Maintenance windows from Control (read every minute). While a service is under
   // maintenance its checks do not count toward uptime, and an outage is marked as planned.
@@ -112,14 +121,14 @@ export async function start(env = process.env) {
   historySaver.unref?.();
   // Insights. Rules come from Control's alert rules (read every 5 minutes); with an older
   // Control, or in demo mode, the defaults apply and no alerts are sent.
-  const rulesState = {rules: DEFAULT_RULES, source: 'defaults', readAt: 0};
+  const rulesState = {rules: DEFAULT_RULES, source: 'defaults', readAt: 0, fromControl: []};
   const sendResource = demo ? null : createControlResourceNotifier(panel, token);
   const sustained = createSustainedTracker(), forecastAlerts = createForecastAlerts();
   let insightsCache = null, forecastAt = 0;
   async function refreshRules() {
     if (demo || Date.now() - rulesState.readAt < 5 * 60000) return;
     rulesState.readAt = Date.now();
-    try { const r = await fetchJson(new URL('/api/integrations/monitoring/v1/rules',panel),token); if (r?.schemaVersion === 1 && r.rules) { rulesState.rules = {...DEFAULT_RULES, ...r.rules}; rulesState.source = 'control'; } }
+    try { const r = await fetchJson(new URL('/api/integrations/monitoring/v1/rules',panel),token); if (r?.schemaVersion === 1 && r.rules) { rulesState.rules = {...DEFAULT_RULES, ...r.rules}; rulesState.source = 'control'; rulesState.fromControl = Object.keys(r.rules); } }
     catch { rulesState.source = rulesState.source === 'control' ? 'control' : 'unavailable'; }
   }
   const deliver = (events) => {
@@ -133,14 +142,30 @@ export async function start(env = process.env) {
       const m = serviceMaintenance(s.name, now);
       const latency = history.summary(`service:${s.name}:latency`, '24h');
       return {name: s.name, url: s.url, state: s.state, checkedAt: s.checkedAt, latencyMs: s.latencyMs, error: s.error, downSince: s.downSince, uptime: uptime(s.name), avgLatencyMs24h: latency ? Math.round(latency.mean) : null, maintenance: m ? {until: m.endsAt, reason: m.reason} : null};
-    }), incidents: incidents.recent(30).slice(0, 50)};
+    }), incidents: incidents.recent(30).slice(0, 50), certificates: certificates.list()};
+  }
+  let certCheckedAt = null, certTimer;
+  const certificateView = () => ({generatedAt: new Date().toISOString(), checkedAt: certCheckedAt, nextCheckAt: certCheckedAt ? new Date(Date.parse(certCheckedAt) + CHECK_EVERY_MS).toISOString() : null, rule: rulesState.rules.certificateExpiry, certificates: certificates.list()});
+  // Every 6 hours; the first a minute after start, once Control's rules have been read.
+  async function checkCertificates() {
+    try {
+      await refreshRules();
+      const canAlert = !!sendResource && rulesState.source === 'control' && rulesState.fromControl.includes('certificateExpiry');
+      const events = await certificates.check(rulesState.rules.certificateExpiry, {alerting: canAlert});
+      for (const e of events) {
+        try { await sendResource(e); }
+        catch (error) { console.warn(JSON.stringify({ warning: 'certificate-alert-failed', key: e.key, state: e.state, error: error.message })); if (e.state === 'firing') await certificates.forget(e.key); }
+      }
+      certCheckedAt = new Date().toISOString(); insightsCache = null; }
+    catch (e) { console.warn(JSON.stringify({ warning: 'certificate-check-failed', error: e.message })); }
+    finally { if (!stopped) { certTimer = setTimeout(checkCertificates, CHECK_EVERY_MS); certTimer.unref?.(); } }
   }
   function insights() {
     if (!insightsCache || Date.now() - insightsCache.at > 60000) {
       const snapshot = state.snapshot;
       insightsCache = {at: Date.now(), body: {generatedAt: new Date().toISOString(), rules: rulesState.rules, rulesSource: rulesState.source,
         forecasts: snapshot ? capacityForecasts(history, snapshot) : [], rightsizing: snapshot ? rightsizing(history, snapshot) : [],
-        active: [...sustained.active(), ...forecastAlerts.active()].map(({key, rule, severity, title, message, since, ref}) => ({key, rule, severity, title, message, since: since || null, ref}))}};
+        active: [...sustained.active(), ...forecastAlerts.active(), ...certificates.active()].map(({key, rule, severity, title, message, since, ref}) => ({key, rule, severity, title, message, since: since || null, ref}))}};
     }
     return insightsCache.body;
   }
@@ -193,14 +218,15 @@ export async function start(env = process.env) {
     } catch (error) { state.error = error.message.startsWith('Upstream returned HTTP') ? error.message : 'Cannot collect monitoring data. Check the panel connection and configuration.'; }
     finally { state.collecting = false; if (!stopped) timer = setTimeout(poll,interval); }
   }
-  const server = http.createServer(createHandler({getState:()=>state,history,getInsights:insights,getServiceStatus:serviceStatus,username,password,demo,sso:createSsoClient({env})}));
+  const server = http.createServer(createHandler({getState:()=>state,history,getInsights:insights,getServiceStatus:serviceStatus,getCertificates:certificateView,username,password,demo,sso:createSsoClient({env})}));
   const port = Number(env.PORT || 8090);
   // Demo never listens on the LAN, regardless of HOST.
   await new Promise((resolve,reject) => { server.once('error',reject); server.listen(port,demo ? '127.0.0.1' : env.HOST || '127.0.0.1',resolve); });
   console.log(`Anvilonix Monitoring listening on port ${server.address().port}${demo ? ' (DEMO DATA, loopback only)' : ''}`);
   void poll();
   if (checks.length) void checkServices();
-  const stop = () => { stopped = true; clearTimeout(timer); clearTimeout(serviceTimer); clearInterval(historySaver); server.close(); return history.save(); };
+  if (certTargets.length) { certTimer = setTimeout(checkCertificates, Number(env.CERTIFICATE_FIRST_CHECK_MS ?? 60000)); certTimer.unref?.(); }
+  const stop = () => { stopped = true; clearTimeout(timer); clearTimeout(serviceTimer); clearTimeout(certTimer); clearInterval(historySaver); server.close(); return history.save(); };
   process.once('SIGTERM',stop); process.once('SIGINT',stop);
   return {server,state,history,stop};
 }

@@ -10,6 +10,7 @@ export const DEFAULT_RULES = {
   instanceCpuSustained: { enabled: true, thresholdPct: 90, thresholdMinutes: 15 },
   instanceMemorySustained: { enabled: true, thresholdPct: 95, thresholdMinutes: 10 },
   capacityForecast: { enabled: true, thresholdDays: 14 },
+  certificateExpiry: { enabled: true, thresholdDays: 14 },
 };
 const finite = (v) => typeof v === 'number' && Number.isFinite(v);
 const round = (v, d = 1) => Math.round(v * 10 ** d) / 10 ** d;

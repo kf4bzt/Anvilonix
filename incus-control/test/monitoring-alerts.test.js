@@ -58,7 +58,7 @@ test('resource events are validated and keyed under monitoring:', () => {
   for (const bad of [{ ...resource, rule: 'other' }, { ...resource, severity: 'info' }, { ...resource, state: 'odd' }, { ...resource, title: '' }, { ...resource, message: 'x'.repeat(1001) }, { ...resource, key: 'a\u0001' }]) assert.equal(resourceAlertEvent(bad), null);
 });
 
-test('Monitoring reads its three rules with defaults; resource alerts honour the rule switch and the minimum severity', async () => {
+test('Monitoring reads its four rules with defaults; resource alerts honour the rule switch and the minimum severity', async () => {
   const sent = [];
   let config = { webhook: { url: 'https://ntfy.sh/lab', flavor: 'ntfy', minSeverity: 'warning' }, rules: { instanceCpuSustained: { enabled: true, thresholdPct: 80, thresholdMinutes: 5 }, storagePressure: { enabled: true, thresholdPct: 70 } } };
   const a = express(); a.use(express.json());
@@ -66,7 +66,7 @@ test('Monitoring reads its three rules with defaults; resource alerts honour the
   const auth = { authorization: `Bearer ${TOKEN}` };
   assert.equal((await request(a).get('/api/integrations/monitoring/v1/rules')).status, 401);
   const rules = (await request(a).get('/api/integrations/monitoring/v1/rules').set(auth)).body.rules;
-  assert.deepEqual(rules, { instanceCpuSustained: { enabled: true, thresholdPct: 80, thresholdMinutes: 5 }, instanceMemorySustained: { enabled: true, thresholdPct: 95, thresholdMinutes: 10 }, capacityForecast: { enabled: true, thresholdDays: 14 } });
+  assert.deepEqual(rules, { instanceCpuSustained: { enabled: true, thresholdPct: 80, thresholdMinutes: 5 }, instanceMemorySustained: { enabled: true, thresholdPct: 95, thresholdMinutes: 10 }, capacityForecast: { enabled: true, thresholdDays: 14 }, certificateExpiry: { enabled: true, thresholdDays: 14 } });
   const rpath = '/api/integrations/monitoring/v1/resource-alerts';
   assert.equal((await request(a).post(rpath).set(auth).send({ ...resource, rule: 'x' })).status, 400);
   assert.deepEqual((await request(a).post(rpath).set(auth).send(resource)).body, { delivered: true });
@@ -91,4 +91,17 @@ test('maintenance: Monitoring reads windows; covered service and resource alerts
   assert.deepEqual((await request(a).post(path).set(auth).send(down)).body, { delivered: false, reason: 'Covered by a maintenance window' });
   assert.deepEqual((await request(a).post(path).set(auth).send({ ...down, name: 'Gitea' })).body, { delivered: true });
   assert.equal(resourceAlertEvent({ ...resource, serverId: 'lab' }).serverId, 'lab');
+});
+
+test('certificate expiry alerts are accepted and honour their rule switch', async () => {
+  const sent = [];
+  let config = { webhook: { url: 'https://ntfy.sh/lab', flavor: 'ntfy', minSeverity: 'info' }, rules: {} };
+  const a = express(); a.use(express.json());
+  a.use(monitoringAlertRoutes({ getAlertStore: () => ({ getConfig: async () => config }), sendAlert: async (w, e) => sent.push(e), token: TOKEN }));
+  const cert = { key: 'certificate:git.example.com:443', rule: 'certificate-expiry', subject: 'Gitea', severity: 'warning', state: 'firing', title: 'Certificate for Gitea expires in 10 days', message: 'git.example.com:443, issued by R11.' };
+  const auth = { authorization: `Bearer ${TOKEN}` }, rpath = '/api/integrations/monitoring/v1/resource-alerts';
+  assert.deepEqual((await request(a).post(rpath).set(auth).send(cert)).body, { delivered: true });
+  assert.deepEqual([sent[0].key, sent[0].rule, sent[0].severity], ['monitoring:certificate:git.example.com:443', 'certificate-expiry', 'warning']);
+  config = { ...config, rules: { certificateExpiry: { enabled: false, thresholdDays: 14 } } };
+  assert.deepEqual((await request(a).post(rpath).set(auth).send(cert)).body, { delivered: false, reason: 'Rule is disabled' });
 });

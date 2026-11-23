@@ -77,3 +77,15 @@ integration('routes: services for signed-in users; the public page needs the key
   // The page itself is a static file.
   const html=await request(app).get('/status/').expect(200);assert.match(html.text,/status\.js/);
 });
+
+test('certificates are projected and checked, and never reach the public status page',()=>{
+  const raw={generatedAt:'2026-11-23T00:00:00Z',services:[{name:'Gitea',url:'https://git.example.com/',state:'up',uptime:{}}],incidents:[],
+    certificates:[{name:'Gitea',host:'git.example.com',port:443,source:'service',validTo:'2026-12-03T00:00:00.000Z',daysLeft:9.5,level:'warning',issuer:"Let's Encrypt",trusted:true,nameMatches:true,error:null,alerting:'warning',checkedAt:'2026-11-23T00:00:00Z'},
+      {name:'Old',host:'old.example.com',port:8443,validTo:'2026-11-20T00:00:00.000Z',daysLeft:-3,level:'critical',trusted:false,alerting:'odd'},
+      {name:'Bad',host:'<b>',port:99999,level:'nonsense',daysLeft:'x'},{name:'NoHost'}]};
+  const v=servicesView(raw);
+  assert.deepEqual(v.certificates.map(c=>[c.name,c.host,c.port,c.daysLeft,c.level,c.alerting]),[['Gitea','git.example.com',443,9.5,'warning','warning'],['Old','old.example.com',8443,-3,'critical',null],['Bad','<b>',443,null,'pending',null]]);
+  assert.equal(v.certificates[1].trusted,false);
+  assert.equal(servicesView({services:[],incidents:[]}).certificates.length,0,'older Monitoring: none');
+  assert.equal(JSON.stringify(publicStatusView(v)).includes('example.com'),false);
+});

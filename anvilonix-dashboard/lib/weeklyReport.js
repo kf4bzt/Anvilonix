@@ -36,6 +36,20 @@ export function buildReport({labName = '', now = Date.now(), services = null, in
       : `Uptime (7 days): all ${rows.length} service${rows.length === 1 ? '' : 's'} 100%.`);
   } else if (services === null) lines.push('Uptime: Monitoring was not reachable.');
 
+  // Certificates: those close to expiry (by Monitoring's alert rule), or the next one due.
+  const certs = services?.certificates || [];
+  if (certs.length) {
+    const due = (c) => (c.daysLeft <= 0 ? 'expired' : c.daysLeft < 1 ? 'expires within a day' : `expires in ${Math.floor(c.daysLeft)} day${Math.floor(c.daysLeft) === 1 ? '' : 's'}`);
+    const soon = certs.filter((c) => ['warning', 'critical'].includes(c.level) && c.daysLeft !== null).sort((a, b) => a.daysLeft - b.daysLeft);
+    const unreadable = certs.filter((c) => c.level === 'error');
+    const valid = certs.filter((c) => c.level === 'ok' && c.daysLeft !== null).sort((a, b) => a.daysLeft - b.daysLeft);
+    if (soon.length) concern = true;
+    const head = soon.length
+      ? `Certificates: ${join2(soon.slice(0, 3).map((c) => `${c.name} ${due(c)}`), soon.length - 3)}`
+      : valid.length ? `Certificates: all ${valid.length} valid; next ${valid[0].name} in ${Math.floor(valid[0].daysLeft)} days` : 'Certificates: not checked yet';
+    lines.push(`${head}${unreadable.length ? `; ${unreadable.length} could not be read` : ''}.`);
+  }
+
   // Alerts raised this week, and what is still active.
   if (alerts) {
     const raised = (alerts.history || []).filter((h) => h.state !== 'resolved' && Date.parse(h.at || h.firstSeen || 0) >= since);

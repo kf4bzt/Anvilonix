@@ -110,6 +110,12 @@ start failure that rolled back on its own, and rollback.
   → Users), then set `DEPLOY_CONTROL_USERNAME` and `DEPLOY_CONTROL_PASSWORD`. For the
   Dashboard to list deployments, create a Deploy login and set `DEPLOY_USERNAME` and
   `DEPLOY_PASSWORD`. Then run `docker compose up -d` again.
+- **Certificate expiry:** Monitoring checks the certificate of every HTTPS service check.
+  For other hosts (gateway routes, a NAS), add `CERTIFICATE_CHECKS_JSON=["git.example.com",
+  "nas.example.com:8443"]` to `migrated/anvilonix-monitoring.env` (after a migration) or to
+  the service's `environment` in `compose.override.yml`, then `docker compose up -d`. They
+  show on the Monitoring page; the **Certificate expiring** alert rule sets the warning days
+  ([details](../../anvilonix-monitoring/README.md#certificate-expiry)).
 - **Status page:** with service checks in Monitoring, create a shareable read-only link under
   Administration → Status page ([guide](../../anvilonix-dashboard/docs/status-page.md)).
 - **Weekly report:** Administration → Weekly report, using the scheduled-updates token

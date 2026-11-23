@@ -217,6 +217,39 @@ incident (start, end, first error) in `incidents.json` beside the history file, 
 response time, and the incidents of the last 30 days. The Dashboard shows these on its
 Monitoring page and on its shareable status page.
 
+## Certificate expiry
+
+Every 6 hours (and a minute after start), Monitoring connects to each HTTPS service check's
+host, and to any extra hosts you list, and reads the certificate it presents: when it
+expires, who issued it, whether it is trusted and whether it matches the name. It only
+completes the TLS handshake; nothing else is sent.
+
+```bash
+# Reverse-proxy routes and other HTTPS hosts without a service check:
+CERTIFICATE_CHECKS_JSON=["git.example.com","nas.example.com:8443",{"name":"Router","host":"192.168.1.1"}]
+```
+
+Entries are `host`, `host:port` (443 by default) or `{"name","host","port"}`, up to 100;
+`CERTIFICATE_CHECKS_FILE` points at a file instead. A host already covered by a service
+check is checked once.
+
+Alerts follow the **Certificate expiring** rule in the Dashboard (**Monitoring → Alert
+rules**, 14 days by default): a warning when a certificate is within that many days of
+expiry, a critical alert within 3 days or once expired, and a resolved message when it is
+renewed. Each is sent once; which certificates are alerting is saved in
+`certificates.json` beside the history file, so a restart does not send them again. A host
+that cannot be reached keeps its alert state (its service check reports the outage).
+Alerts go through Incus Control and need 0.2.0-alpha.71 or later; with an older Control
+the certificates are still checked and shown.
+
+A self-signed certificate (such as Incus's own on port 8443) is checked for expiry like any
+other and shown as not trusted; that alone raises no alert.
+
+`GET /api/certificates` (signed in) returns each certificate with its expiry, days left,
+level (`ok`, `warning`, `critical` or `error`), issuer, trust and name match, and the
+time of the last and next check. `GET /api/services/status` includes the same list. The
+Dashboard shows them on its Monitoring page and in the weekly report.
+
 ## History
 
 Each new sample adds to the history: 1-minute points kept for 24 hours and 15-minute

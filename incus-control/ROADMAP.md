@@ -2,6 +2,7 @@
 
 ## Completed
 
+- Certificate expiry rule (v0.2.0-alpha.71): alert rule `certificateExpiry` (14 days), evaluated by Anvilonix Monitoring 0.7.0, which reads the certificate of every HTTPS service check and any `CERTIFICATE_CHECKS_JSON` host every 6 hours. Monitoring reports `certificate-expiry` resource alerts (warning within the rule's days, critical within 3 days or expired, resolved on renewal); Control delivers them through the alert webhook like the other Monitoring rules.
 - One-off notifications (v0.2.0-alpha.70): `POST /api/notifications` (operator; severity, title, message) sends through the alert webhook with its minimum severity. Used by the Dashboard's scheduled update reports.
 - API tokens and maintenance windows (v0.2.0-alpha.69): `anx_` bearer tokens with a role and optional expiry (`/api/tokens`, administrators; SHA-256 stored; never manage users, tokens, passwords or two-factor; no session cookie). Maintenance windows (`/api/maintenance`; whole lab, server, instance or service) suppress webhook delivery for covered alerts (Control's own and Monitoring's), mark them in `/api/alerts`, and are served to Monitoring at `GET /api/integrations/monitoring/v1/maintenance`. Resource alerts accept `serverId` so windows can match them.
 - Dependency security update (v0.2.0-alpha.68): `body-parser` 1.20.9 and `qs` 6.16.2 through `overrides`, fixing GHSA-27r3-jxmh-p828 (denial of service via trailing bytes after a compressed body) and GHSA-6pq8-jhm2-2vcw. `npm audit --omit=dev` is clean.

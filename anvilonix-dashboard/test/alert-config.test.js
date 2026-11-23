@@ -16,7 +16,7 @@ function mock({data=stored,writes=[]}={}){return async(p,o)=>{if(p==='/api/alert
 const url='/api/workspace/alert-config';
 integration('alert view fills every known rule and never exposes the webhook URL path or token',async t=>{
   const {agent}=await setup(t,mock()),r=await agent.get(url).expect(200),text=JSON.stringify(r.body);
-  assert.equal(Object.keys(r.body.rules).length,14);assert.equal(r.body.rules.storagePressure.thresholdPct,85);assert.equal(r.body.rules.instanceDown.enabled,true);
+  assert.equal(Object.keys(r.body.rules).length,15);assert.equal(r.body.rules.storagePressure.thresholdPct,85);assert.equal(r.body.rules.instanceDown.enabled,true);
   assert.deepEqual(r.body.webhook,{host:'hooks.slack.test',flavor:'slack',authHeader:'X-Token',minSeverity:'info'});assert.ok(!text.includes('SECRETTOKEN')&&!text.includes('services/T000'));
 });
 integration('alert save validates values, sends only the submitted rules and digest, and ignores webhook fields',async t=>{
@@ -82,4 +82,10 @@ test('rules show readable names and their time unit',async()=>{
   const ui=alertRulesUI({api:async()=>({rules:{capacityForecast:{enabled:true,thresholdPct:null,thresholdDays:14},instanceCpuSustained:{enabled:true,thresholdPct:90,thresholdMinutes:15}},webhook:null,digest:{enabled:false,intervalHours:24}}),heading:(a,b,c)=>c,panel:(a,b,c)=>c,empty:()=>'',source:()=>'',rerender(){},notify(){}});
   await ui.load();const html=ui.render();
   assert.match(html,/Disk or pool forecast to fill \(Monitoring\)<\/td>.*?<td>14 days<\/td>/);assert.match(html,/Instance CPU sustained \(Monitoring\)<\/td>.*?90%<\/td><td>15 min<\/td>/);
+});
+integration('the certificate expiry rule is saved with its days',async t=>{
+  const writes=[],{agent}=await setup(t,mock({writes}));
+  await agent.put(url).send({rules:{certificateExpiry:{enabled:true,thresholdDays:0}}}).expect(400);
+  await agent.put(url).send({rules:{certificateExpiry:{enabled:true,thresholdDays:21}}}).expect(200);
+  assert.deepEqual(writes.at(-1).rules.certificateExpiry,{enabled:true,thresholdDays:21});
 });

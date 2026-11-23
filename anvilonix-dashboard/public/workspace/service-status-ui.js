@@ -5,6 +5,8 @@
 import {icon} from './icons.js';
 const esc = (v) => String(v ?? '').replace(/[&<>"']/g, (c) => ({'&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;'}[c]));
 const STATE = {up: ['Up', 'good'], failing: ['Failing', 'warn'], down: ['Down', 'bad'], pending: ['Checking', '']};
+const CERT_LEVEL = {ok: ['Valid', 'good'], warning: ['Expiring soon', 'warn'], critical: ['Expiring', 'bad'], error: ['Unreadable', 'warn'], pending: ['Checking', '']};
+export const daysText = (d) => (d === null || d === undefined ? '' : d <= 0 ? 'expired' : d < 1 ? 'within a day' : `in ${Math.floor(d)} day${Math.floor(d) === 1 ? '' : 's'}`);
 export const uptimeText = (v) => (v === null || v === undefined ? '—' : `${v >= 100 ? 100 : v.toFixed(v >= 99.9 ? 2 : 1)}%`);
 export function durationText(ms) {
   const m = Math.max(1, Math.round(ms / 60000));
@@ -21,10 +23,25 @@ export function createServiceStatus({api, panel, source, charts, notify, rerende
     try { data = await api('/api/monitoring/services'); error = null; } catch (e) { data = null; error = e.status === 503 ? null : e.message; }
   }
 
-  // The Monitoring page panel; nothing when Monitoring has no service checks.
+  // The Monitoring page panels; nothing when Monitoring checks no services or certificates.
   function render() {
     if (error) return panel('Services', 'Service checks from Monitoring.', `<div class="callout">${esc(error)}</div>`);
-    if (!data || !data.services.length) return '';
+    if (!data) return '';
+    return servicesPanel() + certificatesPanel();
+  }
+  function certificatesPanel() {
+    const certs = data.certificates || [];
+    if (!certs.length) return '';
+    const rows = certs.map((c) => {
+      const [label, tone] = c.level === 'critical' && c.daysLeft !== null && c.daysLeft <= 0 ? ['Expired', 'bad'] : CERT_LEVEL[c.level] || CERT_LEVEL.pending;
+      const notes = [c.error, c.trusted === false ? 'Not trusted (self-signed or private CA)' : '', c.nameMatches === false ? 'Does not match the host name' : ''].filter(Boolean).join(' · ');
+      return `<tr><td><strong>${esc(c.name)}</strong><small>${esc(c.host)}${c.port === 443 ? '' : `:${esc(c.port)}`}${c.source === 'service' ? ' · service check' : ''}</small></td><td><span class="pill ${tone}">${label}</span>${c.alerting ? '<small>alert sent</small>' : ''}</td><td>${c.validTo ? esc(c.validTo.slice(0, 10)) : '—'}<small>${esc(daysText(c.daysLeft))}</small></td><td>${esc(c.issuer || '—')}${notes ? `<small>${esc(notes)}</small>` : ''}</td></tr>`;
+    }).join('');
+    return panel('Certificates', 'HTTPS certificates Monitoring checks every 6 hours: every HTTPS service check, and hosts listed in CERTIFICATE_CHECKS_JSON. The Certificate expiring alert rule sets the warning days.',
+      `<div class="table-wrap service-table"><table><thead><tr><th>HOST</th><th>STATE</th><th>EXPIRES</th><th>ISSUER</th></tr></thead><tbody>${rows}</tbody></table></div>`);
+  }
+  function servicesPanel() {
+    if (!data.services.length) return '';
     const rows = data.services.map((s) => {
       const [label, tone] = STATE[s.state] || STATE.pending;
       const history = open === s.name ? `<tr class="service-history-row"><td colspan="6">${charts.block('service', s.name)}</td></tr>` : '';
