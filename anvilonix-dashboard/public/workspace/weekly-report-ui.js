@@ -19,7 +19,7 @@ export function createWeeklyReportUI({api, panel, notify, rerender, now = () => 
     else if (!data) body = '<p class="muted">Reading…</p>';
     else {
       const tz = Intl.DateTimeFormat().resolvedOptions().timeZone || 'UTC';
-      const needToken = data.tokenSet ? '' : '<div class="callout">Save an operator API token under <a href="#hosts">Host access → Scheduled updates</a> first: the report is sent through Incus Control with it.</div>';
+      const needToken = data.tokenSet ? '' : '<div class="callout" data-report-need-token>The report is sent through Incus Control with an operator API token. Create one under <a href="#administration" data-goto-api-tokens>Administration → API tokens</a> (role <b>operator</b>, expiry <b>Never</b>), copy it, then save it under <a href="#hosts">Host access → Scheduled updates</a>. Scheduled updates use the same token.</div>';
       const last = data.lastSent ? (data.lastSent.delivered ? `Last sent ${esc(at(data.lastSent.at))}: delivered.` : `Last attempt ${esc(at(data.lastSent.at))}: not delivered.`) : 'Not sent yet.';
       const failed = data.lastSent && !data.lastSent.delivered ? `<div class="callout" data-report-failed>The last report (${esc(at(data.lastSent.at))}) was not delivered: ${esc(data.lastSent.reason || 'unknown reason')}.</div>` : '';
       body = `${needToken}${failed}<form class="maintenance-form" data-report-form><label class="report-enable"><input type="checkbox" name="enabled" ${data.enabled ? 'checked' : ''}> Send every week</label><label>Day<select name="day">${DAYS.map((d, i) => `<option value="${i}" ${i === data.day ? 'selected' : ''}>${d}</option>`).join('')}</select></label><label>Time<input name="time" type="time" value="${esc(data.time)}" required></label><button class="secondary">Save</button><p class="muted">In your time zone, ${esc(tz)}. ${data.enabled && data.nextRunAt ? `Next: ${esc(at(data.nextRunAt))}.` : 'Off.'} ${last} It is sent as info, or as a warning when something needs attention; a destination set to warnings and critical only drops quiet weeks.</p></form><div class="report-actions"><button class="secondary" data-report-preview ${busy || !data.tokenSet ? 'disabled' : ''}>${busy === 'preview' ? 'Gathering…' : 'Preview'}</button><button class="secondary" data-report-send ${busy || !data.tokenSet ? 'disabled' : ''}>${busy === 'send' ? 'Sending…' : 'Send now'}</button></div>${preview ? `<div class="report-preview"><strong>${esc(preview.title)}</strong> <span class="pill ${preview.severity === 'warning' ? 'warn' : ''}">${esc(preview.severity)}</span><pre>${esc(preview.message)}</pre></div>` : ''}`;
@@ -27,6 +27,8 @@ export function createWeeklyReportUI({api, panel, notify, rerender, now = () => 
     return panel('Weekly report', 'A short summary of the week sent to your Notifications destination: uptime and outages, alerts, capacity forecasts, right-sizing, backups and scheduled updates.', body);
   }
   function bind(root = document) {
+    // The API tokens panel is on this page: scroll to it rather than reload the page.
+    root.querySelector('[data-goto-api-tokens]')?.addEventListener('click', (e) => { const t = [...root.querySelectorAll('.panel h2')].find((h) => h.textContent === 'API tokens'); if (t) { e.preventDefault(); t.scrollIntoView({behavior: 'smooth', block: 'start'}); } });
     const f = root.querySelector('[data-report-form]');
     if (f) f.onsubmit = async (e) => {
       e.preventDefault();

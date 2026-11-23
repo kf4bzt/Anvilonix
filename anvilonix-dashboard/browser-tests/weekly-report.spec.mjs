@@ -6,7 +6,8 @@ test('Weekly report: needs the token, previews, sends, and is scheduled',async({
  try{
   await page.goto(f.url+'/workspace/#administration');await page.locator('#signin-form [name="username"]').fill('alice');await page.locator('#signin-form [name="password"]').fill('pw');await page.locator('#signin-form button').click();
   const panel=page.locator('.panel').filter({has:page.getByRole('heading',{name:'Weekly report'})});
-  await expect(panel).toContainText('Save an operator API token');
+  await expect(panel.locator('[data-report-need-token]')).toContainText('Create one under Administration → API tokens');
+  await expect(panel.locator('[data-report-need-token] a[href="#hosts"]')).toHaveText('Host access → Scheduled updates');
   await expect(panel.getByRole('button',{name:'Preview'})).toBeDisabled();
   // The token is the one scheduled updates use.
   await page.goto(f.url+'/workspace/#hosts');

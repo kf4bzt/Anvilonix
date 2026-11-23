@@ -385,7 +385,7 @@ export function createApp(config, {clientFactory=createClient,clock=Date.now}={}
   }catch(e){next(e);}});
   // The weekly lab report (administrators): gathered from Control (through the scheduled-updates
   // token), Monitoring, Backups and the update schedules; sent through Control's notifications.
-  const reportControl=async()=>{const t=schedules&&await schedules.token();if(!t)throw Object.assign(new Error('Save an operator API token under Host access → Scheduled updates first.'),{statusCode:409,expose:true});return clientFactory(config.controlUrl,{authorization:`Bearer ${t.token}`});};
+  const reportControl=async()=>{const t=schedules&&await schedules.token();if(!t)throw Object.assign(new Error('Needs an operator API token: create one under Administration → API tokens, then save it under Host access → Scheduled updates.'),{statusCode:409,expose:true});return clientFactory(config.controlUrl,{authorization:`Bearer ${t.token}`});};
   const weeklyReport=config.dataDir?createWeeklyReport({dataDir:config.dataDir,clock,
     gather:async()=>{
       const control=await reportControl();

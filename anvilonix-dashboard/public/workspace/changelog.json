@@ -1,5 +1,12 @@
 [
   {
+    "version": "0.41.2",
+    "date": "2026-11-23",
+    "items": [
+      "Weekly report and Scheduled updates now say where the operator API token comes from: create it under Administration → API tokens (operator role, expiry Never), then save it under Host access → Scheduled updates, with links to both."
+    ]
+  },
+  {
     "version": "0.41.1",
     "date": "2026-11-21",
     "items": [
