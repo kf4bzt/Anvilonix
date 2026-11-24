@@ -1,5 +1,13 @@
 [
   {
+    "version": "0.44.0",
+    "date": "2026-11-24",
+    "items": [
+      "Push notifications: Monitoring → Push notifications turns alerts on for this phone or computer, shown even when the Dashboard is closed. Choose critical only, warnings and critical, or everything per device, then Send test. Needs Incus Control 0.2.0-alpha.72.",
+      "Every alert reaches your push devices as well as the Notifications destination, including Monitoring's alerts and the weekly report. Tapping one opens Monitoring; a resolution replaces the alert. On iPhone, add the Dashboard to the Home Screen first."
+    ]
+  },
+  {
     "version": "0.43.0",
     "date": "2026-11-24",
     "items": [

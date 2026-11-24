@@ -151,6 +151,12 @@ cp -a /data/. /out/workspace-data/`) into `/var/lib/anvilonix-dashboard` and
 
 Sign in with an existing **Incus Control administrator** account. Dashboard verifies it against Control and retains only the upstream session cookies in server memory; passwords are not persisted. Control identity and role are checked again on authenticated requests. Initial release is administrator-only because the other apps expose installation-wide data through integration accounts. Restarting Dashboard signs users out. This release uses one replica; sessions and pending sign-in codes are intentionally not shared across replicas.
 
+### Phone app and push notifications
+
+The Dashboard installs as an app and can show alerts as push notifications on each device
+(Monitoring → Push notifications; Incus Control 0.2.0-alpha.72 or later). See
+[docs/mobile-app.md](docs/mobile-app.md).
+
 ## Connections
 
 Configure server-side origins using INCUS_CONTROL_URL, DEPLOY_URL, MONITORING_URL, BACKUPS_URL. Configure browser launch origins separately using DEPLOY_PUBLIC_URL, MONITORING_PUBLIC_URL, BACKUPS_PUBLIC_URL. Incus Control has no launch link: its UI is retired and the Dashboard is its interface. URLs must be HTTP(S) origins without a path or embedded credentials.

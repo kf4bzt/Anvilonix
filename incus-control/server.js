@@ -58,6 +58,9 @@ import { createGitopsReconciler } from './lib/gitopsReconciler.js';
 import { decryptSecret } from './lib/secretBox.js';
 import { alertRoutes } from './routes/alerts.js';
 import { monitoringAlertRoutes } from './routes/monitoringAlerts.js';
+import { pushRoutes } from './routes/push.js';
+import { createPushStore } from './lib/pushStore.js';
+import { createPushDelivery } from './lib/pushDelivery.js';
 import { monitoringRoutes } from './routes/monitoring.js';
 import { createAlertStore } from './lib/alertStore.js';
 import { createAlertEvaluator } from './lib/alertEvaluator.js';
@@ -105,7 +108,7 @@ function backendPage(dashboardLink) {
   return `<!doctype html><html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>Incus Control</title></head><body><h1>Incus Control</h1><p>Incus Control is running as the Anvilonix backend. Its own web interface is turned off.</p>${open}</body></html>`;
 }
 
-export function createApp({ configPath, usersPath, tokensPath, maintenancePath, setupTokenPath, setupEnv = process.env, loadBalancerDataPath, serversPath, templatesPath, topologyDataPath, recoveryMetadataPath, operationalDataPath, alertDataPath, updatesDataPath, backupSecret = process.env.BACKUP_SECRET || '', appVersion = process.env.APP_VERSION || packageJsonVersion, clientFactory, cephClientFactory, fetchRemoteImages, discoverFingerprint, postWebhook = realPostWebhook, postDigestWebhook = realPostDigestWebhook, fetchLatestIncusVersion = realFetchLatestIncusVersion, assistantConfigDataPath, assistantUsageDataPath, gitopsDataPath, resolveAssistant, buildSnapshot, anvilonixUrl = process.env.ANVILONIX_URL || '', anvilonixStatusToken = process.env.ANVILONIX_STATUS_TOKEN || '', anvilonixTriggerToken = process.env.ANVILONIX_TRIGGER_TOKEN || '', fetchAnvilonixStatus = realFetchAnvilonixStatus, triggerAnvilonixBackup = realTriggerAnvilonixBackup, controlUi = process.env.CONTROL_UI, dashboardUrl = process.env.DASHBOARD_URL } = {}) {
+export function createApp({ configPath, usersPath, tokensPath, maintenancePath, setupTokenPath, setupEnv = process.env, loadBalancerDataPath, serversPath, templatesPath, topologyDataPath, recoveryMetadataPath, operationalDataPath, alertDataPath, pushDataPath, pushFetcher = fetch, updatesDataPath, backupSecret = process.env.BACKUP_SECRET || '', appVersion = process.env.APP_VERSION || packageJsonVersion, clientFactory, cephClientFactory, fetchRemoteImages, discoverFingerprint, postWebhook = realPostWebhook, postDigestWebhook = realPostDigestWebhook, fetchLatestIncusVersion = realFetchLatestIncusVersion, assistantConfigDataPath, assistantUsageDataPath, gitopsDataPath, resolveAssistant, buildSnapshot, anvilonixUrl = process.env.ANVILONIX_URL || '', anvilonixStatusToken = process.env.ANVILONIX_STATUS_TOKEN || '', anvilonixTriggerToken = process.env.ANVILONIX_TRIGGER_TOKEN || '', fetchAnvilonixStatus = realFetchAnvilonixStatus, triggerAnvilonixBackup = realTriggerAnvilonixBackup, controlUi = process.env.CONTROL_UI, dashboardUrl = process.env.DASHBOARD_URL } = {}) {
   // Control's own web UI was removed (0.2.0-alpha.63); the Anvilonix Dashboard is the interface.
   if (controlUi === 'enabled') console.warn('CONTROL_UI=enabled is ignored: Control no longer has a web UI. Use the Anvilonix Dashboard.');
   const dashboardLink = dashboardUrl ? backendPageLink(dashboardUrl) : null;
@@ -206,6 +209,10 @@ export function createApp({ configPath, usersPath, tokensPath, maintenancePath, 
   const alertStore = createAlertStore(alertDataPath || dataPath('alerts.json'));
   const maintenanceStore = createMaintenanceStore(maintenancePath || dataPath('maintenance.json'));
   app.locals.alertStore = alertStore;
+  const pushStore = createPushStore(pushDataPath || dataPath('push.json'));
+  const pushDelivery = createPushDelivery({ getStore: () => pushStore, fetcher: pushFetcher });
+  const pushAlert = (event) => pushDelivery.send(event);
+  app.locals.pushStore = pushStore;
   const alertPost = (webhook, event) => {
     const authValue = webhook.secretEnc && backupSecret ? decryptSecret(webhook.secretEnc, backupSecret).token : undefined;
     return postWebhook({ url: webhook.url, flavor: webhook.flavor, authHeader: webhook.authHeader, authValue }, event);
@@ -219,7 +226,7 @@ export function createApp({ configPath, usersPath, tokensPath, maintenancePath, 
         return await gatherSignals(c, server, daemon);
       } catch { return { serverId: server.id, serverName: server.name, reachable: false }; }
     },
-    alertStore, fetchAnvilonixStatus, getAnvilonixUrl: () => anvilonixUrl, getAnvilonixStatusToken: () => anvilonixStatusToken, gitopsStore, post: alertPost, isSuppressed: (a) => maintenanceStore.covering(a).then(Boolean),
+    alertStore, fetchAnvilonixStatus, getAnvilonixUrl: () => anvilonixUrl, getAnvilonixStatusToken: () => anvilonixStatusToken, gitopsStore, post: alertPost, push: pushAlert, isSuppressed: (a) => maintenanceStore.covering(a).then(Boolean),
   });
   app.locals.alertEvaluator = alertEvaluator;
 
@@ -348,7 +355,7 @@ export function createApp({ configPath, usersPath, tokensPath, maintenancePath, 
   // Only these routes accept the dedicated integration token: the read-only snapshot, and
   // service alerts from Monitoring, which can only be delivered to the configured webhook.
   app.use(liveMonitoringRoutes({ getServerStore, clientFactory: resolvedClientFactory }));
-  app.use(monitoringAlertRoutes({ getAlertStore: () => alertStore, sendAlert: alertPost, getMaintenance: () => maintenanceStore }));
+  app.use(monitoringAlertRoutes({ getAlertStore: () => alertStore, sendAlert: alertPost, pushAlert, getMaintenance: () => maintenanceStore }));
   const tokenStore = createApiTokenStore(tokensPath || dataPath('api-tokens.json'));
   app.use('/api', requireAuth({ getUserStore, getTokenStore: () => tokenStore }));
   app.use(meRoutes({ getUserStore, appVersion }));
@@ -371,7 +378,8 @@ export function createApp({ configPath, usersPath, tokensPath, maintenancePath, 
   app.use(instanceInspectionRoutes({ getServerStore, clientFactory: resolvedClientFactory }));
   app.use(snapshotRoutes({ getServerStore, getRecoveryMetadataStore: () => recoveryMetadataStore, clientFactory: resolvedClientFactory, invalidateDashboard }));
   app.use(gitopsRoutes({ getServerStore, clientFactory: resolvedClientFactory, getGitopsStore: () => gitopsStore, getGitopsReconciler: () => gitopsReconciler, getBackupSecret: () => backupSecret }));
-  app.use(alertRoutes({ getAlertStore: () => alertStore, getBackupSecret: () => backupSecret, postWebhook, getDigestScheduler: () => digestScheduler, getMaintenance: () => maintenanceStore }));
+  app.use(alertRoutes({ getAlertStore: () => alertStore, getBackupSecret: () => backupSecret, postWebhook, pushAlert, getDigestScheduler: () => digestScheduler, getMaintenance: () => maintenanceStore }));
+  app.use(pushRoutes({ getPushStore: () => pushStore, getPushDelivery: () => pushDelivery }));
   app.use(monitoringRoutes({ getServerStore, clientFactory: resolvedClientFactory }));
   app.use(updateRoutes({ getUpdatesStore: () => updatesStore, getUpdateScanner: () => updateScanner }));
   app.use(healthRoutes({ getServerStore, clientFactory: resolvedClientFactory }));

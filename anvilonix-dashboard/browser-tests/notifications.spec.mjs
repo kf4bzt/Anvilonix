@@ -5,7 +5,7 @@ test('Notifications: set up ntfy with a minimum severity, then send a test',asyn
  const f=await startLogDashboard({live:true,alerts:true}),errors=[];page.on('pageerror',e=>errors.push(e.message));
  try{
   await page.goto(f.url+'/workspace/#monitoring');await page.locator('#signin-form [name="username"]').fill('alice');await page.locator('#signin-form [name="password"]').fill('pw');await page.locator('#signin-form button').click();
-  const panel=page.locator('.panel').filter({has:page.getByRole('heading',{name:'Notifications'})});
+  const panel=page.locator('.panel').filter({has:page.getByRole('heading',{name:'Notifications',exact:true})});
   await expect(panel).toContainText("Monitoring's service checks");
   await expect(panel).toContainText('Not configured');
   await panel.getByRole('button',{name:'Add webhook'}).click();

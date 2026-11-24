@@ -10,11 +10,14 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { createApp } from '../../app.js';
 
-export async function startLogDashboard({ stopped = false, snapshotPolicy = false, snapshotExpiry = false, imageCleanup = false, resources = false, insights = false, releases = false, diagnostics = false, topology = false, declarations = false, maintenanceRuns = false, failure = false, drills = false, forwards = false, loadBalancers = false, assistant = false, gitops = false, hosts = false, fresh = false, golden = false, live = false, display = false, alerts = false, history = false, twoFactor = false, deployIssue = false, ops = false } = {}) {
+const pushHash=(endpoint)=>createHash('sha256').update(endpoint).digest('hex').slice(0,32);
+export async function startLogDashboard({ stopped = false, snapshotPolicy = false, snapshotExpiry = false, imageCleanup = false, resources = false, insights = false, releases = false, diagnostics = false, topology = false, declarations = false, maintenanceRuns = false, failure = false, drills = false, forwards = false, loadBalancers = false, assistant = false, gitops = false, hosts = false, fresh = false, golden = false, live = false, display = false, alerts = false, history = false, twoFactor = false, deployIssue = false, ops = false, push = false } = {}) {
   const alertState={webhook:null},alertWrites=[];
   const tfa={enabled:twoFactor==='on',recoveryUsed:false,calls:[]};
   // ops: Control keeps API tokens and maintenance windows in memory.
   const opsState={tokens:[],windows:[],notes:[]};
+  // push: Control's push devices for alice (a stand-in public key; the browser side is stubbed).
+  const pushState={publicKey:Buffer.concat([Buffer.from([4]),Buffer.alloc(64,7)]).toString('base64url'),devices:push==='other'?[{id:'aaaaaaaaaaaaaaaa',label:'Work laptop',minSeverity:'critical',createdAt:'2026-11-20T10:00:00Z',lastSentAt:null,lastError:{at:'2026-11-21T10:00:00Z',message:'Push service answered HTTP 500'},endpointHash:'f'.repeat(32),service:'fcm.googleapis.com'}]:[],saved:[],tests:[]};
   // history: a Monitoring with one node and the 'web' workload, and generated history
   // (a gap 90–60 minutes ago) for any series it is asked for.
   const historyCalls=[];
@@ -110,6 +113,13 @@ export async function startLogDashboard({ stopped = false, snapshotPolicy = fals
         },
         async request(path, options = {}) {
             calls.push({ path, method: options.method || 'GET' });
+            if(!push&&path.startsWith('/api/push'))throw Object.assign(new Error('Upstream HTTP 404'),{status:404});
+            if(push&&path.startsWith('/api/push')){
+              if(path==='/api/push')return {publicKey:pushState.publicKey,devices:pushState.devices};
+              if(path==='/api/push/devices'&&options.method==='POST'){const b=JSON.parse(options.body);pushState.saved.push(b);const hash=pushHash(b.endpoint);const found=pushState.devices.find(d=>d.endpointHash===hash);if(found){Object.assign(found,{label:b.label,minSeverity:b.minSeverity});return found;}const d={id:String(pushState.devices.length+1).padStart(16,'b'),label:b.label,minSeverity:b.minSeverity,createdAt:new Date().toISOString(),lastSentAt:null,lastError:null,endpointHash:hash,service:new URL(b.endpoint).hostname};pushState.devices.push(d);return d;}
+              if(path.endsWith('/test')){pushState.tests.push(path);return {sent:true};}
+              if(options.method==='DELETE'){pushState.devices=pushState.devices.filter(d=>!path.endsWith(d.id));return {ok:true};}
+            }
             if(ops&&path==='/api/notifications'){opsState.notes.push(JSON.parse(options.body));return {delivered:true};}
             if(ops&&path.startsWith('/api/tokens')){const b=options.body?JSON.parse(options.body):{};
               if(options.method==='POST'){const id=String(opsState.tokens.length+1).padStart(12,'0');const t={id,name:b.name,role:b.role,prefix:`anx_${id}`,createdAt:new Date().toISOString(),createdBy:'alice',expiresAt:b.expiresInDays?new Date(Date.now()+b.expiresInDays*86400000).toISOString():null,lastUsedAt:null};opsState.tokens.push(t);return {...t,token:`anx_${id}_${'k'.repeat(43)}`};}
@@ -236,7 +246,7 @@ export async function startLogDashboard({ stopped = false, snapshotPolicy = fals
     const server = http.createServer(app); app.locals.attachConsoles(server);
     await new Promise(resolve => server.listen(0, '127.0.0.1', resolve));
     return {
-        url: `http://127.0.0.1:${server.address().port}`, serviceMemory, runMemory, alertWrites, historyCalls, tfa, opsState, counts, calls, expiryWrites, imageWrites, assistantCalls, gitopsCalls: gitopsRepo.calls, hostsCalls: hostsRunner.calls, publishCalls, hostsRunner, recommendationWrites,
+        url: `http://127.0.0.1:${server.address().port}`, serviceMemory, runMemory, alertWrites, historyCalls, tfa, opsState, pushState, counts, calls, expiryWrites, imageWrites, assistantCalls, gitopsCalls: gitopsRepo.calls, hostsCalls: hostsRunner.calls, publishCalls, hostsRunner, recommendationWrites,
         releaseInsights(){releaseInsights?.();},
         send(data) { for (const socket of peers.clients) if (socket.readyState === WebSocket.OPEN) socket.send(data); },
         disconnect() { for (const socket of peers.clients) socket.close(); },

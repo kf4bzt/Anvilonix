@@ -6,7 +6,7 @@ import { FLAVORS, SEVERITIES, meetsMinimum } from '../lib/alertWebhook.js';
 import { DEFAULT_RULES } from '../lib/alertRules.js';
 import { covers } from '../lib/maintenance.js';
 
-export function alertRoutes({ getAlertStore, getBackupSecret, postWebhook, getDigestScheduler, getMaintenance }) {
+export function alertRoutes({ getAlertStore, getBackupSecret, postWebhook, pushAlert = null, getDigestScheduler, getMaintenance }) {
   const router = Router();
   const admin = requireRole('admin');
   const operator = requireRole('operator');
@@ -73,13 +73,16 @@ export function alertRoutes({ getAlertStore, getBackupSecret, postWebhook, getDi
     const severity = req.body?.severity, title = clean(req.body?.title, 200), message = clean(req.body?.message ?? '-', 1000);
     if (!SEVERITIES.includes(severity) || !title || !message) return res.status(400).json({ error: 'severity (info, warning or critical), title and message required' });
     const cfg = await getAlertStore().getConfig();
-    if (!cfg.webhook) return res.json({ delivered: false, reason: 'No alert webhook is configured' });
     const event = { severity, title, message: message === '-' ? '' : message, serverId: '', state: 'firing' };
-    if (!meetsMinimum(cfg.webhook, event)) return res.json({ delivered: false, reason: 'Below the webhook minimum severity' });
+    // Push devices get it too, each by its own minimum severity.
+    const pushed = pushAlert ? (await pushAlert(event).catch(() => ({ sent: 0 }))).sent : 0;
+    const extra = pushed ? { pushed } : {};
+    if (!cfg.webhook) return res.json(pushed ? { delivered: true, ...extra } : { delivered: false, reason: 'No alert webhook is configured' });
+    if (!meetsMinimum(cfg.webhook, event)) return res.json(pushed ? { delivered: true, ...extra } : { delivered: false, reason: 'Below the webhook minimum severity' });
     const authValue = cfg.webhook.secretEnc && getBackupSecret() ? decryptSecret(cfg.webhook.secretEnc, getBackupSecret()).token : undefined;
     try { await postWebhook({ url: cfg.webhook.url, flavor: cfg.webhook.flavor, authHeader: cfg.webhook.authHeader, authValue }, event); }
-    catch (e) { return res.status(502).json({ error: `Delivery failed: ${e.expose ? e.message : 'the destination did not accept the message'}` }); }
-    res.json({ delivered: true });
+    catch (e) { return res.status(502).json({ error: `Delivery failed: ${e.expose ? e.message : 'the destination did not accept the message'}`, ...extra }); }
+    res.json({ delivered: true, ...extra });
   }));
 
   router.post('/api/alert-config/digest/send-now', admin, asyncHandler(async (_req, res) => {

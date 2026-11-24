@@ -24,8 +24,30 @@ box, a sign-in lasts 8 hours and ends when the Dashboard restarts.
 
 The app shows its pages and data live from your lab; nothing is cached, so it never shows
 an out-of-date health state. Without a connection it shows a short "You're offline" page
-with **Try again**. Pair it with ntfy notifications (Monitoring → Alert rules →
-Notifications) to hear about problems while the app is closed.
+with **Try again**. Turn on push notifications (below) to hear about problems while the
+app is closed.
+
+## Push notifications
+
+Alerts can appear on the phone or computer itself, even with the app closed. Open
+**Monitoring → Push notifications** on the device, name it, choose what to be told about
+(critical only, warnings and critical, or everything) and press **Turn on for this
+device**, then allow notifications when the browser asks. **Send test** checks it.
+Tapping a notification opens the Monitoring page, and an alert's resolution replaces it on
+screen.
+
+- Each device has its own minimum severity, separate from the Notifications destination
+  (ntfy, Slack and so on), which keeps working as before. Both get every alert.
+- Needs Incus Control 0.2.0-alpha.72 or later and the Dashboard on HTTPS. Operators and
+  administrators can turn it on; each person sees only their own devices.
+- **iPhone and iPad:** add the Dashboard to the Home Screen first and turn it on from the
+  installed app (iOS 16.4 or later).
+- Incus Control sends each alert, encrypted, to the browser maker's push service (Google
+  for Chrome and Android, Mozilla, Apple, Microsoft), which delivers it to the device. So
+  docker-host needs outbound HTTPS to the internet, and notifications arrive away from home
+  **without** Tailscale. Opening the Dashboard from one still needs Tailscale.
+- If notifications stop (for example after clearing the browser's site data), turn them on
+  again on that device and remove the old entry from **Your other devices**.
 
 ## Away from home: Tailscale subnet router
 
@@ -104,5 +126,6 @@ Add more destinations (such as `192.168.1.0/24:*` for your own laptop) as you ne
 - **Sharing the subnet router's machine** with other tailnet users unless the access rules
   limit them.
 
-Notifications through a public ntfy server (such as `ntfy.sh`) arrive with Tailscale off.
-A self-hosted ntfy server on the home network needs Tailscale on, like the Dashboard.
+Push notifications, and those through a public ntfy server (such as `ntfy.sh`), arrive
+with Tailscale off. A self-hosted ntfy server on the home network needs Tailscale on, like
+the Dashboard.

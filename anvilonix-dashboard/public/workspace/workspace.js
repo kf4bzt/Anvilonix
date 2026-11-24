@@ -7,6 +7,7 @@ import {renderInstanceActions} from './instance-actions.js';
 import {requestJSON} from './request.js';
 import {monitoringUI} from './monitoring-ui.js';
 import {alertRulesUI} from './alert-rules-ui.js';
+import {createPushUI} from './push-ui.js';
 import {protectionUI} from './protection-ui.js';
 import {drillsUI} from './drills-ui.js';
 import {assistantUI} from './assistant-ui.js';
@@ -78,6 +79,9 @@ const monitorInsights=createMonitoringInsights({api,panel,empty,source,isReadOnl
   native.resources(target,suggest);
 }});
 const monitor=monitoringUI({getSnapshot:()=>snapshot,heading,panel,metric,bytes,stamp,pill,esc,empty,source,appLink,alertList,charts});
+const pushUI=createPushUI({api,panel,notify,rerender:()=>{if(snapshot&&page()==='monitoring')render();}});
+// Push is for people (operators and admins), never a wall display.
+const pushVisible=()=>!displayMode&&(!readOnly||snapshot?.role==='operator');
 const alertRules = alertRulesUI({ api, heading, panel, empty, source, rerender: () => render(), notify: text => { notify(text); } });
 const assistant=assistantUI({api,user:()=>user,changed:()=>{if(snapshot&&!readOnly&&page()==='assistant')render();}});
 const gitops=gitopsUI({api,servers:()=>snapshot?.fleet?.data||[],changed:()=>{if(snapshot&&!readOnly&&page()==='gitops')render();}});
@@ -284,7 +288,7 @@ function deployPage() {
   return heading(...pages.deploy,snapshot.capabilities?.native?'<span class="pill good">Native deployment</span>':appLink('deploy','Open deployment tools'))+deployIssue()+panel('Deployment progress','Creation and application readiness are separate milestones.',history,source(snapshot.deployments))+(snapshot.capabilities?.native?native.operationsPanel():'')+`<div class="toolbar"><div><h2>Service library</h2><p class="muted">${templates.length} service templates · ${snapshot.capabilities?.native?'Ready to configure and deploy':'Catalog snapshot'}</p></div><label class="muted">Category <select id="category" aria-label="Template category">${['all',...categories].map(c=>`<option value="${esc(c)}" ${category===c?'selected':''}>${esc(c==='all'?'All categories':c)}</option>`).join('')}</select></label>${snapshot.capabilities?.native?'<button class="secondary" data-import-template>Import template</button>':''}</div><div class="template-grid">${items.map(t=>`<article class="template"><div class="template-top"><span class="template-icon">${icon(categoryIcon(t.category))}</span>${t.origin==='custom'?pill('Custom'):''}${pill(t.type==='virtual-machine'?'VM':'Container')}</div><h3>${esc(t.name)}</h3><p>${esc(t.description)}</p><div class="resources">${esc(t.cpu)} vCPU · ${esc(t.memory)} RAM · ${esc(t.disk)} disk</div><button class="secondary" data-template="${esc(t.id)}">Review template →</button>${snapshot.capabilities?.native?`<button class="secondary" data-export-template="${esc(t.id)}">Export</button>${t.origin==='custom'?`<button class="secondary" data-remove-template="${esc(t.id)}">Remove</button>`:''}`:''}</article>`).join('')}</div>`;
 }
 function protection() {return protectionUI({snapshot,heading,panel,metric,bytes,stamp,pill,esc,empty,source,appLink})+(!readOnly&&snapshot.capabilities?.native?drills.render(snapshot.fleet.data||[]):'');}
-function monitoring() {return monitor.render() + maintenance.render() + serviceStatus.render() + monitorInsights.render() + (readOnly ? '' : alertRules.render());}
+function monitoring() {return monitor.render() + maintenance.render() + serviceStatus.render() + monitorInsights.render() + (pushVisible() ? pushUI.render() : '') + (readOnly ? '' : alertRules.render());}
 // Deploy works but cannot reach Incus Control: its deployments show, new ones fail.
 function deployIssue() {
   const issue = snapshot.deployments?.issue;
@@ -315,6 +319,7 @@ function render() {
   tabStatus();
   syncMobileNav();
   document.body.classList.toggle('wall-mode',current==='wall'&&!query);
+  if(current!=='monitoring')pushUI.leave();
   if(current!=='administration'){newDisplayLink=null;revokeArmed=null;serviceStatus.leave();apiTokens.leave();weeklyReport.leave();}
   if(current==='wall'&&!query)bindWall();else if(wakeLock){wakeLock.release().catch(()=>{});wakeLock=null;}
 }
@@ -341,6 +346,7 @@ function bindContent() {
   if(!readOnly&&page()==='administration')weeklyReport.bind($('#content'));
   charts.bind($('#content'));
   alertRules.bind();
+  if(page()==='monitoring'&&pushVisible())pushUI.bind($('#content'));
   document.querySelectorAll('[data-schedule-source]').forEach(b=>b.onclick=()=>native.scheduleForm(b.dataset.scheduleSource,b.dataset.scheduleName,b.hasAttribute('data-schedule-repair')));
   document.querySelectorAll('[data-recovery-source]').forEach(b=>b.onclick=()=>native.recoveryPoints(b.dataset.recoverySource,b.dataset.recoveryName));
   document.querySelector('[data-protection-backup]')?.addEventListener('click',()=>native.chooseBackup());

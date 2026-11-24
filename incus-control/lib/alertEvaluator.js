@@ -1,7 +1,7 @@
 import { evaluateServer, diffAlerts, staleDriftAlerts } from './alertRules.js';
 import { meetsMinimum } from './alertWebhook.js';
 
-export function createAlertEvaluator({ listServers, gather, alertStore, fetchAnvilonixStatus, getAnvilonixUrl, getAnvilonixStatusToken, gitopsStore, post, isSuppressed = async () => false, clock = () => Date.now(), intervalMs = 60000 }) {
+export function createAlertEvaluator({ listServers, gather, alertStore, fetchAnvilonixStatus, getAnvilonixUrl, getAnvilonixStatusToken, gitopsStore, post, push = null, isSuppressed = async () => false, clock = () => Date.now(), intervalMs = 60000 }) {
   let timer = null;
   let ticking = false;
 
@@ -73,9 +73,16 @@ export function createAlertEvaluator({ listServers, gather, alertStore, fetchAnv
         }
       }
 
-      if (config.webhook && post) {
-        // Not sent: below the webhook's minimum severity, or covered by a maintenance window.
-        const send = async (a, state) => { if (!meetsMinimum(config.webhook, a) || await isSuppressed(a).catch(() => false)) return; await post(config.webhook, { ...a, state }).catch(() => {}); };
+      const toWebhook = !!(config.webhook && post);
+      if (toWebhook || push) {
+        // Nothing is sent for an alert covered by a maintenance window. The webhook also skips
+        // alerts below its minimum severity; each push device applies its own minimum.
+        const send = async (a, state) => {
+          const webhookWants = toWebhook && meetsMinimum(config.webhook, a);
+          if ((!webhookWants && !push) || await isSuppressed(a).catch(() => false)) return;
+          if (webhookWants) await post(config.webhook, { ...a, state }).catch(() => {});
+          if (push) await push({ ...a, state }).catch(() => {});
+        };
         for (const a of toFire) await send(a, 'firing');
         for (const a of toResolve) await send(a, 'resolved');
         for (const a of backupEvents) await send(a, 'firing');
