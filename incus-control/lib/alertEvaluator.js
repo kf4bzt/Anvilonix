@@ -1,4 +1,4 @@
-import { evaluateServer, diffAlerts, staleDriftAlerts } from './alertRules.js';
+import { evaluateServer, diffAlerts, staleDriftAlerts, backupSizeAlerts } from './alertRules.js';
 import { meetsMinimum } from './alertWebhook.js';
 
 export function createAlertEvaluator({ listServers, gather, alertStore, fetchAnvilonixStatus, getAnvilonixUrl, getAnvilonixStatusToken, gitopsStore, post, push = null, isSuppressed = async () => false, clock = () => Date.now(), intervalMs = 60000 }) {
@@ -32,6 +32,20 @@ export function createAlertEvaluator({ listServers, gather, alertStore, fetchAnv
         allFiring = allFiring.concat(staleDriftAlerts(drift, config, clock()));
       }
 
+      // Anvilonix Backups' status: read once for backup-failed and backup-size-limit.
+      const backupEnabled = !config.rules || !config.rules.backupFailed || config.rules.backupFailed.enabled !== false;
+      const sizeEnabled = !config.rules || !config.rules.backupSizeLimit || config.rules.backupSizeLimit.enabled !== false;
+      const anvilonixStatus = (backupEnabled || sizeEnabled) && fetchAnvilonixStatus ? await fetchAnvilonixStatus({ url: getAnvilonixUrl(), token: getAnvilonixStatusToken() }) : null;
+      // A Backups source maps to a Control server by endpoint and certificate; else its own id.
+      const serverForSource = async () => {
+        const sourceById = new Map((anvilonixStatus?.sources || []).map((s) => [s.id, s]));
+        const byPin = new Map((await listServers()).map((s) => [`${s.apiUrl} ${s.fingerprint}`, s]));
+        return (sourceId) => { const s = sourceById.get(sourceId), server = s ? byPin.get(`${s.apiUrl} ${s.fingerprint}`) : null; return server ? server.id : sourceId; };
+      };
+      if (sizeEnabled && anvilonixStatus) allFiring = allFiring.concat(backupSizeAlerts(anvilonixStatus.sizeTrends, config, await serverForSource()));
+      // Backups unreachable this minute: its size alerts are not resolved by that.
+      else if (sizeEnabled) allFiring = allFiring.concat(Object.values(active || {}).filter((a) => a.rule === 'backup-size-limit'));
+
       const { toFire, toResolve, nextActive } = diffAlerts(active, allFiring, nowIso);
 
       // backup-failed: event-based, history only. Anvilonix Backups' status API (Phase 6)
@@ -44,9 +58,8 @@ export function createAlertEvaluator({ listServers, gather, alertStore, fetchAnv
       // visibly failed in the Backup Server panel and Prometheus gauges regardless).
       const backupEvents = [];
       const backupRunCursor = { ...(evaluatorState.backupRunCursor || {}) };
-      const backupEnabled = !config.rules || !config.rules.backupFailed || config.rules.backupFailed.enabled !== false;
       if (backupEnabled && fetchAnvilonixStatus) {
-        const status = await fetchAnvilonixStatus({ url: getAnvilonixUrl(), token: getAnvilonixStatusToken() });
+        const status = anvilonixStatus;
         if (status) {
           const sourceById = new Map((status.sources || []).map((s) => [s.id, s]));
           const servers = await listServers();

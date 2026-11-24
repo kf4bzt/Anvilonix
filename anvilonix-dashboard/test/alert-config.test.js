@@ -6,6 +6,7 @@ import {mkdtemp,rm} from 'node:fs/promises';
 import {tmpdir} from 'node:os';
 import {join} from 'node:path';
 import {createApp} from '../app.js';
+import {alertView,alertPatch} from '../lib/alertConfig.js';
 const base={sessionSecret:'n'.repeat(48),controlUrl:'https://control.test',apps:{}};
 async function setup(t,handler,clock=Date.now){const dataDir=await mkdtemp(join(tmpdir(),'native-test-'));t.after(()=>rm(dataDir,{recursive:true,force:true}));let role='admin';const calls=[];const control={login:async()=>({username:'alice',role}),request:async(path,opts={})=>{if(path==='/api/me')return {username:'alice',role};calls.push({path,opts});if(handler){const r=await handler(path,opts);if(r!==undefined)return r;}if(path==='/api/servers')return [{id:'lab',name:'Lab',apiUrl:'https://10.0.0.1:8443',fingerprint:'a'.repeat(64)}];if(path==='/api/alerts')return {active:[]};return [];}};const app=createApp({...base,dataDir},{clientFactory:()=>control,clock}),agent=request.agent(app);await app.locals.native.ready;await agent.post('/api/auth/login').send({username:'alice',password:'private'}).expect(200);return {agent,app,calls,dataDir,role:v=>{role=v;}};}
 async function finished(agent){for(let n=0;n<100;n++){const r=await agent.get('/api/workspace/operations').expect(200);if(r.body[0]&&!['running','queued'].includes(r.body[0].status))return r.body[0];await new Promise(r=>setTimeout(r,10));}assert.fail('Operation did not finish');}
@@ -16,7 +17,7 @@ function mock({data=stored,writes=[]}={}){return async(p,o)=>{if(p==='/api/alert
 const url='/api/workspace/alert-config';
 integration('alert view fills every known rule and never exposes the webhook URL path or token',async t=>{
   const {agent}=await setup(t,mock()),r=await agent.get(url).expect(200),text=JSON.stringify(r.body);
-  assert.equal(Object.keys(r.body.rules).length,15);assert.equal(r.body.rules.storagePressure.thresholdPct,85);assert.equal(r.body.rules.instanceDown.enabled,true);
+  assert.equal(Object.keys(r.body.rules).length,16);assert.equal(r.body.rules.storagePressure.thresholdPct,85);assert.equal(r.body.rules.instanceDown.enabled,true);
   assert.deepEqual(r.body.webhook,{host:'hooks.slack.test',flavor:'slack',authHeader:'X-Token',minSeverity:'info'});assert.ok(!text.includes('SECRETTOKEN')&&!text.includes('services/T000'));
 });
 integration('alert save validates values, sends only the submitted rules and digest, and ignores webhook fields',async t=>{
@@ -88,4 +89,10 @@ integration('the certificate expiry rule is saved with its days',async t=>{
   await agent.put(url).send({rules:{certificateExpiry:{enabled:true,thresholdDays:0}}}).expect(400);
   await agent.put(url).send({rules:{certificateExpiry:{enabled:true,thresholdDays:21}}}).expect(200);
   assert.deepEqual(writes.at(-1).rules.certificateExpiry,{enabled:true,thresholdDays:21});
+});
+test('a rule an older Control does not report yet is shown with Control\'s default threshold, and saves',()=>{
+  const v=alertView({config:{rules:{storagePressure:{enabled:false,thresholdPct:70}},webhook:null}});
+  assert.deepEqual([v.rules.storagePressure.enabled,v.rules.storagePressure.thresholdPct],[false,70]);
+  assert.equal(v.rules.backupSizeLimit.thresholdPct,80);assert.equal(v.rules.certificateExpiry.thresholdDays,14);assert.equal(v.rules.instanceCpuSustained.thresholdMinutes,15);
+  assert.deepEqual(alertPatch({rules:{backupSizeLimit:{enabled:true,thresholdPct:v.rules.backupSizeLimit.thresholdPct}}},{}).rules.backupSizeLimit,{enabled:true,thresholdPct:80});
 });

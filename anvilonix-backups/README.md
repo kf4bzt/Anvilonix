@@ -187,6 +187,16 @@ history shows why it stopped (for example "Streaming archive exceeds its
 reviewed bound (40 GiB)"); raise the schedule's transfer limit or leave out
 snapshots if the instance has grown.
 
+### Backup size against the transfer limit
+
+`GET /api/status` includes `sizeTrends`: for every enabled S3 schedule with a
+transfer limit, the latest archive size, its percentage of the limit, growth per
+day (a straight line through the successful runs of the last 60 days with the
+schedule's current coverage, from 3 runs over 2 days) and the days left until
+the limit, plus `overLimitAt` when the newest run was stopped at the limit.
+Incus Control raises the **Backup nearing its transfer limit** alert from it, and
+the Dashboard shows it on the schedule.
+
 ### Deploys wait for running backups
 
 `GET /internal/busy` (loopback only, so reachable through `docker compose exec`)

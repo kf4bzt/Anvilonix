@@ -1,3 +1,4 @@
+import { sizeTrends } from '../lib/sizeTrend.js';
 import {publicDiagnostics} from '../lib/backupDiagnostics.js';
 import {publicRestore} from './workspaceRecovery.js';
 import { Router } from 'express';
@@ -85,12 +86,14 @@ export function statusRoutes({ getSourceStore, getBackupStore, storageTarget, ge
       sources,
       schedulersPaused: getSchedulersPaused ? !!getSchedulersPaused() : false,
       backupSafety: getBackupSafety ? await getBackupSafety() : null,
-      capabilities: { backupDestinationSelection: true, directS3: true, customVolumeS3: true, nativePostgres: true, pairedSchedules: true, recoveryChecklist: true, recoveryAssembly: true, recoveryAttachReadOnly: true, isolatedSystemRestore: true, protectionInventory: true, recoveryAsNew: true, recoveryDestinationSelection: true, recoveryReview: true, recoveryChecks: true, backupDiagnostics: true, hostCollectors: true, backupRunCancel: true },
+      capabilities: { backupDestinationSelection: true, directS3: true, customVolumeS3: true, nativePostgres: true, pairedSchedules: true, recoveryChecklist: true, recoveryAssembly: true, recoveryAttachReadOnly: true, isolatedSystemRestore: true, protectionInventory: true, recoveryAsNew: true, recoveryDestinationSelection: true, recoveryReview: true, recoveryChecks: true, backupDiagnostics: true, hostCollectors: true, backupRunCancel: true, sizeTrends: true },
       backupDestinations: {
         local: storageTarget.location?.('') || 'Configured local storage',
         targets: (await getBackupStore().listTargets()).filter(t => ['s3', 'sftp'].includes(t.type)).map(t => ({ id: t.id, name: t.name, type: t.type })),
       },
       runs: (await getBackupStore().listRuns({limit:100})).filter(r=>!r.resourceKind).map(r=>publicBackupRun(r,{engineStartedAt})),
+      // Scheduled S3 backups against their transfer limits (see lib/sizeTrend.js).
+      sizeTrends: sizeTrends({ schedules: scheduleMap, runs: await getBackupStore().listRuns({ limit: 500 }) }),
       restores: (await getBackupStore().listRestores()).filter(r=>!r.resourceKind).slice(0,100).map(publicRestore),
       resources,
       schedules,

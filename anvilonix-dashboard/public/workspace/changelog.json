@@ -1,5 +1,13 @@
 [
   {
+    "version": "0.45.0",
+    "date": "2026-11-24",
+    "items": [
+      "Backup size warnings: each scheduled S3 backup shows its last archive size against its transfer limit, how fast it grows and about when it reaches the limit (Protection → Protection schedules). Needs Backups 0.5.0.",
+      "New alert rule, Backup nearing its transfer limit: a warning at 80% (adjustable) or within 14 days at its growth, critical at 95% or once a run is stopped at the limit. Needs Incus Control 0.2.0-alpha.73. The weekly report lists them too."
+    ]
+  },
+  {
     "version": "0.44.2",
     "date": "2026-11-24",
     "items": [

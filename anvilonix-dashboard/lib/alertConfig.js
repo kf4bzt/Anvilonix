@@ -4,15 +4,20 @@
 const bad = message => Object.assign(new Error(message), {statusCode: 400, expose: true});
 // Time thresholds: field, range and label. The last four rules are evaluated by Monitoring.
 export const TIME = {hours: ['thresholdHours', 1, 8760, 'hours'], minutes: ['thresholdMinutes', 1, 1440, 'minutes'], days: ['thresholdDays', 1, 365, 'days']};
-export const RULES = {serverUnreachable: {}, storagePressure: {pct: 1}, memberDown: {}, memberMemoryPressure: {pct: 1}, memberStoragePressure: {pct: 1}, instanceDown: {}, instanceDiskPressure: {pct: 1}, backupFailed: {}, incusOutdated: {}, incusVersionMismatch: {}, gitopsStaleDrift: {time: 'hours'}, instanceCpuSustained: {pct: 1, time: 'minutes'}, instanceMemorySustained: {pct: 1, time: 'minutes'}, capacityForecast: {time: 'days'}, certificateExpiry: {time: 'days'}};
+export const RULES = {serverUnreachable: {}, storagePressure: {pct: 1}, memberDown: {}, memberMemoryPressure: {pct: 1}, memberStoragePressure: {pct: 1}, instanceDown: {}, instanceDiskPressure: {pct: 1}, backupFailed: {}, incusOutdated: {}, incusVersionMismatch: {}, gitopsStaleDrift: {time: 'hours'}, instanceCpuSustained: {pct: 1, time: 'minutes'}, instanceMemorySustained: {pct: 1, time: 'minutes'}, capacityForecast: {time: 'days'}, certificateExpiry: {time: 'days'}, backupSizeLimit: {pct: 1}};
 const whole = (v, min, max, label) => { if (!Number.isInteger(v) || v < min || v > max) throw bad(`${label} must be a whole number from ${min} to ${max}`); return v; };
 
+// Control's default thresholds (incus-control lib/alertRules.js DEFAULT_RULES).
+const DEFAULT_THRESHOLDS = {storagePressure: {thresholdPct: 85}, memberMemoryPressure: {thresholdPct: 85}, memberStoragePressure: {thresholdPct: 85}, instanceDiskPressure: {thresholdPct: 85}, gitopsStaleDrift: {thresholdHours: 24}, instanceCpuSustained: {thresholdPct: 90, thresholdMinutes: 15}, instanceMemorySustained: {thresholdPct: 95, thresholdMinutes: 10}, capacityForecast: {thresholdDays: 14}, certificateExpiry: {thresholdDays: 14}, backupSizeLimit: {thresholdPct: 80}};
 export function alertView(data) {
   const cfg = data?.config;
   if (!cfg || typeof cfg !== 'object' || typeof cfg.rules !== 'object' || !cfg.rules) throw Object.assign(new Error('Alert configuration unavailable'), {statusCode: 503, expose: true});
   let host = '';
   try { host = cfg.webhook?.url ? new URL(cfg.webhook.url).host : ''; } catch { host = 'invalid URL'; }
-  return {rules: Object.fromEntries(Object.keys(RULES).map(k => [k, {enabled: cfg.rules[k]?.enabled !== false, thresholdPct: cfg.rules[k]?.thresholdPct ?? null, ...Object.fromEntries(Object.values(TIME).map(([field]) => [field, cfg.rules[k]?.[field] ?? null]))}])),
+  // A rule this Control doesn't report yet (added in a later release) gets Control's default
+  // thresholds, so it is never shown, or saved back, without one.
+  const rule = k => ({...DEFAULT_THRESHOLDS[k], ...cfg.rules[k]});
+  return {rules: Object.fromEntries(Object.keys(RULES).map(k => [k, {enabled: rule(k).enabled !== false, thresholdPct: rule(k).thresholdPct ?? null, ...Object.fromEntries(Object.values(TIME).map(([field]) => [field, rule(k)[field] ?? null]))}])),
     webhook: cfg.webhook ? {host, flavor: cfg.webhook.flavor || 'generic', authHeader: cfg.webhook.authHeader || '', minSeverity: SEVERITIES.includes(cfg.webhook.minSeverity) ? cfg.webhook.minSeverity : 'info'} : null,
     digest: {enabled: !!cfg.digest?.enabled, intervalHours: cfg.digest?.intervalHours || 24}, digestState: data.digestState || null};
 }

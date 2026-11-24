@@ -19,6 +19,10 @@ export const DEFAULT_RULES = {
   capacityForecast: { enabled: true, thresholdDays: 14 },
   // A TLS certificate within thresholdDays of expiry (warning; critical within 3 days).
   certificateExpiry: { enabled: true, thresholdDays: 14 },
+  // A scheduled S3 backup whose archive nears its transfer limit (Anvilonix Backups' size
+  // trends): warning at thresholdPct or within 14 days at its growth, critical at 95%,
+  // within 3 days, or once a run was stopped over the limit.
+  backupSizeLimit: { enabled: true, thresholdPct: 80 },
 };
 export const MONITORING_RULES = ['instanceCpuSustained', 'instanceMemorySustained', 'capacityForecast', 'certificateExpiry'];
 
@@ -112,6 +116,29 @@ export function evaluateServer(signals, config, seenRunning) {
 // Fires/resolves through the same diffAlerts() active-alert lifecycle as every other rule: the
 // item's own (now-preserved, see gitopsStore.recordDrift) `id` is the dedup subject, so an
 // alert doesn't re-fire every tick while a resource remains stuck in the same drift state.
+const gib = (b) => `${(b / 1024 ** 3).toFixed(1)} GiB`;
+export function backupSizeAlerts(trends, config, serverFor) {
+  const rule = { ...DEFAULT_RULES.backupSizeLimit, ...(config && config.rules && config.rules.backupSizeLimit) };
+  if (!rule.enabled) return [];
+  const out = [];
+  for (const t of trends || []) {
+    if (!t || typeof t.instance !== 'string' || typeof t.sourceId !== 'string' || !Number.isInteger(t.limitGiB)) continue;
+    const serverId = serverFor(t.sourceId), subject = `${t.sourceId}/${t.instance}`;
+    if (t.overLimitAt) {
+      out.push(mk(serverId, 'backup-size-limit', subject, 'critical', `Backup over its transfer limit: ${t.instance}`,
+        `The latest backup of ${t.instance} was stopped at its ${t.limitGiB} GiB transfer limit, so every run fails until the limit is raised (Protection → Edit schedule) or snapshots are left out.`));
+      continue;
+    }
+    if (!Number.isFinite(t.percent) || !Number.isFinite(t.latestBytes)) continue;
+    const days = Number.isFinite(t.daysToLimit) ? t.daysToLimit : null;
+    if (t.percent < (Number(rule.thresholdPct) || 80) && !(days !== null && days <= 14)) continue;
+    const severity = t.percent >= 95 || (days !== null && days <= 3) ? 'critical' : 'warning';
+    out.push(mk(serverId, 'backup-size-limit', subject, severity, `Backup nearing its transfer limit: ${t.instance}`,
+      `The latest backup of ${t.instance} was ${gib(t.latestBytes)}, ${t.percent}% of its ${t.limitGiB} GiB transfer limit${t.growthBytesPerDay > 0 ? `, growing about ${gib(t.growthBytesPerDay)} a day` : ''}${days !== null ? `; at this rate it reaches the limit in about ${Math.floor(days)} day${Math.floor(days) === 1 ? '' : 's'}` : ''}. Raise the limit in its schedule (Protection → Edit schedule) before then.`));
+  }
+  return out;
+}
+
 export function staleDriftAlerts(driftItems, config, nowMs) {
   const rule = { ...DEFAULT_RULES.gitopsStaleDrift, ...(config && config.rules && config.rules.gitopsStaleDrift) };
   if (!rule.enabled) return [];

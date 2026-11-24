@@ -113,3 +113,15 @@ integration('routes: preview and send need the saved token; settings round-trip'
   assert.deepEqual([failed.delivered, failed.reason], [false, 'Incus Control: Delivery failed: ntfy said no']);
   assert.equal((await agent.get('/api/workspace/weekly-report').expect(200)).body.lastSent.reason, failed.reason);
 });
+
+test('backup sizes near or over their transfer limit are a concern in the report', () => {
+  const backups = {coverage: [{instance: 'gitlab', coverage: 'stored'}], runs: [], sizeTrends: [
+    {instance: 'gitlab', limitGiB: 40, percent: 86, daysToLimit: 12.4, overLimitAt: null},
+    {instance: 'wiki', limitGiB: 10, percent: 40, daysToLimit: null, overLimitAt: null},
+    {instance: 'nextcloud', limitGiB: 24, percent: null, daysToLimit: null, overLimitAt: '2026-11-24T17:00:00Z'}]};
+  const r = buildReport({backups, now: Date.UTC(2026, 10, 25)});
+  assert.match(r.message, /Backup sizes: gitlab at 86% of its 40 GiB limit, full in about 12 days; nextcloud went over its 24 GiB limit\. Raise the limit/);
+  assert.equal(r.message.includes('wiki at'), false);
+  assert.notEqual(r.severity, 'info');
+  assert.equal(buildReport({backups: {...backups, sizeTrends: [backups.sizeTrends[1]]}, now: Date.UTC(2026, 10, 25)}).message.includes('Backup sizes'), false);
+});

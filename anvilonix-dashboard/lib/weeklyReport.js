@@ -80,9 +80,13 @@ export function buildReport({labName = '', now = Date.now(), services = null, in
     const missing = coverage.filter((c) => c.coverage !== 'stored');
     const failed = (backups.runs || []).filter((r) => r.status === 'failed' && Date.parse(r.finishedAt || r.startedAt || 0) >= since);
     if (missing.length || failed.length) concern = true;
+    // Scheduled S3 backups close to (or over) their transfer limit.
+    const near = (backups.sizeTrends || []).filter((t) => t.overLimitAt || t.percent >= 80 || (t.daysToLimit !== null && t.daysToLimit <= 14));
+    if (near.length) concern = true;
     lines.push(coverage.length
       ? `Backups: ${coverage.length - missing.length} of ${coverage.length} instances have one${missing.length ? `; none for ${join2(missing.slice(0, 3).map((c) => c.instance), missing.length - 3)}` : ''}${failed.length ? `; ${failed.length} run${failed.length === 1 ? '' : 's'} failed this week` : ''}.`
       : 'Backups: no instances are mapped to Backups.');
+    if (near.length) lines.push(`Backup sizes: ${near.slice(0, 3).map((t) => (t.overLimitAt ? `${t.instance} went over its ${t.limitGiB} GiB limit` : `${t.instance} at ${t.percent}% of its ${t.limitGiB} GiB limit${t.daysToLimit !== null ? `, full in about ${Math.floor(t.daysToLimit)} days` : ''}`)).join('; ')}${near.length > 3 ? `; and ${near.length - 3} more` : ''}. Raise the limit under Protection → Edit schedule.`);
   }
 
   // Scheduled updates that ran this week.

@@ -11,7 +11,7 @@ const RULE_LABELS = {
   serverUnreachable: 'Server unreachable', storagePressure: 'Storage pool usage', memberDown: 'Cluster member down', memberMemoryPressure: 'Member memory usage',
   memberStoragePressure: 'Member storage usage', instanceDown: 'Instance stopped unexpectedly', instanceDiskPressure: 'Instance disk usage', backupFailed: 'Backup failed',
   incusOutdated: 'Incus update available', incusVersionMismatch: 'Incus versions differ', gitopsStaleDrift: 'GitOps drift unresolved',
-  instanceCpuSustained: 'Instance CPU sustained (Monitoring)', instanceMemorySustained: 'Instance memory sustained (Monitoring)', capacityForecast: 'Disk or pool forecast to fill (Monitoring)', certificateExpiry: 'Certificate expiring (Monitoring)',
+  instanceCpuSustained: 'Instance CPU sustained (Monitoring)', instanceMemorySustained: 'Instance memory sustained (Monitoring)', capacityForecast: 'Disk or pool forecast to fill (Monitoring)', certificateExpiry: 'Certificate expiring (Monitoring)', backupSizeLimit: 'Backup nearing its transfer limit',
 };
 // The rule's time threshold: field, unit shown, input maximum.
 const TIME_FIELDS = [['thresholdHours', 'h', 8760], ['thresholdMinutes', ' min', 1440], ['thresholdDays', ' days', 365]];
