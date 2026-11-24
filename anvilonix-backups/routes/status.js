@@ -85,7 +85,7 @@ export function statusRoutes({ getSourceStore, getBackupStore, storageTarget, ge
       sources,
       schedulersPaused: getSchedulersPaused ? !!getSchedulersPaused() : false,
       backupSafety: getBackupSafety ? await getBackupSafety() : null,
-      capabilities: { backupDestinationSelection: true, directS3: true, customVolumeS3: true, nativePostgres: true, pairedSchedules: true, recoveryChecklist: true, recoveryAssembly: true, recoveryAttachReadOnly: true, isolatedSystemRestore: true, protectionInventory: true, recoveryAsNew: true, recoveryDestinationSelection: true, recoveryReview: true, recoveryChecks: true, backupDiagnostics: true, hostCollectors: true },
+      capabilities: { backupDestinationSelection: true, directS3: true, customVolumeS3: true, nativePostgres: true, pairedSchedules: true, recoveryChecklist: true, recoveryAssembly: true, recoveryAttachReadOnly: true, isolatedSystemRestore: true, protectionInventory: true, recoveryAsNew: true, recoveryDestinationSelection: true, recoveryReview: true, recoveryChecks: true, backupDiagnostics: true, hostCollectors: true, backupRunCancel: true },
       backupDestinations: {
         local: storageTarget.location?.('') || 'Configured local storage',
         targets: (await getBackupStore().listTargets()).filter(t => ['s3', 'sftp'].includes(t.type)).map(t => ({ id: t.id, name: t.name, type: t.type })),

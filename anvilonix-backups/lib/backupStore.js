@@ -5,6 +5,10 @@ import { randomUUID, createHash } from 'node:crypto';
 
 const stripTarget = ({ secretEnc: _secretEnc, ...safe }) => safe;
 const stripSecretEnc = ({ secretEnc: _secretEnc, ...safe }) => safe;
+// A run that will not finish by itself: marked needs-review, or left running/queued by an
+// engine that has since restarted. A run this engine is still working on never qualifies.
+export const cancellable = (run, engineStartedAt) => run?.status === 'needs-review' ||
+  (['running', 'queued'].includes(run?.status) && Number.isFinite(Date.parse(run.startedAt || run.timestamp)) && Date.parse(run.startedAt || run.timestamp) < engineStartedAt);
 
 export function createBackupStore(path) {
   let queue = Promise.resolve();
@@ -47,6 +51,29 @@ export function createBackupStore(path) {
       if(data.backupSafety?.lease||(data.restores||[]).some(r=>r.status==='running')||(data.runs||[]).some(r=>r.id!==id&&['running','queued'].includes(r.status)&&r.sourceId===run.sourceId&&r.instance===run.instance&&Date.parse(r.startedAt||r.timestamp)>=engineStartedAt))fail('An active or uncertain operation prevents interruption review');
       run.interruptionReview={at:new Date().toISOString(),username,note,requestId,digest,previousStatus:run.status};
       run.status='needs-review';run.safetyReason='Interrupted run reviewed; historical backup outcome remains unknown. No safety lease was cleared.';
+      return run;
+    });},
+    // Operator cancel of a run that will never finish by itself: one marked needs-review, or
+    // one left running/queued by an earlier engine. The record is kept (status cancelled, with
+    // who, when and why); no archive is deleted. When the export lock is held for this same
+    // instance and leaseId names it, the lock is released in the same write.
+    async cancelRun({id,revision,requestId,username,note,digest,engineStartedAt,leaseId=null,at=new Date().toISOString()}){return mutate(data=>{
+      const fail=message=>{throw Object.assign(Error(message),{statusCode:409,expose:true});};
+      const run=(data.runs||[]).find(r=>r.id===id);if(!run)fail('Backup run unavailable');
+      if(run.cancellation?.requestId===requestId&&run.cancellation.username===username){if(run.cancellation.digest!==digest)fail('Cancel request ID conflict');return run;}
+      if(createHash('sha256').update(JSON.stringify(run)).digest('hex')!==revision)fail('Run changed. Inspect again.');
+      if(!cancellable(run,engineStartedAt))fail('Only runs that need review, or were left unfinished by an engine restart, can be cancelled');
+      if((data.restores||[]).some(r=>r.status==='running'))fail('A recovery import is running; cancel after it ends');
+      const lease=data.backupSafety?.lease;let lockReleased=false;
+      if(leaseId){
+        if(!lease||lease.id!==leaseId||lease.sourceId!==run.sourceId||lease.instance!==run.instance)fail('The backup lock changed; inspect again');
+        const release={leaseId:lease.id,sourceId:lease.sourceId,instance:lease.instance,startedAt:lease.startedAt,host:lease.observation?.host||null,releasedAt:at,username,note:`Cancelled run ${run.id}: ${note}`};
+        data.backupSafety={nextAllowedAt:data.backupSafety.nextAllowedAt,releases:[release,...(data.backupSafety.releases||[])].slice(0,20)};
+        lockReleased=true;
+      }
+      run.cancellation={at,username,note,requestId,digest,previousStatus:run.status,lockReleased};
+      run.status='cancelled';run.finishedAt||=at;
+      run.safetyReason=`Cancelled by ${username}. The backup outcome is unknown; any archive it made is not trusted until verified.`;
       return run;
     });},
     async listS3DatabaseArchives(){return (await read()).s3DatabaseArchives||[];},

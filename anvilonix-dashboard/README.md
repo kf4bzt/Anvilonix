@@ -226,6 +226,13 @@ The read-only engine view marks a `running` record that predates the current
 single engine process as **Needs review**. Completion is unconfirmed after a
 restart; the durable run record is preserved and no backup is retried automatically.
 
+**Cancel run** (with Backups 0.4.0) appears on runs that need review. Backups
+checks that Incus shows nothing running on the instance, then shows whether the
+backup queue lock is held for it. After the operator types the instance name and
+a reason, the run is recorded as **Cancelled**, and a lock held for that instance
+is released, so queued and scheduled backups run again. Nothing is deleted or
+retried.
+
 ### Native protection schedules (0.6.0)
 Protection supports instance schedule creation, editing, pausing and reviewed repair from removed sources. Dashboard exchanges an audience-bound, single-use, 30-second SSO code scoped to schedule management; Backups checks its persisted local operator/admin role on every preview and apply. The read-only status token remains read-only. Source endpoint and fingerprint must match uniquely in Control and Backups.
 

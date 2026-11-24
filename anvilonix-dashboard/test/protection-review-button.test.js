@@ -9,3 +9,13 @@ test('backup history offers Review interruption only for interrupted runs with a
   const html = protectionUI({ snapshot: { backups: { data, status: 'connected' }, fleet: { status: 'connected' } }, heading: () => '', panel: (a, b, c) => c, metric: () => '', bytes: () => '', stamp: String, pill: (v) => v, esc, empty: () => '', source: () => '', appLink: () => '', table: (h, rows) => rows.join('') });
   assert.deepEqual(html.match(/data-review-run="[^"]+"/g), ['data-review-run="stale-1"']);
 });
+
+test('Cancel run is offered for needs-review runs with a matched source when the engine supports it; cancelled runs say who', () => {
+  const esc = (v) => String(v ?? '').replace(/[&<>"']/g, (c) => `&#${c.charCodeAt(0)};`);
+  const run = (o) => ({ id: 'r', instance: 'i', sourceName: 's', status: 'success', interrupted: false, serverId: 'lab', destination: { mode: 's3' }, pairedComponents: [], ...o });
+  const runs = [run({ id: 'review-1', status: 'needs-review' }), run({ id: 'stale-1', status: 'needs-review', interrupted: true }), run({ id: 'unmatched-1', status: 'needs-review', serverId: null }), run({ id: 'live-1', status: 'running' }), run({ id: 'failed-1', status: 'failed' }), run({ id: 'gone-1', status: 'cancelled', cancellation: { at: '2026-11-24T10:00:00Z', username: 'alice', lockReleased: true } })];
+  const render = (extra) => protectionUI({ snapshot: { backups: { data: { historyAvailable: true, runs, coverage: [], schedules: [], restores: [], sources: [], targets: [], ...extra }, status: 'connected' }, fleet: { status: 'connected' } }, heading: () => '', panel: (a, b, c) => c, metric: () => '', bytes: () => '', stamp: String, pill: (v) => `[${v}]`, esc, empty: () => '', source: () => '', appLink: () => '' });
+  assert.deepEqual(render({ cancelRunAvailable: true }).match(/data-cancel-backup-run="[^"]+"/g), ['data-cancel-backup-run="review-1"', 'data-cancel-backup-run="stale-1"']);
+  assert.equal(render({}).match(/data-cancel-backup-run/g), null, 'an older engine without the capability shows no button');
+  assert.match(render({}), /\[Cancelled\]<small>S3 only<\/small><small>Cancelled 2026-11-24T10:00:00Z by alice · export lock released<\/small>/);
+});

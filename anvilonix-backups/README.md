@@ -181,6 +181,22 @@ limit or the 6-hour deadline, it asks Incus whether the export has ended
 nothing is running, the run is recorded as **failed** with the reason, and the
 queue stays open. Only when Incus can't confirm it does the lock stay.
 
+### Cancelling a stuck run
+
+A run marked **needs review**, or left running/queued by an engine that has
+since restarted, never finishes by itself. An operator can cancel it from the
+Dashboard: Protection → Recent backup runs → **Cancel run**. Backups first
+checks that Incus shows no backup or other operation on the instance and that
+no recovery import is running. The operator then types the instance name and
+gives a reason. The run is recorded as **cancelled** with who, when and why.
+
+If the queue lock is held for that same instance and no export in this
+process holds it, the lock is released in the same write, and the release is
+kept with the reason. A lock held for another instance is left alone. Nothing
+is deleted or retried, and any archive the run made stays untrusted until
+verified. The cancel is logged (`backup-run-cancelled`). A run this engine is
+still working on can't be cancelled; it ends on its own deadline.
+
 ## Known dependency advisories
 
 As of 0.3.2, `npm audit --omit=dev` reports four advisories, all inside the `minio` S3

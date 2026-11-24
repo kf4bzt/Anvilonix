@@ -294,7 +294,7 @@ export function createApp({
   }));
   app.use(workspaceRecovery({getSourceStore,getBackupStore,getUserStore,getAnvilonixSecret,incusClientFactory,storageTarget}));
   app.use(workspaceVolumes({getSourceStore,getBackupStore,getUserStore,getAnvilonixSecret,incusClientFactory,backupSafety,collectHost}));
-  app.use(workspaceBackups({getSourceStore,getBackupStore,getUserStore,getAnvilonixSecret,incusClientFactory,storageTarget,openBackupStream:resolvedOpenBackupStream,runExport,reviewCoverage,notifyFailure}));
+  app.use(workspaceBackups({backupSafety,getSourceStore,getBackupStore,getUserStore,getAnvilonixSecret,incusClientFactory,storageTarget,openBackupStream:resolvedOpenBackupStream,runExport,reviewCoverage,notifyFailure}));
   app.use(workspaceSchedules({getSourceStore,getBackupStore,getUserStore,getAnvilonixSecret,incusClientFactory}));
   app.use(workspacePolicies({getSourceStore,getBackupStore,getUserStore,getAnvilonixSecret,incusClientFactory}));
   app.use(workspaceIdentity({listUsers:()=>getUserStore().list(),findUser:u=>getUserStore().getByUsername(u)}));

@@ -6,12 +6,13 @@ import {copyToRemote} from '../lib/performBackup.js';
 import {s3Identity,s3Storage} from '../lib/storageTargets/s3.js';
 import {makeUploader} from '../lib/backupTargets/index.js';
 import {instanceOperationActive} from '../lib/incusOperations.js';
+import {cancellable} from '../lib/backupStore.js';
 const fail=(message,statusCode=409)=>{throw Object.assign(Error(message),{statusCode,expose:true});};
 const valid=v=>typeof v==='string'&&/^[A-Za-z0-9][A-Za-z0-9_.-]{0,127}$/.test(v)&&!v.includes('..');
-export function workspaceBackups({getSourceStore,getBackupStore,getUserStore,getAnvilonixSecret,incusClientFactory,storageTarget,openBackupStream,runExport,reviewCoverage,notifyFailure=null,makeS3Storage=s3Storage,env=process.env,fetcher=fetch}){
+export function workspaceBackups({backupSafety=null,getSourceStore,getBackupStore,getUserStore,getAnvilonixSecret,incusClientFactory,storageTarget,openBackupStream,runExport,reviewCoverage,notifyFailure=null,makeS3Storage=s3Storage,env=process.env,fetcher=fetch}){
  const router=Router(),engineStartedAt=Date.now();
  router.post('/api/workspace-backups/:action',asyncHandler(async(req,res)=>{
-  const action=req.params.action;if(!['preview','apply','inspect-run','review-run'].includes(action))return res.sendStatus(404);
+  const action=req.params.action;if(!['preview','apply','inspect-run','review-run','inspect-cancel','cancel-run'].includes(action))return res.sendStatus(404);
   const b=req.body||{},secret=env.SSO_SECRET,base=env.SSO_DASHBOARD_INTERNAL_URL||env.SSO_DASHBOARD_URL;
   if(!secret||env.SSO_APP_ID!=='backups'||!base)fail('Shared sign-in unavailable',503);
   if(typeof b.code!=='string'||!/^[A-Za-z0-9_-]{43}$/.test(b.code))fail('Workspace authorization required',401);
@@ -19,6 +20,33 @@ export function workspaceBackups({getSourceStore,getBackupStore,getUserStore,get
   if(!reply.ok)fail('Workspace authorization expired',401);
   const identity=await reply.json(),user=typeof identity.username==='string'?await getUserStore().getByUsername(identity.username):null;
   if(identity.role!=='admin'||identity.scope!=='backup-management'||!user||!['admin','operator'].includes(user.role))fail('Backups operator access required',403);
+  // Cancel a run that will not finish by itself (needs review, or left unfinished by a
+  // restart). Incus must show no operation on the instance; the export lock, when it is held
+  // for this instance by no running export, is released with it. Nothing is deleted or retried.
+  if(['inspect-cancel','cancel-run'].includes(action)){
+   if(!valid(b.sourceId)||!valid(b.instance)||typeof b.runId!=='string'||!/^[-a-f0-9]{36}$/.test(b.runId))fail('Invalid backup run',400);
+   const source=await getSourceStore().get(b.sourceId);
+   const pin=v=>String(v||'').replace(/[:\s]/g,'').toLowerCase();
+   if(source?.type!=='incus'||!b.expectedSource||source.apiUrl!==b.expectedSource.apiUrl||pin(source.fingerprint)!==pin(b.expectedSource.fingerprint))fail('Source identity changed. Refresh.');
+   const store=getBackupStore(),run=(await store.listRuns({sourceId:source.id,instance:b.instance,limit:500})).find(r=>r.id===b.runId);if(!run)fail('Backup run unavailable',404);
+   const hash=v=>createHash('sha256').update(JSON.stringify(v)).digest('hex');
+   const digest=hash({runId:b.runId,revision:b.revision,confirmName:b.confirmName,note:b.note});
+   if(action==='cancel-run'&&run.cancellation?.requestId===b.requestId&&run.cancellation.username===user.username){if(run.cancellation.digest!==digest)fail('Cancel request ID conflict');return res.json({id:run.id,status:run.status,lockReleased:run.cancellation.lockReleased===true});}
+   if(!cancellable(run,engineStartedAt))fail(['running','queued'].includes(run.status)?'This run is still in progress in the engine. It ends by itself; refresh later.':'This run has already finished. Refresh.');
+   if((await store.listRestores()).some(r=>r.status==='running'))fail('A recovery import is running; cancel after it ends');
+   const lease=(await store.getBackupSafety()).lease||null,forThis=!!lease&&lease.sourceId===run.sourceId&&lease.instance===run.instance;
+   if(forThis&&backupSafety&&!(await backupSafety.status()).blocked)fail('An export for this instance is running in the engine now. Wait for it to end.');
+   const raw=await getSourceStore().getRaw(source.id),client=incusClientFactory({...source,...decryptSecret(raw.credEnc,getAnvilonixSecret())});
+   if(await instanceOperationActive(client,b.instance))fail('Incus still shows a backup or other operation for this instance. Wait for it to end, or cancel it in Incus, then try again.');
+   const runRevision=hash(run),revision=hash({runRevision,source:{id:source.id,apiUrl:source.apiUrl,fingerprint:pin(source.fingerprint)},leaseId:lease?.id||null});
+   const lock=forThis?{state:'this-instance',startedAt:lease.startedAt,host:lease.observation?.host||null}:lease?{state:'other-instance',instance:lease.instance}:{state:'none'};
+   if(action==='inspect-cancel')return res.json({id:run.id,instance:run.instance,recordedStatus:run.status,interrupted:run.status!=='needs-review',startedAt:run.startedAt||run.timestamp||null,safetyReason:run.safetyReason||null,revision,observation:{noActiveSourceOperation:true},lock});
+   if(b.confirmName!==run.instance||typeof b.requestId!=='string'||!/^[-a-zA-Z0-9]{16,80}$/.test(b.requestId)||typeof b.note!=='string'||b.note.trim().length<10||b.note.length>500)fail('Confirm the instance and provide a 10–500 character reason',400);
+   if(b.revision!==revision)fail('Backup run or lock changed. Inspect again.');
+   const cancelled=await store.cancelRun({id:run.id,revision:runRevision,requestId:b.requestId,username:user.username,note:b.note.trim(),digest,engineStartedAt,leaseId:forThis?lease.id:null});
+   console.info(JSON.stringify({audit:'backup-run-cancelled',runId:cancelled.id,sourceId:source.id,instance:run.instance,username:user.username,previousStatus:cancelled.cancellation.previousStatus,lockReleased:cancelled.cancellation.lockReleased}));
+   return res.json({id:cancelled.id,status:cancelled.status,lockReleased:cancelled.cancellation.lockReleased});
+  }
   if(['inspect-run','review-run'].includes(action)){
    if(!valid(b.sourceId)||!valid(b.instance)||typeof b.runId!=='string'||!/^[-a-f0-9]{36}$/.test(b.runId))fail('Invalid backup run',400);
    const source=await getSourceStore().get(b.sourceId);

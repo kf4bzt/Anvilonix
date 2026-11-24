@@ -152,3 +152,33 @@ test('a run that is no longer interrupted is not offered for review',async t=>{
   assert.match(x.dialog.innerHTML,/no longer an unconfirmed interrupted run/);
   assert.equal(x.pending.length,0);
 });
+
+test('a needs-review run is inspected, then cancelled with the inspected revision; the lock it held is shown',async t=>{
+  const run={id:'0499db6c-1971-4dbf-8111-da0f132ce8b2',interrupted:false,status:'needs-review',serverId:'lab',sourceId:'src',instance:'docker-host',sourceName:'incus-lab'};
+  const x=setup(t,{backups:{data:{runs:[run]}}});
+  const previous=globalThis.FormData;t.after(()=>{globalThis.FormData=previous;});
+  globalThis.FormData=class{get(k){return {confirmName:'docker-host',note:'incus operation list is empty; export never finished'}[k];}};
+  const work=x.ui.cancelRun(run.id);
+  assert.match(x.dialog.innerHTML,/Checking the source/);
+  assert.equal(x.pending[0].url,'/api/workspace/protection/backups/inspect-cancel');
+  assert.deepEqual(JSON.parse(x.pending[0].opts.body),{serverId:'lab',sourceId:'src',instance:'docker-host',runId:run.id});
+  x.pending[0].resolve({id:run.id,recordedStatus:'needs-review',interrupted:false,startedAt:'2026-11-20T02:00:00.000Z',safetyReason:'Export outcome needs inspection; further exports are blocked',revision:'rev-c',lock:{state:'this-instance',startedAt:'2026-11-20T02:00:05.000Z'}});await work;
+  assert.match(x.dialog.innerHTML,/Cancelling releases it, so queued and scheduled backups can run again/);
+  assert.match(x.dialog.innerHTML,/Nothing is deleted or retried/);
+  assert.match(x.dialog.innerHTML,/data-cancel>Keep run</);
+  const form=x.dialog.querySelector('form');form.querySelector=()=>({disabled:false,isConnected:true,addEventListener(){}});
+  const submitted=form.onsubmit({preventDefault(){}});
+  await new Promise(r=>setImmediate(r));
+  assert.equal(x.pending[1].url,'/api/workspace/protection/backups/cancel-run');
+  const body=JSON.parse(x.pending[1].opts.body);
+  assert.deepEqual([body.revision,body.confirmName,body.runId],['rev-c','docker-host',run.id]);
+  assert.match(body.requestId,/^[-a-f0-9]{36}$/);
+  x.pending[1].resolve({status:'cancelled',lockReleased:true});await submitted;
+});
+
+test('a run that no longer needs review is not offered for cancelling',async t=>{
+  const x=setup(t,{backups:{data:{runs:[{id:'r1',status:'cancelled',serverId:'lab'}]}}});
+  await x.ui.cancelRun('r1');
+  assert.match(x.dialog.innerHTML,/can no longer be cancelled here/);
+  assert.equal(x.pending.length,0);
+});
