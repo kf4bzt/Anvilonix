@@ -155,6 +155,7 @@ export function createBackupStore(path) {
       });
     },
     async getSchedule(sourceId, instance) { const d = await read(); return (d.schedules || {})[key(sourceId, instance)] || null; },
+    async listScheduleAudit() { return (await read()).scheduleAudit || []; },
     async listSchedules() { const d = await read(); return d.schedules || {}; },
     async setSchedule(sourceId, instance, entry) {
       return mutate((data) => {

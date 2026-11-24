@@ -135,3 +135,19 @@ test('buildAuditEntry prefers req.jarvisAudit over the path-based classification
   assert.equal(entry.resource, 'web');
   assert.equal(entry.serverId, 's1');
 });
+
+test('settings changed through the Dashboard get names for the activity log', () => {
+  const c = (m, p) => { const x = classifyAudit(m, p); return [x.type, x.action, x.resource]; };
+  assert.deepEqual(c('PUT', '/api/alert-config'), ['alerts', 'alerts.config.update', undefined]);
+  assert.deepEqual(c('POST', '/api/alerts/lab%3Aserver-unreachable%3Alab/ack'), ['alerts', 'alerts.ack', 'lab:server-unreachable:lab']);
+  assert.deepEqual(c('POST', '/api/alerts/%E0%A4%A/ack'), ['alerts', 'alerts.ack', '%E0%A4%A'], 'a malformed escape is kept as it is');
+  assert.deepEqual(c('POST', '/api/tokens'), ['token', 'token.create', undefined]);
+  assert.deepEqual(c('DELETE', '/api/tokens/abcdef012345'), ['token', 'token.revoke', 'abcdef012345']);
+  assert.deepEqual(c('POST', '/api/maintenance/w1/end'), ['maintenance', 'maintenance.end', 'w1']);
+  assert.deepEqual(c('POST', '/api/push/devices'), ['push', 'push.device.save', undefined]);
+  assert.deepEqual(c('POST', '/api/push/devices/0123456789abcdef/test'), ['push', 'push.device.test', '0123456789abcdef']);
+  assert.deepEqual(c('DELETE', '/api/push/devices/0123456789abcdef'), ['push', 'push.device.remove', '0123456789abcdef']);
+  assert.deepEqual(c('PUT', '/api/me/password'), ['auth', 'auth.password', undefined]);
+  assert.deepEqual(c('POST', '/api/me/2fa/disable'), ['auth', 'auth.2fa.disable', undefined]);
+  assert.deepEqual(c('POST', '/api/notifications'), ['alerts', 'notification.send', undefined]);
+});

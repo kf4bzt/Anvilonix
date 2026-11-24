@@ -53,7 +53,7 @@ export function triggerRoutes({ getSourceStore, incusClientFactory, dockerClient
     // Control's "Create Backup" button, or a poll of /api/status) see the real
     // outcome without holding the connection open for it.
     const startedAt = new Date().toISOString();
-    const run = await getBackupStore().recordRun({ sourceId: source.id, instance, startedAt, status: runExport ? 'queued' : 'running', destination: { mode: destination.mode, ...(targetId ? { targetId } : {}) }, bytes: 0, name: '', error: '', remoteStatus: '', remoteError: '' });
+    const run = await getBackupStore().recordRun({ sourceId: source.id, instance, startedAt, origin: 'control', status: runExport ? 'queued' : 'running', destination: { mode: destination.mode, ...(targetId ? { targetId } : {}) }, bytes: 0, name: '', error: '', remoteStatus: '', remoteError: '' });
     res.json({ ok: true, runId: run.id, status: runExport ? 'queued' : 'running' });
 
     let localLocation;

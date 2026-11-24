@@ -278,3 +278,6 @@ body.wall-mode aside,body.wall-mode .main-shell>header,body.wall-mode footer,bod
 .report-preview{border:1px solid var(--line);border-radius:6px;padding:10px 12px;background:var(--raised)}
 .report-preview pre{white-space:pre-wrap;margin:8px 0 0;font-size:13px}
 .remember-me{display:flex!important;flex-direction:row!important;align-items:center;gap:8px;font-size:14px;margin:4px 0 2px}.remember-me input{width:auto!important;margin:0}
+
+/* Activity: a day heading between the rows of each day. */
+.activity-day th{background:var(--anvilonix-elevated,transparent);color:var(--muted);font-size:11px;letter-spacing:.06em;text-transform:uppercase;padding-top:14px}

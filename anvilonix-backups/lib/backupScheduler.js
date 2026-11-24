@@ -25,7 +25,7 @@ export function createBackupScheduler({ store, runBackup, notifyFailure, beforeT
         const latest=(await store.listSchedules())[`${sourceId} ${instance}`];
         if(JSON.stringify(latest)!==JSON.stringify(schedule))continue;
         const startedAt = new Date(clock()).toISOString();
-        const run=await store.recordRun({sourceId,instance,startedAt,status:'queued',bytes:0,name:'',error:'',destination:{mode:schedule.destinationMode||(schedule.targetId?'target':'local'),targetId:schedule.targetId||null}});
+        const run=await store.recordRun({sourceId,instance,startedAt,origin:'schedule',status:'queued',bytes:0,name:'',error:'',destination:{mode:schedule.destinationMode||(schedule.targetId?'target':'local'),targetId:schedule.targetId||null}});
         let localLocation; let remoteDestination;
         let status = 'success'; let bytes = 0; let name = ''; let error = ''; let remoteStatus = ''; let remoteError = ''; let safeReason = null;
         try {

@@ -10,7 +10,7 @@ test('Phones get a bottom bar and a More sheet; the sidebar strip is gone',async
   await expect(bar.locator('a.active')).toHaveText('Overview');await expect(bar.getByRole('link',{name:'Infra'})).toBeVisible();
   await bar.getByRole('link',{name:'Infra'}).click();await expect(page).toHaveURL(/#infrastructure$/);await expect(bar.locator('a.active')).toHaveAttribute('aria-current','page');
   await bar.getByRole('button',{name:'More'}).click();
-  const sheet=page.locator('#mobile-more');await expect(sheet).toBeVisible();await expect(sheet.locator('.sheet-grid a')).toHaveCount(11);
+  const sheet=page.locator('#mobile-more');await expect(sheet).toBeVisible();await expect(sheet.locator('.sheet-grid a')).toHaveCount(12);
   await sheet.getByRole('link',{name:'Protection'}).click();await expect(sheet).toBeHidden();await expect(page).toHaveURL(/#protection$/);
   await bar.getByRole('button',{name:'More'}).click();await sheet.getByRole('button',{name:'Command palette'}).click();await expect(page.locator('#command-palette')).toBeVisible();await page.keyboard.press('Escape');
   // The last content is not hidden behind the bar.

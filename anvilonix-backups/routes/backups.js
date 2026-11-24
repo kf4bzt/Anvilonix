@@ -66,7 +66,7 @@ export function backupRoutes({ getSourceStore, incusClientFactory, dockerClientF
     const schedule = await getBackupStore().getSchedule(ctx.source.id, instance);
 
     const startedAt = new Date().toISOString();
-    const run = await getBackupStore().recordRun({ sourceId: ctx.source.id, instance, startedAt, status: runExport ? 'queued' : 'running', destination: { mode: targetId ? 'target' : 'local', ...(targetId ? { targetId } : {}) }, bytes: 0, name: '', error: '', remoteStatus: '', remoteError: '' });
+    const run = await getBackupStore().recordRun({ sourceId: ctx.source.id, instance, startedAt, origin: 'backups', ...(req.session?.username ? { username: req.session.username } : {}), status: runExport ? 'queued' : 'running', destination: { mode: targetId ? 'target' : 'local', ...(targetId ? { targetId } : {}) }, bytes: 0, name: '', error: '', remoteStatus: '', remoteError: '' });
     res.json({ ok: true, runId: run.id, status: runExport ? 'queued' : 'running' });
 
     let localLocation;

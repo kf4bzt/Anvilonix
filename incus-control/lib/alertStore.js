@@ -48,6 +48,14 @@ export function createAlertStore(path) {
       });
     },
     async getEvaluatorInputs() { const d = await read(); return { config: d.config, active: d.active || {}, evaluatorState: d.evaluatorState || { seenRunning: [], backupRunCursor: {} } }; },
+    // One event reported by another app (Monitoring's service and resource alerts), kept in
+    // the same history as the evaluator's so the activity log shows it.
+    async appendHistory(event) {
+      return mutate((data) => {
+        data.history = [{ ...event, at: new Date().toISOString() }, ...(data.history || [])].slice(0, HISTORY_CAP);
+        return true;
+      });
+    },
     async persistEvaluation({ active, historyAppend, evaluatorState, evaluation }) {
       return mutate((data) => {
         data.active = active;

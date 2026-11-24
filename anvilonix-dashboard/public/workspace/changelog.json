@@ -1,5 +1,13 @@
 [
   {
+    "version": "0.46.0",
+    "date": "2026-11-24",
+    "items": [
+      "New Activity page: sign-ins and every change made through Incus Control or this Dashboard, alerts raised and resolved, and Backups runs, cancels, schedule changes and recoveries in one timeline, newest first. Filter by source, person, problems only or text.",
+      "Needs Incus Control 0.2.0-alpha.74 (named changes, Monitoring alerts kept in history) and Backups 0.6.0 (its activity, and who or what started each run). Older versions still work; their missing parts are named on the page."
+    ]
+  },
+  {
     "version": "0.45.0",
     "date": "2026-11-24",
     "items": [

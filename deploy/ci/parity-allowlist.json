@@ -31,6 +31,7 @@
   "/api/keyscan": "Other service: Anvilonix Hosts API, not Incus Control",
   "/api/scan": "Other service: Anvilonix Hosts API, not Incus Control",
   "/api/status/backup-runs": "Other service: Backups, Deploy, Monitoring or Gateway API, not Incus Control",
+  "/api/status/activity": "Other service: Backups, Deploy, Monitoring or Gateway API, not Incus Control",
   "/api/status/host-collectors": "Other service: Backups, Deploy, Monitoring or Gateway API, not Incus Control",
   "/api/history": "Other service: Backups, Deploy, Monitoring or Gateway API, not Incus Control",
   "/api/runs/os-update": "Other service: Backups, Deploy, Monitoring or Gateway API, not Incus Control",

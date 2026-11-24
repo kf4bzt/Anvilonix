@@ -11,7 +11,7 @@ import { join } from 'node:path';
 import { createApp } from '../../app.js';
 
 const pushHash=(endpoint)=>createHash('sha256').update(endpoint).digest('hex').slice(0,32);
-export async function startLogDashboard({ stopped = false, snapshotPolicy = false, snapshotExpiry = false, imageCleanup = false, resources = false, insights = false, releases = false, diagnostics = false, topology = false, declarations = false, maintenanceRuns = false, failure = false, drills = false, forwards = false, loadBalancers = false, assistant = false, gitops = false, hosts = false, fresh = false, golden = false, live = false, display = false, alerts = false, history = false, twoFactor = false, deployIssue = false, ops = false, push = false } = {}) {
+export async function startLogDashboard({ stopped = false, snapshotPolicy = false, snapshotExpiry = false, imageCleanup = false, resources = false, insights = false, releases = false, diagnostics = false, topology = false, declarations = false, maintenanceRuns = false, failure = false, drills = false, forwards = false, loadBalancers = false, assistant = false, gitops = false, hosts = false, fresh = false, golden = false, live = false, display = false, alerts = false, history = false, twoFactor = false, deployIssue = false, ops = false, push = false, activity = false } = {}) {
   const alertState={webhook:null},alertWrites=[];
   const tfa={enabled:twoFactor==='on',recoveryUsed:false,calls:[]};
   // ops: Control keeps API tokens and maintenance windows in memory.
@@ -113,6 +113,9 @@ export async function startLogDashboard({ stopped = false, snapshotPolicy = fals
         },
         async request(path, options = {}) {
             calls.push({ path, method: options.method || 'GET' });
+            // activity: Control's audit trail and alert history for the Activity page.
+            if(activity&&path.startsWith('/api/operations/audit'))return [{timestamp:'2026-11-24T21:05:00Z',username:'alice',action:'alerts.config.update',outcome:'success',status:200},{timestamp:'2026-11-24T20:30:00Z',username:'token:Weekly report',action:'notification.send',outcome:'success',status:200},{timestamp:'2026-11-23T09:00:00Z',username:'mallory',action:'auth.login',outcome:'failure',status:401}];
+            if(activity&&path==='/api/alerts')return {active:[],history:[{at:'2026-11-24T19:00:00Z',state:'firing',severity:'critical',title:'Service down: Gitea',message:'HTTP 502',source:'monitoring'}]};
             if(!push&&path.startsWith('/api/push'))throw Object.assign(new Error('Upstream HTTP 404'),{status:404});
             if(push&&path.startsWith('/api/push')){
               if(path==='/api/push')return {publicKey:pushState.publicKey,devices:pushState.devices};
@@ -225,11 +228,12 @@ export async function startLogDashboard({ stopped = false, snapshotPolicy = fals
         },
     };
     const peerApps=releases?Object.fromEntries(['backups','deploy','monitoring'].map(id=>[id,{name:id,publicUrl:`https://${id}.invalid`}])):{};
-    const app = createApp({ dataDir, ...(deployIssue?{deployUrl:'https://deploy.invalid',deployUsername:'d',deployPassword:'p'}:{}), ...(history?{monitoringUrl:'https://monitor.invalid',monitorUsername:'m',monitorPassword:'p'}:{}), ...(display?{displayUsername:'wall',displayPassword:'pw'}:{}), sessionSecret: 'test-log-session-'.repeat(4), controlUrl: 'https://control.invalid', siteUrl:releases?'https://site.invalid':undefined, apps: peerApps, ...(hosts?{hostsUrl:'http://hosts.invalid',hostsToken:'h'.repeat(40)}:{}) }, { clientFactory: origin => {
+    const app = createApp({ dataDir, ...(deployIssue?{deployUrl:'https://deploy.invalid',deployUsername:'d',deployPassword:'p'}:{}), ...(history?{monitoringUrl:'https://monitor.invalid',monitorUsername:'m',monitorPassword:'p'}:{}), ...(display?{displayUsername:'wall',displayPassword:'pw'}:{}), sessionSecret: 'test-log-session-'.repeat(4), controlUrl: 'https://control.invalid', siteUrl:releases?'https://site.invalid':undefined, apps: peerApps, ...(hosts?{hostsUrl:'http://hosts.invalid',hostsToken:'h'.repeat(40)}:{}), ...(activity?{backupsUrl:'https://backups.invalid',backupsToken:'b'.repeat(40)}:{}) }, { clientFactory: origin => {
         // deployIssue: Deploy lists deployments but its Control account has two-factor on.
         if(deployIssue&&origin==='https://deploy.invalid')return {login:async()=>({}),request:async p=>{if(p==='/api/servers')throw Object.assign(new Error('Upstream HTTP 502'),{status:502,upstreamMessage:'Failed to reach Incus Control',upstreamReason:'control-two-factor'});return [{id:'d1',serverId:'lab',serverName:'Synthetic lab',instanceName:'web',templateName:'Nginx',status:'created',deployedAt:'2026-11-19T10:00:00Z'}];}};
         if(history&&origin==='https://monitor.invalid')return monitoringFake;
         if(hosts&&origin==='http://hosts.invalid')return hostsRunner;
+        if(activity&&origin==='https://backups.invalid')return {request:async p=>{if(p.startsWith('/api/status/activity'))return {schemaVersion:1,events:[{at:'2026-11-24T21:00:00Z',actor:'alice',action:'Backup run cancelled',subject:'gitlab',outcome:'info',detail:'Incus restarted on lab04'},{at:'2026-11-24T17:26:49Z',actor:'alice',action:'Backup needs review',subject:'gitlab',outcome:'warning',detail:'Export stopped: Streaming archive exceeds its reviewed bound (24 GiB).'}]};throw Object.assign(new Error('not here'),{status:503});}};
         if(!releases||origin==='https://control.invalid')return control;
         const id=new URL(origin).hostname.split('.')[0],app='anvilonix-'+id;
         return {request:async path=>{

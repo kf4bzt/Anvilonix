@@ -197,6 +197,15 @@ the limit, plus `overLimitAt` when the newest run was stopped at the limit.
 Incus Control raises the **Backup nearing its transfer limit** alert from it, and
 the Dashboard shows it on the schedule.
 
+### Activity
+
+`GET /api/status/activity?limit=` (status token) lists, newest first: backup,
+volume and database export runs (who or what started them: a person, the
+schedule or Incus Control), cancels and interruption reviews, schedule changes,
+queue lock releases and recovery imports and reviews. Reasons are the engine's
+own wording or what an operator typed; raw remote errors are never included.
+The Dashboard's Activity page shows them with Control's audit trail and alerts.
+
 ### Deploys wait for running backups
 
 `GET /internal/busy` (loopback only, so reachable through `docker compose exec`)

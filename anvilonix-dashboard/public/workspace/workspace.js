@@ -8,6 +8,7 @@ import {requestJSON} from './request.js';
 import {monitoringUI} from './monitoring-ui.js';
 import {alertRulesUI} from './alert-rules-ui.js';
 import {createPushUI} from './push-ui.js';
+import {createActivityUI} from './activity-ui.js';
 import {protectionUI} from './protection-ui.js';
 import {drillsUI} from './drills-ui.js';
 import {assistantUI} from './assistant-ui.js';
@@ -57,7 +58,7 @@ function notify(message,kind){
 const native=nativeUI({api,getSnapshot:()=>snapshot,refresh,notice:message=>{notify(message);}});
 const firstRun=firstRunUI({api,refresh:()=>render(),notice:message=>{notify(message);}});
 let snapshot, templates=[], user, busy=false, timer, category='all', filter='all', placement='', selected=null, detailTab='overview';
-const pages = { wall:['Wall display','Fleet health for a spare screen.'], assistant:['Jarvis','Ask about your infrastructure; changes are proposals you approve.'], gitops:['GitOps','Declared configuration in Git, reviewed drift and an audit trail.'], hosts:['Host access','SSH access for Anvilonix Hosts to scan Incus hosts for package and Incus updates.'], topology:['Infrastructure topology','Configuration dependencies and alert signals.'], gateway:['Gateway','Routes, certificates and application access.'], overview:['Workspace overview','A clear view of your lab. A shorter path to your next action.'], infrastructure:['Infrastructure','Every instance, with its deployment, health and protection in one place.'], deploy:['Deploy services','From a curated template to a verified service.'], protection:['Data protection','Know what is stored. See what still needs verification.'], monitoring:['Fleet monitoring','Live resource samples and active alerts, together.'], administration:['Administration','One workspace, with a clear view of its connections and boundaries.'] };
+const pages = { wall:['Wall display','Fleet health for a spare screen.'], assistant:['Jarvis','Ask about your infrastructure; changes are proposals you approve.'], gitops:['GitOps','Declared configuration in Git, reviewed drift and an audit trail.'], hosts:['Host access','SSH access for Anvilonix Hosts to scan Incus hosts for package and Incus updates.'], topology:['Infrastructure topology','Configuration dependencies and alert signals.'], gateway:['Gateway','Routes, certificates and application access.'], overview:['Workspace overview','A clear view of your lab. A shorter path to your next action.'], infrastructure:['Infrastructure','Every instance, with its deployment, health and protection in one place.'], deploy:['Deploy services','From a curated template to a verified service.'], protection:['Data protection','Know what is stored. See what still needs verification.'], monitoring:['Fleet monitoring','Live resource samples and active alerts, together.'], activity:['Activity','Who changed what, what ran and what fired, across the suite.'], administration:['Administration','One workspace, with a clear view of its connections and boundaries.'] };
 const READ_ONLY_PAGES = ['overview', 'infrastructure', 'monitoring', 'wall'];
 let readOnly = false;
 // A wall display session (display link) only ever shows the wall display.
@@ -79,6 +80,7 @@ const monitorInsights=createMonitoringInsights({api,panel,empty,source,isReadOnl
   native.resources(target,suggest);
 }});
 const monitor=monitoringUI({getSnapshot:()=>snapshot,heading,panel,metric,bytes,stamp,pill,esc,empty,source,appLink,alertList,charts});
+const activityUI=createActivityUI({api,heading,panel,empty,rerender:()=>{if(snapshot&&!readOnly&&page()==='activity')render();}});
 const pushUI=createPushUI({api,panel,notify,rerender:()=>{if(snapshot&&page()==='monitoring')render();}});
 // Push is for people (operators and admins), never a wall display.
 const pushVisible=()=>!displayMode&&(!readOnly||snapshot?.role==='operator');
@@ -312,7 +314,7 @@ function render() {
   $('#breadcrumb').textContent=query?'SEARCH':current.toUpperCase();
   document.querySelectorAll('nav a[data-page]').forEach(a=>{a.hidden=readOnly&&!READ_ONLY_PAGES.includes(a.dataset.page);a.classList.toggle('active',a.dataset.page===current&&!query);if(a.dataset.page===current&&!query)a.setAttribute('aria-current','page');else a.removeAttribute('aria-current');});
   $('#instance-count').textContent=snapshot.fleet.status==='connected'?instancesOf(snapshot).length:'—';
-  $('#content').innerHTML=(current==='wall'?'':maintenance.banner())+(readOnly?'<div class="callout">Read-only view: your Control role cannot use Dashboard\'s management tools. You can see the fleet, alerts and monitoring that your Control account may read. Ask an administrator for changes.</div>':'')+(query?searchView(query):({assistant:()=>heading('Jarvis','Ask about your infrastructure. Jarvis reads live state; any change is a proposal you approve.')+assistant.render(),gitops:()=>heading(...pages.gitops)+gitops.render(),hosts:()=>heading(...pages.hosts)+hosts.render()+schedulesUI.render(),topology:()=>heading('Infrastructure topology','Read-only configuration evidence. Arrows point from prerequisite to consumer.')+topology.render(snapshot.fleet.data||[]),overview,infrastructure,deploy:deployPage,protection,monitoring,administration,gateway:()=>gateway.render(),wall:wallView}[current])());
+  $('#content').innerHTML=(current==='wall'?'':maintenance.banner())+(readOnly?'<div class="callout">Read-only view: your Control role cannot use Dashboard\'s management tools. You can see the fleet, alerts and monitoring that your Control account may read. Ask an administrator for changes.</div>':'')+(query?searchView(query):({assistant:()=>heading('Jarvis','Ask about your infrastructure. Jarvis reads live state; any change is a proposal you approve.')+assistant.render(),gitops:()=>heading(...pages.gitops)+gitops.render(),hosts:()=>heading(...pages.hosts)+hosts.render()+schedulesUI.render(),activity:()=>activityUI.render(),topology:()=>heading('Infrastructure topology','Read-only configuration evidence. Arrows point from prerequisite to consumer.')+topology.render(snapshot.fleet.data||[]),overview,infrastructure,deploy:deployPage,protection,monitoring,administration,gateway:()=>gateway.render(),wall:wallView}[current])());
   if(readOnly)document.querySelectorAll('#content a[href^="#"]').forEach(a=>{if(!READ_ONLY_PAGES.includes(a.getAttribute('href').slice(1)))a.hidden=true;});
   $('#checked').textContent=`LIVE SOURCES / LAST REFRESH ${stamp(snapshot.generatedAt)}`;
   bindContent();
@@ -320,6 +322,7 @@ function render() {
   syncMobileNav();
   document.body.classList.toggle('wall-mode',current==='wall'&&!query);
   if(current!=='monitoring')pushUI.leave();
+  if(current!=='activity')activityUI.leave();
   if(current!=='administration'){newDisplayLink=null;revokeArmed=null;serviceStatus.leave();apiTokens.leave();weeklyReport.leave();}
   if(current==='wall'&&!query)bindWall();else if(wakeLock){wakeLock.release().catch(()=>{});wakeLock=null;}
 }
@@ -347,6 +350,7 @@ function bindContent() {
   charts.bind($('#content'));
   alertRules.bind();
   if(page()==='monitoring'&&pushVisible())pushUI.bind($('#content'));
+  if(!readOnly&&page()==='activity')activityUI.bind($('#content'));
   document.querySelectorAll('[data-schedule-source]').forEach(b=>b.onclick=()=>native.scheduleForm(b.dataset.scheduleSource,b.dataset.scheduleName,b.hasAttribute('data-schedule-repair')));
   document.querySelectorAll('[data-recovery-source]').forEach(b=>b.onclick=()=>native.recoveryPoints(b.dataset.recoverySource,b.dataset.recoveryName));
   document.querySelector('[data-protection-backup]')?.addEventListener('click',()=>native.chooseBackup());

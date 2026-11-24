@@ -1,4 +1,5 @@
 import { createReleaseReader } from './lib/releases.js';
+import {collectActivity} from './lib/activity.js';
 import {createGateway} from './lib/gateway.js';
 import {createProtectionRouter} from './lib/protection.js';
 import {createRestoreDrills} from './lib/restoreDrills.js';
@@ -291,6 +292,9 @@ export function createApp(config, {clientFactory=createClient,clock=Date.now}={}
   app.delete('/api/workspace/api-tokens/:id',auth,async(req,res,next)=>{try{if(!/^[a-f0-9]{12}$/.test(req.params.id))return res.status(400).json({error:'Invalid token'});await req.dashboard.control.request(`/api/tokens/${req.params.id}`,{method:'DELETE'}).catch(e=>controlFeature(e,'API tokens'));res.json({ok:true});}catch(e){next(e);}});
 
   // Maintenance windows: anyone signed in sees them; administrators schedule and end them.
+  // Activity: Control's audit trail, alert history and Backups' activity in one timeline
+  // (administrators; Control's audit trail is administrator-only).
+  app.get('/api/workspace/activity',auth,async(req,res,next)=>{try{res.set('Cache-Control','no-store').json(await collectActivity({control:req.dashboard.control,backups:integrations.backups}));}catch(e){next(e);}});
   // Push notifications on this device (Monitoring page). Control keeps the devices and sends
   // the alerts; it allows operators and admins and lists only the caller's own devices.
   const pushFeature=e=>{if(e.status===404)throw Object.assign(new Error('Update Incus Control to 0.2.0-alpha.72 or later for push notifications.'),{statusCode:409,expose:true});if(e.status===403)throw Object.assign(new Error('Your Incus Control role cannot receive push notifications (operator or admin needed).'),{statusCode:403,expose:true});if(e.status===409&&e.upstreamMessage)throw Object.assign(new Error(e.upstreamMessage),{statusCode:409,expose:true});return controlFeature(e,'push notifications');};

@@ -39,6 +39,9 @@ export function monitoringAlertRoutes({ getAlertStore, sendAlert, pushAlert = nu
   // To the webhook and to push devices. A webhook failure answers 502 so Monitoring tries
   // again; push is best effort. delivered is true when either channel took the alert.
   async function deliver(res, event, webhook) {
+    // Kept in Control's alert history whatever happens to delivery (best effort).
+    const store = getAlertStore();
+    if (store.appendHistory) await store.appendHistory({ ...event, source: 'monitoring' }).catch(() => {});
     const webhookWants = !!webhook && meetsMinimum(webhook, event);
     const pushWanted = !!pushAlert;
     if ((webhookWants || pushWanted) && getMaintenance && await getMaintenance().covering(event)) return res.json({ delivered: false, reason: 'Covered by a maintenance window' });

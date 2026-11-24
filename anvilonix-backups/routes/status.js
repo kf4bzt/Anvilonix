@@ -1,3 +1,4 @@
+import { backupActivity } from '../lib/activity.js';
 import { sizeTrends } from '../lib/sizeTrend.js';
 import {publicDiagnostics} from '../lib/backupDiagnostics.js';
 import {publicRestore} from './workspaceRecovery.js';
@@ -26,6 +27,12 @@ export function statusRoutes({ getSourceStore, getBackupStore, storageTarget, ge
     if(!provided||!tokensMatch(provided,token))return res.status(401).json({error:'unauthorized'});
     next();
   });
+  // Recent activity for the Dashboard's activity log (see lib/activity.js).
+  router.get('/api/status/activity',asyncHandler(async(req,res)=>{
+    const store=getBackupStore(),limit=Math.min(Math.max(Number(req.query.limit)||300,1),1000);
+    const [runs,scheduleAudit,safety,restores]=await Promise.all([store.listRuns({limit:500}),store.listScheduleAudit(),store.getBackupSafety(),store.listRestores()]);
+    res.set('Cache-Control','no-store').json({schemaVersion:1,events:backupActivity({runs,scheduleAudit,releases:safety.releases||[],restores,limit})});
+  }));
   router.get('/api/status/host-collectors',asyncHandler(async(req,res)=>res.json(getHostCollectorStatus?await getHostCollectorStatus():{collectors:[]})));
   router.get('/api/status/backup-runs/:id/diagnostics',asyncHandler(async(req,res)=>{
     if(!/^[A-Za-z0-9-]{1,80}$/.test(req.params.id))return res.status(400).json({error:'Invalid run ID'});
@@ -86,7 +93,7 @@ export function statusRoutes({ getSourceStore, getBackupStore, storageTarget, ge
       sources,
       schedulersPaused: getSchedulersPaused ? !!getSchedulersPaused() : false,
       backupSafety: getBackupSafety ? await getBackupSafety() : null,
-      capabilities: { backupDestinationSelection: true, directS3: true, customVolumeS3: true, nativePostgres: true, pairedSchedules: true, recoveryChecklist: true, recoveryAssembly: true, recoveryAttachReadOnly: true, isolatedSystemRestore: true, protectionInventory: true, recoveryAsNew: true, recoveryDestinationSelection: true, recoveryReview: true, recoveryChecks: true, backupDiagnostics: true, hostCollectors: true, backupRunCancel: true, sizeTrends: true },
+      capabilities: { backupDestinationSelection: true, directS3: true, customVolumeS3: true, nativePostgres: true, pairedSchedules: true, recoveryChecklist: true, recoveryAssembly: true, recoveryAttachReadOnly: true, isolatedSystemRestore: true, protectionInventory: true, recoveryAsNew: true, recoveryDestinationSelection: true, recoveryReview: true, recoveryChecks: true, backupDiagnostics: true, hostCollectors: true, backupRunCancel: true, sizeTrends: true, activity: true },
       backupDestinations: {
         local: storageTarget.location?.('') || 'Configured local storage',
         targets: (await getBackupStore().listTargets()).filter(t => ['s3', 'sftp'].includes(t.type)).map(t => ({ id: t.id, name: t.name, type: t.type })),

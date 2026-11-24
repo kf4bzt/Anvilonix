@@ -32,6 +32,22 @@ const RULES = [
   { re: new RegExp(`^/api/servers/${S}/(profiles|networks|storage-pools)$`), type: 'resource', action: (m, x) => `resource.${x[2]}.create`, serverId: (x) => x[1] },
   { re: new RegExp(`^/api/servers/${S}/(profiles|networks|storage-pools)/${S}$`), type: 'resource', action: (m, x) => `resource.${x[2]}.${m === 'DELETE' ? 'delete' : 'update'}`, serverId: (x) => x[1], resource: (x) => x[3] },
 
+  // Settings changed through the Dashboard, named for its activity log.
+  { re: /^\/api\/alert-config$/, type: 'alerts', action: () => 'alerts.config.update' },
+  { re: /^\/api\/alert-config\/test$/, type: 'alerts', action: () => 'alerts.webhook.test' },
+  { re: /^\/api\/alert-config\/digest\/send-now$/, type: 'alerts', action: () => 'alerts.digest.send' },
+  { re: new RegExp(`^/api/alerts/${S}/ack$`), type: 'alerts', action: () => 'alerts.ack', resource: (x) => { try { return decodeURIComponent(x[1]); } catch { return x[1]; } } },
+  { re: /^\/api\/notifications$/, type: 'alerts', action: () => 'notification.send' },
+  { re: /^\/api\/tokens$/, type: 'token', action: () => 'token.create' },
+  { re: new RegExp(`^/api/tokens/${S}$`), type: 'token', action: () => 'token.revoke', resource: (x) => x[1] },
+  { re: /^\/api\/maintenance$/, type: 'maintenance', action: () => 'maintenance.create' },
+  { re: new RegExp(`^/api/maintenance/${S}/end$`), type: 'maintenance', action: () => 'maintenance.end', resource: (x) => x[1] },
+  { re: /^\/api\/push\/devices$/, type: 'push', action: () => 'push.device.save' },
+  { re: new RegExp(`^/api/push/devices/${S}/test$`), type: 'push', action: () => 'push.device.test', resource: (x) => x[1] },
+  { re: new RegExp(`^/api/push/devices/${S}$`), type: 'push', action: () => 'push.device.remove', resource: (x) => x[1] },
+  { re: /^\/api\/me\/password$/, type: 'auth', action: () => 'auth.password' },
+  { re: /^\/api\/me\/2fa\/(setup|enable|disable)$/, type: 'auth', action: (m, x) => `auth.2fa.${x[1]}` },
+
   { re: new RegExp(`^/api/operations/recommendations/${S}$`), type: 'recommendation', action: () => 'recommendation.update', resource: (x) => x[1] },
 
   // Fallback only — used when the route handler couldn't resolve the ticket (e.g. it

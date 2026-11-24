@@ -105,3 +105,15 @@ test('certificate expiry alerts are accepted and honour their rule switch', asyn
   config = { ...config, rules: { certificateExpiry: { enabled: false, thresholdDays: 14 } } };
   assert.deepEqual((await request(a).post(rpath).set(auth).send(cert)).body, { delivered: false, reason: 'Rule is disabled' });
 });
+
+test('Monitoring\'s alerts are kept in Control\'s alert history, delivered or not', async () => {
+  const { mkdtemp } = await import('node:fs/promises'), { tmpdir } = await import('node:os'), { join } = await import('node:path');
+  const { createAlertStore } = await import('../lib/alertStore.js');
+  const store = createAlertStore(join(await mkdtemp(join(tmpdir(), 'monhist-')), 'a.json'));
+  const a = express(); a.use(express.json());
+  a.use(monitoringAlertRoutes({ getAlertStore: () => store, sendAlert: async () => {}, token: TOKEN }));
+  await request(a).post(path).set('authorization', `Bearer ${TOKEN}`).send(down).expect(200);
+  const [h] = (await store.snapshot()).history;
+  assert.deepEqual([h.rule, h.state, h.title, h.source], ['service-down', 'firing', 'Service down: Nextcloud', 'monitoring']);
+  assert.ok(h.at);
+});
