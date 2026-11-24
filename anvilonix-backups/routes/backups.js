@@ -70,7 +70,7 @@ export function backupRoutes({ getSourceStore, incusClientFactory, dockerClientF
     res.json({ ok: true, runId: run.id, status: runExport ? 'queued' : 'running' });
 
     let localLocation;
-    let status = 'success'; let bytes = 0; let name = ''; let error = ''; let remoteStatus = ''; let remoteError = ''; let remoteDestination = '';
+    let status = 'success'; let bytes = 0; let name = ''; let error = ''; let remoteStatus = ''; let remoteError = ''; let remoteDestination = ''; let safeReason = null;
     try {
       const result = runExport ? await runExport({runId:run.id,source:ctx.sourceWithCred,instance,client:ctx.client,storageTarget,openBackupStream,portable:portable,onStart:()=>getBackupStore().updateRun(run.id,{status:'running'})}) : ctx.source.type === 'docker'
         ? await dockerBackup({ source: ctx.sourceWithCred, instance, backupName: generateBackupName(), client: ctx.client, storageTarget, tmpDir, runExport })
@@ -102,7 +102,7 @@ export function backupRoutes({ getSourceStore, incusClientFactory, dockerClientF
       }
       if (schedule) await pruneLocalRetention({ sourceId: ctx.source.id, instance, storageTarget, retention: schedule.retention });
     } catch (err) {
-      status = err.backupDeferred ? 'deferred' : err.backupUncertain ? 'needs-review' : 'failed';
+      status = err.backupDeferred ? 'deferred' : err.backupUncertain ? 'needs-review' : 'failed'; safeReason = err.safeReason || null;
       error = err.message || String(err);
       console.error(`[anvilonix-backups] manual backup failed for ${ctx.source.id}/${instance}: ${error}`);
     }
@@ -110,7 +110,7 @@ export function backupRoutes({ getSourceStore, incusClientFactory, dockerClientF
     // Response was already sent above — a failure here must not reach
     // asyncHandler's next(), there'd be no client left to report it to.
     try {
-      await getBackupStore().updateRun(run.id, { finishedAt: new Date().toISOString(), status, safetyReason: ['deferred','needs-review'].includes(status)?error:null, bytes, name, error, remoteStatus, remoteError, localLocation, remoteDestination });
+      await getBackupStore().updateRun(run.id, { finishedAt: new Date().toISOString(), status, safetyReason: safeReason || (['deferred','needs-review'].includes(status)?error:null), bytes, name, error, remoteStatus, remoteError, localLocation, remoteDestination });
     } catch (err) {
       console.error(`[anvilonix-backups] manual backup: failed to record final status for run ${run.id} (${ctx.source.id}/${instance}): ${err.message || err}`);
     }

@@ -57,7 +57,7 @@ export function triggerRoutes({ getSourceStore, incusClientFactory, dockerClient
     res.json({ ok: true, runId: run.id, status: runExport ? 'queued' : 'running' });
 
     let localLocation;
-    let status = 'success'; let bytes = 0; let name = ''; let error = ''; let remoteStatus = ''; let remoteError = ''; let remoteDestination = '';
+    let status = 'success'; let bytes = 0; let name = ''; let error = ''; let remoteStatus = ''; let remoteError = ''; let remoteDestination = ''; let safeReason = null;
     try {
       const raw = await getSourceStore().getRaw(source.id);
       const cred = decryptSecret(raw.credEnc, getAnvilonixSecret());
@@ -97,7 +97,7 @@ export function triggerRoutes({ getSourceStore, incusClientFactory, dockerClient
       }
       if (schedule) await pruneLocalRetention({ sourceId: source.id, instance, storageTarget, retention: schedule.retention });
     } catch (err) {
-      status = err.backupDeferred ? 'deferred' : err.backupUncertain ? 'needs-review' : 'failed';
+      status = err.backupDeferred ? 'deferred' : err.backupUncertain ? 'needs-review' : 'failed'; safeReason = err.safeReason || null;
       error = err.message || String(err);
       console.error(`[anvilonix-backups] triggered backup failed for ${source.id}/${instance}: ${error}`);
     }
@@ -109,7 +109,7 @@ export function triggerRoutes({ getSourceStore, incusClientFactory, dockerClient
     // sent above, so a failure here must not reach asyncHandler's next() —
     // there'd be no way to report it to a client that's already moved on.
     try {
-      await getBackupStore().updateRun(run.id, { finishedAt: new Date().toISOString(), status, safetyReason: ['deferred','needs-review'].includes(status)?error:null, bytes, name, error, remoteStatus, remoteError, localLocation, remoteDestination });
+      await getBackupStore().updateRun(run.id, { finishedAt: new Date().toISOString(), status, safetyReason: safeReason || (['deferred','needs-review'].includes(status)?error:null), bytes, name, error, remoteStatus, remoteError, localLocation, remoteDestination });
     } catch (err) {
       console.error(`[anvilonix-backups] triggered backup: failed to record final status for run ${run.id} (${source.id}/${instance}): ${err.message || err}`);
     }

@@ -133,3 +133,20 @@ test('the host load is read from Incus\'s real field name (average1min); the Go 
   assert.equal(loadAverage1Min({ load: { Average1Min: 0.2 } }), 0.2);
   assert.throws(() => assessHost({ ...incus, load: {} }), /metrics unavailable/);
 });
+
+test('after a deliberate stop, Incus gets 15 minutes to end the export, and the reason is kept for history',async t=>{
+ const stop=()=>Object.assign(Error('S3 streaming backup did not verify: Streaming archive exceeds its reviewed bound (40 GiB)'),{localStop:true,stopReason:'Streaming archive exceeds its reviewed bound (40 GiB)'});
+ const args=(running)=>({source:{id:'src',type:'incus'},instance:'gitlab',client:{getInstance:async()=>({location:'lab'}),getResources:async()=>({memory:{total:64*1024**3,used:8*1024**3},cpu:{total:4},load:{average1min:0.1}}),getOperations:async()=>({running:running()})}});
+ const exporting=[{status:'Running',description:'Backing up instance'}];
+ // Still compressing for 14 minutes after the stream was cut: confirmed within the default wait.
+ {let now=0;const {store,safety}=await setup(t,{sleep:async ms=>{now+=ms;},clock:()=>now});
+  await assert.rejects(safety.run(args(()=>(now<14*60000?exporting:[])),async()=>{throw stop();}),e=>!e.backupUncertain&&e.safeReason===e.message&&/^Export stopped: Streaming archive exceeds its reviewed bound \(40 GiB\)\. Incus confirmed/.test(e.message));
+  assert.equal((await store.getBackupSafety()).lease,undefined);}
+ // Never ends: the lock stays, and the reason says what was stopped and how long Incus was given.
+ {let now=0;const {store,safety}=await setup(t,{sleep:async ms=>{now+=ms;},clock:()=>now});
+  await assert.rejects(safety.run(args(()=>exporting),async()=>{throw stop();}),e=>e.backupUncertain===true&&e.safeReason===e.message&&e.message==='Export stopped: Streaming archive exceeds its reviewed bound (40 GiB). Incus still showed an export running after 15 minutes; further exports are blocked until it is checked');
+  assert.ok(now>=15*60000);assert.equal((await store.getBackupSafety()).lease.instance,'gitlab');}
+ // Any other failure gives no reason that could carry remote error text.
+ {const {safety}=await setup(t);
+  await assert.rejects(safety.run(args(()=>[]),async()=>{throw Error('https://user:secret@s3.example/ rejected');}),e=>e.backupUncertain===true&&e.safeReason===undefined&&!e.message.includes('secret'));}
+});

@@ -1,5 +1,13 @@
 [
   {
+    "version": "0.44.1",
+    "date": "2026-11-24",
+    "items": [
+      "Backup Diagnostics now names the S3 phases (uploading, verifying, stored) and the check with Incus after a stopped upload, instead of \"Unknown phase\".",
+      "A backup the engine stopped, for example for exceeding its transfer limit, now says why in Recent backup runs, and Incus gets 15 minutes to finish so the queue usually stays open. Needs Backups 0.4.1."
+    ]
+  },
+  {
     "version": "0.44.0",
     "date": "2026-11-24",
     "items": [

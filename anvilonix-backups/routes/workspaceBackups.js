@@ -102,7 +102,7 @@ export function workspaceBackups({backupSafety=null,getSourceStore,getBackupStor
     // Keep the underlying reason: the safety wrapper's message alone ("outcome needs inspection") hides it.
     const cause=String((e.backupUncertain?e.cause?.message:e.message)||'').slice(0,300);
     const error=`Reviewed backup did not complete${cause?`: ${cause}`:'. Inspect its diagnostics.'}`;
-    await store.updateRun(saved.id,{status,safetyReason:e.backupDeferred||e.backupUncertain?e.message:null,error,finishedAt:new Date().toISOString()});
+    await store.updateRun(saved.id,{status,safetyReason:e.safeReason||(e.backupDeferred||e.backupUncertain?e.message:null),error,finishedAt:new Date().toISOString()});
     if(notifyFailure&&status!=='deferred')await notifyFailure({sourceId:source.id,instance:b.instance,status,error:`Manual backup by ${user.username}: ${cause||e.message}`}).catch(()=>{});
    }
   })().catch(()=>{});

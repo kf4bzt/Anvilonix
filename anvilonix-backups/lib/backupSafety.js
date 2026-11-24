@@ -36,7 +36,7 @@ export async function preflightIncus({client,instance,reviewedStorage=false}){
 }
 // One queue per single-replica engine. A persisted lease prevents restart from
 // silently replaying an export whose remote outcome is unknown. Never expire it.
-export function createBackupSafety({store,checkStorage,reviewCoverage,clock=()=>Date.now(),sleep=ms=>new Promise(r=>setTimeout(r,ms)),cooldownMs=60000,settleTimeoutMs=120000,settleIntervalMs=5000}){
+export function createBackupSafety({store,checkStorage,reviewCoverage,clock=()=>Date.now(),sleep=ms=>new Promise(r=>setTimeout(r,ms)),cooldownMs=60000,settleTimeoutMs=15*60000,settleIntervalMs=5000}){
  let tail=Promise.resolve(),waiting=0,activeId=null;
  return {
   async run({source,instance,client,coverageReview,resourceReview,destinationMode,onStart,onPhase=async()=>{},onHost=async()=>{}},work){
@@ -82,12 +82,15 @@ export function createBackupSafety({store,checkStorage,reviewCoverage,clock=()=>
        await store.finishBackupExport(id,clock()+cooldownMs);
        activeId=null;
        console.info(JSON.stringify({audit:'backup-stopped-lock-released',sourceId:source.id,instance,reason:error.stopReason}));
-       throw Object.assign(new Error(`Export stopped: ${error.stopReason}. Incus confirmed no export is running; the queue stays open.`),{cause:error});
+       const message=`Export stopped: ${error.stopReason}. Incus confirmed no export is running; the queue stays open.`;
+       throw Object.assign(new Error(message),{cause:error,safeReason:message});
       }
      }
      // Once dispatched, a network error is not proof that Incus stopped work.
      // Retain the lease even after restart; do not launch another heavy export.
      activeId=null;
+     // safeReason is written by this engine (no remote error text), so it can be shown in history.
+     if(error?.localStop){const message=`Export stopped: ${error.stopReason}. Incus still showed an export running after ${Math.round(settleTimeoutMs/60000)} minutes; further exports are blocked until it is checked`;throw Object.assign(new Error(message),{backupUncertain:true,cause:error,safeReason:message});}
      throw Object.assign(new Error('Export outcome needs inspection; further exports are blocked'),{backupUncertain:true,cause:error});
     }
    }finally{waiting--;release();}

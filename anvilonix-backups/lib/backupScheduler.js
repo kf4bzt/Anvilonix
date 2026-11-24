@@ -27,7 +27,7 @@ export function createBackupScheduler({ store, runBackup, notifyFailure, beforeT
         const startedAt = new Date(clock()).toISOString();
         const run=await store.recordRun({sourceId,instance,startedAt,status:'queued',bytes:0,name:'',error:'',destination:{mode:schedule.destinationMode||(schedule.targetId?'target':'local'),targetId:schedule.targetId||null}});
         let localLocation; let remoteDestination;
-        let status = 'success'; let bytes = 0; let name = ''; let error = ''; let remoteStatus = ''; let remoteError = '';
+        let status = 'success'; let bytes = 0; let name = ''; let error = ''; let remoteStatus = ''; let remoteError = ''; let safeReason = null;
         try {
           const r = await runBackup({ sourceId, instance, schedule, runId:run.id, onStart:()=>store.updateRun(run.id,{status:'running'}) });
           localLocation = r?.localLocation; remoteDestination = r?.remoteDestination;
@@ -35,13 +35,13 @@ export function createBackupScheduler({ store, runBackup, notifyFailure, beforeT
           if(r?.pairedComponents)await store.updateRun(run.id,{pairedComponents:r.pairedComponents});
           remoteStatus = (r && r.remoteStatus) || ''; remoteError = (r && r.remoteError) || '';
         }
-        catch (e) { status = e.backupDeferred ? 'deferred' : e.backupUncertain ? 'needs-review' : 'failed'; error = e.message || String(e); if (e.backupUncertain && e.cause?.message) error += `: ${String(e.cause.message).slice(0, 300)}`; }
+        catch (e) { status = e.backupDeferred ? 'deferred' : e.backupUncertain ? 'needs-review' : 'failed'; error = e.message || String(e); if (e.backupUncertain && e.cause?.message && !e.safeReason) error += `: ${String(e.cause.message).slice(0, 300)}`; safeReason = e.safeReason || null; }
         // A streak of deferrals starts at its first deferred run and ends at any other outcome.
         const deferred = status === 'deferred';
         const deferredSince = deferred ? (schedule.deferredSince || startedAt) : null;
         const deferralStuck = deferred && !schedule.deferralAlerted && clock() - Date.parse(deferredSince) >= deferralAlertMs;
         await store.markRun(sourceId, instance, { nextDueAt: deferred ? clock()+15*60000 : nextDue(schedule, clock()), lastRunAt: startedAt, deferredSince, deferralAlerted: deferred && (!!schedule.deferralAlerted || deferralStuck), expectedSchedule: schedule });
-        await store.updateRun(run.id,{ sourceId, instance, startedAt, finishedAt: new Date(clock()).toISOString(), status, safetyReason: ['deferred','needs-review'].includes(status)?error:null, bytes, name, error, remoteStatus, remoteError, ...(localLocation ? { localLocation } : {}), ...(remoteDestination ? { remoteDestination } : {}) });
+        await store.updateRun(run.id,{ sourceId, instance, startedAt, finishedAt: new Date(clock()).toISOString(), status, safetyReason: safeReason || (['deferred','needs-review'].includes(status)?error:null), bytes, name, error, remoteStatus, remoteError, ...(localLocation ? { localLocation } : {}), ...(remoteDestination ? { remoteDestination } : {}) });
         // Best-effort, same as remote copy/retention elsewhere in this codebase — a
         // broken/unreachable webhook must never break the tick or block other due
         // schedules from running. A failed remote copy is reported too, even though

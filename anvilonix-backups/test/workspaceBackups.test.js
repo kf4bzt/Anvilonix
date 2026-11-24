@@ -29,3 +29,15 @@ test('a manual run that needs review keeps the real cause and alerts; a deferral
  for(let n=0;n<50&&!(run=(await x.store.listRuns())[0])?.finishedAt;n++)await new Promise(r=>setTimeout(r,10));
  assert.equal(run.status,'deferred');assert.equal(alerts.length,1);
 });
+test('a run the engine stopped keeps its stop reason in history, failed or needing review',async t=>{
+ const message='Export stopped: Streaming archive exceeds its reviewed bound (40 GiB). Incus confirmed no export is running; the queue stays open.';
+ let fail=Object.assign(Error(message),{safeReason:message,cause:Error('S3 streaming backup did not verify: Streaming archive exceeds its reviewed bound (40 GiB)')});
+ const x=await setup(t,{runExport:async()=>{throw fail;}});
+ const finished=async()=>{let run;for(let n=0;n<50&&!(run=(await x.store.listRuns())[0])?.finishedAt;n++)await new Promise(r=>setTimeout(r,10));return run;};
+ await request(x.app).post('/api/workspace-backups/apply').send(x.body).expect(202);
+ let run=await finished();assert.deepEqual([run.status,run.safetyReason],['failed',message]);
+ const held='Export stopped: Streaming archive exceeds its reviewed bound (40 GiB). Incus still showed an export running after 15 minutes; further exports are blocked until it is checked';
+ fail=Object.assign(Error(held),{backupUncertain:true,safeReason:held,cause:Error('x')});
+ await request(x.app).post('/api/workspace-backups/apply').send({...x.body,requestId:'review-request-55555555'}).expect(202);
+ run=await finished();assert.deepEqual([run.status,run.safetyReason],['needs-review',held]);
+});
