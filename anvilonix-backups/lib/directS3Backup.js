@@ -1,5 +1,5 @@
 import {createHash} from 'node:crypto';
-import {Transform,Writable} from 'node:stream';
+import {PassThrough,Transform,Writable} from 'node:stream';
 import {pipeline} from 'node:stream/promises';
 import {createGunzip} from 'node:zlib';
 import {backupName,buildBackupSpec} from './backup.js';
@@ -38,11 +38,36 @@ export async function performDirectS3Backup({source,instance,target,secret,runId
   // Direct mode returns bytes from POST instead of creating a named local backup.
   stream=await Promise.race([openStream?openStream({source,instance,spec,signal:controller.signal}):openPinnedStream({...source,path:`/1.0/instances/${encodeURIComponent(instance)}/backups`,method:'POST',body:spec,accept:'application/octet-stream',signal:controller.signal}),timeout]);
   let bytes=0;const hash=createHash('sha256'),limit=Math.min(S3_MAX_BYTES,coverageReview.boundBytes||0);
-  uploadStream=new Transform({transform(chunk,enc,cb){bytes+=chunk.length;if(bytes>limit){stopReason=`Streaming archive exceeds its reviewed bound (${Math.round(limit/1024**3*10)/10} GiB)`;return cb(Error(stopReason));}hash.update(chunk);cb(null,chunk);}});
+  // Incus writes the export to this connection and ends its operation only once the
+  // last byte is taken: a connection closed early leaves the export running in Incus
+  // with nobody reading, and the queue lock held. So when the archive goes over its
+  // bound, the S3 upload is aborted but the rest of the export is still read (and
+  // discarded) until Incus finishes, within the overall deadline.
+  uploadStream=new PassThrough();
+  const forward=(chunk,cb)=>{
+   if(uploadStream.write(chunk))return cb();
+   const done=err=>{uploadStream.off('drain',ok);uploadStream.off('close',closed);cb(err);},ok=()=>done(),closed=()=>done(stopReason?undefined:Error('S3 upload stream closed'));
+   uploadStream.once('drain',ok);uploadStream.once('close',closed);
+  };
+  const sink=new Writable({
+   write(chunk,enc,cb){
+    if(stopReason)return cb();
+    if(bytes+chunk.length>limit){bytes+=chunk.length;stopReason=`Streaming archive exceeds its reviewed bound (${Math.round(limit/1024**3*10)/10} GiB)`;uploadStream.destroy(Error(stopReason));return cb();}
+    bytes+=chunk.length;hash.update(chunk);forward(chunk,cb);
+   },
+   final(cb){if(!stopReason)uploadStream.end();cb();},
+  });
 
   const work=async()=>{
    await onPhase('s3-upload');
-   await Promise.all([pipeline(stream,uploadStream),storage.upload(uploadStream,key)]);
+   const source=pipeline(stream,sink);source.catch(()=>{});
+   try{await Promise.all([source,storage.upload(uploadStream,key)]);}
+   catch(e){
+    // Over the bound: read the rest so Incus can end the export, then fail.
+    if(stopReason&&!cancelled){await onPhase('export-drain').catch(()=>{});await source.catch(()=>{});}
+    throw e;
+   }
+   if(stopReason)throw Error(stopReason);
    checkActive();const sha256=hash.digest('hex');await onPhase('s3-verify');
    const verified=await verifyRemoteArchive({storage,key,bytes,sha256,instance,metadataReader});
    checkActive();const completed={...entry,status:'completed',bytes,sha256,etag:verified.file.etag,versionId:verified.file.versionId,metadata:verified.metadata,verifiedAt:new Date().toISOString(),verification:'sha256-gzip-metadata'};

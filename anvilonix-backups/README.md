@@ -175,10 +175,12 @@ checked, and releases it. The release is logged (`backup-lock-released`) and
 kept as `lastRelease` in `GET /api/backup-safety`. A lock held by an export
 still running in this process can't be released.
 
-When the engine stops an upload itself, because it went over its S3 transfer
-limit or the 6-hour deadline, it asks Incus whether the export has ended,
-waiting up to 15 minutes (a large instance keeps compressing for a while after
-the stream is cut). If Incus confirms nothing is running, the run is recorded
+When an archive goes over its S3 transfer limit, the engine aborts the S3
+upload but keeps reading the rest of the export from Incus, discarding it:
+Incus ends a streamed export only once the last byte is taken, and a connection
+closed early leaves the export stuck in Incus (`Backing up instance`, progress
+frozen) until its daemon restarts. After that, or after the 6-hour deadline,
+it asks Incus whether the export has ended, waiting up to 15 minutes. If Incus confirms nothing is running, the run is recorded
 as **failed** with the reason, and the queue stays open. Only when Incus can't
 confirm it does the lock stay; the run then needs review. Either way the run's
 history shows why it stopped (for example "Streaming archive exceeds its

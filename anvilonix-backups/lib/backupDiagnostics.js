@@ -1,6 +1,6 @@
 import { loadAverage1Min } from './backupSafety.js';
 // Bounded, allowlisted evidence. Never persist upstream errors or credentials.
-const phases=new Set(['database-export','s3-upload','s3-verify','s3-stored','queued','cooldown','preflight','export','download','source-cleanup','local-stored','offsite-copy','offsite-copied','offsite-failed','success','failed','deferred','needs-review','incus-check']);
+const phases=new Set(['database-export','s3-upload','s3-verify','s3-stored','queued','cooldown','preflight','export','download','source-cleanup','local-stored','offsite-copy','offsite-copied','offsite-failed','success','failed','deferred','needs-review','incus-check','export-drain']);
 const number=v=>typeof v==='number'&&Number.isFinite(v)&&v>=0?v:null;
 export function diagnosticEntry(entry){
  const at=typeof entry.at==='string'&&Number.isFinite(Date.parse(entry.at))?entry.at:new Date().toISOString();

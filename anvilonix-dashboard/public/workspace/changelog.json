@@ -1,5 +1,12 @@
 [
   {
+    "version": "0.44.2",
+    "date": "2026-11-24",
+    "items": [
+      "An S3 backup that goes over its transfer limit no longer leaves Incus stuck exporting with the backup queue locked. Backups 0.4.2 reads the rest of the export and discards it so Incus finishes; the run is recorded as Failed with the reason and other backups carry on."
+    ]
+  },
+  {
     "version": "0.44.1",
     "date": "2026-11-24",
     "items": [

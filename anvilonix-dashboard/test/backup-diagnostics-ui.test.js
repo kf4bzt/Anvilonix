@@ -11,7 +11,7 @@ test('collector evidence displays CPU, PSI and disk latency while missing rates 
  assert.match(s,/CPU 50.0%/);assert.match(s,/I\/O wait 5.0%/);assert.match(s,/I\/O 12.0%/);assert.match(s,/&lt;disk&gt;/);assert.match(s,/Unavailable/);
 });
 test('S3 and Incus-check phases are named; a phase this Dashboard does not know shows its own name',()=>{
- const text=renderBackupDiagnostics({run:{status:'needs-review'},diagnostics:{host:'lab',events:['export','s3-upload','incus-check','needs-review','future-phase'].map(phase=>({at:'2026-11-24T10:56:00Z',phase})),samples:[]}});
- for(const label of ['Incus export / compression','Uploading to S3','Checking with Incus that the export ended','Outcome needs inspection','future-phase'])assert.match(text,new RegExp(label.replace(/[/]/g,'\\/')));
+ const text=renderBackupDiagnostics({run:{status:'needs-review'},diagnostics:{host:'lab',events:['export','s3-upload','export-drain','incus-check','needs-review','future-phase'].map(phase=>({at:'2026-11-24T10:56:00Z',phase})),samples:[]}});
+ for(const label of ['Incus export / compression','Uploading to S3','Checking with Incus that the export ended','Reading the rest of the export so Incus can finish','Outcome needs inspection','future-phase'])assert.match(text,new RegExp(label.replace(/[/]/g,'\\/')));
  assert.equal(text.includes('Unknown phase'),false);
 });

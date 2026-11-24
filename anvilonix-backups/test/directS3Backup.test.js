@@ -44,3 +44,13 @@ test('total streaming deadline also aborts source preparation before response he
 });
 
 test('a deliberate stop whose S3 abort fails is not a known failure',async()=>{const f=await fixture();f.args.coverageReview.boundBytes=1;const make=f.args.makeStorage;f.args.makeStorage=(...a)=>{const st=make(...a);return {...st,abort:async()=>{throw Error('abort refused');}};};await assert.rejects(performDirectS3Backup(f.args),e=>e.localStop===false);assert.equal([...f.rows.values()][0].status,'needs-review');});
+test('over its bound, the upload is aborted but the rest of the export is read so Incus can finish',async()=>{
+ const f=await fixture(),phases=[];let read=0,ended=false,destroyed=false;
+ f.args.coverageReview.boundBytes=64*1024;f.args.onPhase=async p=>{phases.push(p);};
+ f.args.openStream=async()=>{const s=Readable.from((function*(){for(let i=0;i<64;i++){read+=16*1024;yield Buffer.alloc(16*1024,i);}ended=true;})());s.on('close',()=>{if(!ended)destroyed=true;});return s;};
+ await assert.rejects(performDirectS3Backup(f.args),e=>e.localStop===true&&/exceeds its reviewed bound \(0\.1 GiB\)|exceeds its reviewed bound/.test(e.message));
+ assert.equal(ended,true,'every byte Incus sent was read');assert.equal(read,64*16*1024);assert.equal(destroyed,false);
+ assert.deepEqual(phases.slice(-2),['s3-upload','export-drain']);
+ assert.equal([...f.rows.values()][0].status,'failed');
+ assert.equal([...f.objects.keys()].some(k=>k.endsWith('archive.tar.gz')),false,'nothing partial is kept');
+});
