@@ -90,6 +90,11 @@ minutes, it starts the per-app projects again on its own. Downtime is about a mi
   `deploy/anvilonix/` changes on `main`. A release commit bumps the pins here, so releases
   deploy on their own once CI has pushed the images. Per-app `IMAGE_TAG` pins no longer
   apply. To pause automatic deploys, create `deploy/anvilonix/.gitops-hold`.
+- While Backups 0.4.3 or later is exporting or importing, the poller updates the rest of
+  the bundle and leaves Backups for later; it is redeployed on the first run after the
+  work finishes (checked every 2 minutes). A wait over 6 hours
+  (`GITOPS_BACKUP_WAIT_SECONDS`) is reported as a failed run, but Backups is still not
+  restarted mid-export.
 - The per-app folders keep their data, `.env` and config; the bundle uses them in place.
   Don't start a per-app project again: Docker refuses, because the bundle uses the same
   container names.

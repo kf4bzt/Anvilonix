@@ -347,6 +347,76 @@ class PollerTests(unittest.TestCase):
         self.assertFalse((self.repo / "git-calls").exists())
 
 
+
+class PollerBackupsTests(unittest.TestCase):
+    """The bundle includes anvilonix-backups: never recreate it while it exports."""
+
+    def setUp(self):
+        self.temporary = tempfile.TemporaryDirectory()
+        self.addCleanup(self.temporary.cleanup)
+        self.repo = Path(self.temporary.name)
+        (self.repo / ".git").mkdir()
+        script_dir = self.repo / "deploy/docker"
+        script_dir.mkdir(parents=True)
+        self.script = script_dir / "gitops-poll.sh"
+        self.script.write_text((SOURCE / "gitops-poll.sh").read_text())
+        (self.repo / "deploy/anvilonix").mkdir(parents=True)
+        (self.repo / "deploy/anvilonix/compose.yml").write_text("services: {}\n")
+        bin_dir = self.repo / "bin"
+        bin_dir.mkdir()
+        docker = """#!/bin/sh
+echo "$*" >> "$TEST_REPO/docker-calls"
+case "$*" in
+  "compose ps -a -q") echo abc ;;
+  "compose images -q") echo img1 ;;
+  "compose config --images") echo registry.example/app:1 ;;
+  "compose config --services") printf 'incus-control\\nanvilonix-dashboard\\nanvilonix-backups\\n' ;;
+  "compose exec -T anvilonix-backups node -e"*) if [ -n "$BACKUPS_BUSY" ]; then echo "$BACKUPS_BUSY"; exit 0; fi; exit 1 ;;
+esac
+exit 0
+"""
+        for name, text in {
+            "git": '#!/bin/sh\nif [ "$1" = rev-parse ]; then echo same; fi\n',
+            "docker": docker,
+        }.items():
+            executable = bin_dir / name
+            executable.write_text(text)
+            executable.chmod(0o755)
+        self.env = dict(os.environ, PATH=str(bin_dir) + os.pathsep + os.environ["PATH"],
+                        TEST_REPO=str(self.repo))
+        (self.repo / ".git/gitops-poll-retry").write_text("deploy/anvilonix\n")
+
+    def run_poller(self, **env):
+        return subprocess.run(["bash", str(self.script)], env={**self.env, **env},
+                              text=True, capture_output=True, check=False)
+
+    def calls(self):
+        return (self.repo / "docker-calls").read_text().splitlines()
+
+    def test_busy_backups_waits_while_the_rest_of_the_bundle_updates(self):
+        result = self.run_poller(BACKUPS_BUSY="gitlab running")
+        self.assertEqual(result.returncode, 0, result.stderr)
+        self.assertIn("anvilonix-backups is busy (gitlab running)", result.stdout)
+        self.assertIn("compose up -d --no-deps incus-control anvilonix-dashboard", self.calls())
+        self.assertNotIn("compose up -d", self.calls())
+        self.assertEqual((self.repo / ".git/gitops-poll-retry").read_text(), "deploy/anvilonix\n")
+        self.assertTrue((self.repo / ".git/gitops-poll-pending").read_text().startswith("deploy/anvilonix "))
+
+    def test_idle_backups_is_redeployed_and_the_retry_cleared(self):
+        result = self.run_poller()
+        self.assertEqual(result.returncode, 0, result.stderr)
+        self.assertIn("compose up -d", self.calls())
+        self.assertFalse((self.repo / ".git/gitops-poll-retry").exists())
+        self.assertFalse((self.repo / ".git/gitops-poll-pending").exists())
+
+    def test_a_long_wait_is_reported_but_backups_is_still_not_restarted(self):
+        (self.repo / ".git/gitops-poll-pending").write_text("deploy/anvilonix 1000\n")
+        result = self.run_poller(BACKUPS_BUSY="gitlab running", GITOPS_BACKUP_WAIT_SECONDS="60")
+        self.assertEqual(result.returncode, 1)
+        self.assertIn("anvilonix-backups has been busy for", result.stderr)
+        self.assertNotIn("compose up -d", self.calls())
+        self.assertIn("deploy/anvilonix 1000", (self.repo / ".git/gitops-poll-pending").read_text())
+
 class RealComposeTests(unittest.TestCase):
     @unittest.skipUnless(shutil.which("docker"), "Docker CLI/Compose required for config integration")
     def test_all_six_real_compose_files_pass_preflight_without_touching_docker(self):

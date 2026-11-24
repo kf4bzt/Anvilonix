@@ -187,6 +187,13 @@ history shows why it stopped (for example "Streaming archive exceeds its
 reviewed bound (40 GiB)"); raise the schedule's transfer limit or leave out
 snapshots if the instance has grown.
 
+### Deploys wait for running backups
+
+`GET /internal/busy` (loopback only, so reachable through `docker compose exec`)
+says whether an export, volume or database export, or recovery import is queued
+or running in this engine. The GitOps poller asks it before recreating the
+container and waits while it is busy, so a release never cuts off an export.
+
 ### Cancelling a stuck run
 
 A run marked **needs review**, or left running/queued by an engine that has

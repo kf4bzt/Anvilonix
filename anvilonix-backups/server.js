@@ -9,6 +9,7 @@ import {collectorConfig,createHostCollectors} from './lib/hostCollector.js';
 import {createRunDiagnostics} from './lib/backupDiagnostics.js';
 import {createBackupSafety,deferred} from './lib/backupSafety.js';
 import {statfs} from 'node:fs/promises';
+import {asyncHandler} from './lib/asyncHandler.js';
 import {workspaceRecovery} from './routes/workspaceRecovery.js';
 import {workspaceSchedules} from './routes/workspaceSchedules.js';
 import {workspacePolicies} from './routes/workspacePolicies.js';
@@ -285,6 +286,16 @@ export function createApp({
 
   app.get('/build-info.json', (_req, res) => res.set('Cache-Control', 'no-store').sendFile(join(__dirname, 'public/build-info.json')));
   app.get('/healthz', (_req, res) => res.json({ status: 'ok', service: 'anvilonix-backups', version: packageVersion }));
+  // Whether a restart now would cut work short: a backup, volume or database export queued
+  // or running in this process, or a recovery import. The GitOps poller asks before it
+  // recreates this container (through `docker compose exec`, so only loopback is served).
+  const engineStartedAt = Date.now();
+  app.get('/internal/busy', asyncHandler(async (req, res) => {
+    if (!['127.0.0.1', '::1', '::ffff:127.0.0.1'].includes(req.socket.remoteAddress)) return res.sendStatus(404);
+    const runs = (await backupStore.listRuns({ limit: 500 })).filter((r) => ['running', 'queued'].includes(r.status) && Date.parse(r.startedAt || r.timestamp) >= engineStartedAt);
+    const restores = (await backupStore.listRestores()).filter((r) => r.status === 'running');
+    res.set('Cache-Control', 'no-store').json({ busy: runs.length + restores.length > 0, runs: runs.map((r) => ({ instance: r.resource?.database ? `${r.instance}/${r.resource.database}` : r.resource?.name || r.instance, status: r.status, startedAt: r.startedAt || r.timestamp })), restores: restores.length });
+  }));
   // Token-gated, not session-cookie-gated — mounted ahead of the session/auth
   // middleware below so it never depends on a browser login.
   app.use(statusRoutes({ getSchedulersPaused:()=>schedulersPaused, getHostCollectorStatus, getBackupSafety:()=>backupSafety.status(), getSourceStore, getBackupStore, storageTarget, getAnvilonixStatusToken }));

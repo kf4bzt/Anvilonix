@@ -90,7 +90,7 @@ services:
 
   anvilonix-backups:
     profiles: [backups]
-    image: ${ANVILONIX_REGISTRY:-registry.timsseclab.com/kf4bzt/homelab}/anvilonix-backups:0.4.2
+    image: ${ANVILONIX_REGISTRY:-registry.timsseclab.com/kf4bzt/homelab}/anvilonix-backups:0.4.3
     container_name: anvilonix-backups
     restart: unless-stopped
     environment:

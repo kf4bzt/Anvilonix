@@ -24,6 +24,13 @@
 #
 # To pause automatic deploys of one app (or the bundle), create a file named
 # .gitops-hold in its directory; remove it to resume.
+#
+# Recreating the Backups engine while it exports cuts the export off (and Incus
+# can be left exporting to nobody). So when an app's compose project includes
+# anvilonix-backups and Backups reports work in progress, everything else in it
+# is updated and Backups waits, retried every run. Only after
+# GITOPS_BACKUP_WAIT_SECONDS (default 6 hours, the longest an export may run)
+# is the wait reported as a failure; Backups is still never restarted mid-export.
 set -euo pipefail
 
 APPS=(
@@ -54,6 +61,7 @@ RETRY_FILE="$REPO_DIR/.git/gitops-poll-retry"
 RETRY=$(cat "$RETRY_FILE" 2>/dev/null || true)
 PENDING_FILE="$REPO_DIR/.git/gitops-poll-pending"
 WAIT_LIMIT="${GITOPS_IMAGE_WAIT_SECONDS:-1800}"
+BACKUP_WAIT_LIMIT="${GITOPS_BACKUP_WAIT_SECONDS:-21600}"
 NOW=$(date +%s)
 
 BEFORE=$(git rev-parse HEAD)
@@ -72,6 +80,18 @@ else
   echo "$(date -Is) $BEFORE -> $AFTER"
   CHANGED=$(git diff --name-only "$BEFORE" "$AFTER")
 fi
+
+# Asks the running Backups engine (inside its container, so its loopback-only
+# /internal/busy answers) whether an export or recovery import is in progress.
+# Prints what is running and succeeds when busy; fails when idle, stopped, or
+# too old to say (an older engine is redeployed as before).
+BUSY_PROBE='fetch("http://127.0.0.1:8080/internal/busy").then(r=>r.ok?r.json():{}).then(b=>{if(!b.busy)process.exit(1);const w=(b.runs||[]).map(r=>r.instance+" "+r.status);if(b.restores)w.push(b.restores+" recovery import(s)");console.log(w.join(", ")||"work in progress")}).catch(()=>process.exit(1))'
+backups_busy() {
+  local out
+  out=$(timeout 20 docker compose exec -T anvilonix-backups node -e "$BUSY_PROBE" 2>/dev/null) || return 1
+  [ -n "$out" ] || return 1
+  printf '%s' "$out"
+}
 
 redeploy() {
   local app="$1" old_images
@@ -128,6 +148,18 @@ redeploy() {
     echo "==> $app changed; pulling its image and redeploying"
     docker compose pull || return 1
   fi
+  if docker compose config --services 2>/dev/null | grep -qx anvilonix-backups; then
+    local busy others
+    if busy=$(backups_busy); then
+      others=$(docker compose config --services 2>/dev/null | grep -vx anvilonix-backups || true)
+      if [ -n "$others" ]; then
+        # shellcheck disable=SC2086 # one service name per word
+        docker compose up -d --no-deps $others || return 1
+      fi
+      echo "==> $app: anvilonix-backups is busy ($busy); it is redeployed once that finishes"
+      return 4
+    fi
+  fi
   docker compose up -d || return 1
   # Remove the image the app ran before, now that nothing uses it. Docker
   # refuses (harmlessly) if it's still in use or shared with another app.
@@ -144,13 +176,19 @@ for app in "${APPS[@]}"; do
     # One app failing (a bad .env, a broken image) must not stop the rest.
     rc=0
     ( redeploy "$app" ) || rc=$?
-    if [ "$rc" = 3 ]; then
+    if [ "$rc" = 3 ] || [ "$rc" = 4 ]; then
+      # 3: waiting for CI's image; 4: waiting for Backups to finish its work.
       since=$(awk -v app="$app" '$1 == app {print $2}' "$PENDING_FILE" 2>/dev/null || true)
       since="${since:-$NOW}"
       WAITING+=("$app $since")
       FAILED+=("$app")
-      if [ $((NOW - since)) -ge "$WAIT_LIMIT" ]; then
-        echo "!! $app: its image is still missing after $(( (NOW - since) / 60 )) minutes; will keep retrying" >&2
+      limit="$WAIT_LIMIT"; [ "$rc" = 4 ] && limit="$BACKUP_WAIT_LIMIT"
+      if [ $((NOW - since)) -ge "$limit" ]; then
+        if [ "$rc" = 4 ]; then
+          echo "!! $app: anvilonix-backups has been busy for $(( (NOW - since) / 60 )) minutes; still waiting (deploy it by hand when no backup runs)" >&2
+        else
+          echo "!! $app: its image is still missing after $(( (NOW - since) / 60 )) minutes; will keep retrying" >&2
+        fi
         STATUS=1
       fi
     elif [ "$rc" != 0 ]; then
