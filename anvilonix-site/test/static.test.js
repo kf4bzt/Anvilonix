@@ -57,6 +57,11 @@ test('overview matches the current suite', async () => {
   assert.doesNotMatch(html, /start with Incus Control alone/);
   assert.doesNotMatch(html, /The web panel that manages/);
   assert.doesNotMatch(html, /classic layout at \/classic\//);
+  assert.doesNotMatch(html, /share one identity/);
+  assert.doesNotMatch(html, /SSO bridge/);
+  assert.doesNotMatch(html, /Start with Incus Control'/);
+  assert.match(html, /single user directory is not built yet/);
+  assert.match(html, /Start with Control and the Dashboard/);
 });
 
 test('HEAD returns headers without a body', async () => {

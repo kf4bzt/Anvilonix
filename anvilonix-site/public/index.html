@@ -356,7 +356,7 @@ footer .suite-links a:hover{color:var(--cyan)}
       <div class="arch-tier">
         <span class="tier-label">Experience</span>
         <div class="arch-nodes">
-          <button class="node" data-mod="dashboard" data-title="Anvilonix Dashboard" data-body="The unified workspace and default entry point. Sign in with your Incus Control admin identity, then see fleet health, launch apps, create instances, open terminals, and reach native views of monitoring and protection." data-chips="Unified workspace|SSO bridge|Terminal &amp; console|App tiles">
+          <button class="node" data-mod="dashboard" data-title="Anvilonix Dashboard" data-body="The interface. Sign in with an Incus Control administrator, then see fleet health, create instances, open terminals, and reach native views of monitoring and protection. Deploy and Backups still have their own accounts if you open them directly." data-chips="Unified workspace|Control admin session|Terminal & console|App tiles">
             <div class="n-top"><span class="beacon"></span>Dashboard</div>
             <div class="n-sub">Unified workspace</div>
           </button>
@@ -458,10 +458,9 @@ footer .suite-links a:hover{color:var(--cyan)}
         <div>
           <h3>Anvilonix Dashboard</h3>
           <p class="role">The unified workspace</p>
-          <p class="desc">One front door for the whole suite. Sign in once with an existing Incus Control
-            administrator and reach live fleet health, app tiles, and native tooling.</p>
+          <p class="desc">The interface for the suite. Sign in with an Incus Control administrator and reach fleet health, instances, terminals, and the native monitoring and backup views.</p>
           <ul class="feat-list">
-            <li><span class="check"></span><span><b>Single entry point</b> — an SSO bridge backed by Control's admin login; it reuses your role and never creates shadow accounts.</span></li>
+            <li><span class="check"></span><span><b>Workspace sign-in</b> — the Control administrator session, checked again before a change. Deploy, Monitoring, and Backups still have their own accounts if you open them directly. A single user directory is not built yet.</span></li>
             <li><span class="check"></span><span><b>Native create instance</b> — a guided wizard for containers and VMs that discovers compatible images, profiles, pools, networks, and members, then reviews the exact request.</span></li>
             <li><span class="check"></span><span><b>Terminal &amp; graphical console</b> — an in-browser terminal for containers and a native SPICE graphical console for VMs, with short-lived scoped tickets.</span></li>
             <li><span class="check"></span><span><b>Native monitoring &amp; protection</b> — read-only views of the live fleet, backup coverage, schedules, and recovery points, proxied through fixed read paths.</span></li>
@@ -644,7 +643,7 @@ footer .suite-links a:hover{color:var(--cyan)}
       <article class="diff-card reveal">
         <span class="n">05</span>
         <h3>An integrated suite, not islands</h3>
-        <p>Control, Dashboard, Deploy, Monitoring, and Backups share one identity and one authenticated path to Incus. You get a unified workspace and consistent safety semantics instead of five unrelated tools with five login screens.</p>
+        <p>Incus credentials live only in Control. You work in the Dashboard, signed in as a Control administrator. Deploy, Monitoring, and Backups reach Incus through Control, and they still keep their own accounts when opened directly.</p>
       </article>
       <article class="diff-card reveal">
         <span class="n">06</span>
@@ -914,11 +913,11 @@ footer .suite-links a:hover{color:var(--cyan)}
 
   /* ─── goal recommender ─── */
   var recoData={
-    control:{h:'Start with Incus Control',d:'The control plane is the foundation — it holds the secure Incus connection and gives you lifecycle control, confidence scoring, and GitOps depth. Every other module builds on it.',mods:['Incus Control','Dashboard']},
+    control:{h:'Start with Control and the Dashboard',d:'Control holds the Incus connection, confidence scoring, and GitOps. It has no pages of its own, so the Dashboard is how you use it. Every other module builds on that pair.',mods:['Incus Control','Dashboard']},
     deploy:{h:'Start with Anvilonix Deploy',d:'Pick from 25+ curated templates, review exactly what will run, and deploy to any server registered in Incus Control. Readiness checks confirm the service actually came up.',mods:['Deploy','Incus Control','Dashboard']},
     monitoring:{h:'Start with Anvilonix Monitoring',d:'A dependency-light, read-only live view of every node, container, and VM — with whole-node CPU via an optional agent and honest “unavailable” reporting instead of fake zeros.',mods:['Monitoring','Dashboard']},
     backups:{h:'Start with Anvilonix Backups',d:'Scheduled snapshots, local exports, and S3 off-site copies with retention — plus a recovery inventory so “can I recover?” has an evidence-based answer.',mods:['Backups','Incus Control','Dashboard']},
-    dashboard:{h:'Start with the Anvilonix Dashboard',d:'The unified workspace signs you in once with your Incus Control admin account and gives you fleet health, app tiles, terminals, and native views of every module — great on a phone.',mods:['Dashboard','Incus Control']}
+    dashboard:{h:'Start with the Anvilonix Dashboard',d:'The Dashboard is the interface. It signs in with your Incus Control administrator account and gives you fleet health, terminals, and native views of monitoring and protection. Deploy and Backups still have their own accounts if you open them directly.',mods:['Dashboard','Incus Control']}
   };
   var goals=document.querySelectorAll('.goal');
   var recoOut=document.getElementById('reco-out');

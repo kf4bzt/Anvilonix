@@ -15,16 +15,16 @@ Incus Control is not a wrapper around the Incus API. It is an infrastructure ope
 ### 1. Confidence over complexity
 Power should never require unnecessary complexity. Advanced capabilities should feel approachable without sacrificing control.
 
-### 2. Every page has one purpose
-Each workspace must answer one operational question clearly.
+### 2. Every workspace has one purpose
+Each surface answers one operational question. Those surfaces live in the Anvilonix Dashboard. Incus Control has no web UI of its own: it is the backend, and it holds the credentials, the accounts, and the audit trail.
 
-- Dashboard — How is my infrastructure?
-- Workloads — What am I running?
-- Images — What can I deploy?
-- Storage — Where is my data?
-- Networks — How are things connected?
-- Recovery — Can I recover?
-- Host Health — Is my platform healthy?
+- Fleet — How is the infrastructure?
+- Instances — What is running?
+- Deploy — What can be stood up?
+- Networks, storage, and profiles — How is it connected, and where does data live?
+- Monitoring — Is it healthy right now?
+- Recovery — Can it be restored?
+- Hosts — Does the machine under Incus need an update?
 
 ### 3. Every object suggests the next action
 Images launch workloads. Recovery points restore workloads. Storage pools expand. Profiles apply to workloads. The next logical action should be visible and contextual.
