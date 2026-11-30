@@ -433,7 +433,7 @@ footer .suite-links a:hover{color:var(--cyan)}
             It has no pages of its own. The Dashboard is the interface; Control holds the credentials, the accounts, and the audit trail.</p>
           <ul class="feat-list">
             <li><span class="check"></span><span><b>Full lifecycle control</b> — create, start, stop, restart, move, and delete instances, with bulk actions across many at once.</span></li>
-            <li><span class="check"></span><span><b>Deep instance workspace</b> — built-in console and terminal, live logs with follow/search/download, validated config editing, device and metric views.</span></li>
+            <li><span class="check"></span><span><b>Instance API</b> — the Dashboard's console, terminal, live logs, config edits, and device views all go through Control. Control does not render those screens.</span></li>
             <li><span class="check"></span><span><b>Infrastructure depth</b> — storage pools, networks, reusable profiles, image lifecycle, and cluster member management with join tokens.</span></li>
             <li><span class="check"></span><span><b>Confidence Engine</b> — an explainable score across workload state, recovery readiness, host health, storage, networking, and resource pressure. Every deduction becomes a concrete recommendation.</span></li>
             <li><span class="check"></span><span><b>Jarvis assistant</b> — multi-provider AI (Anthropic, OpenAI, Gemini, or local Ollama) that explains logs and errors and <em>proposes</em> actions for human approval.</span></li>
@@ -738,7 +738,7 @@ footer .suite-links a:hover{color:var(--cyan)}
     </details>
     <details class="faq">
       <summary>Can I run just one module, or do I need the whole suite?</summary>
-      <div class="faq-body">You need Incus Control and the Dashboard together. Control is the backend — accounts, audit, and the only holder of Incus credentials — and it has no web UI of its own. The Dashboard at <span class="mono">/workspace/</span> is the interface. Deploy, Monitoring, and Backups are optional and reach Incus only through Control. Hosts and Gateway are optional too: Hosts updates host packages over SSH, and Gateway is one way to publish HTTPS. Docker Compose and Kubernetes/ArgoCD paths are both supported.</div>
+      <div class="faq-body">You need Incus Control and the Dashboard together. Control is the backend — accounts, audit, and the only holder of Incus credentials — and it has no web UI of its own. The Dashboard at <span class="mono">/workspace/</span> is the interface. Deploy, Monitoring, and Backups are optional and reach Incus only through Control. Hosts and Gateway are optional too: Hosts updates host packages over SSH, and Gateway is one way to publish HTTPS. Install with Docker Compose, or run each app from its systemd service file.</div>
     </details>
     <details class="faq">
       <summary>Does the AI ever change my infrastructure on its own?</summary>

@@ -62,6 +62,9 @@ test('overview matches the current suite', async () => {
   assert.doesNotMatch(html, /Start with Incus Control'/);
   assert.match(html, /single user directory is not built yet/);
   assert.match(html, /Start with Control and the Dashboard/);
+  assert.doesNotMatch(html, /Kubernetes\/ArgoCD/);
+  assert.doesNotMatch(html, /Deep instance workspace/);
+  assert.match(html, /Install with Docker Compose/);
 });
 
 test('HEAD returns headers without a body', async () => {
