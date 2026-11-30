@@ -4,7 +4,7 @@
 
 services:
   anvilonix-site:
-    image: ${IMAGE_REGISTRY:-registry.timsseclab.com/kf4bzt/homelab}/anvilonix-site:${IMAGE_TAG:-0.1.0}
+    image: ${IMAGE_REGISTRY:-registry.timsseclab.com/kf4bzt/homelab}/anvilonix-site:${IMAGE_TAG:-0.1.1}
     container_name: anvilonix-site
     restart: unless-stopped
     # Serves files baked into the image and writes nothing, so the root

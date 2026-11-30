@@ -1,6 +1,6 @@
 {
   "name": "anvilonix-site",
-  "version": "0.1.0",
+  "version": "0.1.1",
   "private": true,
   "type": "module",
   "description": "Standalone, read-only overview site for the Anvilonix Incus Project.",
