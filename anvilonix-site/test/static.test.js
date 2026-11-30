@@ -47,6 +47,18 @@ test('only GET and HEAD are allowed', async () => {
   assert.equal(res.headers.get('allow'), 'GET, HEAD');
 });
 
+test('overview matches the current suite', async () => {
+  const res = await fetch(`${base}/`);
+  const html = await res.text();
+  assert.match(html, /href="https:\/\/gitlab\.timsseclab\.com\/kf4bzt\/homelab"/);
+  assert.match(html, /incus-control\/MANIFESTO\.md/);
+  assert.match(html, /Anvilonix Hosts/);
+  assert.match(html, /Anvilonix Gateway/);
+  assert.doesNotMatch(html, /start with Incus Control alone/);
+  assert.doesNotMatch(html, /The web panel that manages/);
+  assert.doesNotMatch(html, /classic layout at \/classic\//);
+});
+
 test('HEAD returns headers without a body', async () => {
   const res = await fetch(`${base}/`, { method: 'HEAD' });
   assert.equal(res.status, 200);

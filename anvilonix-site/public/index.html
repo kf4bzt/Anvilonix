@@ -377,7 +377,7 @@ footer .suite-links a:hover{color:var(--cyan)}
       <div class="arch-tier">
         <span class="tier-label">Control plane</span>
         <div class="arch-nodes">
-          <button class="node" data-mod="control" data-title="Incus Control" data-body="The flagship web control plane and the only app that holds Incus credentials. Multi-server management, RBAC, explainable confidence scoring, alerts, scheduled protection, audit history, GitOps drift detection, and a human-approved AI assistant." data-chips="Multi-server|mTLS + pinning|RBAC|Confidence Engine|Jarvis AI">
+          <button class="node" data-mod="control" data-title="Incus Control" data-body="The flagship control plane and the only app that holds Incus credentials. It has no pages of its own — the Dashboard is the interface. Control keeps multi-server management, RBAC, explainable confidence scoring, alerts, scheduled protection, audit history, GitOps drift detection, and a human-approved AI assistant." data-chips="Multi-server|mTLS + pinning|RBAC|Confidence Engine|Jarvis AI">
             <div class="n-top"><span class="beacon"></span>Incus Control</div>
             <div class="n-sub">mTLS · the only Incus credential holder</div>
           </button>
@@ -401,6 +401,7 @@ footer .suite-links a:hover{color:var(--cyan)}
     <p class="flow-note">
       <svg width="16" height="16" viewBox="0 0 24 24" fill="none" aria-hidden="true"><path d="M5 12h14M13 6l6 6-6 6" stroke="#00f0ff" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"/></svg>
       Deploy, Monitoring, and Backups never touch Incus directly — they go through Control, which handles mTLS, auth, and audit.
+      Hosts is separate on purpose: its own SSH key updates OS packages and Incus, because the Incus API cannot. Gateway only publishes HTTPS, and any other reverse proxy can do that job.
     </p>
   </div>
 </section>
@@ -410,8 +411,8 @@ footer .suite-links a:hover{color:var(--cyan)}
   <div class="wrap">
     <p class="eyebrow">Meet the modules</p>
     <h2 class="title" id="suite-title">Five apps that work as one</h2>
-    <p class="sec-lede">Each app answers one operational question and can run on its own — but together
-      they share one identity, one connection to Incus, and one place to look.</p>
+    <p class="sec-lede">Control is the backend and the Dashboard is the only interface. Deploy, Monitoring,
+      and Backups are optional, and they reach Incus only through Control.</p>
 
     <div class="tabs" role="tablist" aria-label="Anvilonix modules">
       <button class="tab" role="tab" id="tab-control" aria-controls="panel-control" aria-selected="true">🛡️ Incus Control</button>
@@ -427,8 +428,9 @@ footer .suite-links a:hover{color:var(--cyan)}
         <div>
           <h3>Incus Control</h3>
           <p class="role">The flagship control plane</p>
-          <p class="desc">The web panel that manages Incus itself: every server, container, VM, storage
-            pool, network, and profile — with the safety rails that make infrastructure feel calm.</p>
+          <p class="desc">The backend that manages Incus itself: every server, container, VM, storage
+            pool, network, and profile — with the safety rails that make infrastructure feel calm.
+            It has no pages of its own. The Dashboard is the interface; Control holds the credentials, the accounts, and the audit trail.</p>
           <ul class="feat-list">
             <li><span class="check"></span><span><b>Full lifecycle control</b> — create, start, stop, restart, move, and delete instances, with bulk actions across many at once.</span></li>
             <li><span class="check"></span><span><b>Deep instance workspace</b> — built-in console and terminal, live logs with follow/search/download, validated config editing, device and metric views.</span></li>
@@ -470,9 +472,9 @@ footer .suite-links a:hover{color:var(--cyan)}
           <div class="k">Best for</div>
           <div class="v">A single landing page for the whole stack — especially on a phone.</div>
           <div class="k">Entry point</div>
-          <div class="v mono">/workspace/  (classic layout at /classic/)</div>
+          <div class="v mono">/workspace/</div>
           <div class="k">Note</div>
-          <div class="v">Administrator-only in early access, by design: it surfaces installation-wide data.</div>
+          <div class="v">The only interface. Older /classic/ links redirect here. Administrator-only in early access, by design: it surfaces installation-wide data.</div>
         </aside>
       </div>
     </div>
@@ -554,6 +556,23 @@ footer .suite-links a:hover{color:var(--cyan)}
           <div class="v">Unverified restores are reported as unverified. Nothing is retried blind after an uncertain failure.</div>
         </aside>
       </div>
+    </div>
+
+    <h3 class="title" style="font-size:1.35rem;margin-top:36px">Beside the five</h3>
+    <p class="sec-lede">Two optional companions. They are not a second control plane, and the suite runs without them.</p>
+    <div class="grid g2">
+      <article class="card">
+        <span class="ico" aria-hidden="true">🖥️</span>
+        <h3>Anvilonix Hosts</h3>
+        <p>Control talks only to the Incus API, which cannot upgrade the host OS or the Incus packages. Hosts reaches each machine over SSH with its own key and runs fixed, checked-in playbooks: a read-only package scan, rolling OS updates that evacuate cluster members, and a separate Incus upgrade. The Dashboard is where you review the run. Hosts holds the shell, and it never holds Incus credentials.</p>
+        <span class="tag">Optional · SSH</span>
+      </article>
+      <article class="card">
+        <span class="ico" aria-hidden="true">🚪</span>
+        <h3>Anvilonix Gateway</h3>
+        <p>One way to publish the suite over HTTPS. Caddy can get certificates by DNS challenge, and routes that need it can require a Cloudflare Access token. You draft and apply routes from the Dashboard. NGINX Proxy Manager, or any other reverse proxy, works instead — Gateway is a choice, not a requirement.</p>
+        <span class="tag">Optional · HTTPS</span>
+      </article>
     </div>
   </div>
 </section>
@@ -720,7 +739,7 @@ footer .suite-links a:hover{color:var(--cyan)}
     </details>
     <details class="faq">
       <summary>Can I run just one module, or do I need the whole suite?</summary>
-      <div class="faq-body">Each app runs independently — start with Incus Control alone if you like. The suite adds a unified dashboard, one-click deployments, live monitoring, and backups, and they share one identity when run together. Docker Compose and Kubernetes/ArgoCD paths are both supported.</div>
+      <div class="faq-body">You need Incus Control and the Dashboard together. Control is the backend — accounts, audit, and the only holder of Incus credentials — and it has no web UI of its own. The Dashboard at <span class="mono">/workspace/</span> is the interface. Deploy, Monitoring, and Backups are optional and reach Incus only through Control. Hosts and Gateway are optional too: Hosts updates host packages over SSH, and Gateway is one way to publish HTTPS. Docker Compose and Kubernetes/ArgoCD paths are both supported.</div>
     </details>
     <details class="faq">
       <summary>Does the AI ever change my infrastructure on its own?</summary>
@@ -738,10 +757,10 @@ footer .suite-links a:hover{color:var(--cyan)}
   <div class="wrap">
     <div class="band reveal">
       <h2 id="cta-title">Bring your lab under one calm console</h2>
-      <p>Browse the source, read the manifesto, and see why we say confidence — not feature count — is the product.</p>
+      <p>The source and the manifesto both live in the homelab repository. Confidence — not feature count — is the product.</p>
       <div class="cta-row" style="justify-content:center">
-        <a class="btn btn-primary" href="#suite">Revisit the modules</a>
-        <a class="btn btn-ghost" href="#compare">Review the comparison</a>
+        <a class="btn btn-primary" href="https://gitlab.timsseclab.com/kf4bzt/homelab" target="_blank" rel="noopener">Browse the source</a>
+        <a class="btn btn-ghost" href="https://gitlab.timsseclab.com/kf4bzt/homelab/-/blob/main/incus-control/MANIFESTO.md" target="_blank" rel="noopener">Read the manifesto</a>
       </div>
     </div>
   </div>
