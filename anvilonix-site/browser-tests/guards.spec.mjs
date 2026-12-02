@@ -89,6 +89,56 @@ test('clipping guard rejects offscreen text and icon-only controls', async ({ pa
   ))).toBe(true);
 });
 
+test('gradient guard rejects text behind a ::before gradient layer', async ({ page }) => {
+  await page.goto('/');
+  await addStyles(page, [
+    '.negative-pseudo-gradient{position:relative;padding:16px;background:#000;color:#fff}',
+    '.negative-pseudo-gradient::before{content:"";position:absolute;inset:0;background-image:linear-gradient(#000,#222)}',
+    '.negative-pseudo-gradient p{position:relative;margin:0}',
+  ].join(''));
+  await page.evaluate(() => {
+    const container = document.createElement('div');
+    container.className = 'negative-pseudo-gradient';
+    const paragraph = document.createElement('p');
+    paragraph.textContent = 'Text over a pseudo-element gradient';
+    container.append(paragraph);
+    document.body.append(container);
+  });
+
+  const findings = await page.evaluate(findGradientBackings);
+  // The container paints only a solid colour, so this finding can only come
+  // from inspecting the ::before layer.
+  expect(findings).toContainEqual({
+    element: 'div.negative-pseudo-gradient',
+    text: 'Text over a pseudo-element gradient',
+    source: '::before',
+  });
+});
+
+test('clipping guard rejects text cut off by a vertically hidden box', async ({ page }) => {
+  await page.goto('/');
+  await addStyles(page, [
+    '.negative-clipped-vert{height:12px;overflow:hidden;padding:0;margin:0}',
+    '.negative-clipped-vert p{margin:60px 0 0;white-space:nowrap}',
+  ].join(''));
+  await page.evaluate(() => {
+    const container = document.createElement('div');
+    container.className = 'negative-clipped-vert';
+    const paragraph = document.createElement('p');
+    paragraph.className = 'negative-clipped-vert-text';
+    paragraph.textContent = 'Deliberately cut off text';
+    container.append(paragraph);
+    document.body.prepend(container);
+  });
+
+  const result = await page.evaluate(findClippedContent);
+  expect(result.clipped).toContainEqual({
+    element: 'p.negative-clipped-vert-text',
+    text: 'Deliberately cut off text',
+    reason: 'clipped by div.negative-clipped-vert',
+  });
+});
+
 test('target-size guard rejects a 10px control', async ({ page }) => {
   await page.goto('/');
   await addStyles(page, '.negative-target{width:10px;height:10px;padding:0;border:0}');
