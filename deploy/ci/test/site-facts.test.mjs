@@ -8,8 +8,8 @@ const page = ({ apps = 2, templates = 25, extra = '' } = {}) => `
   <span class="num" data-count="${templates}" data-suffix="+" data-fact="templates">0</span>
   ${extra}`;
 
-const facts = (count = 2) => ({
-  apps: Array.from({ length: count }, (_, index) => ({ name: `App ${index}`, dir: `app-${index}` })),
+const facts = () => ({
+  apps: Array.from({ length: 2 }, (_, index) => ({ name: `App ${index}`, dir: `app-${index}` })),
   templates: 25,
 });
 

@@ -173,7 +173,7 @@ document.documentElement.classList.add('js');
     /* ─── suite facts ───
        Counts come from public/suite-facts.json; the markup carries the same
        numbers as a no-JS fallback, and CI checks both. */
-    fetch('/suite-facts.json',{cache:'no-cache'}).then(function(r){return r.ok?r.json():null;}).then(function(f){
+    fetch('/suite-facts.json').then(function(r){return r.ok?r.json():null;}).then(function(f){
       if(!f)return;
       var values={apps:Array.isArray(f.apps)?f.apps.length:null,templates:f.templates};
       document.querySelectorAll('[data-fact]').forEach(function(el){

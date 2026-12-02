@@ -26,8 +26,10 @@ export function factsProblems({ facts, appExists, templateCount, html }) {
   }
 
   if (facts.templates !== templateCount) problems.push(`suite-facts.json says ${facts.templates} templates but Deploy ships ${templateCount}`);
-  if (Array.isArray(facts.apps) && countFor(html, 'apps') !== facts.apps.length) problems.push(`the page's apps stat is ${countFor(html, 'apps')}, expected ${facts.apps.length}`);
-  if (countFor(html, 'templates') !== facts.templates) problems.push(`the page's templates stat is ${countFor(html, 'templates')}, expected ${facts.templates}`);
+  const pageApps = countFor(html, 'apps');
+  const pageTemplates = countFor(html, 'templates');
+  if (Array.isArray(facts.apps) && pageApps !== facts.apps.length) problems.push(`the page's apps stat is ${pageApps}, expected ${facts.apps.length}`);
+  if (pageTemplates !== facts.templates) problems.push(`the page's templates stat is ${pageTemplates}, expected ${facts.templates}`);
 
   if (/\d+\+?\s+(?:built-in |curated )?templates\b/i.test(html)) problems.push('the page restates a template count in prose; the data-fact stat is the single source');
   if (/\b(?:five|5)\s+apps\b/i.test(html)) problems.push('the page restates the app count in prose; the data-fact stat is the single source');

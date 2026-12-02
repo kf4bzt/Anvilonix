@@ -321,9 +321,7 @@ test:anvilonix-site-facts:
         - anvilonix-site/public/index.html
         - anvilonix-site/public/site.js
         - anvilonix-site/public/suite-facts.json
-        - anvilonix-deploy/lib/templates.js
-        - anvilonix-deploy/lib/additionalTemplates.js
-        - anvilonix-deploy/lib/serviceTemplates.js
+        - anvilonix-deploy/lib/*.js
 
 # The compose default tag must equal package.json, so `docker compose up` pulls the
 # release the app claims to be instead of silently running an older image.
