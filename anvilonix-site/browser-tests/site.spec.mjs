@@ -91,6 +91,20 @@ test('the CSP header blocks injected scripts', async ({ page }) => {
   expect(probe.violations.some(directive => directive.startsWith('script-src'))).toBe(true);
 });
 
+test('the skip link focuses main and the scroll spy marks the current section', async ({ page }) => {
+  await page.goto('/');
+
+  await page.keyboard.press('Tab');
+  await expect(page.locator('a.skip')).toBeFocused();
+  await page.keyboard.press('Enter');
+  await expect(page.locator('main')).toBeFocused();
+
+  await page.evaluate(() => document.getElementById('compare').scrollIntoView({ block: 'center' }));
+  const current = page.locator('.navlinks a[aria-current="true"]');
+  await expect(current).toHaveCount(1);
+  await expect(current).toHaveAttribute('href', '#compare');
+});
+
 test('exposes the selected layer and goal, and focuses the mobile menu', async ({ page }) => {
   const errors = collectErrors(page);
   await page.goto('/');

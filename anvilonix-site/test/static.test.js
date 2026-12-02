@@ -68,6 +68,7 @@ test('overview keeps its anchors, tabs, and build identity wired up', async () =
 
   assert.match(html, /href="\/site\.css"/);
   assert.match(html, /src="\/site\.js"/);
+  assert.match(html, /<main id="main" tabindex="-1">/);
 
   const archNodes = [...html.matchAll(/<button class="node"[^>]*>/g)].map(m => m[0]);
   assert.equal(archNodes.length, 7);

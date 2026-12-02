@@ -33,8 +33,14 @@ document.documentElement.classList.add('js');
       var spy=new IntersectionObserver(function(entries){
         entries.forEach(function(en){
           if(en.isIntersecting){
-            Object.keys(linkFor).forEach(function(k){linkFor[k].classList.remove('active');});
-            if(linkFor[en.target.id])linkFor[en.target.id].classList.add('active');
+            Object.keys(linkFor).forEach(function(k){
+              linkFor[k].classList.remove('active');
+              linkFor[k].removeAttribute('aria-current');
+            });
+            if(linkFor[en.target.id]){
+              linkFor[en.target.id].classList.add('active');
+              linkFor[en.target.id].setAttribute('aria-current','true');
+            }
           }
         });
       },{rootMargin:'-45% 0px -50% 0px',threshold:0});
