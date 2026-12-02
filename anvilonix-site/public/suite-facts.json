@@ -6,5 +6,10 @@
     { "name": "Anvilonix Monitoring", "dir": "anvilonix-monitoring" },
     { "name": "Anvilonix Backups", "dir": "anvilonix-backups" }
   ],
+  "excluded": {
+    "anvilonix-site": "the overview page itself, not a suite app",
+    "anvilonix-hosts": "optional OS and Incus update tooling",
+    "anvilonix-gateway-access": "companion to the optional gateway"
+  },
   "templates": 25
 }

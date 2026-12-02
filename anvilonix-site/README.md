@@ -16,7 +16,7 @@ single product's repo, release cadence, or authenticated session flow.
 public/index.html   the page markup (no build step)
 public/site.css     page styles
 public/site.js      page behaviour
-public/suite-facts.json  app and template counts shown in the hero (CI-checked)
+public/suite-facts.json  hero counts, module tabs, and documented exclusions (CI-checked)
 public/anvilonix-palette.css  shared suite palette (synced copy)
 server.js           zero-dependency static file server
 test/               node:test suite for the server
