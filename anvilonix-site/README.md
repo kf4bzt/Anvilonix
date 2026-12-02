@@ -27,6 +27,7 @@ docker-compose.yml  standalone local/loopback trial
 ```bash
 npm start          # http://localhost:8080
 npm test           # node --test
+npm run test:browser  # real Chromium: assets, footer, CSP (first run: npx playwright install chromium)
 ```
 
 Override the bind with `PORT` / `HOST` (defaults `8080` / `0.0.0.0`) and the

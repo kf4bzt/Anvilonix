@@ -309,10 +309,29 @@ test:anvilonix-site:
   extends: .node-test
   variables: {APP: anvilonix-site, RELEASE_TAG: '/^anvilonix-site-v/'}
 
+# Loads the real page in Chromium: external assets, the footer build line, no console
+# errors, and a CSP that actually blocks injected script, so a policy regression fails.
+browser:anvilonix-site:
+  extends: .per-app-rules
+  stage: test
+  image: mcr.microsoft.com/playwright:v1.64.1-noble
+  variables: {APP: anvilonix-site, RELEASE_TAG: '/^anvilonix-site-v/'}
+  script:
+    - cd anvilonix-site
+    - npm ci --no-audit --no-fund
+    - npm run test:browser
+  artifacts:
+    when: always
+    paths:
+      - anvilonix-site/test-results/
+    reports:
+      junit: anvilonix-site/test-results/browser-junit.xml
+    expire_in: 7 days
+
 image:anvilonix-site:
   extends: .image
   variables: {APP: anvilonix-site, RELEASE_TAG: '/^anvilonix-site-v/'}
-  needs: [test:anvilonix-site, {job: "test:anvilonix-palette", optional: true}, {job: "test:anvilonix-build-info", optional: true}]
+  needs: [test:anvilonix-site, browser:anvilonix-site, {job: "test:anvilonix-palette", optional: true}, {job: "test:anvilonix-build-info", optional: true}]
 
 # --- homepage-bookmarks ----------------------------------------------------
 

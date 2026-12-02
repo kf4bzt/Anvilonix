@@ -2,5 +2,9 @@
 .gitignore
 node_modules
 test
+browser-tests
+playwright.config.js
+playwright-report
+test-results
 *.md
 docker-compose.yml
