@@ -339,6 +339,22 @@ test:anvilonix-site-tag:
         - anvilonix-site/package.json
         - anvilonix-site/docker-compose.yml
 
+# The browser jobs' Playwright image must carry the same version as that app's
+# @playwright/test pin, or an upgrade on one side fails with unrelated browser errors.
+test:anvilonix-playwright-tag:
+  stage: test
+  image: node:22-bookworm-slim
+  script:
+    - node --test deploy/ci/test/playwright-tag.test.mjs
+    - node deploy/ci/check-playwright-tag.mjs
+  rules:
+    - changes:
+        - .gitlab-ci.yml
+        - deploy/ci/check-playwright-tag.mjs
+        - deploy/ci/test/playwright-tag.test.mjs
+        - anvilonix-site/package.json
+        - anvilonix-dashboard/package.json
+
 test:anvilonix-site:
   extends: .node-test
   variables: {APP: anvilonix-site, RELEASE_TAG: '/^anvilonix-site-v/'}
