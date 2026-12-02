@@ -366,6 +366,10 @@ browser:anvilonix-site:
   stage: test
   image: mcr.microsoft.com/playwright:v1.64.1-noble
   variables: {APP: anvilonix-site, RELEASE_TAG: '/^anvilonix-site-v/'}
+  before_script:
+    # The screenshot baselines are rendered with DejaVu Sans; pin the same font
+    # in CI instead of relying on whichever fallback the image picks.
+    - apt-get update -qq && apt-get install -y -qq --no-install-recommends fonts-dejavu-core >/dev/null
   script:
     - cd anvilonix-site
     - npm ci --no-audit --no-fund
@@ -374,6 +378,50 @@ browser:anvilonix-site:
     when: always
     paths:
       - anvilonix-site/test-results/
+      - anvilonix-site/browser-tests/__screenshots__/
+    reports:
+      junit: anvilonix-site/test-results/browser-junit.xml
+    expire_in: 7 days
+
+# The source suite can pass while the image ships something else. Build the real
+# image, boot it, run the unit tests inside the container, then aim Playwright
+# (browser, axe and screenshot baselines) at the running container.
+browser:anvilonix-site-image:
+  extends: .per-app-rules
+  stage: test
+  image: mcr.microsoft.com/playwright:v1.64.1-noble
+  variables:
+    APP: anvilonix-site
+    RELEASE_TAG: '/^anvilonix-site-v/'
+    DOCKER_HOST: tcp://docker:2375
+    DOCKER_TLS_CERTDIR: ""
+    SITE_CONTAINER: anvilonix-site-ci
+    SITE_PORT: "18080"
+  services:
+    - name: docker:27-dind
+      alias: docker
+  before_script:
+    - apt-get update -qq && apt-get install -y -qq --no-install-recommends docker.io fonts-dejavu-core >/dev/null
+  script:
+    - docker build --build-arg "ANVILONIX_BUILD_REVISION=$CI_COMMIT_SHA" -t anvilonix-site:ci "$APP"
+    - docker run -d --name "$SITE_CONTAINER" -p "$SITE_PORT:8080" anvilonix-site:ci
+    # Published ports live on the dind service, not on this job container.
+    - >
+      node -e "const url='http://docker:'+process.env.SITE_PORT+'/healthz';(async()=>{for(let i=0;i<50;i++){try{if((await fetch(url)).ok)return}catch{}await new Promise(r=>setTimeout(r,200))}throw new Error('the image never answered')})()"
+    # node:test files are copied into the running image so they import the
+    # packaged server.js and read the packaged public/ tree.
+    - docker cp "$APP/test" "$SITE_CONTAINER:/app/test"
+    - docker exec -w /app "$SITE_CONTAINER" node --test
+    - cd "$APP"
+    - npm ci --no-audit --no-fund
+    - SITE_URL="http://docker:$SITE_PORT" npm run test:browser
+  after_script:
+    - docker rm -f "$SITE_CONTAINER" || true
+  artifacts:
+    when: always
+    paths:
+      - anvilonix-site/test-results/
+      - anvilonix-site/browser-tests/__screenshots__/
     reports:
       junit: anvilonix-site/test-results/browser-junit.xml
     expire_in: 7 days
@@ -381,7 +429,7 @@ browser:anvilonix-site:
 image:anvilonix-site:
   extends: .image
   variables: {APP: anvilonix-site, RELEASE_TAG: '/^anvilonix-site-v/'}
-  needs: [test:anvilonix-site, browser:anvilonix-site, {job: "test:anvilonix-site-tag", optional: true}, {job: "test:anvilonix-site-facts", optional: true}, {job: "test:anvilonix-palette", optional: true}, {job: "test:anvilonix-build-info", optional: true}]
+  needs: [test:anvilonix-site, browser:anvilonix-site, browser:anvilonix-site-image, {job: "test:anvilonix-site-tag", optional: true}, {job: "test:anvilonix-site-facts", optional: true}, {job: "test:anvilonix-palette", optional: true}, {job: "test:anvilonix-build-info", optional: true}]
 
 # --- homepage-bookmarks ----------------------------------------------------
 
