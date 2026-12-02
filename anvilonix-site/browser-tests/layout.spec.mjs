@@ -1,7 +1,5 @@
 import { test, expect } from '@playwright/test';
 
-// Horizontal overflow is the common failure for all of these: body has
-// overflow-x:hidden, so a clipped layout would otherwise pass unnoticed.
 async function horizontalOverflow(page) {
   return page.evaluate(() => ({
     viewport: window.innerWidth,
@@ -15,21 +13,114 @@ async function expectNoHorizontalOverflow(page) {
   expect(Math.max(width.document, width.body), JSON.stringify(width)).toBeLessThanOrEqual(width.viewport + 1);
 }
 
-test('reflows at 320px without horizontal scrolling', async ({ page }) => {
+// Runs in the page. Reports rendered text whose box leaves the horizontal
+// viewport or is cut off by an ancestor's hidden overflow. Text inside a
+// horizontal scroller (the comparison table) is reachable and exempt.
+function findClippedText() {
+  const describe = element => {
+    const classes = [...element.classList].map(name => `.${name}`).join('');
+    return `${element.tagName.toLowerCase()}${element.id ? `#${element.id}` : ''}${classes}`;
+  };
+  const rendered = element => {
+    for (let current = element; current && current !== document.documentElement; current = current.parentElement) {
+      const style = getComputedStyle(current);
+      if (style.display === 'none' || style.visibility === 'hidden') return false;
+      // Closed <details> content has a zero-size box even though its text
+      // ranges still report positions.
+      const box = current.getBoundingClientRect();
+      if (box.width === 0 || box.height === 0) return false;
+    }
+    return true;
+  };
+  const scrollsHorizontally = element => {
+    for (let current = element; current; current = current.parentElement) {
+      if (['auto', 'scroll'].includes(getComputedStyle(current).overflowX)) return true;
+    }
+    return false;
+  };
+  const skip = new Set(['SCRIPT', 'STYLE', 'NOSCRIPT', 'TEMPLATE']);
+  const failures = new Map();
+  let checked = 0;
+  const walker = document.createTreeWalker(document.body, NodeFilter.SHOW_TEXT);
+
+  for (let node = walker.nextNode(); node; node = walker.nextNode()) {
+    const text = node.nodeValue.trim();
+    const element = node.parentElement;
+    if (!text || !element || skip.has(element.tagName)) continue;
+    // FAQ answers stay laid out while their <details> is closed, but are clipped.
+    if (element.closest('details:not([open])')) continue;
+    if (element.closest('.skip') || !rendered(element)) continue;
+    checked++;
+
+    const exemptFromWidth = scrollsHorizontally(element);
+    const range = document.createRange();
+    range.selectNodeContents(node);
+
+    for (const rect of range.getClientRects()) {
+      if (rect.width === 0 || rect.height === 0) continue;
+
+      let reason = null;
+      if (!exemptFromWidth && (rect.left < -1 || rect.right > window.innerWidth + 1)) {
+        reason = 'outside the viewport';
+      }
+
+      for (let current = element; !reason && current && current !== document.documentElement; current = current.parentElement) {
+        const style = getComputedStyle(current);
+        const box = current.getBoundingClientRect();
+        if (box.width === 0 || box.height === 0) continue;
+        if (!exemptFromWidth && ['hidden', 'clip'].includes(style.overflowX) && (rect.left < box.left - 1 || rect.right > box.right + 1)) {
+          reason = `clipped by ${describe(current)}`;
+        }
+        if (['hidden', 'clip'].includes(style.overflowY) && (rect.top < box.top - 1 || rect.bottom > box.bottom + 1)) {
+          reason = `clipped by ${describe(current)}`;
+        }
+      }
+
+      if (reason) {
+        failures.set(`${describe(element)}|${reason}|${text.slice(0, 40)}`, {
+          element: describe(element),
+          text: text.slice(0, 60),
+          reason,
+        });
+      }
+    }
+  }
+  return { clipped: [...failures.values()], checked };
+}
+
+async function expectNoClippedText(page) {
+  await expectNoHorizontalOverflow(page);
+  const result = await page.evaluate(findClippedText);
+  // Guard against the helper silently matching nothing after a markup change.
+  expect(result.checked).toBeGreaterThan(50);
+  expect(result.clipped).toEqual([]);
+}
+
+test('reflows at 320px without clipping content', async ({ page }) => {
   await page.setViewportSize({ width: 320, height: 800 });
   await page.goto('/');
 
-  await expectNoHorizontalOverflow(page);
+  await expectNoClippedText(page);
   await expect(page.locator('#hero-title')).toBeVisible();
 });
 
-test('survives 200% zoom without horizontal scrolling', async ({ page }) => {
-  // Browser zoom halves the CSS viewport, so 640px is 200% of 1280px.
-  await page.setViewportSize({ width: 640, height: 900 });
+test('survives 200% text scaling without clipping content', async ({ page }) => {
+  await page.setViewportSize({ width: 1280, height: 900 });
   await page.goto('/');
 
-  await expectNoHorizontalOverflow(page);
-  await expect(page.locator('#hero-title')).toBeVisible();
+  // Snapshot every computed size first: setting a parent's font-size would
+  // otherwise change the computed size of its children before they are read.
+  const scaled = await page.evaluate(() => {
+    const sizes = [...document.querySelectorAll('*')].map(element => [element, parseFloat(getComputedStyle(element).fontSize)]);
+    for (const [element, size] of sizes) {
+      if (size) element.style.setProperty('font-size', `${size * 2}px`, 'important');
+    }
+    return { body: getComputedStyle(document.body).fontSize, heading: getComputedStyle(document.querySelector('h1')).fontSize };
+  });
+  expect(Number.parseFloat(scaled.body)).toBe(32);
+  expect(Number.parseFloat(scaled.heading)).toBeGreaterThan(Number.parseFloat(scaled.body));
+
+  await expectNoClippedText(page);
 });
 
 test('survives the WCAG text-spacing overrides', async ({ page }) => {
@@ -43,61 +134,79 @@ test('survives the WCAG text-spacing overrides', async ({ page }) => {
     document.adoptedStyleSheets = [...document.adoptedStyleSheets, sheet];
   });
 
-  await expectNoHorizontalOverflow(page);
-  await expect(page.locator('#hero-title')).toBeVisible();
+  await expectNoClippedText(page);
 });
 
-test('keeps interactive targets at least 24px', async ({ page }) => {
-  await page.goto('/');
-
-  // Inline links inside prose are the WCAG 2.5.8 exception; standalone
-  // controls in navigation, tabs, cards and the footer are not.
-  const undersized = await page.evaluate(() => (
-    [...document.querySelectorAll('a[href],button,summary,[role="tab"]')]
+test('keeps interactive targets at least 24px on desktop and mobile', async ({ page }) => {
+  const measureTargets = () => page.evaluate(() => {
+    const measured = [...document.querySelectorAll('a[href],button,summary,[role="tab"]')]
       .filter(element => !element.classList.contains('skip') && !element.closest('p'))
       .map(element => ({ element, rect: element.getBoundingClientRect() }))
-      .filter(({ rect }) => rect.width > 0 && rect.height > 0)
-      .filter(({ rect }) => rect.width < 24 || rect.height < 24)
-      .map(({ element, rect }) => ({
-        element: element.outerHTML.slice(0, 80),
-        width: Math.round(rect.width),
-        height: Math.round(rect.height),
-      }))
-  ));
+      .filter(({ rect }) => rect.width > 0 && rect.height > 0);
+    return {
+      measured: measured.length,
+      undersized: measured
+        .filter(({ rect }) => rect.width < 24 || rect.height < 24)
+        .map(({ element, rect }) => ({
+          element: element.outerHTML.slice(0, 80),
+          width: Math.round(rect.width),
+          height: Math.round(rect.height),
+        })),
+    };
+  });
 
-  expect(undersized).toEqual([]);
+  for (const viewport of [{ width: 1280, height: 900 }, { width: 390, height: 844 }]) {
+    await page.setViewportSize(viewport);
+    await page.goto('/');
+    const result = await measureTargets();
+    expect(result.measured, JSON.stringify(viewport)).toBeGreaterThan(20);
+    expect(result.undersized, JSON.stringify(viewport)).toEqual([]);
+  }
 });
 
 test('keeps keyboard focus clear of the sticky header', async ({ page }) => {
   await page.setViewportSize({ width: 1280, height: 900 });
   await page.goto('/');
 
-  const obscured = await page.evaluate(async () => {
-    const header = document.querySelector('header.nav');
-    const focusable = [...document.querySelectorAll('a[href],button,summary,[tabindex]:not([tabindex="-1"])')]
-      .filter(element => !element.closest('header.nav') && !element.classList.contains('skip'))
-      .filter(element => {
-        const rect = element.getBoundingClientRect();
-        return rect.width > 0 && rect.height > 0;
-      });
+  const focusableCount = await page.evaluate(() => (
+    [...document.querySelectorAll('a[href],button,summary,[tabindex]:not([tabindex="-1"])')]
+      .filter(element => element.getBoundingClientRect().width > 0 && element.getBoundingClientRect().height > 0)
+      .length
+  ));
 
-    const failures = [];
-    for (const element of focusable) {
-      element.focus();
-      await new Promise(resolve => requestAnimationFrame(() => requestAnimationFrame(resolve)));
+  const failures = [];
+  let visited = 0;
+  const inspectFocus = () => page.evaluate(() => {
+    const element = document.activeElement;
+    // Tab past the last control hands focus back to the document/browser.
+    if (!element || element === document.body) return { end: true };
+    if (element.classList.contains('skip')) return null;
 
-      const rect = element.getBoundingClientRect();
-      const headerRect = header.getBoundingClientRect();
-      if (rect.top < headerRect.bottom && rect.bottom > headerRect.top) {
-        failures.push({
-          element: element.outerHTML.slice(0, 80),
-          top: Math.round(rect.top),
-          headerBottom: Math.round(headerRect.bottom),
-        });
-      }
+    const rect = element.getBoundingClientRect();
+    const header = document.querySelector('header.nav').getBoundingClientRect();
+    const insideHeader = Boolean(element.closest('header.nav'));
+    const style = getComputedStyle(element);
+    if (style.visibility === 'hidden' || style.display === 'none') return { reason: 'focused element is hidden' };
+    if (rect.bottom <= 0 || rect.top >= window.innerHeight) return { reason: 'focused element is outside the viewport' };
+    if (!insideHeader && rect.top < header.bottom - 1 && rect.bottom > header.top + 1) {
+      return { reason: 'focused element is under the sticky header', top: Math.round(rect.top), headerBottom: Math.round(header.bottom) };
     }
-    return failures;
+    return null;
   });
 
-  expect(obscured).toEqual([]);
+  // Tab forward, then backward: moving up scrolls a control in at the top,
+  // where the sticky header can cover it; forward traversal enters at the bottom.
+  for (const key of ['Tab', 'Shift+Tab']) {
+    for (let index = 0; index < focusableCount; index++) {
+      await page.keyboard.press(key);
+      const state = await inspectFocus();
+      if (state?.end) break;
+      visited++;
+      if (state) failures.push({ element: await page.evaluate(() => document.activeElement?.outerHTML.slice(0, 80)), ...state });
+    }
+  }
+
+  // Guard against a traversal that never reaches page content.
+  expect(visited).toBeGreaterThan(20);
+  expect(failures).toEqual([]);
 });
