@@ -347,6 +347,85 @@ class PollerTests(unittest.TestCase):
         self.assertFalse((self.repo / "git-calls").exists())
 
 
+class SeenMarkerPollerTests(unittest.TestCase):
+    """The marker, not this run's HEAD, decides which apps changed."""
+
+    def setUp(self):
+        self.temporary = tempfile.TemporaryDirectory()
+        self.addCleanup(self.temporary.cleanup)
+        self.repo = Path(self.temporary.name)
+        (self.repo / ".git").mkdir()
+        script_dir = self.repo / "deploy/docker"
+        script_dir.mkdir(parents=True)
+        self.script = script_dir / "gitops-poll.sh"
+        self.script.write_text((SOURCE / "gitops-poll.sh").read_text())
+        (self.repo / "anvilonix-site").mkdir()
+        (self.repo / "anvilonix-site/docker-compose.yml").write_text("services: {}\n")
+        self.head = "c" * 40
+        self.seen = "d" * 40
+        bin_dir = self.repo / "bin"
+        bin_dir.mkdir()
+        git = """#!/bin/sh
+echo "$*" >> "$TEST_REPO/git-calls"
+case "$*" in
+  "rev-parse HEAD") echo "$TEST_HEAD" ;;
+  "cat-file -e"*) exit 0 ;;
+  "diff --name-only"*) echo anvilonix-site/change.txt ;;
+esac
+exit 0
+"""
+        docker = """#!/bin/sh
+echo "$*" >> "$TEST_REPO/docker-calls"
+case "$*" in
+  "compose ps -a -q") echo cid ;;
+  "compose images -q") echo img1 ;;
+  "compose config --images") echo registry.example/anvilonix-site:0.1.4 ;;
+  "compose config --services") echo anvilonix-site ;;
+esac
+exit 0
+"""
+        for name, text in {"git": git, "docker": docker}.items():
+            executable = bin_dir / name
+            executable.write_text(text)
+            executable.chmod(0o755)
+        self.env = dict(os.environ, PATH=str(bin_dir) + os.pathsep + os.environ["PATH"],
+                        TEST_REPO=str(self.repo), TEST_HEAD=self.head)
+        # The checkout is already at HEAD; the marker still names the commit
+        # before it, as it would after a manual pull or an interrupted run.
+        (self.repo / ".git/gitops-poll-seen").write_text(self.seen + "\n")
+
+    def run_poller(self):
+        return subprocess.run(["bash", str(self.script)], env=self.env,
+                              text=True, capture_output=True, check=False)
+
+    def calls(self, name):
+        path = self.repo / name
+        return path.read_text().splitlines() if path.exists() else []
+
+    def test_marker_older_than_the_checkout_still_deploys_the_changed_app(self):
+        result = self.run_poller()
+        self.assertEqual(result.returncode, 0, result.stderr)
+        # Diffs from the marker even though BEFORE and AFTER are both HEAD, which
+        # the old code read as "no change" and skipped entirely.
+        self.assertIn("diff --name-only %s %s" % (self.seen, self.head), self.calls("git-calls"))
+        self.assertIn("compose up -d", self.calls("docker-calls"))
+        self.assertEqual((self.repo / ".git/gitops-poll-seen").read_text(), self.head + "\n")
+
+    def test_held_app_waits_in_the_retry_list_then_deploys_once_the_hold_is_removed(self):
+        (self.repo / "anvilonix-site/.gitops-hold").write_text("")
+        result = self.run_poller()
+        self.assertEqual(result.returncode, 0, result.stderr)
+        self.assertIn("is on hold", result.stdout)
+        self.assertNotIn("compose up -d", self.calls("docker-calls"))
+        self.assertEqual((self.repo / ".git/gitops-poll-retry").read_text(), "anvilonix-site\n")
+
+        (self.repo / "anvilonix-site/.gitops-hold").unlink()
+        result = self.run_poller()
+        self.assertEqual(result.returncode, 0, result.stderr)
+        self.assertIn("retrying: anvilonix-site", result.stdout)
+        self.assertIn("compose up -d", self.calls("docker-calls"))
+        self.assertFalse((self.repo / ".git/gitops-poll-retry").exists())
+
 
 class PollerBackupsTests(unittest.TestCase):
     """The bundle includes anvilonix-backups: never recreate it while it exports."""
