@@ -92,6 +92,14 @@ used before. It never starts an app that isn't running here. If one app fails
 is marked failed in the journal, and the app is retried on every run until it
 deploys. The retry list is `.git/gitops-poll-retry`.
 
+Changes are measured against the last commit the poller evaluated
+(`.git/gitops-poll-seen`), not against whatever the checkout held when the run
+started, so a manual `git pull` or a run interrupted after its merge cannot hide
+an app from later polls. An app whose directory changed but that is on hold or
+not deployed here yet also joins the retry list, so lifting the hold (or the
+first `docker compose up -d`) deploys the change without waiting for another
+commit.
+
 Install it:
 
 ```bash

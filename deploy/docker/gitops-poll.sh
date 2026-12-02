@@ -13,8 +13,17 @@
 # IMAGE_TAG in its .env, or the default pinned in the compose file. An app
 # whose compose file still has a `build:` section is rebuilt from source.
 #
+# The diff is taken against the last commit this poller evaluated
+# (.git/gitops-poll-seen), not against the commit the checkout had when this run
+# started. A manual `git pull`, a rollout.py sync, or a run that merged and then
+# died before recording its work would otherwise move HEAD past a change and
+# hide that change from every later poll.
+#
 # An app that fails to redeploy is remembered in .git/gitops-poll-retry and
 # tried again on every run until it succeeds, even when main hasn't moved since.
+# An app that could not be touched yet — on hold, or not deployed on this host —
+# is remembered there too, so lifting the hold (or the first `docker compose up
+# -d`) deploys the change without waiting for another commit to main.
 #
 # A release commit reaches main while CI is still building its image, so before
 # pulling, the poller checks that every image the app needs is in the registry.
@@ -60,6 +69,7 @@ fi
 RETRY_FILE="$REPO_DIR/.git/gitops-poll-retry"
 RETRY=$(cat "$RETRY_FILE" 2>/dev/null || true)
 PENDING_FILE="$REPO_DIR/.git/gitops-poll-pending"
+SEEN_FILE="$REPO_DIR/.git/gitops-poll-seen"
 WAIT_LIMIT="${GITOPS_IMAGE_WAIT_SECONDS:-1800}"
 BACKUP_WAIT_LIMIT="${GITOPS_BACKUP_WAIT_SECONDS:-21600}"
 NOW=$(date +%s)
@@ -69,16 +79,25 @@ git fetch origin main --quiet
 git merge --ff-only origin/main --quiet
 
 AFTER=$(git rev-parse HEAD)
-if [ "$BEFORE" = "$AFTER" ]; then
+# Diff from what this poller last evaluated. Without a marker (first run on a host,
+# or one whose commit was pruned) fall back to this run's BEFORE, which is the old
+# behaviour for that single run.
+SEEN=$(cat "$SEEN_FILE" 2>/dev/null || true)
+if [ -n "$SEEN" ] && git cat-file -e "${SEEN}^{commit}" 2>/dev/null; then
+  BASE="$SEEN"
+else
+  BASE="$BEFORE"
+fi
+if [ "$BASE" = "$AFTER" ]; then
   if [ -z "$RETRY" ]; then
-    echo "$(date -Is) no change ($AFTER)"
+    echo "$(date -Is) already evaluated $AFTER"
     exit 0
   fi
-  echo "$(date -Is) no change ($AFTER); retrying: $(echo $RETRY)"
+  echo "$(date -Is) at $AFTER; retrying: $(echo $RETRY)"
   CHANGED=""
 else
-  echo "$(date -Is) $BEFORE -> $AFTER"
-  CHANGED=$(git diff --name-only "$BEFORE" "$AFTER")
+  echo "$(date -Is) evaluating $BASE -> $AFTER"
+  CHANGED=$(git diff --name-only "$BASE" "$AFTER")
 fi
 
 # Asks the running Backups engine (inside its container, so its loopback-only
@@ -123,14 +142,14 @@ redeploy() {
   # whose result is tested with `||`, as the loop below does.
   cd "$REPO_DIR/$app" || return 1
   if [ -e .gitops-hold ]; then
-    echo "==> $app changed but is on hold (.gitops-hold); skipping"
-    return 0
+    echo "==> $app changed but is on hold (.gitops-hold); skipping until the hold is removed"
+    return 5
   fi
   local compose_file=docker-compose.yml
   [ -f compose.yml ] && compose_file=compose.yml
   if [ -z "$(docker compose ps -a -q 2>/dev/null)" ]; then
-    echo "==> $app changed but is not deployed on this host; skipping"
-    return 0
+    echo "==> $app changed but is not deployed on this host; skipping until it is"
+    return 5
   fi
   old_images=$(docker compose images -q 2>/dev/null | sort -u)
   if grep -qE '^\s+build:' "$compose_file"; then
@@ -171,6 +190,9 @@ redeploy() {
 STATUS=0
 FAILED=()
 WAITING=()
+# Apps the change couldn't reach yet (on hold, or not deployed here). Not a
+# failure, but kept in the retry list so the change lands once they are ready.
+DEFERRED=()
 for app in "${APPS[@]}"; do
   if echo "$CHANGED" | grep -q "^$app/" || echo "$RETRY" | grep -qx "$app"; then
     # One app failing (a bad .env, a broken image) must not stop the rest.
@@ -191,6 +213,10 @@ for app in "${APPS[@]}"; do
         fi
         STATUS=1
       fi
+    elif [ "$rc" = 5 ]; then
+      # 5: on hold, or not deployed on this host yet. Not a failure; keep it in
+      # the retry list so it deploys once the hold is gone or the app exists.
+      DEFERRED+=("$app")
     elif [ "$rc" != 0 ]; then
       echo "!! $app redeploy failed; will retry next run" >&2
       FAILED+=("$app")
@@ -199,8 +225,8 @@ for app in "${APPS[@]}"; do
   fi
 done
 
-if [ "${#FAILED[@]}" -gt 0 ]; then
-  printf '%s\n' "${FAILED[@]}" > "$RETRY_FILE"
+if [ "${#FAILED[@]}" -gt 0 ] || [ "${#DEFERRED[@]}" -gt 0 ]; then
+  printf '%s\n' "${FAILED[@]}" "${DEFERRED[@]}" > "$RETRY_FILE"
 else
   rm -f "$RETRY_FILE"
 fi
@@ -209,4 +235,7 @@ if [ "${#WAITING[@]}" -gt 0 ]; then
 else
   rm -f "$PENDING_FILE"
 fi
+# This commit's apps have now been looked at. Anything still outstanding is in
+# the retry and pending files above, not in the marker.
+printf '%s\n' "$AFTER" > "$SEEN_FILE"
 exit "$STATUS"
