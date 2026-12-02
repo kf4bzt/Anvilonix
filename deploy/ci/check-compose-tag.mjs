@@ -12,11 +12,11 @@ const escape = (value) => value.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
 // Returns the default tag for `app`'s own image, or null when there is none.
 export function composeTag(compose, app) {
   const pattern = new RegExp(`/${escape(app)}:\\$\\{[A-Z0-9_]+:-([^}]+)\\}`, 'm');
-  return compose.match(pattern)?.[1].trim() || null;
+  return compose.match(pattern)?.[1] || null;
 }
 
 // Returns a human-readable problem, or null when the versions agree.
-export function versionDrift(version, tag, app = 'anvilonix-site') {
+export function versionDrift(version, tag, app) {
   if (!tag) return `${app}/docker-compose.yml has no ${app} image with an IMAGE_TAG default`;
   if (tag !== version) return `${app}/docker-compose.yml defaults to ${app}:${tag} but package.json is ${version}`;
   return null;

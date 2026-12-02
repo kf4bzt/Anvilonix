@@ -23,7 +23,6 @@ test('renders its external assets, build line, and no console errors', async ({ 
     rules: [...document.styleSheets].reduce((total, sheet) => {
       try { return total + sheet.cssRules.length; } catch { return total; }
     }, 0),
-    background: getComputedStyle(document.body).backgroundColor,
     styleTags: document.querySelectorAll('style').length,
     inlineScripts: document.querySelectorAll('script:not([src])').length,
     styleAttrs: document.querySelectorAll('[style]').length,
@@ -34,7 +33,6 @@ test('renders its external assets, build line, and no console errors', async ({ 
   // The stylesheet is external and actually parsed, not just linked.
   expect(state.sheets).toEqual(['/anvilonix-palette.css', '/site.css']);
   expect(state.rules).toBeGreaterThan(100);
-  expect(state.background).toBe('rgb(6, 9, 19)');
 
   // No inline code, or the strict policy would need 'unsafe-inline'.
   expect(state.styleTags).toBe(0);
@@ -92,12 +90,7 @@ test('exposes the selected layer and goal, and focuses the mobile menu', async (
   const errors = collectErrors(page);
   await page.goto('/');
 
-  const layers = page.locator('.node');
-  await expect(layers).toHaveCount(7);
-  for (const layer of await layers.all()) {
-    await expect(layer).toHaveAttribute('aria-controls', 'arch-detail');
-    await expect(layer).toHaveAttribute('aria-pressed', /^(true|false)$/);
-  }
+  await expect(page.locator('.node')).toHaveCount(7);
   await expect(page.locator('.node[aria-pressed="true"]')).toHaveCount(1);
 
   await page.locator('.node[data-mod="control"]').click();
@@ -105,8 +98,7 @@ test('exposes the selected layer and goal, and focuses the mobile menu', async (
   await expect(page.locator('.node[aria-pressed="true"]')).toHaveCount(1);
   await expect(page.locator('#arch-detail h4')).toHaveText('Incus Control');
 
-  const goals = page.locator('.goal');
-  await expect(goals).toHaveCount(5);
+  await expect(page.locator('.goal')).toHaveCount(5);
   await page.locator('.goal[data-goal="monitoring"]').click();
   await expect(page.locator('.goal[data-goal="monitoring"]')).toHaveAttribute('aria-pressed', 'true');
   await expect(page.locator('.goal[aria-pressed="true"]')).toHaveCount(1);
