@@ -101,12 +101,12 @@ test('passes an axe-core scan on every suite tab panel', async ({ page }) => {
   await page.goto('/');
   await page.evaluate(AXE);
 
-  // Gradients stop axe from computing contrast, so measure against the solid
-  // fallbacks the CSS provides under every gradient, and let gradient text fall
-  // back to its palette colour. A contrast problem can then no longer hide.
+  // Text sits on solid surfaces only (no gradients behind or inside it), so axe
+  // can measure every colour. Only motion is disabled: a scan taken mid-fade
+  // would compare against transient tab colours rather than the final ones.
   await page.evaluate(() => {
     const sheet = new CSSStyleSheet();
-    sheet.replaceSync('*{background-image:none!important;-webkit-text-fill-color:currentColor!important;transition:none!important;animation:none!important}*::before,*::after{content:none!important;background-image:none!important}');
+    sheet.replaceSync('*{transition:none!important;animation:none!important}');
     document.adoptedStyleSheets = [...document.adoptedStyleSheets, sheet];
   });
 
