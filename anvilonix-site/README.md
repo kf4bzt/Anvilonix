@@ -12,7 +12,10 @@ single product's repo, release cadence, or authenticated session flow.
 ## Layout
 
 ```
-public/index.html   the whole page (single file, no build step)
+public/index.html   the page markup (no build step)
+public/site.css     page styles
+public/site.js      page behaviour
+public/anvilonix-palette.css  shared suite palette (synced copy)
 server.js           zero-dependency static file server
 test/               node:test suite for the server
 Dockerfile          node:22-slim image, non-root (UID 10001), read-only friendly
@@ -79,7 +82,9 @@ Dashboard.
 - No runtime dependencies; nothing is fetched at boot.
 - Runs as non-root (UID 10001, set in the `Dockerfile`), with a read-only root
   filesystem, all capabilities dropped and `no-new-privileges` (`docker-compose.yml`).
-- The server refuses path traversal, allows only `GET`/`HEAD`, and sets
-  `X-Content-Type-Options: nosniff` and `Referrer-Policy: no-referrer`.
+- The server refuses path traversal, allows only `GET`/`HEAD`, and sets a
+  `Content-Security-Policy` with no inline script or style, plus
+  `X-Frame-Options: DENY`, `X-Content-Type-Options: nosniff` and
+  `Referrer-Policy: no-referrer`.
 - The page is public content by design; it is exposed on the LAN/private only,
   not published to the internet.

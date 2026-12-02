@@ -29,9 +29,18 @@ const MIME = {
   '.woff2': 'font/woff2',
 };
 
+// Applied to every response, errors included. The page carries no inline script
+// or style, so the policy needs neither 'unsafe-inline' nor per-build hashes.
+const SECURITY_HEADERS = {
+  'content-security-policy': "default-src 'self'; img-src 'self' data:; style-src 'self'; script-src 'self'; connect-src 'self'; object-src 'none'; base-uri 'none'; form-action 'none'; frame-ancestors 'none'",
+  'x-frame-options': 'DENY',
+  'x-content-type-options': 'nosniff',
+  'referrer-policy': 'no-referrer',
+};
+
 function send(res, status, body, headers) {
   const payload = Buffer.isBuffer(body) ? body : Buffer.from(String(body));
-  res.writeHead(status, { 'content-length': payload.length, ...headers });
+  res.writeHead(status, { 'content-length': payload.length, ...SECURITY_HEADERS, ...headers });
   res.end(res.req && res.req.method === 'HEAD' ? undefined : payload);
 }
 
@@ -49,6 +58,27 @@ function resolveFile(urlPath, publicDir = PUBLIC_DIR) {
   const full = join(publicDir, safe);
   if (full !== publicDir && !full.startsWith(publicDir + sep)) return null;
   return full;
+}
+
+// Weak ETag from the file identity: stable in the read-only image, and cheap.
+function etagFor(info) {
+  return `W/"${info.size.toString(16)}-${Math.floor(info.mtimeMs).toString(16)}"`;
+}
+
+// If-None-Match is a comma-separated list of weak or strong tags; `*` matches.
+function etagMatches(header, etag) {
+  if (!header) return false;
+  if (header.trim() === '*') return true;
+  const bare = tag => tag.trim().replace(/^W\//, '');
+  return header.split(',').some(tag => bare(tag) === bare(etag));
+}
+
+// Code ships as one image, so markup, CSS and JS all revalidate (cheap: every
+// response carries an ETag). Only binary assets are allowed to sit in the cache.
+function cacheControlFor(target, publicDir, ext) {
+  if (target === join(publicDir, 'build-info.json')) return 'no-store';
+  if (['.html', '.css', '.js', '.json'].includes(ext)) return 'no-cache';
+  return 'public, max-age=3600';
 }
 
 export function createHandler({ publicDir = PUBLIC_DIR } = {}) {
@@ -71,15 +101,26 @@ export function createHandler({ publicDir = PUBLIC_DIR } = {}) {
 
     try {
       let target = full;
-      const info = await stat(target);
-      if (info.isDirectory()) target = join(target, 'index.html');
-      const data = await readFile(target);
+      let info = await stat(target);
+      if (info.isDirectory()) {
+        target = join(target, 'index.html');
+        info = await stat(target);
+      }
       const ext = extname(target).toLowerCase();
+      const etag = etagFor(info);
+      const validators = {
+        etag,
+        'last-modified': info.mtime.toUTCString(),
+        'cache-control': cacheControlFor(target, publicDir, ext),
+      };
+      if (etagMatches(req.headers['if-none-match'], etag)) {
+        res.writeHead(304, { ...SECURITY_HEADERS, ...validators });
+        return res.end();
+      }
+      const data = await readFile(target);
       return send(res, 200, data, {
         'content-type': MIME[ext] || 'application/octet-stream',
-        'x-content-type-options': 'nosniff',
-        'referrer-policy': 'no-referrer',
-        'cache-control': target === join(publicDir, 'build-info.json') ? 'no-store' : ext === '.html' ? 'no-cache' : 'public, max-age=3600',
+        ...validators,
       });
     } catch {
       return send(res, 404, 'Not Found', { 'content-type': 'text/plain; charset=utf-8' });

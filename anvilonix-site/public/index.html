@@ -3,244 +3,13 @@
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
-<script>document.documentElement.classList.add('js');</script>
 <meta name="description" content="The Anvilonix Incus Project — a free, self-hosted operations suite for Incus: control plane, unified dashboard, one-click deployment gallery, live monitoring, and backups. Confidence is the product.">
 <meta name="theme-color" content="#060913">
 <title>The Anvilonix Incus Project · Confidence is the product</title>
 <link rel="icon" href="data:image/svg+xml,<svg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 100 100'><rect width='100' height='100' rx='22' fill='%23060913'/><text x='50' y='72' font-size='64' font-family='sans-serif' font-weight='900' text-anchor='middle' fill='%2300f0ff'>A</text></svg>">
 <link rel="stylesheet" href="/anvilonix-palette.css">
-<style>
-/* Anvilonix project overview — shared deep-space palette. */
-:root{
-  --bg:var(--anvilonix-canvas); --surface:var(--anvilonix-surface); --surface2:var(--anvilonix-elevated); --line:var(--anvilonix-border);
-  --muted:var(--anvilonix-muted); --muted2:var(--anvilonix-muted); --text:var(--anvilonix-text);
-  --cyan:var(--anvilonix-primary); --pink:var(--anvilonix-infrastructure); --purple:var(--anvilonix-infrastructure); --green:var(--anvilonix-success);
-  --orange:var(--anvilonix-warning); --yellow:var(--anvilonix-warning);
-  --radius:16px; --radius-sm:10px;
-  --glow-cyan:var(--anvilonix-glow-primary);
-  --glow-pink:var(--anvilonix-glow-primary);
-  --glow-purple:var(--anvilonix-glow-primary);
-  --font:'Inter',ui-sans-serif,system-ui,-apple-system,'Segoe UI',Roboto,sans-serif;
-  --mono:ui-monospace,'SFMono-Regular','JetBrains Mono',Menlo,Consolas,monospace;
-  --maxw:1180px;
-}
-*{box-sizing:border-box;margin:0;padding:0}
-html{color-scheme:dark;scroll-behavior:smooth;scroll-padding-top:84px;-webkit-text-size-adjust:100%}
-body{
-  background:var(--bg);color:var(--text);font:16px/1.65 var(--font);
-  overflow-x:hidden;
-  background-image:
-    radial-gradient(900px 500px at 85% -10%,rgba(var(--anvilonix-infrastructure-rgb),.13),transparent 60%),
-    radial-gradient(800px 460px at 0% 0%,rgba(var(--anvilonix-primary-rgb),.11),transparent 55%),
-    radial-gradient(700px 500px at 50% 120%,rgba(var(--anvilonix-infrastructure-rgb),.08),transparent 60%);
-  background-attachment:fixed;
-}
-img{max-width:100%;display:block}
-a{color:inherit;text-decoration:none}
-.hidden{display:none!important}
-:focus-visible{outline:2px solid var(--cyan);outline-offset:3px;border-radius:6px}
-.skip{position:absolute;left:-9999px;top:0;z-index:200;background:var(--cyan);color:var(--bg);padding:10px 16px;border-radius:0 0 8px 0;font-weight:700}
-.skip:focus{left:0}
-.wrap{max-width:var(--maxw);margin:0 auto;padding:0 22px}
-.neon-text{background:linear-gradient(120deg,var(--cyan),var(--pink) 55%,var(--purple));-webkit-background-clip:text;background-clip:text;-webkit-text-fill-color:transparent;filter:drop-shadow(0 0 14px rgba(var(--anvilonix-primary-rgb),.25))}
-.mono{font-family:var(--mono)}
-
-/* ─── top nav ─── */
-header.nav{position:sticky;top:0;z-index:100;backdrop-filter:blur(14px);background:color-mix(in srgb,var(--anvilonix-canvas) 78%,transparent);border-bottom:1px solid var(--line)}
-header.nav .wrap{display:flex;align-items:center;gap:18px;height:66px}
-.brand{display:flex;align-items:center;gap:11px;font-weight:800;letter-spacing:1.2px;font-size:15px;white-space:nowrap}
-.brand .mark{display:grid;place-items:center;width:34px;height:36px;border-radius:10px;background:linear-gradient(135deg,var(--cyan),var(--purple));color:var(--bg);font-size:22px;font-weight:900;box-shadow:var(--glow-cyan)}
-.brand small{display:block;font-size:8px;letter-spacing:1.6px;color:var(--muted2);margin-top:2px;font-weight:600}
-.navlinks{margin-left:auto;display:flex;align-items:center;gap:4px}
-.navlinks a{padding:9px 13px;border-radius:9px;color:var(--muted);font-size:14px;font-weight:500;transition:.18s}
-.navlinks a:hover{color:var(--cyan);background:rgba(var(--anvilonix-primary-rgb),.06)}
-.navlinks a.active{color:var(--cyan);background:rgba(var(--anvilonix-primary-rgb),.08);box-shadow:inset 0 0 0 1px rgba(var(--anvilonix-primary-rgb),.18)}
-.navlinks .cta{color:var(--bg);background:linear-gradient(135deg,var(--cyan),var(--purple));font-weight:700;box-shadow:var(--glow-cyan)}
-.navlinks .cta:hover{color:var(--bg);filter:brightness(1.1)}
-.burger{margin-left:auto;display:none;flex-direction:column;gap:5px;background:none;border:1px solid var(--line);border-radius:10px;padding:11px 10px;cursor:pointer}
-.burger span{display:block;width:22px;height:2px;background:var(--text);border-radius:2px;transition:.25s}
-.burger[aria-expanded="true"] span:nth-child(1){transform:translateY(7px) rotate(45deg)}
-.burger[aria-expanded="true"] span:nth-child(2){opacity:0}
-.burger[aria-expanded="true"] span:nth-child(3){transform:translateY(-7px) rotate(-45deg)}
-
-/* ─── buttons ─── */
-.btn{display:inline-flex;align-items:center;gap:9px;padding:13px 22px;border-radius:11px;font-weight:700;font-size:15px;cursor:pointer;border:1px solid transparent;transition:.2s;font-family:inherit}
-.btn-primary{background:linear-gradient(135deg,var(--cyan),var(--purple));color:var(--bg);box-shadow:var(--glow-cyan)}
-.btn-primary:hover{transform:translateY(-2px);filter:brightness(1.08)}
-.btn-ghost{background:rgba(255,255,255,.02);border-color:var(--line);color:var(--text)}
-.btn-ghost:hover{border-color:var(--cyan);color:var(--cyan)}
-
-/* ─── hero ─── */
-.hero{padding:78px 0 46px;position:relative}
-.pill{display:inline-flex;align-items:center;gap:8px;font-size:12.5px;font-weight:600;letter-spacing:.4px;color:var(--cyan);background:rgba(var(--anvilonix-primary-rgb),.07);border:1px solid rgba(var(--anvilonix-primary-rgb),.22);padding:7px 14px;border-radius:999px;margin-bottom:22px}
-.pill .dot{width:7px;height:7px;border-radius:50%;background:var(--green);box-shadow:0 0 10px var(--green);animation:pulse 2s infinite}
-@keyframes pulse{0%,100%{opacity:1}50%{opacity:.35}}
-.hero h1{font-size:clamp(2.1rem,6vw,4rem);line-height:1.05;font-weight:900;letter-spacing:-1.5px;margin-bottom:20px}
-.hero .lede{font-size:clamp(1.02rem,2.2vw,1.28rem);color:var(--muted);max-width:720px;margin-bottom:30px}
-.hero .cta-row{display:flex;flex-wrap:wrap;gap:14px;margin-bottom:14px}
-.hero .sub{font-size:13px;color:var(--muted2)}
-
-/* ─── animated stats ─── */
-.stats{display:grid;grid-template-columns:repeat(4,1fr);gap:16px;margin:46px 0 8px}
-.stat{background:linear-gradient(180deg,var(--surface),color-mix(in srgb,var(--anvilonix-surface) 50%,transparent));border:1px solid var(--line);border-radius:var(--radius);padding:20px;text-align:center;position:relative;overflow:hidden}
-.stat::before{content:"";position:absolute;inset:0 0 auto 0;height:2px;background:linear-gradient(90deg,transparent,var(--cyan),transparent);opacity:.5}
-.stat .num{font-size:clamp(1.8rem,4vw,2.5rem);font-weight:900;letter-spacing:-1px;display:block;line-height:1.1}
-.stat .lbl{font-size:11.5px;text-transform:uppercase;letter-spacing:1.4px;color:var(--muted2);margin-top:6px}
-.c-cyan{color:var(--cyan)}.c-pink{color:var(--pink)}.c-purple{color:var(--purple)}.c-green{color:var(--green)}
-
-/* ─── section shells ─── */
-section.blk{padding:64px 0}
-.eyebrow{font-size:12px;font-weight:700;letter-spacing:2.5px;text-transform:uppercase;color:var(--pink);margin-bottom:12px}
-h2.title{font-size:clamp(1.6rem,3.6vw,2.5rem);font-weight:900;letter-spacing:-1px;line-height:1.12;margin-bottom:14px}
-.sec-lede{color:var(--muted);max-width:680px;font-size:1.06rem;margin-bottom:36px}
-
-/* ─── cards / grids ─── */
-.grid{display:grid;gap:18px}
-.g2{grid-template-columns:repeat(2,1fr)}
-.g3{grid-template-columns:repeat(3,1fr)}
-.card{background:var(--surface);border:1px solid var(--line);border-radius:var(--radius);padding:24px;transition:.22s;position:relative}
-.card:hover{border-color:rgba(var(--anvilonix-primary-rgb),.35);transform:translateY(-3px);box-shadow:var(--glow-cyan)}
-.card h3{font-size:1.12rem;font-weight:800;margin-bottom:9px;letter-spacing:-.3px}
-.card p{color:var(--muted);font-size:.95rem}
-.card .ico{font-size:26px;margin-bottom:14px;display:block}
-.card .tag{display:inline-block;font-size:11px;font-weight:700;letter-spacing:.6px;text-transform:uppercase;color:var(--purple);background:rgba(var(--anvilonix-infrastructure-rgb),.1);border:1px solid rgba(var(--anvilonix-infrastructure-rgb),.25);border-radius:6px;padding:3px 9px;margin-top:14px}
-
-/* ─── interactive architecture ─── */
-.arch{display:grid;gap:12px;margin-top:10px}
-.arch-tier{display:flex;align-items:center;gap:14px;flex-wrap:wrap}
-.arch-tier .tier-label{width:104px;flex:0 0 auto;font-size:11px;letter-spacing:1.4px;text-transform:uppercase;color:var(--muted2);font-weight:700}
-.arch-nodes{display:flex;gap:12px;flex-wrap:wrap;flex:1}
-.node{flex:1 1 150px;min-width:130px;text-align:left;background:var(--surface2);border:1px solid var(--line);border-radius:var(--radius-sm);padding:13px 15px;cursor:pointer;transition:.18s;color:var(--text);font-family:inherit}
-.node:hover{border-color:var(--pink)}
-.node.active{border-color:var(--cyan);box-shadow:var(--glow-cyan);background:rgba(var(--anvilonix-primary-rgb),.05)}
-.node .n-top{display:flex;align-items:center;gap:8px;font-weight:700;font-size:.92rem}
-.node .n-sub{font-size:.76rem;color:var(--muted2);margin-top:3px}
-.node .beacon{width:9px;height:9px;border-radius:50%;flex:0 0 auto;background:var(--green);box-shadow:0 0 8px var(--green)}
-.node[data-mod="control"] .beacon{background:var(--cyan);box-shadow:0 0 8px var(--cyan)}
-.node[data-mod="dashboard"] .beacon{background:var(--purple);box-shadow:0 0 8px var(--purple)}
-.node[data-mod="deploy"] .beacon{background:var(--pink);box-shadow:0 0 8px var(--pink)}
-.node[data-mod="monitoring"] .beacon{background:var(--green);box-shadow:0 0 8px var(--green)}
-.node[data-mod="backups"] .beacon{background:var(--orange);box-shadow:0 0 8px var(--orange)}
-.node[data-mod="incus"] .beacon{background:var(--yellow);box-shadow:0 0 8px var(--yellow)}
-.arch-detail{margin-top:20px;background:linear-gradient(135deg,rgba(var(--anvilonix-primary-rgb),.05),rgba(var(--anvilonix-infrastructure-rgb),.05));border:1px solid rgba(var(--anvilonix-primary-rgb),.2);border-radius:var(--radius);padding:22px}
-.arch-detail h4{font-size:1.15rem;font-weight:800;margin-bottom:8px}
-.arch-detail p{color:var(--muted);font-size:.95rem;max-width:820px}
-.arch-detail .chips{margin-top:14px;display:flex;flex-wrap:wrap;gap:8px}
-.chip{font-size:12px;padding:5px 11px;border-radius:999px;background:rgba(255,255,255,.03);border:1px solid var(--line);color:var(--muted)}
-.flow-note{color:var(--muted2);font-size:12.5px;margin-top:14px;display:flex;align-items:center;gap:8px}
-.flow-note svg{flex:0 0 auto}
-
-/* ─── tabs (suite explorer) ─── */
-.tabs{display:flex;gap:8px;flex-wrap:wrap;margin-bottom:22px}
-.tab{padding:10px 18px;border-radius:999px;border:1px solid var(--line);background:var(--surface);color:var(--muted);font-weight:600;font-size:14px;cursor:pointer;transition:.18s;font-family:inherit}
-.tab:hover{color:var(--text);border-color:var(--muted2)}
-.tab[aria-selected="true"]{color:var(--bg);background:linear-gradient(135deg,var(--cyan),var(--purple));border-color:transparent;box-shadow:var(--glow-cyan)}
-.panel{display:none;animation:fade .35s ease}
-.panel.active{display:block}
-@keyframes fade{from{opacity:0;transform:translateY(10px)}to{opacity:1;transform:none}}
-.panel-grid{display:grid;grid-template-columns:1.05fr .95fr;gap:26px;align-items:start}
-.panel h3{font-size:1.5rem;font-weight:900;letter-spacing:-.5px;margin-bottom:6px}
-.panel .role{font-size:12px;letter-spacing:1.4px;text-transform:uppercase;color:var(--pink);font-weight:700;margin-bottom:14px}
-.panel p.desc{color:var(--muted);margin-bottom:18px}
-.feat-list{list-style:none;display:grid;gap:10px}
-.feat-list li{display:flex;gap:11px;align-items:flex-start;font-size:.94rem;color:var(--muted)}
-.feat-list li b{color:var(--text);font-weight:700}
-.check{flex:0 0 auto;width:18px;height:18px;border-radius:50%;background:rgba(var(--anvilonix-success-rgb),.12);border:1px solid rgba(var(--anvilonix-success-rgb),.4);display:grid;place-items:center;margin-top:3px}
-.check::after{content:"";width:5px;height:9px;border:solid var(--green);border-width:0 2px 2px 0;transform:rotate(45deg);margin-top:-2px}
-.aside-card{background:var(--surface2);border:1px solid var(--line);border-radius:var(--radius);padding:22px}
-.aside-card .k{font-size:11px;letter-spacing:1.4px;text-transform:uppercase;color:var(--muted2);font-weight:700;margin-bottom:6px}
-.aside-card .v{font-size:.95rem;color:var(--text);margin-bottom:16px}
-.aside-card .v.mono{font-family:var(--mono);font-size:.85rem;color:var(--cyan)}
-
-/* ─── benefits ─── */
-.benefit{display:flex;gap:16px;align-items:flex-start}
-.benefit .ico{flex:0 0 auto;width:46px;height:46px;border-radius:12px;display:grid;place-items:center;font-size:22px;background:rgba(var(--anvilonix-primary-rgb),.07);border:1px solid rgba(var(--anvilonix-primary-rgb),.2)}
-
-/* ─── comparison table ─── */
-.table-scroll{overflow-x:auto;border:1px solid var(--line);border-radius:var(--radius);background:var(--surface);-webkit-overflow-scrolling:touch}
-table.cmp{border-collapse:collapse;width:100%;min-width:640px;font-size:.93rem}
-table.cmp th,table.cmp td{padding:14px 16px;text-align:left;border-bottom:1px solid var(--line);vertical-align:top}
-table.cmp thead th{position:sticky;top:0;background:var(--surface2);font-size:12px;letter-spacing:1px;text-transform:uppercase;color:var(--muted2);font-weight:700}
-table.cmp thead th.ours{color:var(--cyan)}
-table.cmp tbody tr:hover{background:rgba(var(--anvilonix-primary-rgb),.03)}
-table.cmp td:first-child{font-weight:600;color:var(--text)}
-table.cmp td:not(:first-child){text-align:center;width:180px}
-.badge{display:inline-flex;align-items:center;justify-content:center;gap:7px;font-size:12.5px;font-weight:700;padding:5px 11px;border-radius:999px;white-space:nowrap}
-.badge.yes{color:var(--green);background:rgba(var(--anvilonix-success-rgb),.1);border:1px solid rgba(var(--anvilonix-success-rgb),.3)}
-.badge.part{color:var(--yellow);background:rgba(var(--anvilonix-warning-rgb),.08);border:1px solid rgba(var(--anvilonix-warning-rgb),.25)}
-.badge.no{color:var(--muted2);background:rgba(255,255,255,.02);border:1px solid var(--line)}
-.table-note{font-size:12.5px;color:var(--muted2);margin-top:14px;line-height:1.6}
-
-/* ─── differentiators ─── */
-.diff{display:grid;grid-template-columns:repeat(2,1fr);gap:18px}
-.diff-card{background:linear-gradient(160deg,var(--surface),rgba(var(--anvilonix-infrastructure-rgb),.04));border:1px solid var(--line);border-radius:var(--radius);padding:24px;position:relative;overflow:hidden}
-.diff-card::after{content:"";position:absolute;top:-40px;right:-40px;width:120px;height:120px;border-radius:50%;background:radial-gradient(circle,rgba(var(--anvilonix-primary-rgb),.12),transparent 70%)}
-.diff-card .n{font-family:var(--mono);font-size:12px;color:var(--purple);letter-spacing:1px;font-weight:700}
-.diff-card h3{font-size:1.15rem;font-weight:800;margin:8px 0 9px;letter-spacing:-.3px}
-.diff-card p{color:var(--muted);font-size:.94rem}
-
-/* ─── recommender ─── */
-.reco{background:var(--surface);border:1px solid var(--line);border-radius:var(--radius);padding:28px}
-.reco-goals{display:flex;flex-wrap:wrap;gap:10px;margin-bottom:22px}
-.goal{padding:11px 16px;border-radius:11px;border:1px solid var(--line);background:var(--surface2);color:var(--text);font-size:14px;font-weight:600;cursor:pointer;transition:.18s;font-family:inherit;text-align:left}
-.goal:hover{border-color:var(--cyan);color:var(--cyan)}
-.goal.active{border-color:var(--cyan);background:rgba(var(--anvilonix-primary-rgb),.08);box-shadow:var(--glow-cyan)}
-.reco-out{border-top:1px solid var(--line);padding-top:22px;min-height:70px}
-.reco-out h4{font-size:1.05rem;font-weight:800;margin-bottom:6px}
-.reco-out p{color:var(--muted);font-size:.94rem}
-.reco-out .mods{display:flex;flex-wrap:wrap;gap:8px;margin-top:14px}
-
-/* ─── FAQ ─── */
-details.faq{background:var(--surface);border:1px solid var(--line);border-radius:var(--radius-sm);margin-bottom:12px;overflow:hidden}
-details.faq[open]{border-color:rgba(var(--anvilonix-primary-rgb),.3)}
-details.faq summary{cursor:pointer;padding:18px 22px;font-weight:700;font-size:1rem;list-style:none;display:flex;justify-content:space-between;align-items:center;gap:14px}
-details.faq summary::-webkit-details-marker{display:none}
-details.faq summary::after{content:"+";font-size:1.4rem;font-weight:400;color:var(--cyan);transition:.2s;flex:0 0 auto}
-details.faq[open] summary::after{transform:rotate(45deg)}
-details.faq .faq-body{padding:0 22px 20px;color:var(--muted);font-size:.95rem}
-
-/* ─── CTA band + footer ─── */
-.band{margin:40px 0;background:linear-gradient(135deg,rgba(var(--anvilonix-primary-rgb),.08),rgba(var(--anvilonix-infrastructure-rgb),.09));border:1px solid rgba(var(--anvilonix-primary-rgb),.22);border-radius:22px;padding:44px 34px;text-align:center;position:relative;overflow:hidden}
-.band h2{font-size:clamp(1.5rem,3.4vw,2.2rem);font-weight:900;letter-spacing:-.8px;margin-bottom:12px}
-.band p{color:var(--muted);max-width:620px;margin:0 auto 26px}
-footer{border-top:1px solid var(--line);margin-top:60px;padding:34px 0 50px;color:var(--muted2);font-size:13px}
-footer .wrap{display:flex;flex-wrap:wrap;gap:16px;justify-content:space-between;align-items:center}
-footer .suite-links{display:flex;gap:18px;flex-wrap:wrap}
-footer .suite-links a:hover{color:var(--cyan)}
-
-/* ─── reveal on scroll (only when JS is available; no-JS shows everything) ─── */
-.js .reveal{opacity:0;transform:translateY(16px);transition:opacity .5s ease,transform .5s ease}
-.js .reveal.in{opacity:1;transform:none}
-
-/* ─── responsive ─── */
-@media(max-width:900px){
-  .g3{grid-template-columns:repeat(2,1fr)}
-  .panel-grid{grid-template-columns:1fr;gap:20px}
-  .diff{grid-template-columns:1fr}
-}
-@media(max-width:760px){
-  .navlinks{position:fixed;inset:66px 0 auto 0;flex-direction:column;align-items:stretch;gap:2px;background:color-mix(in srgb,var(--anvilonix-canvas) 98%,transparent);border-bottom:1px solid var(--line);padding:12px 16px 20px;transform:translateY(-130%);transition:transform .3s ease;max-height:calc(100vh - 66px);overflow-y:auto}
-  .navlinks.open{transform:none}
-  .navlinks a{padding:14px 12px;font-size:16px;border-radius:10px}
-  .navlinks .cta{text-align:center;margin-top:6px}
-  .burger{display:flex}
-  .hero{padding:56px 0 34px}
-  .arch-tier .tier-label{width:100%}
-  section.blk{padding:48px 0}
-}
-@media(max-width:560px){
-  .stats{grid-template-columns:repeat(2,1fr)}
-  .g2,.g3{grid-template-columns:1fr}
-  .wrap{padding:0 16px}
-  .band{padding:32px 20px}
-  .card{padding:20px}
-  table.cmp td:not(:first-child){width:130px}
-}
-@media(prefers-reduced-motion:reduce){
-  *{animation:none!important;scroll-behavior:auto!important}
-  .js .reveal{opacity:1;transform:none;transition:none}
-}
-</style>
+<link rel="stylesheet" href="/site.css">
+<script src="/site.js"></script>
 </head>
 <body>
 <a class="skip" href="#main">Skip to content</a>
@@ -347,7 +116,7 @@ footer .suite-links a:hover{color:var(--cyan)}
       <div class="arch-tier">
         <span class="tier-label">You</span>
         <div class="arch-nodes">
-          <button class="node" data-mod="browser" data-title="Browser" data-body="You reach the suite over your LAN or a reverse proxy, usually sign once through the unified workspace and jump into any app." data-chips="Desktop|Tablet|Phone">
+          <button class="node" aria-controls="arch-detail" aria-pressed="true" data-mod="browser" data-title="Browser" data-body="You reach the suite over your LAN or a reverse proxy, usually sign once through the unified workspace and jump into any app." data-chips="Desktop|Tablet|Phone">
             <div class="n-top"><span class="beacon"></span>Any browser</div>
             <div class="n-sub">LAN or HTTPS reverse proxy</div>
           </button>
@@ -356,19 +125,19 @@ footer .suite-links a:hover{color:var(--cyan)}
       <div class="arch-tier">
         <span class="tier-label">Experience</span>
         <div class="arch-nodes">
-          <button class="node" data-mod="dashboard" data-title="Anvilonix Dashboard" data-body="The interface. Sign in with an Incus Control administrator, then see fleet health, create instances, open terminals, and reach native views of monitoring and protection. Deploy and Backups still have their own accounts if you open them directly." data-chips="Unified workspace|Control admin session|Terminal & console|App tiles">
+          <button class="node" aria-controls="arch-detail" aria-pressed="false" data-mod="dashboard" data-title="Anvilonix Dashboard" data-body="The interface. Sign in with an Incus Control administrator, then see fleet health, create instances, open terminals, and reach native views of monitoring and protection. Deploy and Backups still have their own accounts if you open them directly." data-chips="Unified workspace|Control admin session|Terminal & console|App tiles">
             <div class="n-top"><span class="beacon"></span>Dashboard</div>
             <div class="n-sub">Unified workspace</div>
           </button>
-          <button class="node" data-mod="deploy" data-title="Anvilonix Deploy" data-body="A one-click service deployment gallery. Pick a curated template, review the exact request and cloud-init, and deploy to any registered Incus server — then let the built-in readiness check confirm the service actually came up." data-chips="25+ templates|Review before deploy|Readiness checks|Portable JSON">
+          <button class="node" aria-controls="arch-detail" aria-pressed="false" data-mod="deploy" data-title="Anvilonix Deploy" data-body="A one-click service deployment gallery. Pick a curated template, review the exact request and cloud-init, and deploy to any registered Incus server — then let the built-in readiness check confirm the service actually came up." data-chips="25+ templates|Review before deploy|Readiness checks|Portable JSON">
             <div class="n-top"><span class="beacon"></span>Deploy</div>
             <div class="n-sub">App gallery</div>
           </button>
-          <button class="node" data-mod="monitoring" data-title="Anvilonix Monitoring" data-body="A standalone, read-only live dashboard. Every node, project, container, VM, and OCI container with honest measurement semantics — unavailable is shown as unavailable, never faked as zero." data-chips="No time-series DB|Host CPU agent|Stale-data banner|No npm deps">
+          <button class="node" aria-controls="arch-detail" aria-pressed="false" data-mod="monitoring" data-title="Anvilonix Monitoring" data-body="A standalone, read-only live dashboard. Every node, project, container, VM, and OCI container with honest measurement semantics — unavailable is shown as unavailable, never faked as zero." data-chips="No time-series DB|Host CPU agent|Stale-data banner|No npm deps">
             <div class="n-top"><span class="beacon"></span>Monitoring</div>
             <div class="n-sub">Live fleet view</div>
           </button>
-          <button class="node" data-mod="backups" data-title="Anvilonix Backups" data-body="Backup, snapshot, and restore for Incus instances and Docker containers, including off-site copies to S3. Schedules and retention keep recovery points tidy, and read-only status is separated from write-capable triggers." data-chips="Local + S3|Schedules &amp; retention|Recovery points|Scoped tokens">
+          <button class="node" aria-controls="arch-detail" aria-pressed="false" data-mod="backups" data-title="Anvilonix Backups" data-body="Backup, snapshot, and restore for Incus instances and Docker containers, including off-site copies to S3. Schedules and retention keep recovery points tidy, and read-only status is separated from write-capable triggers." data-chips="Local + S3|Schedules &amp; retention|Recovery points|Scoped tokens">
             <div class="n-top"><span class="beacon"></span>Backups</div>
             <div class="n-sub">Protect &amp; recover</div>
           </button>
@@ -377,7 +146,7 @@ footer .suite-links a:hover{color:var(--cyan)}
       <div class="arch-tier">
         <span class="tier-label">Control plane</span>
         <div class="arch-nodes">
-          <button class="node" data-mod="control" data-title="Incus Control" data-body="The flagship control plane and the only app that holds Incus credentials. It has no pages of its own — the Dashboard is the interface. Control keeps multi-server management, RBAC, explainable confidence scoring, alerts, scheduled protection, audit history, GitOps drift detection, and a human-approved AI assistant." data-chips="Multi-server|mTLS + pinning|RBAC|Confidence Engine|Jarvis AI">
+          <button class="node" aria-controls="arch-detail" aria-pressed="false" data-mod="control" data-title="Incus Control" data-body="The flagship control plane and the only app that holds Incus credentials. It has no pages of its own — the Dashboard is the interface. Control keeps multi-server management, RBAC, explainable confidence scoring, alerts, scheduled protection, audit history, GitOps drift detection, and a human-approved AI assistant." data-chips="Multi-server|mTLS + pinning|RBAC|Confidence Engine|Jarvis AI">
             <div class="n-top"><span class="beacon"></span>Incus Control</div>
             <div class="n-sub">mTLS · the only Incus credential holder</div>
           </button>
@@ -386,7 +155,7 @@ footer .suite-links a:hover{color:var(--cyan)}
       <div class="arch-tier">
         <span class="tier-label">Infrastructure</span>
         <div class="arch-nodes">
-          <button class="node" data-mod="incus" data-title="Incus cluster" data-body="One or many Incus servers, optionally clustered into a single API and scheduler. Anvilonix connects over mutual TLS and pins each server's certificate fingerprint, so a mismatch is rejected outright." data-chips="Containers + VMs|Clusters|Storage pools|Networks &amp; profiles">
+          <button class="node" aria-controls="arch-detail" aria-pressed="false" data-mod="incus" data-title="Incus cluster" data-body="One or many Incus servers, optionally clustered into a single API and scheduler. Anvilonix connects over mutual TLS and pins each server's certificate fingerprint, so a mismatch is rejected outright." data-chips="Containers + VMs|Clusters|Storage pools|Networks &amp; profiles">
             <div class="n-top"><span class="beacon"></span>Incus servers / cluster</div>
             <div class="n-sub">The engine and your workloads</div>
           </button>
@@ -557,7 +326,7 @@ footer .suite-links a:hover{color:var(--cyan)}
       </div>
     </div>
 
-    <h3 class="title" style="font-size:1.35rem;margin-top:36px">Beside the five</h3>
+    <h3 class="title suite-sub">Beside the five</h3>
     <p class="sec-lede">Two optional companions. They are not a second control plane, and the suite runs without them.</p>
     <div class="grid g2">
       <article class="card">
@@ -703,11 +472,11 @@ footer .suite-links a:hover{color:var(--cyan)}
     <p class="sec-lede">Tap what you want to do first — we'll point you at the right module.</p>
     <div class="reco">
       <div class="reco-goals" id="reco-goals" role="group" aria-label="Goals">
-        <button class="goal" data-goal="control">I want full control of instances &amp; servers</button>
-        <button class="goal" data-goal="deploy">I want to self-host apps fast</button>
-        <button class="goal" data-goal="monitoring">I want to see live health at a glance</button>
-        <button class="goal" data-goal="backups">I want reliable backups &amp; recovery</button>
-        <button class="goal" data-goal="dashboard">I want one page for everything</button>
+        <button class="goal" aria-controls="reco-out" aria-pressed="false" data-goal="control">I want full control of instances &amp; servers</button>
+        <button class="goal" aria-controls="reco-out" aria-pressed="false" data-goal="deploy">I want to self-host apps fast</button>
+        <button class="goal" aria-controls="reco-out" aria-pressed="false" data-goal="monitoring">I want to see live health at a glance</button>
+        <button class="goal" aria-controls="reco-out" aria-pressed="false" data-goal="backups">I want reliable backups &amp; recovery</button>
+        <button class="goal" aria-controls="reco-out" aria-pressed="false" data-goal="dashboard">I want one page for everything</button>
       </div>
       <div class="reco-out" id="reco-out" aria-live="polite">
         <h4>Choose a goal above 👆</h4>
@@ -757,7 +526,7 @@ footer .suite-links a:hover{color:var(--cyan)}
     <div class="band reveal">
       <h2 id="cta-title">Bring your lab under one calm console</h2>
       <p>The source and the manifesto both live in the homelab repository. Confidence — not feature count — is the product.</p>
-      <div class="cta-row" style="justify-content:center">
+      <div class="cta-row">
         <a class="btn btn-primary" href="https://gitlab.timsseclab.com/kf4bzt/homelab" target="_blank" rel="noopener">Browse the source</a>
         <a class="btn btn-ghost" href="https://gitlab.timsseclab.com/kf4bzt/homelab/-/blob/main/incus-control/MANIFESTO.md" target="_blank" rel="noopener">Read the manifesto</a>
       </div>
@@ -770,7 +539,10 @@ footer .suite-links a:hover{color:var(--cyan)}
 <!-- ═══ FOOTER ═══ -->
 <footer>
   <div class="wrap">
-    <span>ANVILONIX INCUS PROJECT · Part of the Anvilonix Homelab Suite</span>
+    <div class="foot-id">
+      <span>ANVILONIX INCUS PROJECT · Part of the Anvilonix Homelab Suite</span>
+      <span class="build" id="build" hidden></span>
+    </div>
     <nav class="suite-links" aria-label="Suite">
       <a href="#suite">Incus Control</a>
       <a href="#suite">Dashboard</a>
@@ -781,156 +553,6 @@ footer .suite-links a:hover{color:var(--cyan)}
   </div>
 </footer>
 
-<script>
-(function(){
-  'use strict';
 
-  /* ─── mobile nav ─── */
-  var burger=document.getElementById('burger');
-  var navlinks=document.getElementById('navlinks');
-  function closeNav(){navlinks.classList.remove('open');burger.setAttribute('aria-expanded','false');}
-  burger.addEventListener('click',function(){
-    var open=navlinks.classList.toggle('open');
-    burger.setAttribute('aria-expanded',String(open));
-  });
-  navlinks.addEventListener('click',function(e){if(e.target.closest('a'))closeNav();});
-  window.addEventListener('keydown',function(e){if(e.key==='Escape')closeNav();});
-
-  /* ─── scroll-spy for active link ─── */
-  var sections=['what','suite','homelab','why','compare','faq'].map(function(id){return document.getElementById(id);}).filter(Boolean);
-  var linkFor={};
-  Array.prototype.forEach.call(navlinks.querySelectorAll('a[href^="#"]'),function(a){linkFor[a.getAttribute('href').slice(1)]=a;});
-  if('IntersectionObserver' in window){
-    var spy=new IntersectionObserver(function(entries){
-      entries.forEach(function(en){
-        if(en.isIntersecting){
-          Object.keys(linkFor).forEach(function(k){linkFor[k].classList.remove('active');});
-          if(linkFor[en.target.id])linkFor[en.target.id].classList.add('active');
-        }
-      });
-    },{rootMargin:'-45% 0px -50% 0px',threshold:0});
-    sections.forEach(function(s){spy.observe(s);});
-
-    /* ─── reveal on scroll ─── */
-    var rev=new IntersectionObserver(function(entries){
-      entries.forEach(function(en){
-        if(en.isIntersecting){en.target.classList.add('in');rev.unobserve(en.target);}
-      });
-    },{rootMargin:'0px 0px -8% 0px',threshold:0.08});
-    document.querySelectorAll('.reveal').forEach(function(el){rev.observe(el);});
-  }else{
-    document.querySelectorAll('.reveal').forEach(function(el){el.classList.add('in');});
-  }
-
-  /* ─── animated stat counters ─── */
-  var statsBox=document.getElementById('stats');
-  var countersStarted=false;
-  function runCounters(){
-    if(countersStarted)return;
-    countersStarted=true;
-    statsBox.querySelectorAll('[data-count]').forEach(function(el){
-      var target=parseInt(el.getAttribute('data-count'),10)||0;
-      var suffix=el.getAttribute('data-suffix')||'';
-      if(target===0){el.textContent='0'+suffix;return;}
-      var start=null,dur=1100;
-      function step(ts){
-        if(!start)start=ts;
-        var p=Math.min((ts-start)/dur,1);
-        var eased=1-Math.pow(1-p,3);
-        el.textContent=Math.round(eased*target)+suffix;
-        if(p<1)requestAnimationFrame(step);
-      }
-      requestAnimationFrame(step);
-    });
-  }
-  if('IntersectionObserver' in window){
-    var so=new IntersectionObserver(function(entries){
-      entries.forEach(function(en){if(en.isIntersecting){runCounters();so.disconnect();}});
-    },{threshold:0.3});
-    so.observe(statsBox);
-  }else{runCounters();}
-
-  /* ─── safety net ───
-     If IntersectionObserver is unavailable or misbehaves, make sure anything
-     actually on screen becomes visible and the counters still run. This never
-     over-reveals: it only touches elements currently inside the viewport. */
-  function revealVisible(){
-    var vh=window.innerHeight||document.documentElement.clientHeight;
-    document.querySelectorAll('.reveal:not(.in)').forEach(function(el){
-      var r=el.getBoundingClientRect();
-      if(r.bottom>0&&r.top<vh*0.92)el.classList.add('in');
-    });
-  }
-  window.addEventListener('load',function(){
-    setTimeout(function(){runCounters();revealVisible();},250);
-  });
-  window.addEventListener('scroll',revealVisible,{passive:true});
-  window.addEventListener('resize',revealVisible,{passive:true});
-
-  /* ─── interactive architecture ─── */
-  var detail=document.getElementById('arch-detail');
-  var nodes=document.querySelectorAll('.node');
-  function activate(node){
-    nodes.forEach(function(n){n.classList.remove('active');});
-    node.classList.add('active');
-    var title=node.getAttribute('data-title');
-    var body=node.getAttribute('data-body');
-    var chips=(node.getAttribute('data-chips')||'').split('|').filter(Boolean);
-    var chipHtml=chips.map(function(c){return '<span class="chip">'+c+'</span>';}).join('');
-    detail.innerHTML='<h4>'+title+'</h4><p>'+body+'</p>'+(chipHtml?'<div class="chips">'+chipHtml+'</div>':'');
-  }
-  nodes.forEach(function(n){
-    n.addEventListener('click',function(){activate(n);});
-  });
-  if(nodes[0])activate(nodes[0]);
-
-  /* ─── suite tabs ─── */
-  var tabs=Array.prototype.slice.call(document.querySelectorAll('.tab'));
-  var panels=Array.prototype.slice.call(document.querySelectorAll('.panel'));
-  function selectTab(tab){
-    tabs.forEach(function(t){
-      var on=t===tab;
-      t.setAttribute('aria-selected',String(on));
-      t.tabIndex=on?0:-1;
-    });
-    panels.forEach(function(p){
-      var on=p.id===tab.getAttribute('aria-controls');
-      p.classList.toggle('active',on);
-      if(on){p.removeAttribute('hidden');}else{p.setAttribute('hidden','');}
-    });
-  }
-  tabs.forEach(function(tab){
-    tab.addEventListener('click',function(){selectTab(tab);});
-    tab.addEventListener('keydown',function(e){
-      var i=tabs.indexOf(tab),n=null;
-      if(e.key==='ArrowRight')n=tabs[(i+1)%tabs.length];
-      else if(e.key==='ArrowLeft')n=tabs[(i-1+tabs.length)%tabs.length];
-      else if(e.key==='Home')n=tabs[0];
-      else if(e.key==='End')n=tabs[tabs.length-1];
-      if(n){e.preventDefault();selectTab(n);n.focus();}
-    });
-  });
-
-  /* ─── goal recommender ─── */
-  var recoData={
-    control:{h:'Start with Control and the Dashboard',d:'Control holds the Incus connection, confidence scoring, and GitOps. It has no pages of its own, so the Dashboard is how you use it. Every other module builds on that pair.',mods:['Incus Control','Dashboard']},
-    deploy:{h:'Start with Anvilonix Deploy',d:'Pick from 25+ curated templates, review exactly what will run, and deploy to any server registered in Incus Control. Readiness checks confirm the service actually came up.',mods:['Deploy','Incus Control','Dashboard']},
-    monitoring:{h:'Start with Anvilonix Monitoring',d:'A dependency-light, read-only live view of every node, container, and VM — with whole-node CPU via an optional agent and honest “unavailable” reporting instead of fake zeros.',mods:['Monitoring','Dashboard']},
-    backups:{h:'Start with Anvilonix Backups',d:'Scheduled snapshots, local exports, and S3 off-site copies with retention — plus a recovery inventory so “can I recover?” has an evidence-based answer.',mods:['Backups','Incus Control','Dashboard']},
-    dashboard:{h:'Start with the Anvilonix Dashboard',d:'The Dashboard is the interface. It signs in with your Incus Control administrator account and gives you fleet health, terminals, and native views of monitoring and protection. Deploy and Backups still have their own accounts if you open them directly.',mods:['Dashboard','Incus Control']}
-  };
-  var goals=document.querySelectorAll('.goal');
-  var recoOut=document.getElementById('reco-out');
-  goals.forEach(function(g){
-    g.addEventListener('click',function(){
-      goals.forEach(function(x){x.classList.remove('active');});
-      g.classList.add('active');
-      var d=recoData[g.getAttribute('data-goal')];
-      if(!d)return;
-      recoOut.innerHTML='<h4>'+d.h+'</h4><p>'+d.d+'</p><div class="mods">'+d.mods.map(function(m){return '<span class="chip">'+m+'</span>';}).join('')+'</div>';
-    });
-  });
-})();
-</script>
 </body>
 </html>
