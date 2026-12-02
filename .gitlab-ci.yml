@@ -305,6 +305,22 @@ image:anvilonix-monitoring:
 
 # --- anvilonix-site --------------------------------------------------------
 
+# The compose default tag must equal package.json, so `docker compose up` pulls the
+# release the app claims to be instead of silently running an older image.
+test:anvilonix-site-tag:
+  stage: test
+  image: node:22-bookworm-slim
+  script:
+    - node --test deploy/ci/test/compose-tag.test.mjs
+    - node deploy/ci/check-compose-tag.mjs anvilonix-site
+  rules:
+    - changes:
+        - .gitlab-ci.yml
+        - deploy/ci/check-compose-tag.mjs
+        - deploy/ci/test/compose-tag.test.mjs
+        - anvilonix-site/package.json
+        - anvilonix-site/docker-compose.yml
+
 test:anvilonix-site:
   extends: .node-test
   variables: {APP: anvilonix-site, RELEASE_TAG: '/^anvilonix-site-v/'}
@@ -331,7 +347,7 @@ browser:anvilonix-site:
 image:anvilonix-site:
   extends: .image
   variables: {APP: anvilonix-site, RELEASE_TAG: '/^anvilonix-site-v/'}
-  needs: [test:anvilonix-site, browser:anvilonix-site, {job: "test:anvilonix-palette", optional: true}, {job: "test:anvilonix-build-info", optional: true}]
+  needs: [test:anvilonix-site, browser:anvilonix-site, {job: "test:anvilonix-site-tag", optional: true}, {job: "test:anvilonix-palette", optional: true}, {job: "test:anvilonix-build-info", optional: true}]
 
 # --- homepage-bookmarks ----------------------------------------------------
 
