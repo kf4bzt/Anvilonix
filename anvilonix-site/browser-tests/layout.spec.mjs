@@ -204,6 +204,50 @@ test('keeps interactive targets at least 24px on desktop and mobile', async ({ p
   }
 });
 
+test('keeps in-page nav targets clear of the sticky header', async ({ page }) => {
+  await page.setViewportSize({ width: 1280, height: 900 });
+  await page.goto('/');
+
+  const links = page.locator('header.nav .navlinks a[href^="#"], footer .suite-links a[href^="#"]');
+  const count = await links.count();
+  const checked = new Set();
+  const failures = [];
+
+  for (let index = 0; index < count; index++) {
+    const link = links.nth(index);
+    const href = await link.getAttribute('href');
+    if (checked.has(href)) continue;
+    checked.add(href);
+
+    await link.scrollIntoViewIfNeeded();
+    await link.click();
+    await page.waitForFunction(hash => window.location.hash === hash, href);
+    await page.evaluate(() => new Promise(resolve => requestAnimationFrame(() => requestAnimationFrame(resolve))));
+
+    const state = await page.evaluate(hash => {
+      const target = document.querySelector(hash);
+      if (!target) return { reason: 'target is missing' };
+
+      const labelledBy = target.getAttribute('aria-labelledby');
+      const heading = (labelledBy && document.getElementById(labelledBy)) || target.querySelector('h1,h2,h3') || target;
+      const rect = heading.getBoundingClientRect();
+      const header = document.querySelector('header.nav').getBoundingClientRect();
+      return {
+        heading: heading.textContent.trim().slice(0, 60),
+        top: Math.round(rect.top),
+        headerBottom: Math.round(header.bottom),
+        obscured: rect.top < header.bottom - 1,
+      };
+    }, href);
+
+    if (state.reason || state.obscured) failures.push({ href, ...state });
+  }
+
+  // The header and footer both link to real sections; guard against an empty run.
+  expect(checked.size).toBeGreaterThan(5);
+  expect(failures).toEqual([]);
+});
+
 test('keeps keyboard focus clear of the sticky header', async ({ page }) => {
   await page.setViewportSize({ width: 1280, height: 900 });
   await page.goto('/');
