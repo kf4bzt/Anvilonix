@@ -87,3 +87,45 @@ test('the CSP header blocks injected scripts', async ({ page }) => {
   expect(probe.dataRan).toBe(false);
   expect(probe.violations.some(directive => directive.startsWith('script-src'))).toBe(true);
 });
+
+test('exposes the selected layer and goal, and focuses the mobile menu', async ({ page }) => {
+  const errors = collectErrors(page);
+  await page.goto('/');
+
+  const layers = page.locator('.node');
+  await expect(layers).toHaveCount(7);
+  for (const layer of await layers.all()) {
+    await expect(layer).toHaveAttribute('aria-controls', 'arch-detail');
+    await expect(layer).toHaveAttribute('aria-pressed', /^(true|false)$/);
+  }
+  await expect(page.locator('.node[aria-pressed="true"]')).toHaveCount(1);
+
+  await page.locator('.node[data-mod="control"]').click();
+  await expect(page.locator('.node[data-mod="control"]')).toHaveAttribute('aria-pressed', 'true');
+  await expect(page.locator('.node[aria-pressed="true"]')).toHaveCount(1);
+  await expect(page.locator('#arch-detail h4')).toHaveText('Incus Control');
+
+  const goals = page.locator('.goal');
+  await expect(goals).toHaveCount(5);
+  await page.locator('.goal[data-goal="monitoring"]').click();
+  await expect(page.locator('.goal[data-goal="monitoring"]')).toHaveAttribute('aria-pressed', 'true');
+  await expect(page.locator('.goal[aria-pressed="true"]')).toHaveCount(1);
+  await expect(page.locator('#reco-out h4')).toHaveText('Start with Anvilonix Monitoring');
+
+  await page.setViewportSize({ width: 390, height: 800 });
+  const burger = page.locator('#burger');
+  await expect(burger).toBeVisible();
+  await expect(burger).toHaveAttribute('aria-expanded', 'false');
+
+  await burger.click();
+  await expect(burger).toHaveAttribute('aria-expanded', 'true');
+  await expect(page.locator('#navlinks')).toHaveClass(/open/);
+  await expect(page.locator('#navlinks a').first()).toBeFocused();
+
+  await page.keyboard.press('Escape');
+  await expect(burger).toHaveAttribute('aria-expanded', 'false');
+  await expect(page.locator('#navlinks')).not.toHaveClass(/open/);
+  await expect(burger).toBeFocused();
+
+  expect(errors).toEqual([]);
+});
