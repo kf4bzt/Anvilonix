@@ -30,7 +30,11 @@ docker-compose.yml  standalone local/loopback trial
 npm start          # http://localhost:8080
 npm test           # node --test
 npm run test:browser  # real Chromium: assets, footer, CSP, axe, screenshots (first run: npx playwright install chromium)
-npx playwright test --update-snapshots  # refresh browser-tests/__screenshots__ after an intended visual change
+# Refresh screenshots inside CI's pinned Playwright image: text rasterization
+# follows that image's fontconfig, so a desktop-rendered baseline won't match CI.
+docker run --rm -v "$PWD:/work" -w /work/anvilonix-site mcr.microsoft.com/playwright:v1.64.1-noble \
+  sh -c 'apt-get update -qq && apt-get install -y -qq --no-install-recommends fonts-dejavu-core && npm ci --no-audit --no-fund && npx playwright test --update-snapshots' \
+  && sudo chown -R "$(id -u):$(id -g)" browser-tests/__screenshots__
 ```
 
 Override the bind with `PORT` / `HOST` (defaults `8080` / `0.0.0.0`) and the
