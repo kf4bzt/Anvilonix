@@ -5,7 +5,8 @@ it is, what it does for homelabs, and how it compares to a typical Incus web
 dashboard.
 
 This is intentionally **not** part of any application. It has no login, no data
-store, and no credentials — it only serves one self-contained HTML page. It was
+store, and no credentials — it only serves a small static page (markup, styles
+and one script, no build step). It was
 split out of `anvilonix-deploy` so the suite-wide content is not coupled to a
 single product's repo, release cadence, or authenticated session flow.
 
