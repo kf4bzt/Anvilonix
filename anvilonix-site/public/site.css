@@ -197,6 +197,14 @@ footer .build{font-family:var(--mono);font-size:11.5px;color:var(--muted);letter
 .js .reveal{opacity:0;transform:translateY(16px);transition:opacity .5s ease,transform .5s ease}
 .js .reveal.in{opacity:1;transform:none}
 
+/* Honour reduced motion: no pulsing dot, panel fade, reveal slide, or smooth scroll. */
+@media(prefers-reduced-motion:reduce){
+  html{scroll-behavior:auto}
+  .pill .dot{animation:none}
+  .panel{animation:none}
+  .js .reveal{transition:none}
+}
+
 /* ─── responsive ─── */
 @media(max-width:900px){
   .g3{grid-template-columns:repeat(2,1fr)}

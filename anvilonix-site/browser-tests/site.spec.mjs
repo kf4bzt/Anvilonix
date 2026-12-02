@@ -153,6 +153,24 @@ test('passes an axe-core scan on every suite tab panel', async ({ page }) => {
   expect([...seen.values()]).toEqual([]);
 });
 
+test('honours prefers-reduced-motion', async ({ page }) => {
+  const motionStyles = () => page.evaluate(() => ({
+    scroll: getComputedStyle(document.documentElement).scrollBehavior,
+    pulse: getComputedStyle(document.querySelector('.pill .dot')).animationName,
+    panel: getComputedStyle(document.querySelector('.panel.active')).animationName,
+    reveal: getComputedStyle(document.querySelector('#what')).transitionDuration,
+  }));
+
+  await page.emulateMedia({ reducedMotion: 'no-preference' });
+  await page.goto('/');
+  const normal = await motionStyles();
+  expect(normal).toMatchObject({ scroll: 'smooth', pulse: 'pulse', panel: 'fade' });
+  expect(normal.reveal).not.toBe('0s');
+
+  await page.emulateMedia({ reducedMotion: 'reduce' });
+  expect(await motionStyles()).toEqual({ scroll: 'auto', pulse: 'none', panel: 'none', reveal: '0s' });
+});
+
 test('keeps every visible label off gradient backgrounds', async ({ page }) => {
   await page.goto('/');
 
