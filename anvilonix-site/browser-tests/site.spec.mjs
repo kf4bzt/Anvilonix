@@ -1,4 +1,10 @@
+import { readFileSync } from 'node:fs';
+
 import { test, expect } from '@playwright/test';
+
+// Injected through CDP so the strict CSP stays untouched (the policy test proves
+// an inline <script> element would be blocked).
+const AXE = readFileSync(new URL('../node_modules/axe-core/axe.min.js', import.meta.url), 'utf8');
 
 const BUILD_LINE = /site v\d+\.\d+\.\d+(?: · [0-9a-f]{7,40})? · built \d{4}-\d{2}-\d{2}/;
 
@@ -89,6 +95,45 @@ test('the CSP header blocks injected scripts', async ({ page }) => {
   expect(probe.inlineRan).toBe(false);
   expect(probe.dataRan).toBe(false);
   expect(probe.violations.some(directive => directive.startsWith('script-src'))).toBe(true);
+});
+
+test('passes an axe-core scan on every suite tab panel', async ({ page }) => {
+  await page.goto('/');
+  await page.evaluate(AXE);
+
+  const options = {
+    runOnly: { type: 'tag', values: ['wcag2a', 'wcag2aa', 'wcag21a', 'wcag21aa'] },
+    resultTypes: ['violations'],
+  };
+  // Axe skips hidden content, so each tab is activated and the whole page is
+  // scanned again; scanning an element context instead drops rules such as
+  // colour contrast. Repeated page-level findings are collapsed by id and target.
+  const scan = () => page.evaluate(async (options) => {
+    const result = await window.axe.run(document, options);
+    return result.violations.map(({ id, impact, help, nodes }) => ({
+      id,
+      impact,
+      help,
+      count: nodes.length,
+      targets: nodes.slice(0, 2).flatMap((node) => node.target),
+    }));
+  }, options);
+
+  const seen = new Map();
+  const collect = (violations) => {
+    for (const violation of violations) {
+      seen.set(`${violation.id}|${JSON.stringify(violation.targets)}`, violation);
+    }
+  };
+
+  collect(await scan());
+  for (const name of ['dashboard', 'deploy', 'monitoring', 'backups']) {
+    await page.locator(`#tab-${name}`).click();
+    await expect(page.locator(`#panel-${name}`)).toBeVisible();
+    collect(await scan());
+  }
+
+  expect([...seen.values()].filter((violation) => ['serious', 'critical'].includes(violation.impact))).toEqual([]);
 });
 
 test('the skip link focuses main and the scroll spy marks the current section', async ({ page }) => {

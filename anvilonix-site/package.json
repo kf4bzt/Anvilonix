@@ -4,13 +4,16 @@
   "private": true,
   "type": "module",
   "description": "Standalone, read-only overview site for the Anvilonix Incus Project.",
-  "engines": { "node": ">=20" },
+  "engines": {
+    "node": ">=20"
+  },
   "scripts": {
     "start": "node server.js",
     "test": "node --test",
     "test:browser": "playwright test"
   },
   "devDependencies": {
-    "@playwright/test": "1.64.1"
+    "@playwright/test": "1.64.1",
+    "axe-core": "4.14.1"
   }
 }

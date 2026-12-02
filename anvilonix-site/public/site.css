@@ -93,7 +93,7 @@ h2.title{font-size:clamp(1.6rem,3.6vw,2.5rem);font-weight:900;letter-spacing:-1p
 .card h3{font-size:1.12rem;font-weight:800;margin-bottom:9px;letter-spacing:-.3px}
 .card p{color:var(--muted);font-size:.95rem}
 .card .ico{font-size:26px;margin-bottom:14px;display:block}
-.card .tag{display:inline-block;font-size:11px;font-weight:700;letter-spacing:.6px;text-transform:uppercase;color:var(--purple);background:rgba(var(--anvilonix-infrastructure-rgb),.1);border:1px solid rgba(var(--anvilonix-infrastructure-rgb),.25);border-radius:6px;padding:3px 9px;margin-top:14px}
+.card .tag{display:inline-block;font-size:11px;font-weight:700;letter-spacing:.6px;text-transform:uppercase;color:var(--cyan);background:rgba(var(--anvilonix-infrastructure-rgb),.1);border:1px solid rgba(var(--anvilonix-infrastructure-rgb),.25);border-radius:6px;padding:3px 9px;margin-top:14px}
 
 /* ─── interactive architecture ─── */
 .arch{display:grid;gap:12px;margin-top:10px}
