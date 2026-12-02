@@ -42,6 +42,13 @@ docker build --pull \
   --label "org.opencontainers.image.version=${VERSION:-$CI_COMMIT_SHORT_SHA}" \
   -t "$IMAGE:ci" "$APP"
 
+# An app may ship deploy/ci/smoke-<app>.sh; run it before any tag is pushed so a
+# packaging regression cannot reach the registry.
+if [ -f "deploy/ci/smoke-$APP.sh" ]; then
+  echo "Smoke-testing $IMAGE:ci"
+  sh "deploy/ci/smoke-$APP.sh" "$APP"
+fi
+
 if [ -z "${CI_REGISTRY_IMAGE:-}" ]; then
   echo "Built $IMAGE (not pushed: the container registry is not enabled for this project)"
   exit 0
