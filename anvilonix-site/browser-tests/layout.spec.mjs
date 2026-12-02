@@ -13,10 +13,10 @@ async function expectNoHorizontalOverflow(page) {
   expect(Math.max(width.document, width.body), JSON.stringify(width)).toBeLessThanOrEqual(width.viewport + 1);
 }
 
-// Runs in the page. Reports rendered text whose box leaves the horizontal
-// viewport or is cut off by an ancestor's hidden overflow. Text inside a
-// horizontal scroller (the comparison table) is reachable and exempt.
-function findClippedText() {
+// Runs in the page. Reports rendered text, controls and images whose box leaves
+// the horizontal viewport or is cut off by an ancestor's hidden overflow. Content
+// inside a horizontal scroller (the comparison table) is reachable and exempt.
+function findClippedContent() {
   const describe = element => {
     const classes = [...element.classList].map(name => `.${name}`).join('');
     return `${element.tagName.toLowerCase()}${element.id ? `#${element.id}` : ''}${classes}`;
@@ -40,7 +40,8 @@ function findClippedText() {
   };
   const skip = new Set(['SCRIPT', 'STYLE', 'NOSCRIPT', 'TEMPLATE']);
   const failures = new Map();
-  let checked = 0;
+  let checkedText = 0;
+  let checkedElements = 0;
   const walker = document.createTreeWalker(document.body, NodeFilter.SHOW_TEXT);
 
   for (let node = walker.nextNode(); node; node = walker.nextNode()) {
@@ -50,7 +51,7 @@ function findClippedText() {
     // FAQ answers stay laid out while their <details> is closed, but are clipped.
     if (element.closest('details:not([open])')) continue;
     if (element.closest('.skip') || !rendered(element)) continue;
-    checked++;
+    checkedText++;
 
     const exemptFromWidth = scrollsHorizontally(element);
     const range = document.createRange();
@@ -85,14 +86,53 @@ function findClippedText() {
       }
     }
   }
-  return { clipped: [...failures.values()], checked };
+  // Interactive controls and images, including icon-only SVGs, must also stay
+  // inside the viewport; text checks alone would miss them.
+  const controls = document.querySelectorAll(
+    'a[href],button,summary,input,select,textarea,[role="tab"],[role="button"],img,svg',
+  );
+  for (const element of controls) {
+    if (element.closest('.skip') || element.closest('details:not([open])') || !rendered(element)) continue;
+    const rect = element.getBoundingClientRect();
+    if (rect.width === 0 || rect.height === 0) continue;
+    checkedElements++;
+
+    const exemptFromWidth = scrollsHorizontally(element);
+    let reason = null;
+    if (!exemptFromWidth && (rect.left < -1 || rect.right > window.innerWidth + 1)) {
+      reason = 'outside the viewport';
+    }
+
+    for (let current = element; !reason && current && current !== document.documentElement; current = current.parentElement) {
+      const style = getComputedStyle(current);
+      const box = current.getBoundingClientRect();
+      if (box.width === 0 || box.height === 0) continue;
+      if (!exemptFromWidth && ['hidden', 'clip'].includes(style.overflowX) && (rect.left < box.left - 1 || rect.right > box.right + 1)) {
+        reason = `clipped by ${describe(current)}`;
+      }
+      if (['hidden', 'clip'].includes(style.overflowY) && (rect.top < box.top - 1 || rect.bottom > box.bottom + 1)) {
+        reason = `clipped by ${describe(current)}`;
+      }
+    }
+
+    if (reason) {
+      failures.set(`${describe(element)}|${reason}|control`, {
+        element: describe(element),
+        text: element.outerHTML.slice(0, 60),
+        reason,
+      });
+    }
+  }
+
+  return { clipped: [...failures.values()], checkedText, checkedElements };
 }
 
-async function expectNoClippedText(page) {
+async function expectNoClippedContent(page) {
   await expectNoHorizontalOverflow(page);
-  const result = await page.evaluate(findClippedText);
+  const result = await page.evaluate(findClippedContent);
   // Guard against the helper silently matching nothing after a markup change.
-  expect(result.checked).toBeGreaterThan(50);
+  expect(result.checkedText).toBeGreaterThan(50);
+  expect(result.checkedElements).toBeGreaterThan(10);
   expect(result.clipped).toEqual([]);
 }
 
@@ -100,7 +140,7 @@ test('reflows at 320px without clipping content', async ({ page }) => {
   await page.setViewportSize({ width: 320, height: 800 });
   await page.goto('/');
 
-  await expectNoClippedText(page);
+  await expectNoClippedContent(page);
   await expect(page.locator('#hero-title')).toBeVisible();
 });
 
@@ -120,7 +160,7 @@ test('survives 200% text scaling without clipping content', async ({ page }) => 
   expect(Number.parseFloat(scaled.body)).toBe(32);
   expect(Number.parseFloat(scaled.heading)).toBeGreaterThan(Number.parseFloat(scaled.body));
 
-  await expectNoClippedText(page);
+  await expectNoClippedContent(page);
 });
 
 test('survives the WCAG text-spacing overrides', async ({ page }) => {
@@ -134,7 +174,7 @@ test('survives the WCAG text-spacing overrides', async ({ page }) => {
     document.adoptedStyleSheets = [...document.adoptedStyleSheets, sheet];
   });
 
-  await expectNoClippedText(page);
+  await expectNoClippedContent(page);
 });
 
 test('keeps interactive targets at least 24px on desktop and mobile', async ({ page }) => {
