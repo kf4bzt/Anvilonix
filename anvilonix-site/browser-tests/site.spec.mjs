@@ -105,6 +105,33 @@ test('the skip link focuses main and the scroll spy marks the current section', 
   await expect(current).toHaveAttribute('href', '#compare');
 });
 
+test('moves between suite tabs with Arrow, Home, and End, and swaps the panel', async ({ page }) => {
+  await page.goto('/');
+
+  const tab = name => page.locator(`#tab-${name}`);
+  const panel = name => page.locator(`#panel-${name}`);
+  const expectSelected = async name => {
+    await expect(tab(name)).toBeFocused();
+    await expect(tab(name)).toHaveAttribute('aria-selected', 'true');
+    await expect(tab(name)).toHaveAttribute('tabindex', '0');
+    await expect(page.locator('[role="tab"][aria-selected="true"]')).toHaveCount(1);
+    await expect(panel(name)).toBeVisible();
+    await expect(page.locator('[role="tabpanel"]:visible')).toHaveCount(1);
+  };
+
+  await tab('control').focus();
+  await page.keyboard.press('ArrowRight');
+  await expectSelected('dashboard');
+  await page.keyboard.press('ArrowRight');
+  await expectSelected('deploy');
+  await page.keyboard.press('ArrowLeft');
+  await expectSelected('dashboard');
+  await page.keyboard.press('End');
+  await expectSelected('backups');
+  await page.keyboard.press('Home');
+  await expectSelected('control');
+});
+
 test('exposes the selected layer and goal, and focuses the mobile menu', async ({ page }) => {
   const errors = collectErrors(page);
   await page.goto('/');
