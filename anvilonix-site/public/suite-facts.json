@@ -1,0 +1,10 @@
+{
+  "apps": [
+    { "name": "Incus Control", "dir": "incus-control" },
+    { "name": "Anvilonix Dashboard", "dir": "anvilonix-dashboard" },
+    { "name": "Anvilonix Deploy", "dir": "anvilonix-deploy" },
+    { "name": "Anvilonix Monitoring", "dir": "anvilonix-monitoring" },
+    { "name": "Anvilonix Backups", "dir": "anvilonix-backups" }
+  ],
+  "templates": 25
+}

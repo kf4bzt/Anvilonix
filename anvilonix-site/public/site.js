@@ -147,7 +147,7 @@ document.documentElement.classList.add('js');
     /* ─── goal recommender ─── */
     var recoData={
       control:{h:'Start with Control and the Dashboard',d:'Control holds the Incus connection, confidence scoring, and GitOps. It has no pages of its own, so the Dashboard is how you use it. Every other module builds on that pair.',mods:['Incus Control','Dashboard']},
-      deploy:{h:'Start with Anvilonix Deploy',d:'Pick from 25+ curated templates, review exactly what will run, and deploy to any server registered in Incus Control. Readiness checks confirm the service actually came up.',mods:['Deploy','Incus Control','Dashboard']},
+      deploy:{h:'Start with Anvilonix Deploy',d:'Pick from the curated templates, review exactly what will run, and deploy to any server registered in Incus Control. Readiness checks confirm the service actually came up.',mods:['Deploy','Incus Control','Dashboard']},
       monitoring:{h:'Start with Anvilonix Monitoring',d:'A dependency-light, read-only live view of every node, container, and VM — with whole-node CPU via an optional agent and honest “unavailable” reporting instead of fake zeros.',mods:['Monitoring','Dashboard']},
       backups:{h:'Start with Anvilonix Backups',d:'Scheduled snapshots, local exports, and S3 off-site copies with retention — plus a recovery inventory so “can I recover?” has an evidence-based answer.',mods:['Backups','Incus Control','Dashboard']},
       dashboard:{h:'Start with the Anvilonix Dashboard',d:'The Dashboard is the interface. It signs in with your Incus Control administrator account and gives you fleet health, terminals, and native views of monitoring and protection. Deploy and Backups still have their own accounts if you open them directly.',mods:['Dashboard','Incus Control']}
@@ -164,6 +164,20 @@ document.documentElement.classList.add('js');
         recoOut.innerHTML='<h4>'+d.h+'</h4><p>'+d.d+'</p><div class="mods">'+d.mods.map(function(m){return '<span class="chip">'+m+'</span>';}).join('')+'</div>';
       });
     });
+    /* ─── suite facts ───
+       Counts come from public/suite-facts.json; the markup carries the same
+       numbers as a no-JS fallback, and CI checks both. */
+    fetch('/suite-facts.json',{cache:'no-cache'}).then(function(r){return r.ok?r.json():null;}).then(function(f){
+      if(!f)return;
+      var values={apps:Array.isArray(f.apps)?f.apps.length:null,templates:f.templates};
+      document.querySelectorAll('[data-fact]').forEach(function(el){
+        var value=values[el.getAttribute('data-fact')];
+        if(typeof value!=='number')return;
+        el.setAttribute('data-count',String(value));
+        if(countersStarted)el.textContent=value+(el.getAttribute('data-suffix')||'');
+      });
+    }).catch(function(){});
+
     /* ─── release identity ───
        build-info.json is written at image build (CI passes the commit). A plain
        checkout has no such file, so a 404 simply leaves this line hidden. */

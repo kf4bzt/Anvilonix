@@ -47,6 +47,11 @@ test('renders its external assets, build line, and no console errors', async ({ 
   await expect(build).toBeVisible();
   await expect(build).toHaveText(BUILD_LINE);
 
+  // The hero counts follow suite-facts.json rather than markup of their own.
+  const facts = await (await page.request.get('/suite-facts.json')).json();
+  await expect(page.locator('[data-fact="apps"]')).toHaveText(String(facts.apps.length));
+  await expect(page.locator('[data-fact="templates"]')).toHaveText(`${facts.templates}+`);
+
   expect(errors).toEqual([]);
 });
 

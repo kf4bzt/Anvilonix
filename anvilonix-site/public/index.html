@@ -58,8 +58,8 @@
     <p class="sub">“Confidence is the product.” — the design promise behind every module.</p>
 
     <div class="stats" id="stats" aria-label="Project at a glance">
-      <div class="stat"><span class="num c-cyan" data-count="5">0</span><span class="lbl">Integrated apps</span></div>
-      <div class="stat"><span class="num c-pink" data-count="25" data-suffix="+">0</span><span class="lbl">One-click templates</span></div>
+      <div class="stat"><span class="num c-cyan" data-count="5" data-fact="apps">0</span><span class="lbl">Integrated apps</span></div>
+      <div class="stat"><span class="num c-pink" data-count="25" data-fact="templates" data-suffix="+">0</span><span class="lbl">One-click templates</span></div>
       <div class="stat"><span class="num c-green" data-count="2">0</span><span class="lbl">Workload types: containers &amp; VMs</span></div>
       <div class="stat"><span class="num c-purple" data-count="0">0</span><span class="lbl">Telemetry, licence tiers, lock-in</span></div>
     </div>
@@ -129,7 +129,7 @@
             <div class="n-top"><span class="beacon"></span>Dashboard</div>
             <div class="n-sub">Unified workspace</div>
           </button>
-          <button class="node" aria-controls="arch-detail" aria-pressed="false" data-mod="deploy" data-title="Anvilonix Deploy" data-body="A one-click service deployment gallery. Pick a curated template, review the exact request and cloud-init, and deploy to any registered Incus server — then let the built-in readiness check confirm the service actually came up." data-chips="25+ templates|Review before deploy|Readiness checks|Portable JSON">
+          <button class="node" aria-controls="arch-detail" aria-pressed="false" data-mod="deploy" data-title="Anvilonix Deploy" data-body="A one-click service deployment gallery. Pick a curated template, review the exact request and cloud-init, and deploy to any registered Incus server — then let the built-in readiness check confirm the service actually came up." data-chips="Curated templates|Review before deploy|Readiness checks|Portable JSON">
             <div class="n-top"><span class="beacon"></span>Deploy</div>
             <div class="n-sub">App gallery</div>
           </button>
@@ -179,7 +179,7 @@
 <section class="blk reveal" id="suite" aria-labelledby="suite-title">
   <div class="wrap">
     <p class="eyebrow">Meet the modules</p>
-    <h2 class="title" id="suite-title">Five apps that work as one</h2>
+    <h2 class="title" id="suite-title">Apps that work as one</h2>
     <p class="sec-lede">Control is the backend and the Dashboard is the only interface. Deploy, Monitoring,
       and Backups are optional, and they reach Incus only through Control.</p>
 
@@ -256,7 +256,7 @@
           <p class="desc">Stop hand-running the same install commands. Choose a curated template, tweak it,
             review exactly what will run, and deploy to any registered Incus server.</p>
           <ul class="feat-list">
-            <li><span class="check"></span><span><b>25+ built-in templates</b> — Nginx, Caddy, Gitea, Forgejo, Nextcloud, Jellyfin, Home Assistant, PostgreSQL, Redis, Grafana, Vaultwarden, Pi-hole, AdGuard, Uptime Kuma, n8n, Authentik, Traefik, and more.</span></li>
+            <li><span class="check"></span><span><b>Curated built-in templates</b> — Nginx, Caddy, Gitea, Forgejo, Nextcloud, Jellyfin, Home Assistant, PostgreSQL, Redis, Grafana, Vaultwarden, Pi-hole, AdGuard, Uptime Kuma, n8n, Authentik, Traefik, and more.</span></li>
             <li><span class="check"></span><span><b>Review before deploy</b> — inspect the exact Incus Control request and the guest installation commands, then acknowledge before it's added.</span></li>
             <li><span class="check"></span><span><b>Readiness verification</b> — after creation, Deploy runs a fixed in-guest check of cloud-init and the app's HTTP endpoint, and reports Ready, starting, failed, or manual-check-needed.</span></li>
             <li><span class="check"></span><span><b>Portable templates</b> — export and import validated JSON templates so the community can share variants; duplicates are rejected, never overwritten.</span></li>
@@ -447,7 +447,7 @@
           <tr><td>Explainable infrastructure confidence scoring</td><td><span class="badge no">Rare</span></td><td><span class="badge yes">Yes</span></td></tr>
           <tr><td>AI assistance with human-approved actions &amp; rollback</td><td><span class="badge no">Rare</span></td><td><span class="badge yes">Yes</span></td></tr>
           <tr><td>GitOps drift detection with an in-app file editor</td><td><span class="badge no">Rare</span></td><td><span class="badge yes">Yes</span></td></tr>
-          <tr><td>Curated one-click app gallery + readiness verification</td><td><span class="badge no">No</span></td><td><span class="badge yes">Yes — 25+ templates</span></td></tr>
+          <tr><td>Curated one-click app gallery + readiness verification</td><td><span class="badge no">No</span></td><td><span class="badge yes">Yes — curated gallery</span></td></tr>
           <tr><td>Integrated live monitoring, backups &amp; unified dashboard</td><td><span class="badge no">No</span></td><td><span class="badge yes">Yes</span></td></tr>
           <tr><td>Scheduled snapshots &amp; backups with retention</td><td><span class="badge part">Sometimes</span></td><td><span class="badge yes">Yes + S3 off-site</span></td></tr>
           <tr><td>Full audit history of every action</td><td><span class="badge part">Sometimes</span></td><td><span class="badge yes">Yes</span></td></tr>
