@@ -205,46 +205,71 @@ test('keeps interactive targets at least 24px on desktop and mobile', async ({ p
 });
 
 test('keeps in-page nav targets clear of the sticky header', async ({ page }) => {
+  const inspectTarget = href => page.evaluate(hash => {
+    const target = document.querySelector(hash);
+    if (!target) return { reason: 'target is missing' };
+
+    const labelledBy = target.getAttribute('aria-labelledby');
+    const heading = (labelledBy && document.getElementById(labelledBy)) || target.querySelector('h1,h2,h3') || target;
+    const rect = heading.getBoundingClientRect();
+    const header = document.querySelector('header.nav').getBoundingClientRect();
+    return {
+      heading: heading.textContent.trim().slice(0, 60),
+      top: Math.round(rect.top),
+      headerBottom: Math.round(header.bottom),
+      obscured: rect.top < header.bottom - 1,
+    };
+  }, href);
+
+  const failures = [];
+
   await page.setViewportSize({ width: 1280, height: 900 });
   await page.goto('/');
 
   const links = page.locator('header.nav .navlinks a[href^="#"], footer .suite-links a[href^="#"]');
   const count = await links.count();
-  const checked = new Set();
-  const failures = [];
+  const desktopTargets = new Set();
 
   for (let index = 0; index < count; index++) {
     const link = links.nth(index);
     const href = await link.getAttribute('href');
-    if (checked.has(href)) continue;
-    checked.add(href);
+    if (desktopTargets.has(href)) continue;
+    desktopTargets.add(href);
 
     await link.scrollIntoViewIfNeeded();
     await link.click();
     await page.waitForFunction(hash => window.location.hash === hash, href);
     await page.evaluate(() => new Promise(resolve => requestAnimationFrame(() => requestAnimationFrame(resolve))));
 
-    const state = await page.evaluate(hash => {
-      const target = document.querySelector(hash);
-      if (!target) return { reason: 'target is missing' };
-
-      const labelledBy = target.getAttribute('aria-labelledby');
-      const heading = (labelledBy && document.getElementById(labelledBy)) || target.querySelector('h1,h2,h3') || target;
-      const rect = heading.getBoundingClientRect();
-      const header = document.querySelector('header.nav').getBoundingClientRect();
-      return {
-        heading: heading.textContent.trim().slice(0, 60),
-        top: Math.round(rect.top),
-        headerBottom: Math.round(header.bottom),
-        obscured: rect.top < header.bottom - 1,
-      };
-    }, href);
-
-    if (state.reason || state.obscured) failures.push({ href, ...state });
+    const state = await inspectTarget(href);
+    if (state.reason || state.obscured) failures.push({ viewport: 'desktop', href, ...state });
   }
 
   // The header and footer both link to real sections; guard against an empty run.
-  expect(checked.size).toBeGreaterThan(5);
+  expect(desktopTargets.size).toBeGreaterThan(5);
+
+  // At 390px the nav lives behind the burger: open it, then activate every link.
+  await page.setViewportSize({ width: 390, height: 844 });
+  await page.goto('/');
+  const mobileHrefs = await page.locator('#navlinks a[href^="#"]').evaluateAll(elements => (
+    elements.map(element => element.getAttribute('href'))
+  ));
+  expect(mobileHrefs.length).toBeGreaterThan(5);
+
+  for (const href of mobileHrefs) {
+    await page.locator('#burger').click();
+    await expect(page.locator('#navlinks')).toHaveClass(/open/);
+    await page.waitForFunction(() => getComputedStyle(document.querySelector('#navlinks')).transform === 'none');
+
+    await page.locator(`#navlinks a[href="${href}"]`).click();
+    await expect(page.locator('#navlinks')).not.toHaveClass(/open/);
+    await page.waitForFunction(hash => window.location.hash === hash, href);
+    await page.evaluate(() => new Promise(resolve => requestAnimationFrame(() => requestAnimationFrame(resolve))));
+
+    const state = await inspectTarget(href);
+    if (state.reason || state.obscured) failures.push({ viewport: 'mobile', href, ...state });
+  }
+
   expect(failures).toEqual([]);
 });
 
