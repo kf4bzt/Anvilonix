@@ -33,7 +33,7 @@ test('renders its external assets, build line, and no console errors', async ({ 
     inlineScripts: document.querySelectorAll('script:not([src])').length,
     styleAttrs: document.querySelectorAll('[style]').length,
     scriptRan: document.documentElement.classList.contains('js'),
-    detail: document.querySelector('#arch-detail h4')?.textContent ?? null,
+    detail: document.querySelector('#arch-detail h3')?.textContent ?? null,
   }));
 
   // The stylesheet is external and actually parsed, not just linked.
@@ -101,22 +101,38 @@ test('passes an axe-core scan on every suite tab panel', async ({ page }) => {
   await page.goto('/');
   await page.evaluate(AXE);
 
+  // Gradients stop axe from computing contrast, so measure against the solid
+  // fallbacks the CSS provides under every gradient, and let gradient text fall
+  // back to its palette colour. A contrast problem can then no longer hide.
+  await page.evaluate(() => {
+    const sheet = new CSSStyleSheet();
+    sheet.replaceSync('*{background-image:none!important;-webkit-text-fill-color:currentColor!important;transition:none!important;animation:none!important}*::before,*::after{content:none!important;background-image:none!important}');
+    document.adoptedStyleSheets = [...document.adoptedStyleSheets, sheet];
+  });
+
   const options = {
     runOnly: { type: 'tag', values: ['wcag2a', 'wcag2aa', 'wcag21a', 'wcag21aa'] },
-    resultTypes: ['violations'],
+    resultTypes: ['violations', 'incomplete'],
   };
   // Axe skips hidden content, so each tab is activated and the whole page is
   // scanned again; scanning an element context instead drops rules such as
   // colour contrast. Repeated page-level findings are collapsed by id and target.
   const scan = () => page.evaluate(async (options) => {
+    const serious = (rule) => ['serious', 'critical'].includes(rule.impact);
+    const toFinding = (rule) => ({
+      id: rule.id,
+      impact: rule.impact,
+      help: rule.help,
+      count: rule.nodes.length,
+      targets: rule.nodes.slice(0, 2).flatMap((node) => node.target),
+    });
     const result = await window.axe.run(document, options);
-    return result.violations.map(({ id, impact, help, nodes }) => ({
-      id,
-      impact,
-      help,
-      count: nodes.length,
-      targets: nodes.slice(0, 2).flatMap((node) => node.target),
-    }));
+    return [
+      ...result.violations.filter(serious).map(toFinding),
+      // An unresolved contrast check is a failure too: a gradient background must
+      // not let a real contrast problem go untested.
+      ...result.incomplete.filter((rule) => rule.id === 'color-contrast' && serious(rule)).map(toFinding),
+    ];
   }, options);
 
   const seen = new Map();
@@ -130,10 +146,11 @@ test('passes an axe-core scan on every suite tab panel', async ({ page }) => {
   for (const name of ['dashboard', 'deploy', 'monitoring', 'backups']) {
     await page.locator(`#tab-${name}`).click();
     await expect(page.locator(`#panel-${name}`)).toBeVisible();
+    await page.evaluate(() => window.scrollTo(0, 0));
     collect(await scan());
   }
 
-  expect([...seen.values()].filter((violation) => ['serious', 'critical'].includes(violation.impact))).toEqual([]);
+  expect([...seen.values()]).toEqual([]);
 });
 
 test('the skip link focuses main and the scroll spy marks the current section', async ({ page }) => {
@@ -187,13 +204,13 @@ test('exposes the selected layer and goal, and focuses the mobile menu', async (
   await page.locator('.node[data-mod="control"]').click();
   await expect(page.locator('.node[data-mod="control"]')).toHaveAttribute('aria-pressed', 'true');
   await expect(page.locator('.node[aria-pressed="true"]')).toHaveCount(1);
-  await expect(page.locator('#arch-detail h4')).toHaveText('Incus Control');
+  await expect(page.locator('#arch-detail h3')).toHaveText('Incus Control');
 
   await expect(page.locator('.goal')).toHaveCount(5);
   await page.locator('.goal[data-goal="monitoring"]').click();
   await expect(page.locator('.goal[data-goal="monitoring"]')).toHaveAttribute('aria-pressed', 'true');
   await expect(page.locator('.goal[aria-pressed="true"]')).toHaveCount(1);
-  await expect(page.locator('#reco-out h4')).toHaveText('Start with Anvilonix Monitoring');
+  await expect(page.locator('#reco-out h3')).toHaveText('Start with Anvilonix Monitoring');
 
   await page.setViewportSize({ width: 390, height: 800 });
   const burger = page.locator('#burger');

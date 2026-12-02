@@ -116,7 +116,7 @@ document.documentElement.classList.add('js');
       var body=node.getAttribute('data-body');
       var chips=(node.getAttribute('data-chips')||'').split('|').filter(Boolean);
       var chipHtml=chips.map(function(c){return '<span class="chip">'+c+'</span>';}).join('');
-      detail.innerHTML='<h4>'+title+'</h4><p>'+body+'</p>'+(chipHtml?'<div class="chips">'+chipHtml+'</div>':'');
+      detail.innerHTML='<h3>'+title+'</h3><p>'+body+'</p>'+(chipHtml?'<div class="chips">'+chipHtml+'</div>':'');
     }
     nodes.forEach(function(n){
       n.addEventListener('click',function(){activate(n);});
@@ -167,7 +167,7 @@ document.documentElement.classList.add('js');
         g.setAttribute('aria-pressed','true');
         var d=recoData[g.getAttribute('data-goal')];
         if(!d)return;
-        recoOut.innerHTML='<h4>'+d.h+'</h4><p>'+d.d+'</p><div class="mods">'+d.mods.map(function(m){return '<span class="chip">'+m+'</span>';}).join('')+'</div>';
+        recoOut.innerHTML='<h3>'+d.h+'</h3><p>'+d.d+'</p><div class="mods">'+d.mods.map(function(m){return '<span class="chip">'+m+'</span>';}).join('')+'</div>';
       });
     });
     /* ─── suite facts ───
