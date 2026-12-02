@@ -1,10 +1,6 @@
-import { readFileSync } from 'node:fs';
-
 import { test, expect } from '@playwright/test';
 
-// Injected through CDP so the strict CSP stays untouched (the policy test proves
-// an inline <script> element would be blocked).
-const AXE = readFileSync(new URL('../node_modules/axe-core/axe.min.js', import.meta.url), 'utf8');
+import { AXE, AXE_OPTIONS, collectAxeFindings, findGradientBackings } from './guards.mjs';
 
 const BUILD_LINE = /site v\d+\.\d+\.\d+(?: · [0-9a-f]{7,40})? · built \d{4}-\d{2}-\d{2}/;
 
@@ -110,30 +106,10 @@ test('passes an axe-core scan on every suite tab panel', async ({ page }) => {
     document.adoptedStyleSheets = [...document.adoptedStyleSheets, sheet];
   });
 
-  const options = {
-    runOnly: { type: 'tag', values: ['wcag2a', 'wcag2aa', 'wcag21a', 'wcag21aa'] },
-    resultTypes: ['violations', 'incomplete'],
-  };
   // Axe skips hidden content, so each tab is activated and the whole page is
   // scanned again; scanning an element context instead drops rules such as
   // colour contrast. Repeated page-level findings are collapsed by id and target.
-  const scan = () => page.evaluate(async (options) => {
-    const serious = (rule) => ['serious', 'critical'].includes(rule.impact);
-    const toFinding = (rule) => ({
-      id: rule.id,
-      impact: rule.impact,
-      help: rule.help,
-      count: rule.nodes.length,
-      targets: rule.nodes.slice(0, 2).flatMap((node) => node.target),
-    });
-    const result = await window.axe.run(document, options);
-    return [
-      ...result.violations.filter(serious).map(toFinding),
-      // An unresolved contrast check is a failure too: a gradient background must
-      // not let a real contrast problem go untested.
-      ...result.incomplete.filter((rule) => rule.id === 'color-contrast' && serious(rule)).map(toFinding),
-    ];
-  }, options);
+  const scan = () => page.evaluate(collectAxeFindings, AXE_OPTIONS);
 
   const seen = new Map();
   const collect = (violations) => {
@@ -174,49 +150,9 @@ test('honours prefers-reduced-motion', async ({ page }) => {
 test('keeps every visible label off gradient backgrounds', async ({ page }) => {
   await page.goto('/');
 
-  // Text is measured against a gradient only if none of its ancestors (or their
-  // decorative pseudo-elements) paint one behind it. This is the invariant that
-  // lets the axe scan above measure real contrast instead of incompletes.
-  const gradientBackings = () => page.evaluate(() => {
-    const paintsGradient = value => /gradient\(/.test(value);
-    const describe = element => {
-      const classes = [...element.classList].map(name => `.${name}`).join('');
-      return `${element.tagName.toLowerCase()}${element.id ? `#${element.id}` : ''}${classes}`;
-    };
-    const skip = new Set(['SCRIPT', 'STYLE', 'NOSCRIPT', 'TEMPLATE']);
-    const findings = new Map();
-    const walker = document.createTreeWalker(document.body, NodeFilter.SHOW_TEXT);
-
-    for (let node = walker.nextNode(); node; node = walker.nextNode()) {
-      const text = node.nodeValue.trim();
-      const element = node.parentElement;
-      if (!text || !element || skip.has(element.tagName)) continue;
-
-      // Hidden panels and display:none content have no rendered text boxes.
-      const range = document.createRange();
-      range.selectNodeContents(node);
-      if (range.getClientRects().length === 0) continue;
-      if (getComputedStyle(element).visibility === 'hidden') continue;
-
-      for (let current = element; current; current = current.parentElement) {
-        const add = (source) => findings.set(`${describe(current)}|${source}|${text.slice(0, 40)}`, {
-          element: describe(current),
-          text: text.slice(0, 60),
-          source,
-        });
-
-        if (paintsGradient(getComputedStyle(current).backgroundImage)) {
-          add('background');
-          break;
-        }
-        for (const pseudo of ['::before', '::after']) {
-          const style = getComputedStyle(current, pseudo);
-          if (!['none', 'normal'].includes(style.content) && paintsGradient(style.backgroundImage)) add(pseudo);
-        }
-      }
-    }
-    return [...findings.values()];
-  });
+  // The shared guard walks text ancestors and decorative pseudo-elements for a
+  // gradient; this is the invariant that lets the axe scan measure real contrast.
+  const gradientBackings = () => page.evaluate(findGradientBackings);
 
   expect(await gradientBackings()).toEqual([]);
   for (const name of ['dashboard', 'deploy', 'monitoring', 'backups']) {
