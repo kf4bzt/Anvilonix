@@ -21,6 +21,12 @@ Incus Control is the backend. It is the only holder of Incus credentials, and it
 
 One install for the suite is [deploy/anvilonix](deploy/anvilonix/README.md). Release an app by bumping its version and its Compose pin, then pushing an `<app>-v<version>` tag.
 
+CI runs on GitLab at `gitlab.timsseclab.com/kf4bzt/homelab`, not on GitHub. A branch or tag pushed only to the GitHub mirror produces no pipeline, so push it to GitLab to run one:
+
+```bash
+git push https://gitlab.timsseclab.com/kf4bzt/homelab.git <branch>
+```
+
 ## Also in this repo
 
 `ansible/`, `ansible-incus/`, and `ansible-watcher/` are homelab automation. `checklists/` and `docs/` are operational notes. They are not part of the Anvilonix suite.
