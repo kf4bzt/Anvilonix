@@ -395,8 +395,6 @@ browser:anvilonix-site-image:
     RELEASE_TAG: '/^anvilonix-site-v/'
     DOCKER_HOST: tcp://docker:2375
     DOCKER_TLS_CERTDIR: ""
-    SITE_CONTAINER: anvilonix-site-ci
-    SITE_PORT: "18080"
   services:
     - name: docker:27-dind
       alias: docker
@@ -404,19 +402,19 @@ browser:anvilonix-site-image:
     - apt-get update -qq && apt-get install -y -qq --no-install-recommends docker.io fonts-dejavu-core >/dev/null
   script:
     - docker build --build-arg "ANVILONIX_BUILD_REVISION=$CI_COMMIT_SHA" -t anvilonix-site:ci "$APP"
-    - docker run -d --name "$SITE_CONTAINER" -p "$SITE_PORT:8080" anvilonix-site:ci
+    - docker run -d --name anvilonix-site-ci -p 18080:8080 anvilonix-site:ci
     # Published ports live on the dind service, not on this job container.
     - >
-      node -e "const url='http://docker:'+process.env.SITE_PORT+'/healthz';(async()=>{for(let i=0;i<50;i++){try{if((await fetch(url)).ok)return}catch{}await new Promise(r=>setTimeout(r,200))}throw new Error('the image never answered')})()"
+      node -e "const url='http://docker:18080/healthz';(async()=>{for(let i=0;i<50;i++){try{if((await fetch(url)).ok)return}catch{}await new Promise(r=>setTimeout(r,200))}throw new Error('the image never answered')})()"
     # node:test files are copied into the running image so they import the
     # packaged server.js and read the packaged public/ tree.
-    - docker cp "$APP/test" "$SITE_CONTAINER:/app/test"
-    - docker exec -w /app "$SITE_CONTAINER" node --test
+    - docker cp "$APP/test" anvilonix-site-ci:/app/test
+    - docker exec -w /app anvilonix-site-ci node --test
     - cd "$APP"
     - npm ci --no-audit --no-fund
-    - SITE_URL="http://docker:$SITE_PORT" npm run test:browser
+    - SITE_URL=http://docker:18080 npm run test:browser
   after_script:
-    - docker rm -f "$SITE_CONTAINER" || true
+    - docker rm -f anvilonix-site-ci || true
   artifacts:
     when: always
     paths:

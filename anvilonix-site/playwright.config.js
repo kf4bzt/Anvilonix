@@ -17,15 +17,12 @@ export default defineConfig({
   expect: {
     toHaveScreenshot: {
       animations: 'disabled',
-      caret: 'hide',
       maxDiffPixelRatio: 0.02,
       threshold: 0.25,
     },
   },
   use: {
     baseURL,
-    colorScheme: 'dark',
-    deviceScaleFactor: 1,
     reducedMotion: 'reduce',
     trace: 'retain-on-failure',
     screenshot: 'only-on-failure',

@@ -153,6 +153,61 @@ test('passes an axe-core scan on every suite tab panel', async ({ page }) => {
   expect([...seen.values()]).toEqual([]);
 });
 
+test('keeps every visible label off gradient backgrounds', async ({ page }) => {
+  await page.goto('/');
+
+  // Text is measured against a gradient only if none of its ancestors (or their
+  // decorative pseudo-elements) paint one behind it. This is the invariant that
+  // lets the axe scan above measure real contrast instead of incompletes.
+  const gradientBackings = () => page.evaluate(() => {
+    const paintsGradient = value => /gradient\(/.test(value);
+    const describe = element => {
+      const classes = [...element.classList].map(name => `.${name}`).join('');
+      return `${element.tagName.toLowerCase()}${element.id ? `#${element.id}` : ''}${classes}`;
+    };
+    const skip = new Set(['SCRIPT', 'STYLE', 'NOSCRIPT', 'TEMPLATE']);
+    const findings = new Map();
+    const walker = document.createTreeWalker(document.body, NodeFilter.SHOW_TEXT);
+
+    for (let node = walker.nextNode(); node; node = walker.nextNode()) {
+      const text = node.nodeValue.trim();
+      const element = node.parentElement;
+      if (!text || !element || skip.has(element.tagName)) continue;
+
+      // Hidden panels and display:none content have no rendered text boxes.
+      const range = document.createRange();
+      range.selectNodeContents(node);
+      if (range.getClientRects().length === 0) continue;
+      if (getComputedStyle(element).visibility === 'hidden') continue;
+
+      for (let current = element; current; current = current.parentElement) {
+        const add = (source) => findings.set(`${describe(current)}|${source}|${text.slice(0, 40)}`, {
+          element: describe(current),
+          text: text.slice(0, 60),
+          source,
+        });
+
+        if (paintsGradient(getComputedStyle(current).backgroundImage)) {
+          add('background');
+          break;
+        }
+        for (const pseudo of ['::before', '::after']) {
+          const style = getComputedStyle(current, pseudo);
+          if (!['none', 'normal'].includes(style.content) && paintsGradient(style.backgroundImage)) add(pseudo);
+        }
+      }
+    }
+    return [...findings.values()];
+  });
+
+  expect(await gradientBackings()).toEqual([]);
+  for (const name of ['dashboard', 'deploy', 'monitoring', 'backups']) {
+    await page.locator(`#tab-${name}`).click();
+    await expect(page.locator(`#panel-${name}`)).toBeVisible();
+    expect(await gradientBackings()).toEqual([]);
+  }
+});
+
 test('the skip link focuses main and the scroll spy marks the current section', async ({ page }) => {
   await page.goto('/');
 

@@ -1,16 +1,14 @@
 import { test, expect } from '@playwright/test';
 
-// Settle everything that could make two runs of the same page differ: reveal
-// animations, smooth scrolling, count-up numbers, and webfont loading.
+// Sections start hidden until IntersectionObserver marks them revealed;
+// screenshots must show the final state even below the fold. Motion is handled
+// by the screenshot assertion (animations: 'disabled'), and reduced motion makes
+// the counters jump to their final value; wait for the facts to land anyway.
 async function settle(page) {
-  await page.waitForLoadState('networkidle');
   await page.evaluate(async () => {
     const sheet = new CSSStyleSheet();
     sheet.replaceSync(
-      '*,*::before,*::after{transition:none!important;animation:none!important}' +
       'html{scroll-behavior:auto!important}' +
-      // Sections start hidden until IntersectionObserver marks them revealed;
-      // screenshots must show the final state even when the element is below the fold.
       '.js .reveal{opacity:1!important;transform:none!important}',
     );
     document.adoptedStyleSheets = [...document.adoptedStyleSheets, sheet];
