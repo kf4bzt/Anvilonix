@@ -2,6 +2,7 @@ import {parsePoolSizeBytes} from './storagePoolForm.js';
 const fail=(message,statusCode=409)=>{throw Object.assign(new Error(message),{statusCode,expose:true});};
 const object=v=>v&&typeof v==='object'&&!Array.isArray(v);
 const count=v=>{if(typeof v==='string'&&/^\d+$/.test(v))v=Number(v);return Number.isSafeInteger(v)&&v>=0?v:null;};
+// eslint-disable-next-line no-control-regex -- reject control characters in guest-reported text
 const text=v=>typeof v==='string'&&v.length>0&&v.length<=512&&!/[\x00-\x1f]/.test(v);
 const identity=(i,name)=>i?.name===name&&i.type==='virtual-machine'&&i.status==='Running'&&text(i.config?.['volatile.uuid']);
 const commands={linux:['uname','-s'],blocks:['lsblk','--json','--bytes','--tree','--output','NAME,PATH,TYPE,SIZE,MOUNTPOINTS'],mount:['findmnt','--json','--bytes','--output','SOURCE,FSTYPE,SIZE,USED,AVAIL,TARGET','--target','/']};

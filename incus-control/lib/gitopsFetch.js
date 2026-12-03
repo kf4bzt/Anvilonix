@@ -37,7 +37,7 @@ export function describeGitError(err, token) {
   let reason = [...lines].reverse().find((l) => /^fatal:/i.test(l)) || lines.at(-1) || '';
   reason = reason.replace(/^fatal:\s*/i, '');
   if (token) reason = reason.split(token).join('***');
-  reason = reason.replace(/(\/\/)[^\/@\s]+@/g, '$1');
+  reason = reason.replace(/(\/\/)[^/@\s]+@/g, '$1');
   return reason.length > 300 ? `${reason.slice(0, 297)}...` : reason;
 }
 

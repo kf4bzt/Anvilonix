@@ -3,11 +3,12 @@ import {parsePoolSizeBytes} from './storagePoolForm.js';
 const fail=message=>{throw Object.assign(new Error(message),{statusCode:409,expose:true});};
 const count=v=>Number.isSafeInteger(v)&&v>=0?v:null;
 const positive=v=>count(v)>0?v:null;
+// eslint-disable-next-line no-control-regex -- reject control characters in Incus-reported text
 const text=v=>typeof v==='string'&&v.length>0&&v.length<=128&&!/[\x00-\x1f\x7f]/.test(v);
 export function resourceReadings(i,a,b,elapsedMs){
  const first=count(a?.cpu?.usage),last=count(b?.cpu?.usage),cpu=first!==null&&last!==null&&last>=first&&Number.isFinite(elapsedMs)&&elapsedMs>0?{oneCorePercent:(last-first)/(elapsedMs*1e6)*100,sampleMs:elapsedMs}:null;
  const roots=Object.entries(i.expanded_devices||{}).filter(([,v])=>v?.type==='disk'&&v.path==='/'),root=roots.length===1?roots[0]:null,disk=root?(b.disk?.[root[0]]??b.disk?.root):null;
- let configured=null;try{configured=positive(parsePoolSizeBytes(root?.[1]?.size));}catch{}
+ let configured=null;try{configured=positive(parsePoolSizeBytes(root?.[1]?.size));}catch{/* no configured size to compare against */}
  const network=b.network&&typeof b.network==='object'&&!Array.isArray(b.network)?Object.entries(b.network):null;
  if(network&&network.length>256)fail('Network counter inventory exceeds the supported limit.');
  return {cpu,memory:{usedBytes:count(b.memory?.usage),peakBytes:count(b.memory?.usage_peak),totalBytes:positive(b.memory?.total),swapBytes:count(b.memory?.swap_usage)},rootDisk:{usedBytes:count(disk?.usage),totalBytes:positive(disk?.total),configuredBytes:configured},processes:count(b.processes),network:network?network.filter(([name])=>text(name)).map(([name,v])=>({name,loopback:v?.type==='loopback',receivedBytes:count(v?.counters?.bytes_received),sentBytes:count(v?.counters?.bytes_sent),receivedErrors:count(v?.counters?.errors_received),sentErrors:count(v?.counters?.errors_sent)})):null};

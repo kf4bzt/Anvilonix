@@ -201,10 +201,22 @@ test:incus-control:
   extends: .node-test
   variables: {APP: incus-control, RELEASE_TAG: '/^incus-control-v/'}
 
+# Lint is a gate of its own: Control's eslint rules had drifted from the code because CI
+# only ran its test suite. The script also fails on warnings (--max-warnings=0).
+lint:incus-control:
+  extends: .per-app-rules
+  stage: test
+  image: node:22-bookworm-slim
+  variables: {APP: incus-control, RELEASE_TAG: '/^incus-control-v/'}
+  script:
+    - cd "$APP"
+    - npm ci --no-audit --no-fund
+    - npm run lint
+
 image:incus-control:
   extends: .image
   variables: {APP: incus-control, RELEASE_TAG: '/^incus-control-v/'}
-  needs: [test:incus-control, {job: "test:anvilonix-palette", optional: true}, {job: "test:anvilonix-build-info", optional: true}, {job: "test:dashboard-control-snapshots", optional: true}, {job: "test:anvilonix-topology", optional: true}]
+  needs: [test:incus-control, lint:incus-control, {job: "test:anvilonix-palette", optional: true}, {job: "test:anvilonix-build-info", optional: true}, {job: "test:dashboard-control-snapshots", optional: true}, {job: "test:anvilonix-topology", optional: true}]
 
 # --- anvilonix-backups -----------------------------------------------------
 

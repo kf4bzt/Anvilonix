@@ -1,3 +1,10 @@
+# Changelog
+
+**Frozen at v0.2.0-alpha.38.** Incus Control's release notes now live in
+[ROADMAP.md](ROADMAP.md) under "Completed", and are written there for every release as it
+ships (currently v0.2.0-alpha.74). This file is kept as the historical record up to
+alpha.38 and is no longer maintained — add new release notes to the roadmap, not here.
+
 ## v0.2.0-alpha.38 — Snapshot and guest-shutdown reviews
 
 - New administrator-only review routes Dashboard already calls: `guest-shutdown/options`, `checkpoints/options`, `checkpoints/preview` and `checkpoints/action-preview`. They only report what an action would do; the routes that apply one are not added yet.
@@ -125,8 +132,6 @@
 - Added the Operations Center and meaningful operational timeline.
 - Added Milestone One completion tests and release documentation.
 
-# Changelog
-
 ## 0.2.0-alpha.18 — Milestone One: Operational Confidence
 
 - Added the Incus Control Manifesto and first architecture decision record.
@@ -172,8 +177,6 @@
 
 - Recovery is now a first-class global workflow while retaining detailed per-instance controls.
 - Administrators can identify stale or missing recovery points without opening every instance.
-
-All notable changes to Incus Control will be documented here.
 
 ## v0.2.0-alpha.7 — Recovery Center
 

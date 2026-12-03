@@ -1,6 +1,7 @@
 import {isIP} from 'node:net';
 const valid=v=>typeof v==='string'&&/^[A-Za-z0-9][A-Za-z0-9_.-]{0,127}$/.test(v)&&!v.includes('..');
 const fail=(message,statusCode=503)=>{throw Object.assign(new Error(message),{statusCode,expose:true});};
+// eslint-disable-next-line no-control-regex -- strip control characters from operator-supplied text
 const safe=v=>typeof v==='string'?v.replace(/[\x00-\x1f]/g,'').slice(0,255):'';
 const mac=v=>typeof v==='string'&&/^(?:[a-fA-F0-9]{2}:){5}[a-fA-F0-9]{2}$/.test(v)?v.toLowerCase():null;
 const ip=v=>typeof v==='string'&&isIP(v)>0;
@@ -11,7 +12,7 @@ export async function networkAddresses(client,name){
  const cluster=await client.getCluster();if(typeof cluster?.enabled!=='boolean')fail('Cluster scope unavailable.');
  let members=[{server_name:null,status:'Online'}];
  if(cluster.enabled){members=await client.listClusterMembers();if(!Array.isArray(members)||!members.length||members.length>64||members.some(m=>!valid(m.server_name)||typeof m.status!=='string')||new Set(members.map(m=>m.server_name)).size!==members.length)fail('Complete cluster member inventory unavailable.');}
- let inventory=null;try{const rows=await client.listInstances();if(Array.isArray(rows)&&rows.length<=10000&&rows.every(i=>valid(i?.name)&&object(i.expanded_devices)))inventory=rows;}catch{}
+ let inventory=null;try{const rows=await client.listInstances();if(Array.isArray(rows)&&rows.length<=10000&&rows.every(i=>valid(i?.name)&&object(i.expanded_devices)))inventory=rows;}catch{/* no instance inventory; reported as unavailable below */}
  const attached=[];
  for(const i of inventory||[])for(const [key,d]of Object.entries(i.expanded_devices)){
   if(d?.type!=='nic'||!(d.network===name||d.parent===name&&d.nictype==='bridged'))continue;
@@ -24,7 +25,7 @@ export async function networkAddresses(client,name){
  }
  const ownersByMac=new Map();for(const a of attached){if(!a.mac)continue;const k=JSON.stringify([cluster.enabled?a.member:null,a.mac]);if(!ownersByMac.has(k))ownersByMac.set(k,[]);ownersByMac.get(k).push(a);}
  let leaseRows=null,excludedLeaseRows=0;const networkRecords=[];
- if(network.managed===true&&network.type==='bridge'&&network.status==='Created')try{const rows=await client.getNetworkLeases(name);if(Array.isArray(rows)&&rows.length<=10000)leaseRows=rows;}catch{}
+ if(network.managed===true&&network.type==='bridge'&&network.status==='Created')try{const rows=await client.getNetworkLeases(name);if(Array.isArray(rows)&&rows.length<=10000)leaseRows=rows;}catch{/* no lease rows; members report their leases as unavailable */}
  const scoped=new Map(members.map(m=>[m.server_name,[]])),seen=new Set();
  for(const r of leaseRows||[]){
   if(!object(r)||!ip(r.address)){excludedLeaseRows++;continue;}

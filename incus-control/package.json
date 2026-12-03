@@ -8,7 +8,7 @@
     "init": "node bin/init.js",
     "test": "node --test",
     "test:ci": "node --test",
-    "lint": "eslint ."
+    "lint": "eslint . --max-warnings=0"
   },
   "dependencies": {
     "bcryptjs": "^2.4.3",

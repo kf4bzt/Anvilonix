@@ -18,6 +18,14 @@ export default [
     },
   },
   {
+    files: ['**/*.cjs'],
+    languageOptions: {
+      ecmaVersion: 2023,
+      sourceType: 'commonjs',
+      globals: { ...globals.node },
+    },
+  },
+  {
     files: ['server.js', 'bin/**/*.js', 'lib/**/*.js', 'routes/**/*.js', 'shared/**/*.js', 'auth/**/*.js', 'test/**/*.js'],
     languageOptions: {
       globals: { ...globals.node },

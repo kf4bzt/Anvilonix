@@ -14,7 +14,7 @@ export async function guestShutdown(client,name,body,{sleep=ms=>new Promise(r=>s
   const options=await guestShutdownOptions(client,name);if(options.uuid!==body.expectedUuid)fail('VM identity changed; review again.');
   // Probe only before dispatch; a disconnected agent can mean shutdown started.
   // Never resubmit poweroff or fall back to ACPI/force after ambiguous dispatch.
-  try{await client.execNonInteractive(name,['systemctl','poweroff','--no-block']);}catch{}
+  try{await client.execNonInteractive(name,['systemctl','poweroff','--no-block']);}catch{/* a dropped connection can mean the shutdown already started; the poll below decides */}
   for(let n=0;n<attempts;n++){
     let i;try{i=await client.getInstance(name);}catch{fail('Guest shutdown was submitted; final VM state is unavailable. Inspect before retrying.');}
     if(!identity(i,name,body.expectedUuid))fail('VM identity changed after shutdown submission. Inspect the target.');

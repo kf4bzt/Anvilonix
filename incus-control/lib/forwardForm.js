@@ -18,6 +18,7 @@ export function validateForwardForm(values) {
   if (!values.targetAddress || !isIP(String(values.targetAddress))) errors.push('valid target address required (IPv4 or IPv6)');
   else if (values.listenAddress && isIP(String(values.listenAddress)) !== isIP(String(values.targetAddress))) errors.push('listen and target addresses must be the same IP family');
   if (!values.targetPort || !PORT_RE.test(String(values.targetPort))) errors.push('valid target port required (1-65535)');
+  // eslint-disable-next-line no-control-regex -- reject control characters in the submitted description
   if (values.description !== undefined && (typeof values.description !== 'string' || values.description.length > 255 || /[\u0000-\u001f\u007f]/.test(values.description))) errors.push('description must be at most 255 printable characters');
   if (values.target !== undefined && values.target !== null && values.target !== '' && !MEMBER_RE.test(String(values.target))) errors.push('invalid cluster member');
   return { ok: errors.length === 0, errors };

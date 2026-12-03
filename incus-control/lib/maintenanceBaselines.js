@@ -3,6 +3,7 @@ import {buildMaintenancePlan} from './maintenancePlan.js';
 import {maintenanceServerIdentity} from './maintenanceVerification.js';
 const fail=(message,statusCode=400)=>{throw Object.assign(new Error(message),{statusCode,expose:true});};
 export function baselineInput(input={}){
+ // eslint-disable-next-line no-control-regex -- reject control characters in the selected resource id
  if(typeof input.nodeId!=='string'||input.nodeId.length>1024||!/^(host|inst|net|pool|iface):.+/.test(input.nodeId)||/[\u0000-\u001f\u007f]/.test(input.nodeId)||typeof input.includeInferred!=='boolean')fail('Select a maintenance resource and a valid inference option.');
  if(typeof input.requestId!=='string'||!/^[a-zA-Z0-9-]{16,80}$/.test(input.requestId))fail('Supply a valid record request ID.');
  if(typeof input.confirmName!=='string'||input.confirmName.length>300||typeof input.note!=='string'||input.note.length>500)fail('Confirm the target name and supply notes up to 500 characters.');

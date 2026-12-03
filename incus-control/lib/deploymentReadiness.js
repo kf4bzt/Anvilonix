@@ -4,6 +4,7 @@ export function validateReadinessCheck(check) {
   const fail = () => { throw Object.assign(new Error('Invalid HTTP readiness check'), { statusCode: 400 }); };
   if (typeof check !== 'object' || Array.isArray(check) || Object.keys(check).some(k => !['scheme', 'port', 'path', 'statuses', 'serverName'].includes(k))) fail();
   if (!['http', 'https'].includes(check.scheme) || !Number.isInteger(check.port) || check.port < 1 || check.port > 65535) fail();
+  // eslint-disable-next-line no-control-regex -- reject control characters in the caller-supplied path
   if (typeof check.path !== 'string' || check.path.length > 1000 || !check.path.startsWith('/') || check.path.startsWith('//') || /[\\\s\x00-\x1f\x7f]/.test(check.path)) fail();
   if (!Array.isArray(check.statuses) || !check.statuses.length || check.statuses.length > 32 || check.statuses.some(s => !Number.isInteger(s) || s < 200 || s > 399)) fail();
   if (check.serverName !== undefined && (typeof check.serverName !== 'string' || check.serverName.length > 253 || !/^(?:[a-zA-Z0-9](?:[a-zA-Z0-9-]{0,61}[a-zA-Z0-9])?\.)+[a-zA-Z]{2,63}$/.test(check.serverName))) fail();

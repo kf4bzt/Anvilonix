@@ -1,5 +1,6 @@
 import {isIP} from 'node:net';
 const fail=message=>{throw Object.assign(new Error(message),{statusCode:409,expose:true});};
+// eslint-disable-next-line no-control-regex -- reject control characters in guest-reported text
 const text=v=>typeof v==='string'&&v.length>0&&v.length<=255&&!/[\x00-\x1f\x7f]/.test(v);
 const iface=v=>text(v)&&v.length<=64;
 const identity=(i,name)=>i?.name===name&&['container','virtual-machine'].includes(i.type)&&i.status==='Running'&&text(i.config?.['volatile.uuid']);

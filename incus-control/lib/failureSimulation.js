@@ -13,6 +13,7 @@ const fail = (message, statusCode) => { throw Object.assign(new Error(message), 
 
 export function failureOptions(query = {}) {
   const { member, reservePercent = '10', includeInferred } = query;
+  // eslint-disable-next-line no-control-regex -- reject control characters in the selected host name
   if (typeof member !== 'string' || !member || member.length > 253 || /[\u0000-\u001f\u007f]/.test(member)) fail('Select a host to simulate.', 400);
   if (typeof reservePercent !== 'string' || !/^\d{1,2}$/.test(reservePercent) || Number(reservePercent) > 50) fail('Memory reserve must be 0–50 percent.', 400);
   if (includeInferred !== undefined && !['true', 'false'].includes(includeInferred)) fail('Select a valid inference option.', 400);

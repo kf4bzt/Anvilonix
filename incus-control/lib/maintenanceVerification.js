@@ -5,7 +5,7 @@ export function publicMaintenanceRun(run, server) {
   if (!run) return null;
   const { id, serverId, serverName, username, action, target, workloads, dependents, submittedAt, returnedAt,
     requestOutcome, reviewedAt, validatedAt, verification, notes, snapshotAt, includeInferred, scopeIssues } = run;
-  return { schemaVersion:2, id, serverId, serverName, username, action, target, workloads:(workloads||[]).map(({uuid,...workload})=>workload), dependents, submittedAt, returnedAt,
+  return { schemaVersion:2, id, serverId, serverName, username, action, target, workloads:(workloads||[]).map(({uuid: _uuid,...workload})=>workload), dependents, submittedAt, returnedAt,
     requestOutcome, reviewedAt, validatedAt, verification, notes, snapshotAt, includeInferred, scopeIssues, connectionState:server ? maintenanceServerIdentity(server)===run.serverIdentity?'matches':'changed':'unknown' };
 }
 
